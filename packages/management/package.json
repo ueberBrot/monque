@@ -59,11 +59,11 @@
     "access": "public"
   },
   "dependencies": {
-    "@orpc/contract": "2.0.0-beta.51",
-    "@orpc/effect": "2.0.0-beta.51",
-    "@orpc/openapi": "2.0.0-beta.51",
-    "@orpc/server": "2.0.0-beta.51",
-    "@orpc/zod": "2.0.0-beta.51",
+    "@orpc/contract": "2.0.0-beta.53",
+    "@orpc/effect": "2.0.0-beta.53",
+    "@orpc/openapi": "2.0.0-beta.53",
+    "@orpc/server": "2.0.0-beta.53",
+    "@orpc/zod": "2.0.0-beta.53",
     "effect": "^4.1.2",
     "zod": "^4.6.7"
   },
