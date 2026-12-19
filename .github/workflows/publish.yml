@@ -9,15 +9,16 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+permissions: {}
 
 jobs:
   release:
     name: Release
     runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
     timeout-minutes: 15
     outputs:
       published: ${{ steps.changesets.outputs.published }}
@@ -37,6 +38,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
           token: ${{ steps.app-token.outputs.token }}
 
       - name: Setup Vite+
@@ -44,7 +46,8 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-          task-cache: "true"
+          cache: "false"
+          task-cache: "false"
 
       - name: Create Release PR or Publish
         id: changesets

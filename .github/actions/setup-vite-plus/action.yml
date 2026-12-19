@@ -8,6 +8,9 @@ inputs:
   registry-url:
     description: "Optional npm registry URL for release authentication"
     default: ""
+  cache:
+    description: "Restore cached toolchains and package downloads"
+    default: "true"
   task-cache:
     description: "Persist Vite Task outputs for jobs that run cacheable tasks"
     default: "false"
@@ -21,16 +24,28 @@ runs:
         node-version: ${{ inputs.node-version }}
         node-version-file: .node-version
         registry-url: ${{ inputs.registry-url }}
-        cache: true
+        cache: ${{ inputs.cache }}
+        cache-toolchain: ${{ inputs.cache }}
+        cache-save: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run-install: |
           args: ['--frozen-lockfile']
       env:
         VP_GIT_HOOKS: "0"
 
     # Install first: package managers may recreate node_modules.
-    - name: Restore Vite Task cache
-      if: inputs.task-cache == 'true'
+    # Only main pushes write to the shared task cache; PRs only restore it.
+    - name: Restore and save Vite Task cache
+      if: inputs.task-cache == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: node_modules/.vite/task-cache
+        key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
+        restore-keys: |
+          ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-
+
+    - name: Restore Vite Task cache
+      if: inputs.task-cache == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules/.vite/task-cache
         key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
