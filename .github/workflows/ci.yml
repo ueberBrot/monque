@@ -82,9 +82,6 @@ jobs:
             --type-aware --type-check --deny-warnings
 
       # Package builds are already satisfied by the downloaded artifacts.
-      - name: Generate documentation API
-        run: vp run --filter @monque/docs --ignore-depends-on generate:api
-
       - name: Check documentation types
         run: vp run --filter @monque/docs --ignore-depends-on type-check
 
