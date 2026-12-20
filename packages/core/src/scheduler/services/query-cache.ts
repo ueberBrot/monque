@@ -1,5 +1,7 @@
-import { Clock, Effect, Fiber } from "effect";
-import type { Scope } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import type * as Scope from "effect/Scope";
 
 /** Bounded snapshots with shared in-flight reads. Failed reads are never cached. */
 export class QueryCache<T, E = unknown> {

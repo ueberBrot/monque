@@ -1,0 +1,3 @@
+[mcp_servers.semguard]
+command = "vp"
+args = ["exec", "semguard", "mcp"]

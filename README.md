@@ -133,9 +133,6 @@ Then run `vp run test:all` from the repository root.
 If the install reports an unsupported `@oxlint-tsgolint` version, move the root
 `node_modules` directory aside. Run `vp install --frozen-lockfile` again.
 
-Run `vp run lint:semguard` to find imports of package internals, double type assertions
-and conversions to Promises inside Core scheduler services.
-
 ### Update dependencies
 
 Run `vp run deps:check` to list available updates. Run `vp run deps:update` to

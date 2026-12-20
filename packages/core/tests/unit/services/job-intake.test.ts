@@ -1,7 +1,8 @@
 import { createRequire } from "node:module";
 import { assert, it } from "@effect/vitest";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
-import { DateTime, Effect } from "effect";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import type {
   BulkWriteResult,

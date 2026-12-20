@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
 import { Monque } from "@monque/core/effect";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { MongoClient } from "mongodb";
 

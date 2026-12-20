@@ -1,4 +1,8 @@
-import { Effect, Exit, Fiber, Predicate, Scope } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Predicate from "effect/Predicate";
+import * as Scope from "effect/Scope";
 import type { Collection, ChangeStreamDocument } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";

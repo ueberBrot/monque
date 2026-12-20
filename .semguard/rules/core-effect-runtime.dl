@@ -1,4 +1,6 @@
 % Return the Effect from scheduler services. Convert it to a Promise at the public adapter.
 ts:expr(Member, _, member, Method, File, Line), startsWith(File, "packages/core/src/scheduler/services/"),
 matchesRegex(Method, "^runPromise(Exit)?(With)?$"), ts:operand(Member, 0, Module),
-ts:names(Module, Target), matchesRegex(Target, "^effect(#Effect|/Effect)$")
+ts:names(Module, Target), matchesRegex(Target, "^effect(#Effect|/Effect)$");
+ts:expr(Reference, _, _, _, File, Line), startsWith(File, "packages/core/src/scheduler/services/"),
+ts:names(Reference, Target), matchesRegex(Target, "^effect/Effect#runPromise(Exit)?(With)?$")

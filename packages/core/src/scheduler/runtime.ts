@@ -1,4 +1,8 @@
-import { Clock, Context, DateTime, Effect, Layer } from "effect";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type { Collection } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";

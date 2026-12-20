@@ -4,7 +4,8 @@ import type { Tracer, TracerProvider as ApiTracerProvider } from "@opentelemetry
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { AlwaysOffSampler, TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Effect, Exit } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { MongoServerError, ObjectId } from "mongodb";
 import type { ClientSession, Db } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

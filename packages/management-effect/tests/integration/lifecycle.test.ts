@@ -3,7 +3,9 @@ import { describe, expect, it } from "@effect/vitest";
 import type { ProcessingStateDto } from "@monque/management";
 import { ORPCError } from "@orpc/client";
 import { createEffectClient } from "@orpc/effect";
-import { Deferred, Effect, Fiber } from "effect";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 
 import { startHost } from "./host";
 import type { ManagementTestHost } from "./host";

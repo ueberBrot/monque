@@ -1,0 +1,2 @@
+% Import the Effect module directly, for example import * as Effect from "effect/Effect".
+ts:import_kind(File, "effect", _, _), matchesRegex(File, "^(packages|apps|examples)/")

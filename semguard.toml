@@ -1,3 +1,6 @@
+[project]
+languages = ["typescript"]
+
 [files]
 exclude = [
   "**/dist/**",

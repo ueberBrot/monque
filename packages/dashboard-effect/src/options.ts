@@ -1,4 +1,4 @@
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 
 export interface DashboardEffectOptions<E = never, R = never> {
   /** Absolute host mount. Management is mounted independently. */

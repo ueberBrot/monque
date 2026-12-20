@@ -2,7 +2,7 @@ import { Monque } from "@monque/core";
 import { MonqueEffect } from "@monque/core/effect";
 import { createManagementExpressRouter } from "@monque/management-express";
 import type { MonqueTsedConfig } from "@monque/tsed";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { MongoClient, ObjectId } from "mongodb";
 
 export const checkConsumerTypes = async (client: MongoClient) => {

@@ -1,6 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { BunRuntime } from "@effect/platform-bun";
-import { Effect, Exit } from "effect";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import { host } from "../src/host.js";
 import { configuration } from "../src/options.js";

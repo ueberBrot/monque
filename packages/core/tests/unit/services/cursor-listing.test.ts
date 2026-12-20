@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { FindCursor, Document, WithId } from "mongodb";
 import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, vi } from "vite-plus/test";
