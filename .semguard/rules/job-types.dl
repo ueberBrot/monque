@@ -1,0 +1,4 @@
+% Keep job documents and event types independent of the scheduler runtime.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/core/src/(jobs|events)/"),
+matchesRegex(Specifier, "^(@/|([.][.]/)+)scheduler(/|$)")

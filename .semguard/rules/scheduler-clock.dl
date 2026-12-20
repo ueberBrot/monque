@@ -1,0 +1,4 @@
+% Use Effect time in scheduler services so TestClock can control delays.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/core/src/scheduler/services/"),
+matchesRegex(Specifier, "^(node:)?timers(/promises)?$")
