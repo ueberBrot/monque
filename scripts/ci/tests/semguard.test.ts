@@ -14,6 +14,16 @@ const unit = "packages/core/tests/unit";
 const management = "packages/management/src";
 
 const cases = [
+  ["packages/dashboard/src/forms", 'import "@monque/management-effect"', "browser-contract"],
+  [
+    "packages/dashboard/src/features/jobs",
+    'import "@monque/management-express"',
+    "browser-contract",
+  ],
+  ["packages/dashboard/src", 'import "@monque/management"', "browser-contract"],
+  ["packages/dashboard/src", 'import "@monque/management/contract"', null],
+  [service, 'import "../../opentelemetry.js"', "optional-telemetry"],
+  [service, 'import "./opentelemetry.js"', null],
   [src, 'import "@monque/dashboard";', "core-dependencies"],
   [src, 'import "@tsed/di";', "core-dependencies"],
   [src, 'import "express";', "core-dependencies"],
@@ -97,6 +107,9 @@ const checkCases = () => {
   try {
     cpSync(".semguard/rules", path.join(root, ".semguard/rules"), { recursive: true });
     cpSync("semguard.toml", path.join(root, "semguard.toml"));
+
+    mkdirSync(path.join(root, src), { recursive: true });
+    writeFileSync(path.join(root, src, "opentelemetry.ts"), 'import "@opentelemetry/api"');
 
     for (const [index, [dir, code]] of cases.entries()) {
       mkdirSync(path.join(root, dir), { recursive: true });

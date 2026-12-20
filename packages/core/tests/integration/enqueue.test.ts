@@ -116,9 +116,11 @@ describe("enqueue()", () => {
 
     it("deduplicates concurrent batches against the same active job", async () => {
       const observe = async () => {
-        const count = await db
-          .collection(collectionName)
-          .countDocuments({ uniqueKey: "shared", status: JobStatus.PENDING });
+        const count = await db.collection(collectionName).countDocuments({
+          name: "work",
+          uniqueKey: "shared",
+          status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
+        });
 
         return { active: count > 0, duplicate: count > 1 };
       };
@@ -151,6 +153,26 @@ describe("enqueue()", () => {
       trace.step("cancel", await observe());
       await monque.enqueue("work", {}, { uniqueKey: "shared" });
       trace.step("enqueue", await observe());
+      const other = await monque.enqueue("other", {}, { uniqueKey: "shared" });
+      expect(other.name).toBe("other");
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      const release: PromiseWithResolvers<void> = Promise.withResolvers();
+      monque.register("work", async () => {
+        started.resolve();
+        await release.promise;
+      });
+      monque.start();
+
+      try {
+        await started.promise;
+        const duplicate = await monque.enqueue("work", {}, { uniqueKey: "shared" });
+        expect(duplicate.status).toBe(JobStatus.PROCESSING);
+        trace.step("enqueue", await observe());
+      } finally {
+        release.resolve();
+        await monque.stop();
+      }
+
       await expect(checkTrace("deduplication", trace)).resolves.toMatchObject({ kind: "matches" });
     });
 
