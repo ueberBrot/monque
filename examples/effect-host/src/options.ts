@@ -1,6 +1,8 @@
 import type { MonqueInstrumentation } from "@monque/core";
 import type { NativeManagementOptions } from "@monque/management";
-import { Config, Effect, Schema } from "effect";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { HostError } from "./host-error.js";
 

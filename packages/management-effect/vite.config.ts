@@ -35,9 +35,9 @@ export default defineConfig({
         command: "rimraf dist",
         cache: false,
       },
-      "lint:effect": { command: "effect-tsgo diagnostics --project tsconfig.json", cache: false },
+      "lint:effect": { command: "effect-tsgo tsrs --noEmit --project tsconfig.json", cache: false },
       "type-check": {
-        command: "effect-tsgo --tsrs-lint vp lint --type-aware --type-check --deny-warnings",
+        command: "effect-tsgo vp lint",
         dependsOn: [
           {
             task: "build",
@@ -82,10 +82,7 @@ export default defineConfig({
   pack: {
     entry: ["src/index.ts"],
     format: ["esm", "cjs"],
-    dts: {
-      generator: "tsgo",
-      tsgo: { path: fileURLToPath(new URL("../../node_modules/.bin/tsrs", import.meta.url)) },
-    },
+    dts: { generator: "tsrs" },
     clean: true,
     sourcemap: true,
     target: "node22",

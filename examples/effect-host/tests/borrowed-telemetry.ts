@@ -2,7 +2,7 @@
 import { BunRuntime } from "@effect/platform-bun";
 import { openTelemetry } from "@monque/core/opentelemetry";
 import { TracerProvider, ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 import { host } from "../src/host.js";
 import { configuration } from "../src/options.js";

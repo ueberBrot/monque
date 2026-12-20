@@ -1,8 +1,15 @@
 import { it } from "@effect/vitest";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
-import { Clock, Context, Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
 import { map as mapEffect } from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
 import { isString } from "effect/Predicate";
+import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import type { FindCursor, Filter, Document, Collection } from "mongodb";
 import { ReadConcern } from "mongodb";

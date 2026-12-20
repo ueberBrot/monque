@@ -4,8 +4,11 @@ import { Monque } from "@monque/core";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
 import { createManagementExpressRouter } from "@monque/management-express";
 import { MongoDBContainer } from "@testcontainers/mongodb";
-import { Effect, Layer, Path, Predicate } from "effect";
+import * as Effect from "effect/Effect";
 import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import express from "express";
 import { MongoClient } from "mongodb";
 

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 // @effect-diagnostics unstableApiUsage:off
 import { InvalidCursorError, JobStateError } from "@monque/core";
-import { Effect, Exit, Cause, Data, Deferred, Fiber } from "effect";
+import * as Cause from "effect/Cause";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 
 import type { ManagementEffects } from "@/index";
 import { createNativeManagementOperations } from "@/index";

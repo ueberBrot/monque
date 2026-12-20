@@ -7,8 +7,11 @@ import type { ManagementContract, NativeManagementOptions } from "@monque/manage
 import { ORPCError, createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";
-import { Context, Effect, Exit, Scope } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { HttpServerRequest } from "effect/http";
+import * as Scope from "effect/Scope";
 import { MongoClient } from "mongodb";
 
 import { createManagementEffectHandler } from "../../src/index";

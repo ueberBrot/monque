@@ -1,4 +1,12 @@
-import { Cause, Clock, Context, Duration, Effect, Exit, Layer, Metric, Tracer } from "effect";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
+import * as Tracer from "effect/Tracer";
 
 import type { MonqueInstrumentation } from "../types.js";
 

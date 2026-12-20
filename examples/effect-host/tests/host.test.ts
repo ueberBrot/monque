@@ -9,7 +9,7 @@ import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
-import { Predicate } from "effect";
+import * as Predicate from "effect/Predicate";
 import { MongoClient } from "mongodb";
 import { chromium } from "playwright";
 import {

@@ -17,8 +17,8 @@ See [compatibility](../management/README.md#compatibility).
 
 ```ts
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
-import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
 
 const Dashboard = dashboardEffectLayer({
   basePath: "/ops/ui",

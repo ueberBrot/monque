@@ -1,5 +1,5 @@
 /* oxlint-disable sonarjs/no-redundant-optional -- Explicit undefined supports live optional facade getters with exactOptionalPropertyTypes. */
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 
 import type {
   ManagementMonque,
