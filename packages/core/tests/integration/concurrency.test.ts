@@ -8,6 +8,8 @@ import { setTimeout as pauseFor } from "node:timers/promises";
  *
  * @see {@link ../../src/scheduler/monque.ts}
  */
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -23,6 +25,7 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils.js";
+import { integer } from "@tests/factories/arbitrary.js";
 
 import { forEachSequential } from "./helpers";
 
@@ -170,67 +173,67 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
     await cleanupTestDb(db);
   });
 
-  it("should limit total concurrent jobs to instanceConcurrency", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-    const instanceConcurrency = 3;
+  const drainWithLimits = (instanceConcurrency: number, workerConcurrency: number) =>
+    Effect.gen(function* drainQueue() {
+      const scheduler = yield* Monque.scoped(db, {
+        collectionName: uniqueCollectionName("concurrency"),
+        pollInterval: 20,
+        instanceConcurrency,
+        workerConcurrency,
+      });
 
-    const stats = {
-      active: 0,
-      max: 0,
-      completed: 0,
-      inc() {
-        this.active += 1;
+      let active = 0;
+      let peakWorker = 0;
+      let peakInstance = 0;
+      let completed = 0;
+      const names = ["worker-a", "worker-b"];
 
-        if (this.active > this.max) {
-          this.max = this.active;
-        }
-      },
-      dec() {
-        this.active -= 1;
-        this.completed += 1;
-      },
-    };
+      const register = (name: string) => {
+        let workerActive = 0;
 
-    const monque = new Monque(db, {
-      collectionName,
-      // Limit to 3 concurrent jobs total
-      instanceConcurrency,
-      // Slower polling to avoid race conditions in test
-      pollInterval: 500,
-      safetyPollInterval: 500,
-      // Each worker could do 10, but global limit is 3
-      workerConcurrency: 10,
-    });
+        scheduler.register(name, async () => {
+          workerActive += 1;
+          active += 1;
+          peakWorker = Math.max(peakWorker, workerActive);
+          peakInstance = Math.max(peakInstance, active);
+          await pauseFor(45);
+          workerActive -= 1;
+          active -= 1;
+        });
+      };
 
-    monqueInstances.push(monque);
-    await monque.initialize();
+      for (const name of names) {
+        register(name);
+      }
 
-    // Handler that tracks concurrent execution
-    const handler = async (_job: Job) => {
-      stats.inc();
-      // Simulate work - longer than poll interval to test proper throttling
-      await pauseFor(200);
-      stats.dec();
-    };
+      scheduler.on("job:complete", () => {
+        completed += 1;
+      });
 
-    // Register two workers - each has concurrency 10, but global limit is 3
-    monque.register("worker-a", handler);
-    monque.register("worker-b", handler);
-    // Enqueue 5 jobs for each worker (10 total)
-    await forEachSequential(
-      Array.from({ length: Math.ceil(5 / 1) }, (_, index) => index * 1),
-      async (i) => {
-        await monque.enqueue("worker-a", { id: i });
-        await monque.enqueue("worker-b", { id: i });
-      },
-    );
-    monque.start();
-    // Wait for all jobs to complete
-    await waitFor(() => stats.completed >= 10, { timeout: 30_000 });
-    // Max concurrent should never exceed instanceConcurrency (3)
-    expect(stats.max).toBeLessThanOrEqual(instanceConcurrency);
-    expect(stats.completed).toBe(10);
-  });
+      const jobs = names.flatMap((name) =>
+        Array.from({ length: 5 }, (_, id) => ({ name, data: { id } })),
+      );
+
+      yield* scheduler.effects.enqueueMany(jobs);
+      yield* scheduler.effects.start;
+      yield* Effect.promise(async () => {
+        await waitFor(() => completed === jobs.length);
+      });
+      expect(peakWorker).toBeLessThanOrEqual(workerConcurrency);
+      expect(peakInstance).toBeLessThanOrEqual(instanceConcurrency);
+    }).pipe(Effect.scoped);
+
+  effectIt.live("holds each worker to one slot when the instance has four", () =>
+    drainWithLimits(4, 1),
+  );
+
+  effectIt.live.prop(
+    "respects both limits while two workers drain the queue",
+    { instanceConcurrency: integer(1, 5), workerConcurrency: integer(1, 10) },
+    ({ instanceConcurrency, workerConcurrency }) =>
+      drainWithLimits(instanceConcurrency, workerConcurrency),
+    { arbitrary: { runs: 6 }, timeout: 30_000 },
+  );
 
   it("should process all jobs with instanceConcurrency even when limit is lower than worker concurrency", async () => {
     collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);

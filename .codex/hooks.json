@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"$(git rev-parse --show-toplevel)/node_modules/.bin/semguard\" hook codex",
+            "timeout": 1
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec \"$(git rev-parse --show-toplevel)/node_modules/.bin/semguard\" hook codex",
+            "timeout": 1
+          }
+        ]
+      }
+    ]
+  }
+}

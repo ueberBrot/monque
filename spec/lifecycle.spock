@@ -1,0 +1,40 @@
+struct Lifecycle {
+    running: Bool,
+    disposed: Bool,
+}
+
+impl Lifecycle {
+    action init() -> Lifecycle {
+        Lifecycle { running: false, disposed: false }
+    }
+
+    action start(self) -> Lifecycle {
+        require !self.disposed;
+        Self { ..self, running: true }
+    }
+
+    action stop(self) -> Lifecycle {
+        Self { ..self, running: false }
+    }
+
+    action dispose(self) -> Lifecycle {
+        Self { ..self, running: false, disposed: true }
+    }
+
+    action rejected_start(self) -> Lifecycle {
+        require self.disposed;
+        self
+    }
+
+    action next(self) -> Lifecycle {
+        any { self.start(), self.stop(), self.dispose(), self.rejected_start() }
+    }
+
+    fn terminal(self) -> Bool { self.disposed ==> !self.running }
+}
+
+model lifecycle {
+    init = Lifecycle::init;
+    next = Lifecycle::next;
+    invariants = [Lifecycle::terminal];
+}

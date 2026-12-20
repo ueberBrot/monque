@@ -1,103 +1,57 @@
-import { faker } from "@faker-js/faker";
-import { fromAny } from "@total-typescript/shoehorn";
-import { Factory } from "fishery";
 import { ObjectId } from "mongodb";
 
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { TEST_CONSTANTS } from "@tests/setup/constants.js";
 
-/**
- * Transient parameters for JobFactory.
- * These don't end up in the built object but control factory behavior.
- */
-interface JobTransientParams {
-  /** Generate custom data shape instead of default email/userId */
-  withData?: object;
-}
+let sequence = 0;
 
-/**
- * Factory for creating test Job objects with realistic fake data.
- *
- * @example
- * ```typescript
- * // Basic usage - creates a pending job with random data
- * const job = JobFactory.build();
- *
- * // Override specific fields
- * const processingJob = JobFactory.build({ status: JobStatus.PROCESSING });
- *
- * // Use transient params for custom data
- * const emailJob = JobFactory.build({}, { transient: { withData: { to: 'test@example.com' } } });
- *
- * // Use status-specific helpers
- * const failed = JobFactoryHelpers.failed();
- * const processing = JobFactoryHelpers.processing();
- * ```
- */
-export const JobFactory = Factory.define<PersistedJob, JobTransientParams>(
-  ({ transientParams }) => {
-    const data = transientParams.withData ?? {
-      email: faker.internet.email(),
-      userId: faker.string.uuid(),
-    };
+const build = (overrides: Partial<PersistedJob> = {}): PersistedJob => {
+  sequence += 1;
 
-    return {
-      data,
-      _id: new ObjectId(faker.database.mongodbObjectId()),
-      name: TEST_CONSTANTS.JOB_NAME,
-      status: JobStatus.PENDING,
-      priority: 0,
-      failCount: 0,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      nextRunAt: new Date(),
-    };
-  },
-);
+  return {
+    _id: new ObjectId(sequence.toString(16).padStart(24, "0")),
+    name: TEST_CONSTANTS.JOB_NAME,
+    data: {},
+    status: JobStatus.PENDING,
+    priority: 0,
+    failCount: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    nextRunAt: new Date(),
+    ...overrides,
+  };
+};
 
-/** Convenience builders for common job states */
+export const JobFactory = {
+  build,
+  buildList: (count: number, overrides?: Partial<PersistedJob>) =>
+    Array.from({ length: count }, () => build(overrides)),
+};
+
 export const JobFactoryHelpers = {
-  /** Build a job in PENDING state */
-  pending: (overrides?: Partial<PersistedJob>) =>
-    JobFactory.build({
-      status: JobStatus.PENDING,
-      ...overrides,
-    }),
-  /** Build a job in PROCESSING state with lockedAt set */
+  pending: build,
   processing: (overrides?: Partial<PersistedJob>) =>
-    JobFactory.build({
+    build({
       status: JobStatus.PROCESSING,
       lockedAt: new Date(),
-      claimedBy: overrides?.claimedBy ?? "test-instance-id",
-      lastHeartbeat: overrides?.lastHeartbeat ?? new Date(),
+      claimedBy: "test-instance-id",
+      lastHeartbeat: new Date(),
       ...overrides,
     }),
-  /** Build a job in COMPLETED state */
   completed: (overrides?: Partial<PersistedJob>) =>
-    JobFactory.build({
-      status: JobStatus.COMPLETED,
-      ...overrides,
-    }),
-  /** Build a job in FAILED state with failCount and failReason */
+    build({ status: JobStatus.COMPLETED, ...overrides }),
   failed: (overrides?: Partial<PersistedJob>) =>
-    JobFactory.build({
+    build({
       status: JobStatus.FAILED,
       failCount: 10,
       failReason: "Max retries exceeded",
       ...overrides,
     }),
-  /** Build a job in CANCELLED state */
   cancelled: (overrides?: Partial<PersistedJob>) =>
-    JobFactory.build({
-      status: JobStatus.CANCELLED,
-      ...overrides,
-    }),
-  /** Build a job with custom data payload */
-  withData: <T extends object>(data: T, overrides?: Partial<PersistedJob<T>>) =>
-    fromAny<PersistedJob<T>, unknown>(
-      JobFactory.build(overrides, {
-        transient: { withData: data },
-      }),
-    ),
+    build({ status: JobStatus.CANCELLED, ...overrides }),
+  withData: <T extends object>(data: T, overrides?: Partial<PersistedJob<T>>): PersistedJob<T> => ({
+    ...build(overrides),
+    data,
+  }),
 };

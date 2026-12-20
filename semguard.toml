@@ -1,0 +1,14 @@
+[project]
+languages = ["typescript"]
+
+[files]
+exclude = [
+  "**/dist/**",
+  "**/coverage/**",
+  "**/node_modules/**",
+  "**/playwright-report/**",
+  "**/test-results/**",
+]
+
+[rules]
+packs = []

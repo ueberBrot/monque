@@ -1,0 +1,4 @@
+% Use schema arbitraries for generated Core test data.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/core/tests/"),
+matchesRegex(Specifier, "^(fishery|@faker-js/faker)(/|$)")

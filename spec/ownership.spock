@@ -1,0 +1,45 @@
+struct Ownership {
+    first: Bool,
+    second: Bool,
+    done: Bool,
+}
+
+impl Ownership {
+    action init() -> Ownership {
+        Ownership { first: false, second: false, done: false }
+    }
+
+    action claim_first(self) -> Ownership {
+        require !self.first && !self.second && !self.done;
+        Self { ..self, first: true }
+    }
+
+    action claim_second(self) -> Ownership {
+        require !self.first && !self.second && !self.done;
+        Self { ..self, second: true }
+    }
+
+    action finish(self) -> Ownership {
+        require self.first || self.second;
+        Self { ..self, first: false, second: false, done: true }
+    }
+
+    action idle(self) -> Ownership {
+        require self.done;
+        self
+    }
+
+    action next(self) -> Ownership {
+        any { self.claim_first(), self.claim_second(), self.finish(), self.idle() }
+    }
+
+    fn exclusive(self) -> Bool {
+        !(self.first && self.second) && (self.done ==> (!self.first && !self.second))
+    }
+}
+
+model ownership {
+    init = Ownership::init;
+    next = Ownership::next;
+    invariants = [Ownership::exclusive];
+}
