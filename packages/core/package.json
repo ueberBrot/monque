@@ -103,6 +103,7 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:",
+    "vitest-spock": "0.18.0",
     "zod": "catalog:"
   },
   "peerDependencies": {

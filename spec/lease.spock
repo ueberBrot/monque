@@ -1,0 +1,34 @@
+struct Lease {
+    processing: Bool,
+    completed: Bool,
+    stale_event: Bool,
+}
+
+impl Lease {
+    action init() -> Lease {
+        Lease { processing: true, completed: false, stale_event: false }
+    }
+
+    action late_result(self) -> Lease {
+        self
+    }
+
+    action complete(self) -> Lease {
+        require self.processing;
+        Self { ..self, processing: false, completed: true }
+    }
+
+    action next(self) -> Lease {
+        any { self.late_result(), self.complete() }
+    }
+
+    fn current_claim_only(self) -> Bool {
+        !self.stale_event && (self.processing != self.completed)
+    }
+}
+
+model lease {
+    init = Lease::init;
+    next = Lease::next;
+    invariants = [Lease::current_claim_only];
+}

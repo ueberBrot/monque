@@ -1,7 +1,9 @@
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { createTrace } from "vitest-spock";
 
 import { JobStatus, Monque } from "@/index";
+import { checkTrace } from "@test-utils/spock";
 import {
   cleanupTestDb,
   getTestDb,
@@ -23,6 +25,31 @@ describe("local pause and resume", () => {
   afterAll(async () => {
     await cleanupTestDb(db);
   });
+
+  it.each([true, false])(
+    "preserves the remaining pause when global resume comes first: %s",
+    async (globalFirst) => {
+      const scheduler = new Monque(db, { collectionName: uniqueCollectionName("overlap") });
+      instances.push(scheduler);
+      await scheduler.initialize();
+
+      const observe = () => ({
+        global_pause: scheduler.isPaused(),
+        blocked: scheduler.isPaused("email"),
+      });
+
+      const trace = createTrace(observe());
+      scheduler.pause("email");
+      trace.step("pause_worker", observe());
+      scheduler.pause();
+      trace.step("pause_all", observe());
+      scheduler.resume(globalFirst ? undefined : "email");
+      trace.step(globalFirst ? "resume_all" : "resume_worker", observe());
+      scheduler.resume(globalFirst ? "email" : undefined);
+      trace.step(globalFirst ? "resume_worker" : "resume_all", observe());
+      await expect(checkTrace("admission", trace)).resolves.toMatchObject({ kind: "matches" });
+    },
+  );
 
   it("keeps an individually paused worker pending while other workers run, then resumes it", async () => {
     const monque = new Monque(db, {

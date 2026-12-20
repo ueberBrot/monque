@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "semguard": {
+      "command": "vp",
+      "args": ["exec", "semguard", "mcp"]
+    }
+  }
+}
