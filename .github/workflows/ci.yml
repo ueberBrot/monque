@@ -122,11 +122,13 @@ jobs:
 
       - name: Frontend tests
         if: matrix.group == 'frontend'
-        run: vp run --filter @monque/dashboard --filter @monque/dashboard-dev --ignore-depends-on --concurrency-limit 1 test
+        run: bash scripts/ci/test-frontend.sh
 
       - name: Backend tests
         if: matrix.group == 'backend'
-        run: bash scripts/ci/test-backend.sh
+        run: >-
+          vp run --filter './packages/*' --filter '!@monque/dashboard'
+          --filter '!@monque/dashboard-effect' --ignore-depends-on --concurrency-limit 2 test
 
   consumers:
     name: Package Compatibility
@@ -157,20 +159,6 @@ jobs:
     needs: quality
     runs-on: ubuntu-26.04
     timeout-minutes: 15
-    container:
-      # Match the Playwright version in bun.lock to use its bundled Chromium.
-      image: mcr.microsoft.com/playwright:v1.66.1-resolute@sha256:07fc423d482c7c7f6d901f2f0ed3b1c8d091210f10d413a4ea03d8d3a24ec8d7
-      options: --shm-size=1g
-    services:
-      mongodb:
-        image: mongodb/mongodb-atlas-local:8.3.18-20261214T150340Z
-        options: >-
-          --health-cmd "/usr/local/bin/runner healthcheck &&
-          mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 30
-          --health-start-period 30s
     strategy:
       fail-fast: true
       matrix:
@@ -178,6 +166,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start MongoDB
+        working-directory: apps/dashboard-dev
+        run: docker compose up -d mongodb-atlas-local
       - name: Setup Vite+
         uses: ./.github/actions/setup-vite-plus
       - name: Download build outputs
@@ -185,10 +176,16 @@ jobs:
         with:
           name: build-artifacts
           path: packages
+      - name: Install Chromium
+        working-directory: apps/dashboard-dev
+        run: vp exec playwright install --no-shell chromium
+      - name: Wait for a writable MongoDB primary
+        working-directory: apps/dashboard-dev
+        run: docker compose up --wait --wait-timeout 150 mongodb-atlas-local
       - name: Test built Dashboard with MongoDB and selected host
         working-directory: apps/dashboard-dev
         env:
-          MONQUE_DASHBOARD_TEST_MONGO_URI: mongodb://mongodb:27017/?directConnection=true
+          MONQUE_DASHBOARD_TEST_MONGO_URI: mongodb://127.0.0.1:27018/?directConnection=true
           PROJECT: ${{ matrix.project == 'hosts' && 'host-*' || matrix.project }}
         run: vp exec playwright test --project="$PROJECT"
       - name: Upload browser reports and failure traces

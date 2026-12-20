@@ -8,7 +8,7 @@
     "group:monorepos",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["bun", "github-actions"],
+  "enabledManagers": ["bun", "github-actions", "docker-compose"],
   "timezone": "Europe/Berlin",
   "schedule": ["* 6-18 1,15 * *"],
   "labels": ["dependencies"],
@@ -115,9 +115,9 @@
       "enabled": false
     },
     {
-      "description": "Update Playwright and the CI browser image together",
-      "matchPackageNames": ["playwright", "@playwright/test", "mcr.microsoft.com/playwright"],
-      "groupName": "Playwright and CI browsers",
+      "description": "Update both Playwright packages together",
+      "matchPackageNames": ["playwright", "@playwright/test"],
+      "groupName": "Playwright",
       "automerge": false
     },
     {

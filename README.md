@@ -144,7 +144,7 @@ choose updates in Taze and refresh `bun.lock`.
 
 - Keep `@types/node` on the same major version as [.node-version](./.node-version).
 - Keep all oRPC packages on the same beta.
-- Update `playwright`, `@playwright/test` and the [CI browser image](./.github/workflows/ci.yml) together.
+- Update `playwright` and `@playwright/test` together. CI installs the matching Chromium build.
 - Raise a minimum version only when a package needs a newer API or a fix.
   Test the minimum versions with `vp run verify:consumer` and [add a changeset](./.changeset/README.md).
 
