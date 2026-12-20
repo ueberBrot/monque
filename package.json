@@ -86,7 +86,6 @@
   "type": "module",
   "scripts": {
     "prepare": "vp config --no-agent && effect-tsgo patch --no-typescript --tsrs --oxlint",
-    "check:tla": "bash scripts/ci/check-tla.sh",
     "check:models": "spock check",
     "build": "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' build",
     "type-check": "vp run --filter './packages/*' build && effect-tsgo vp lint && vp run --filter @monque/docs type-check",

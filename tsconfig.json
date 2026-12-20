@@ -10,5 +10,5 @@
     "types": ["node"],
     "verbatimModuleSyntax": true
   },
-  "include": ["vite.config.ts", "scripts/**/*.ts", "scripts/**/*.mts", "spec/tla/**/*.ts"]
+  "include": ["vite.config.ts", "scripts/**/*.ts", "scripts/**/*.mts"]
 }

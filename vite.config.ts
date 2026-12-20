@@ -133,10 +133,6 @@ export default defineConfig({
     },
     overrides: [
       {
-        files: ["spec/tla/**/*.tla.ts"],
-        rules: { "sonarjs/max-union-size": "off" },
-      },
-      {
         files: [
           schedulerSource,
           "packages/core/src/scheduler/services/cursor-listing.ts",
@@ -272,6 +268,11 @@ export default defineConfig({
   },
   run: {
     tasks: {
+      "check:tla": {
+        command: "bash scripts/ci/check-tla.sh",
+        dependsOn: ["@monque/management#build"],
+        cache: false,
+      },
       "test:unit:incremental": {
         command:
           "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' test:unit:incremental",

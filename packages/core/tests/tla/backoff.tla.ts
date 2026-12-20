@@ -1,11 +1,17 @@
-import { backoffWithRandom } from "../../packages/core/src/shared/utils/backoff.ts";
+import { backoffWithRandom } from "../../src/shared/utils/backoff.ts";
+
+type Attempt = 0 | 1 | 2 | 3 | 8 | 32 | 1024;
+
+type BaseDelay = 0 | 1 | 10 | 1000;
+
+type DelayCap = 1 | 5 | 100 | 86_400_000;
 
 let validDelay = true;
 
 export const retry = (
-  attempt: 0 | 1 | 2 | 3 | 8 | 32 | 1024,
-  base: 0 | 1 | 10 | 1000,
-  cap: 1 | 5 | 100 | 86_400_000,
+  attempt: Attempt,
+  base: BaseDelay,
+  cap: DelayCap,
   jitterPercent: 0 | 25 | 100,
   sample: 0 | 500 | 999,
 ) => {
