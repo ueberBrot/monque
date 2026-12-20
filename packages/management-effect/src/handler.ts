@@ -6,9 +6,10 @@ import {
 } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
 import type { WithEffectContext } from "@orpc/effect";
-import { Effect, Option } from "effect";
-import type { Scope } from "effect";
+import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 
 import { ManagementTransportError } from "./errors.js";
 import { normalizePrefix } from "./options.js";

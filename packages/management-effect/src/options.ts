@@ -1,7 +1,7 @@
 /* This adapter exposes effect/http types so hosts can mount its routes. */
 // @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import type { NativeManagementOptions } from "@monque/management";
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 import type { HttpServerRequest } from "effect/http";
 
 export interface ManagementEffectOptions<

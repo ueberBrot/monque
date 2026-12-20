@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";

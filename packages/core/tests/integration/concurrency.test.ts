@@ -9,7 +9,7 @@ import { setTimeout as pauseFor } from "node:timers/promises";
  * @see {@link ../../src/scheduler/monque.ts}
  */
 import { it as effectIt } from "@effect/vitest";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -25,7 +25,7 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils.js";
-import { integer, seed } from "@tests/factories/arbitrary.js";
+import { integer } from "@tests/factories/arbitrary.js";
 
 import { forEachSequential } from "./helpers";
 
@@ -225,7 +225,7 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
         expect(peakWorker).toBeLessThanOrEqual(workerConcurrency);
         expect(peakInstance).toBeLessThanOrEqual(instanceConcurrency);
       }).pipe(Effect.scoped),
-    { arbitrary: { seed, runs: 6 }, timeout: 30_000 },
+    { arbitrary: { runs: 6 }, timeout: 30_000 },
   );
 
   it("should process all jobs with instanceConcurrency even when limit is lower than worker concurrency", async () => {

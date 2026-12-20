@@ -1,7 +1,9 @@
 import { OpenAPIGenerator } from "@orpc/openapi";
 import type { OpenAPIV3_1 as OpenAPI } from "@orpc/openapi";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
-import { Duration, Effect, Exit } from "effect";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 
 import { attempt, fromPromise } from "../effects.js";
 import { managementContract } from "./contract.js";

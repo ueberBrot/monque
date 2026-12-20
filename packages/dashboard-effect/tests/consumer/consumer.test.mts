@@ -1,8 +1,9 @@
 import { createRequire } from "node:module";
 import { NodeFileSystem } from "@effect/platform-node";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
-import { Layer, Path } from "effect";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import { assert, expect, it, describe } from "vitest";
 
 describe("isolated package consumption", () => {

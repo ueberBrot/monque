@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { FindCursor, Document, WithId } from "mongodb";
 import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, vi } from "vite-plus/test";
@@ -10,7 +10,7 @@ import type { CursorOptions } from "@/jobs";
 import { CursorListing } from "@/scheduler/services/cursor-listing.js";
 import { ConnectionError, InvalidCursorError, InvalidJobQueryError } from "@/shared";
 import { createMockContext, JobFactory } from "@tests/factories";
-import { objectIdBytes, seed, toObjectId } from "@tests/factories/arbitrary.js";
+import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
 import { anyMatcher, stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
@@ -52,32 +52,26 @@ describe(CursorListing, () => {
   });
 
   describe("cursor compatibility", () => {
-    it.effect.prop(
-      "round-trips compact cursors in both directions",
-      [objectIdBytes],
-      ([bytes]) =>
-        Effect.gen(function* roundTripCursor() {
-          const id = toObjectId(bytes);
+    it.effect.prop("round-trips compact cursors in both directions", [objectIdBytes], ([bytes]) =>
+      Effect.gen(function* roundTripCursor() {
+        const id = toObjectId(bytes);
 
-          for (const [direction, prefix] of [
-            [CursorDirection.FORWARD, "F"],
-            [CursorDirection.BACKWARD, "B"],
-          ] as const) {
-            returnJobs([JobFactory.build({ _id: id })]);
-            const cursor = yield* issueCursor({ direction });
-            expect(cursor).toBe(
-              prefix + Buffer.from(id.toHexString(), "hex").toString("base64url"),
-            );
-            expect(cursor).not.toMatch(/[+/=]/u);
-            expect(yield* issueCursor({ direction })).toBe(cursor);
-            yield* listing.getJobsWithCursor({ cursor, direction });
-            expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-              { _id: direction === CursorDirection.FORWARD ? { $gt: id } : { $lt: id } },
-              { maxTimeMS: 30_000 },
-            );
-          }
-        }),
-      { arbitrary: { seed } },
+        for (const [direction, prefix] of [
+          [CursorDirection.FORWARD, "F"],
+          [CursorDirection.BACKWARD, "B"],
+        ] as const) {
+          returnJobs([JobFactory.build({ _id: id })]);
+          const cursor = yield* issueCursor({ direction });
+          expect(cursor).toBe(prefix + Buffer.from(id.toHexString(), "hex").toString("base64url"));
+          expect(cursor).not.toMatch(/[+/=]/u);
+          expect(yield* issueCursor({ direction })).toBe(cursor);
+          yield* listing.getJobsWithCursor({ cursor, direction });
+          expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
+            { _id: direction === CursorDirection.FORWARD ? { $gt: id } : { $lt: id } },
+            { maxTimeMS: 30_000 },
+          );
+        }
+      }),
     );
     it.effect("reads legacy ObjectIds whose bytes start like JSON", () =>
       Effect.gen(function* effectWorkflow4() {

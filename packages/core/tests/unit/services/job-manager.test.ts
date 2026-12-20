@@ -1,6 +1,7 @@
 import { it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Effect, Result } from "effect";
+import * as Effect from "effect/Effect";
+import * as Result from "effect/Result";
 import { ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 

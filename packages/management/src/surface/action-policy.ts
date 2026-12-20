@@ -1,6 +1,6 @@
 import type { JobSelector, PersistedJob } from "@monque/core";
 import { ORPCError } from "@orpc/server";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 import { concurrently } from "../effects.js";
 import type { ManagementEffects, NativeManagementOptions } from "../native.js";

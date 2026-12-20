@@ -16,7 +16,9 @@ disposal and Worker cleanup finish.
 
 ```typescript
 import { MonqueEffect } from "@monque/core/effect";
-import { Context, Effect, Layer } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type { Db } from "mongodb";
 
 class Mailer extends Context.Service<Mailer, { send: (to: string) => Effect.Effect<void> }>()(
@@ -65,7 +67,7 @@ a specific error. For example, if a saved cursor is invalid, fetch the first pag
 
 ```typescript
 import { MonqueEffect } from "@monque/core/effect";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 export const loadPage = (cursor: string) =>
   MonqueEffect.use((scheduler) =>

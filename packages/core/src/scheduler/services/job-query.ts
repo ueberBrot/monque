@@ -1,5 +1,6 @@
-import { Cause, Effect } from "effect";
-import type { Scope } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import { ObjectId } from "mongodb";
 import type { Collection, Document } from "mongodb";
 

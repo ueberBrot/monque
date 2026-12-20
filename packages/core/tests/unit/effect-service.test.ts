@@ -1,6 +1,13 @@
 import { describe, it, expect } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Context, Data, Deferred, Effect, Exit, Fiber, Layer, Scheduler } from "effect";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Scheduler from "effect/Scheduler";
 import { TestClock } from "effect/testing";
 import { ObjectId } from "mongodb";
 import type { ClientSession, Collection, Db, UpdateResult } from "mongodb";

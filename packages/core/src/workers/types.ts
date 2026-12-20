@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 
 import type { JobHandler, PersistedJob } from "@/jobs";
 import type { MonqueOptions } from "@/scheduler/types";

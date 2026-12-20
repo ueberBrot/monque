@@ -2,7 +2,7 @@ import { it } from "@effect/vitest";
 import { afterEach, assert, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 import { applyJitter, calculateBackoff, calculateBackoffDelay } from "@/shared";
-import { integer, seed } from "@tests/factories/arbitrary.js";
+import { integer } from "@tests/factories/arbitrary.js";
 
 describe("backoff", () => {
   beforeEach(() => {
@@ -83,7 +83,7 @@ describe("backoff", () => {
         assert.isAtMost(jittered, Math.min(cap, Math.ceil(delay * (1 + percent / 100))));
         assert.strictEqual(calculateBackoffDelay(failures, 0, cap), 0);
       },
-      { arbitrary: { seed, runs: 250 } },
+      { arbitrary: { runs: 250 } },
     );
 
     it("doubles a custom base interval", () => {

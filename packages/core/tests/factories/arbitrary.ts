@@ -1,7 +1,5 @@
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
-
-export const seed = process.env["MONQUE_TEST_SEED"] ?? "monque";
 
 export const integer = (minimum: number, maximum: number) =>
   Schema.Int.check(Schema.isBetween({ minimum, maximum }));

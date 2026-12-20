@@ -5,7 +5,10 @@
 import { EventEmitter } from "node:events";
 import { it as effectIt } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Clock, Effect, Exit, Scope } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import type { ChangeStream } from "mongodb";
 import type { Mock } from "vite-plus/test";

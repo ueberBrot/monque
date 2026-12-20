@@ -161,9 +161,9 @@ describe("isolated package consumption", () => {
         MONQUE_VERIFY_URI: uri,
       });
       await run(
-        "node",
+        nodePath.join(root, "node_modules/.bin/effect-tsgo"),
         [
-          nodePath.join(root, "node_modules/typescript/bin/tsc"),
+          "tsrs",
           "--noEmit",
           "--strict",
           "--module",

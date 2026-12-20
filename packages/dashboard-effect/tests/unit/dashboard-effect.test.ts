@@ -4,8 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
 import { getDashboardAssetDirectory } from "@monque/dashboard";
-import { Context, Effect, Layer, Path } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { Etag, HttpPlatform, HttpRouter, HttpServerRequest } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import { describe, expect, it } from "vite-plus/test";
 
 import { dashboardEffectLayer } from "../../src/index";

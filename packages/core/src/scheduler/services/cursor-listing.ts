@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 import type { Collection, Document, Filter, FindOptions, WithId } from "mongodb";
 

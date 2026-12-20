@@ -1,5 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -14,7 +14,7 @@ import {
   uniqueCollectionName,
 } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
-import { integer, seed } from "@tests/factories/arbitrary.js";
+import { integer } from "@tests/factories/arbitrary.js";
 
 const createJobs = async (
   db: Db,
@@ -142,7 +142,7 @@ describe("Management APIs: Cursor Pagination", () => {
 
           expect(seen).toStrictEqual(jobs.map((job) => job.data));
         }).pipe(Effect.scoped),
-      { arbitrary: { seed, runs: 12 }, timeout: 30_000 },
+      { arbitrary: { runs: 12 }, timeout: 30_000 },
     );
 
     it("supports backward pagination", async () => {

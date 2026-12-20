@@ -1,5 +1,8 @@
 import { it as effectIt } from "@effect/vitest";
-import { Data, Deferred, Effect, Random } from "effect";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Random from "effect/Random";
 import { TestClock } from "effect/testing";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";

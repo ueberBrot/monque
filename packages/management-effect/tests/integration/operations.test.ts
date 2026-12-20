@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
-import { Data, Effect } from "effect";
+import * as Data from "effect/Data";
+import * as Effect from "effect/Effect";
 
 import { Identity, startHost } from "./host";
 

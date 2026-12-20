@@ -14,7 +14,7 @@ export default defineConfig({
         cache: false,
       },
       "lint:effect": {
-        command: "effect-tsgo diagnostics --project tsconfig.json",
+        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
         dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
         cache: false,
       },

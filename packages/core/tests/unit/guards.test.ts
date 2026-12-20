@@ -1,6 +1,6 @@
 import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import type { ObjectId } from "mongodb";
 import { beforeEach, assert, describe, expect } from "vite-plus/test";
 
@@ -17,7 +17,7 @@ import {
 } from "@/jobs";
 import type { Job } from "@/jobs";
 import { JobFactory } from "@tests/factories";
-import { objectIdBytes, seed, toObjectId } from "@tests/factories/arbitrary.js";
+import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
 
 describe("job guards", () => {
   let baseJob: Job;
@@ -110,7 +110,6 @@ describe("job guards", () => {
         );
       }
     },
-    { arbitrary: { seed } },
   );
   describe(isRecurringJob, () => {
     it("should return true when repeatInterval is defined", () => {

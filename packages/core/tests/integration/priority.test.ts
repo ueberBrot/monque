@@ -1,6 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Effect, Schema } from "effect";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { Collection, ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -13,7 +14,7 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils";
-import { integer, seed } from "@tests/factories/arbitrary.js";
+import { integer } from "@tests/factories/arbitrary.js";
 import { getMongoClient } from "@tests/setup/mongodb";
 
 import { requireValue, forEachSequential } from "./helpers";
@@ -66,7 +67,7 @@ describe("Job priorities", () => {
         const error = yield* Effect.flip(monque.effects.cancelJob(id));
         expect(error).toBeInstanceOf(JobStateError);
       }).pipe(Effect.scoped),
-    { arbitrary: { seed, runs: 6 }, timeout: 30_000 },
+    { arbitrary: { runs: 6 }, timeout: 30_000 },
   );
 
   it("exposes explicit and default priorities through single intake and public reads", async () => {
