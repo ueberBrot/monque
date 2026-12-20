@@ -119,12 +119,11 @@ const encodeCursor = (
   return prefix + buffer.toString("base64url");
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- All typed sort fields return; retain the legacy fallthrough for an invalid runtime option.
 const createPageCursor = <T>(
   jobs: PersistedJob<T>[],
   direction: CursorDirectionType,
   sort: JobCursorSort,
-  // oxlint-disable-next-line sonarjs/no-inconsistent-returns -- All typed sort fields return; invalid runtime options retain the existing fallthrough.
+  // oxlint-disable-next-line sonarjs/no-inconsistent-returns, typescript/consistent-return -- All typed sort fields return; invalid runtime options retain the existing fallthrough.
 ): string | null => {
   const lastJob = direction === CursorDirection.BACKWARD ? jobs[0] : jobs.at(-1);
 

@@ -109,6 +109,12 @@
       "enabled": false
     },
     {
+      "description": "Update Playwright and the CI browser image together",
+      "matchPackageNames": ["playwright", "@playwright/test", "mcr.microsoft.com/playwright"],
+      "groupName": "Playwright and CI browsers",
+      "automerge": false
+    },
+    {
       "description": "Review Effect and telemetry compatibility together",
       "matchPackageNames": [
         "effect",

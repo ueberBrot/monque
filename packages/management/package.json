@@ -63,9 +63,9 @@
     "@orpc/effect": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
-    "@orpc/zod": "2.0.0-beta.51",
+    "@orpc/zod": "catalog:",
     "effect": "catalog:runtime",
-    "zod": "catalog:"
+    "zod": "catalog:runtime"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",

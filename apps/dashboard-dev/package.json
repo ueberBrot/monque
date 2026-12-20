@@ -17,7 +17,7 @@
   "devDependencies": {
     "@monque/dashboard-express": "workspace:*",
     "@monque/management-express": "workspace:*",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "1.66.1",
     "@tailwindcss/vite": "catalog:",
     "@tanstack/react-router": "catalog:",
     "@testing-library/dom": "catalog:",

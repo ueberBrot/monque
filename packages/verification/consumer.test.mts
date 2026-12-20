@@ -7,6 +7,7 @@ import { MongoDBContainer } from "@testcontainers/mongodb";
 import { assert, it, describe } from "vitest";
 import { z } from "zod";
 
+import rootManifest from "../../package.json" with { type: "json" };
 import { packRelease } from "../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
@@ -254,14 +255,14 @@ describe("isolated package consumption", () => {
         const dependencies = new Map(Object.entries(tarballs));
         dependencies.set("@monque/core", scenario.core);
         dependencies.set("@monque/management", scenario.management);
-        dependencies.set("@orpc/client", "2.0.0-beta.51");
-        dependencies.set("vitest", "5.1.0");
-        dependencies.set("@effect/vitest", "4.2.1");
+        dependencies.set("@orpc/client", rootManifest.workspaces.catalog["@orpc/client"]);
+        dependencies.set("vitest", rootManifest.workspaces.catalog.vitest);
+        dependencies.set("@effect/vitest", rootManifest.workspaces.catalog["@effect/vitest"]);
         dependencies.set("express", "5.2.1");
-        dependencies.set("effect", "4.2.1");
+        dependencies.set("effect", rootManifest.workspaces.catalog.effect);
         dependencies.set("mongodb", scenario.mongodb);
-        dependencies.set("@types/node", "^22.20.5");
-        dependencies.set("@types/express", "^5.0.6");
+        dependencies.set("@types/node", rootManifest.workspaces.catalog["@types/node"]);
+        dependencies.set("@types/express", rootManifest.workspaces.catalog["@types/express"]);
         dependencies.set("@opentelemetry/api", "^1.10.0");
         dependencies.set("rxjs", "^7.8.2");
 

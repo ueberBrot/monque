@@ -1,3 +1,4 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Connect } from "vite";
 
 import { isString } from "../../../packages/dashboard/src/lib/type-guards.js";
@@ -6,9 +7,13 @@ const MANAGEMENT_MOUNT_PATH = "/api";
 
 type ManagementRequestHandler = (request: Request) => Promise<Response | undefined>;
 
-type ManagementMiddleware = (...args: Parameters<Connect.NextHandleFunction>) => Promise<void>;
+type ManagementMiddleware = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  next: Connect.NextFunction,
+) => Promise<void>;
 
-const createFetchRequest = async (request: Connect.IncomingMessage): Promise<Request> => {
+const createFetchRequest = async (request: IncomingMessage): Promise<Request> => {
   const headers = new Headers();
 
   for (const [name, value] of Object.entries(request.headers)) {

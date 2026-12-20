@@ -36,7 +36,9 @@ or `@effect/platform-bun` if your host uses one. `@effect/platform-node` 4.2.1
 requires Node.js 22.19.0 or later.
 
 You can keep your current `@monque/dashboard` and `@monque/dashboard-express`
-versions when you upgrade Core.
+versions when you upgrade Core. For the updated Dashboard bundle, use
+`@monque/dashboard` 0.9.x with `@monque/dashboard-express` 0.6.x or
+`@monque/dashboard-effect` 0.2.x.
 
 ## 3. Migrate `@monque/core/opentelemetry` if you use it
 

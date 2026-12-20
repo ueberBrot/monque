@@ -5,6 +5,7 @@ import path from "node:path";
 /* oxlint-disable anti-slop/no-known-value-widening -- Package names are collected dynamically from packed workspace archives. */
 import { expect, it, describe } from "vitest";
 
+import rootManifest from "../../../../package.json" with { type: "json" };
 import { packRelease } from "../../../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
@@ -37,14 +38,17 @@ describe("isolated package consumption", () => {
           dependencies,
           private: true,
           type: "module",
-          devDependencies: { "@types/node": "^22.20.5", vitest: "5.1.0" },
+          devDependencies: {
+            "@types/node": rootManifest.workspaces.catalog["@types/node"],
+            vitest: rootManifest.workspaces.catalog.vitest,
+          },
         }),
       );
       // npm 10.9.9 crashes resolving Vitest's optional Vite peers (npm/cli#9787).
       run("npm", [
         "exec",
         "--yes",
-        "--package=npm@11.16.0",
+        "--package=npm@12.2.3",
         "--",
         "npm",
         "install",

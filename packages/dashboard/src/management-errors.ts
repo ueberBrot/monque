@@ -1,4 +1,4 @@
-import { COMMON_ERROR_STATUS_MAP, ORPCError, ResponseError } from "@orpc/client";
+import { COMMON_ERROR_STATUSES, ORPCError, ResponseError } from "@orpc/client";
 import { z } from "zod";
 
 // oxlint-disable promise/prefer-await-to-then -- Zod.catch defines a synchronous parse fallback, not a Promise handler.
@@ -17,7 +17,7 @@ const readManagementError = (error: unknown) => {
     status =
       error.cause instanceof ResponseError
         ? error.cause.response.status
-        : Object.entries(COMMON_ERROR_STATUS_MAP).find(([code]) => code === error.code)?.[1];
+        : Object.entries(COMMON_ERROR_STATUSES).find(([code]) => code === error.code)?.[1];
   }
 
   const data = error instanceof ORPCError ? ErrorDataSchema.safeParse(error.data) : undefined;

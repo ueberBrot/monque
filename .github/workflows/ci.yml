@@ -160,13 +160,14 @@ jobs:
     timeout-minutes: 15
     container:
       # Match the Playwright version in bun.lock to use its bundled Chromium.
-      image: mcr.microsoft.com/playwright:v1.65.1-resolute@sha256:dcf385f7a31aa1cbb0a7a0c97a539142bf70480b661f89f26a774ec1fe2edd1d
+      image: mcr.microsoft.com/playwright:v1.66.1-resolute@sha256:07fc423d482c7c7f6d901f2f0ed3b1c8d091210f10d413a4ea03d8d3a24ec8d7
       options: --shm-size=1g
     services:
       mongodb:
-        image: mongodb/mongodb-atlas-local:8.3.2-20260529T125201Z
+        image: mongodb/mongodb-atlas-local:8.3.18-20261214T150340Z
         options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
+          --health-cmd "/usr/local/bin/runner healthcheck &&
+          mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 30

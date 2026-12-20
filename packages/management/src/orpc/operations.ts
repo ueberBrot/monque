@@ -1,6 +1,6 @@
 import { InvalidCursorError, InvalidJobIdentifierError, JobStateError } from "@monque/core";
 import type { BulkOperationResult, CursorOptions, JobSelector, PersistedJob } from "@monque/core";
-import { COMMON_ERROR_STATUS_MAP } from "@orpc/openapi";
+import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
 import { Effect } from "effect";
 
@@ -444,7 +444,7 @@ export const createNativeManagementOperations = function createNativeManagementO
                   jobId: id,
                   status:
                     error instanceof ORPCError
-                      ? (Object.entries(COMMON_ERROR_STATUS_MAP).find(
+                      ? (Object.entries(COMMON_ERROR_STATUSES).find(
                           ([code]) => code === error.code,
                         )?.[1] ?? 400)
                       : 500,

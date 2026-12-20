@@ -30,6 +30,11 @@ docker compose -f apps/dashboard-dev/compose.yml up -d --wait
 vp run @monque/dashboard-dev#dev:db
 ```
 
+If you reuse a volume created before the container had a fixed hostname, set
+`MONQUE_ATLAS_HOSTNAME` to the original hostname before starting Compose.
+You can find it in the MongoDB logs under `localConfigSetName`. Keep that value
+for as long as you use the volume.
+
 This starts a scheduler and workers using MongoDB. A recurring demo creates work every
 15 seconds, including successful jobs, a job that retries once, and a job that exhausts its retries.
 External service calls are simulated. Fresh databases also receive 170 sample jobs.

@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { assert, it, describe } from "vitest";
 
+import rootManifest from "../../../../package.json" with { type: "json" };
 import { packRelease } from "../../../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
@@ -31,7 +32,7 @@ describe("isolated package consumption", () => {
               effect,
               "@monque/dashboard": `file:${dashboard}`,
               "@monque/dashboard-effect": `file:${adapter}`,
-              vitest: "5.1.0",
+              vitest: rootManifest.workspaces.catalog.vitest,
               "@effect/platform-node": effect,
             },
           }),

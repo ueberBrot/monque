@@ -49,7 +49,7 @@ export const startDashboardHost = async () => {
   const app = express();
   app.disable("x-powered-by");
   app.get("/login/:role", (req, res) => {
-    res.cookie("monque-role", req.params["role"]);
+    res.cookie("monque-role", req.params.role);
     res.redirect(`/custom/ui/jobs/${job._id.toString()}`);
   });
   app.use(

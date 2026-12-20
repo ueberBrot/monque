@@ -43,10 +43,12 @@ const readCatalogs = async (root: string) => {
 
   return z
     .object({
-      catalog: catalog.optional(),
-      catalogs: z.record(z.string(), catalog).optional(),
+      workspaces: z.object({
+        catalog,
+        catalogs: z.record(z.string(), catalog),
+      }),
     })
-    .parse(JSON.parse(await readFile(path.join(root, manifestFile), "utf-8")));
+    .parse(JSON.parse(await readFile(path.join(root, manifestFile), "utf-8"))).workspaces;
 };
 
 const resolveRange = (

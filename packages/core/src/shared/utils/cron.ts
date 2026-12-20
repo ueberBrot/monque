@@ -99,6 +99,6 @@ export const validateCronExpression = (expression: string): void => {
   try {
     parseCronExpression(expression);
   } catch (error) {
-    return handleCronParseError(expression, error);
+    handleCronParseError(expression, error);
   }
 };

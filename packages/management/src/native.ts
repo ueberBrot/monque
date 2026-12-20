@@ -16,9 +16,8 @@ type NativeMethod<F, R> = F extends (...args: infer A) => infer B
 export type ManagementEffects<R = never> = {
   [K in keyof ManagementMonque]: K extends "isHealthy"
     ? Effect.Effect<boolean, unknown, R>
-    :
-        | NativeMethod<ManagementMonque[K], R>
-        | (undefined extends ManagementMonque[K] ? undefined : never);
+    : | NativeMethod<ManagementMonque[K], R>
+      | (undefined extends ManagementMonque[K] ? undefined : never);
 };
 
 /** Hooks run in the caller's Effect context; the host owns provision and request scope. */

@@ -50,9 +50,11 @@ describe("release packing", () => {
           JSON.stringify({
             name: "fixture",
             private: true,
-            catalog: { effect: "~4.2.1" },
-            catalogs: { peers: { mongodb: "^6 || ^7" } },
-            workspaces: ["packages/*"],
+            workspaces: {
+              packages: ["packages/*"],
+              catalog: { effect: "~4.2.1" },
+              catalogs: { peers: { mongodb: "^6 || ^7" } },
+            },
           }),
         );
         await writeFile(path.join(root, "bun.lock"), "{}\n");

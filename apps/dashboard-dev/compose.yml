@@ -1,14 +1,19 @@
 services:
   mongodb-atlas-local:
-    image: mongodb/mongodb-atlas-local:8.2.6-20260529T125201Z
+    image: mongodb/mongodb-atlas-local:8.3.18-20261214T150340Z
     container_name: monque-dashboard-atlas-local
+    hostname: ${MONQUE_ATLAS_HOSTNAME:-monque-dashboard-atlas-local}
     ports:
       - "127.0.0.1:27018:27017"
     volumes:
       - mongodb-atlas-local-data:/data/db
       - mongodb-atlas-local-config:/data/configdb
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      test:
+        - CMD-SHELL
+        - >-
+          /usr/local/bin/runner healthcheck &&
+          mongosh --quiet --eval 'quit(db.hello().isWritablePrimary ? 0 : 1)'
       interval: 5s
       timeout: 5s
       retries: 20

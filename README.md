@@ -117,6 +117,8 @@ See the guides for [scheduling and transactions](https://ueberBrot.github.io/mon
 Install the [Vite+ global CLI](https://viteplus.dev/guide/global-cli) and use the versions
 pinned in [package.json](./package.json) and [.node-version](./.node-version).
 Integration tests need Docker for MongoDB Testcontainers.
+If `vp install` reports an unsupported `@oxlint-tsgolint` version after the upgrade,
+move the root `node_modules` directory aside and run `vp install --frozen-lockfile` again.
 
 ```bash
 vp install
@@ -135,6 +137,16 @@ vp run test:all
 
 The full suite requires Docker, a running MongoDB instance, and Chromium as described
 in the setup guide. A failed suite stops the command with an error.
+
+### Update dependencies
+
+Run `vp run deps:check` to see available versions across the workspace. Run
+`vp run deps:update` to choose updates in Taze and refresh `bun.lock`.
+Review changes to [published minimum versions](./.changeset/README.md) separately.
+Keep the oRPC packages on the same beta. Update `playwright`, `@playwright/test`,
+and the [CI browser image](./.github/workflows/ci.yml) together.
+
+### Documentation
 
 The documentation site lives in [apps/docs](./apps/docs). Run `vp run @monque/docs#dev` to work on it locally.
 

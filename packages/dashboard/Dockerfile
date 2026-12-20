@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
-FROM oven/bun:1.4.4 AS bun
-FROM node:22.23.5-bookworm-slim AS build
+FROM oven/bun:1.5.0 AS bun
+FROM node:22.24.0-bookworm-slim AS build
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 ENV VP_GIT_HOOKS=0
 ENV PATH="/app/node_modules/.bin:${PATH}"
 COPY package.json bun.lock .node-version tsconfig.json vite.config.ts ./
+COPY packages/verification/package.json ./packages/verification/
 COPY packages/core/package.json ./packages/core/
 COPY packages/tsed/package.json ./packages/tsed/
 COPY packages/management/package.json ./packages/management/
@@ -21,7 +22,7 @@ RUN bun install --frozen-lockfile
 COPY . .
 RUN vp run @monque/dashboard#build
 
-FROM nginx:1.30.6-alpine AS runtime
+FROM nginx:1.30.9-alpine AS runtime
 RUN apk add --no-cache jq
 COPY --from=build /app/packages/dashboard/dist/client /usr/share/nginx/html
 COPY packages/dashboard/docker/nginx.conf.template /opt/dashboard/nginx.conf.template
