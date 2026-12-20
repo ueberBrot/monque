@@ -133,6 +133,10 @@ export default defineConfig({
     },
     overrides: [
       {
+        files: ["spec/tla/**/*.tla.ts"],
+        rules: { "sonarjs/max-union-size": "off" },
+      },
+      {
         files: [
           schedulerSource,
           "packages/core/src/scheduler/services/cursor-listing.ts",

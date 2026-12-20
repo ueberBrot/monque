@@ -49,6 +49,9 @@ jobs:
       - name: Check scheduler models
         run: vp run check:models
 
+      - name: Check retry delays and job statuses
+        run: vp run check:tla
+
       - name: Build packages
         run: vp run --filter './packages/*' build
 
