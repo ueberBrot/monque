@@ -1,15 +1,4 @@
 import { setTimeout as pauseFor, setImmediate } from "node:timers/promises";
-/**
- * Tests for graceful shutdown behavior in the Monque scheduler.
- *
- * These tests verify:
- * - stop() method stops the polling loop
- * - No new jobs are picked up after stop() is called
- * - In-progress jobs complete before stop() resolves
- * - Shutdown timeout behavior with ShutdownTimeoutError emission
- *
- * @see {@link ../../src/scheduler/monque.ts}
- */
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createTrace } from "vitest-spock";

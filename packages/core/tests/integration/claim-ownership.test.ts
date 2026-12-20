@@ -46,10 +46,10 @@ describe("claim ownership", () => {
     await second.initialize();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
     const started = Promise.withResolvers<string>();
-    const handlers = new Set<string>();
+    const handlers: string[] = [];
 
     const handle = (id: string) => async () => {
-      handlers.add(id);
+      handlers.push(id);
       started.resolve(id);
       await release.promise;
     };
@@ -87,7 +87,7 @@ describe("claim ownership", () => {
       });
       await Promise.all([first.stop(), second.stop()]);
       trace.step("finish", await observe());
-      expect(handlers).toStrictEqual(new Set([winner]));
+      expect(handlers).toStrictEqual([winner]);
       await expect(checkTrace("ownership", trace)).resolves.toMatchObject({ kind: "matches" });
     } finally {
       release.resolve();

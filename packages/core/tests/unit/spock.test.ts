@@ -51,3 +51,54 @@ describe("scheduler counterexamples", () => {
     },
   );
 });
+
+describe("queue counterexamples", () => {
+  it.each([
+    { action: "write", orders: false, jobs: true },
+    { action: "write", orders: true, jobs: false },
+    { action: "abort", orders: true, jobs: true },
+    { action: "commit", orders: false, jobs: true },
+    { action: "commit", orders: true, jobs: false },
+  ])("rejects $action with orders=$orders jobs=$jobs", async ({ action, ...state }) => {
+    const trace = createTrace({ orders: false, jobs: false });
+    trace.step(action, state);
+    await expect(checkTrace("transaction", trace)).resolves.toMatchObject({
+      kind: "diverges",
+      line: 2,
+    });
+  });
+  it.each(["resume_all", "resume_worker"])(
+    "rejects admitting work after only %s",
+    async (action) => {
+      const trace = createTrace({ global_pause: false, blocked: false });
+      trace.step("pause_worker", { global_pause: false, blocked: true });
+      trace.step("pause_all", { global_pause: true, blocked: true });
+      trace.step(action, { blocked: false });
+      await expect(checkTrace("admission", trace)).resolves.toMatchObject({
+        kind: "diverges",
+        line: 4,
+      });
+    },
+  );
+  it.each(["retry", "cancel", "remove"])(
+    "rejects a deleted job returning after %s",
+    async (action) => {
+      const trace = createTrace({ pending: true, cancelled: false, deleted: false });
+      trace.step("remove", { pending: false, cancelled: false, deleted: true });
+      trace.step(action, { pending: true, cancelled: false, deleted: false });
+      await expect(checkTrace("management", trace)).resolves.toMatchObject({
+        kind: "diverges",
+        line: 3,
+      });
+    },
+  );
+  it("rejects two active jobs for one key", async () => {
+    const trace = createTrace({ active: false, duplicate: false });
+    trace.step("enqueue", { active: true, duplicate: false });
+    trace.step("enqueue", { active: true, duplicate: true });
+    await expect(checkTrace("deduplication", trace)).resolves.toMatchObject({
+      kind: "diverges",
+      line: 3,
+    });
+  });
+});

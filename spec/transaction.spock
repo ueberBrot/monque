@@ -1,0 +1,45 @@
+struct Transaction {
+    orders: Bool,
+    jobs: Bool,
+    closed: Bool,
+}
+
+impl Transaction {
+    action init() -> Transaction {
+        Transaction { orders: false, jobs: false, closed: false }
+    }
+
+    action write(self) -> Transaction {
+        require !self.closed;
+        self
+    }
+
+    action commit(self) -> Transaction {
+        require !self.closed;
+        Self { ..self, orders: true, jobs: true, closed: true }
+    }
+
+    action abort(self) -> Transaction {
+        require !self.closed;
+        Self { ..self, closed: true }
+    }
+
+    action read(self) -> Transaction {
+        require self.closed;
+        self
+    }
+
+    action next(self) -> Transaction {
+        any { self.write(), self.commit(), self.abort(), self.read() }
+    }
+
+    fn atomic_visibility(self) -> Bool {
+        (self.orders == self.jobs) && (self.orders ==> self.closed)
+    }
+}
+
+model transaction {
+    init = Transaction::init;
+    next = Transaction::next;
+    invariants = [Transaction::atomic_visibility];
+}

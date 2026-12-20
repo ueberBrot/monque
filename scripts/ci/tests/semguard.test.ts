@@ -1,0 +1,138 @@
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
+
+const service = "packages/core/src/scheduler/services";
+const src = "packages/core/src";
+const namespace = 'import * as Task from "effect/Effect";';
+
+const routes = "packages/dashboard/src/routes";
+const unit = "packages/core/tests/unit";
+const management = "packages/management/src";
+
+const cases = [
+  [src, 'import "@monque/dashboard";', "core-dependencies"],
+  [src, 'import "@tsed/di";', "core-dependencies"],
+  [src, 'import "express";', "core-dependencies"],
+  [src, 'import "mongodb";', null],
+  ["packages/dashboard-express/src", 'import "express";', null],
+  [src, 'import "@opentelemetry/api";', "optional-telemetry"],
+  [service, 'import "@effect/opentelemetry/OtelTracer";', "optional-telemetry"],
+  [src, 'import "@/opentelemetry";', "optional-telemetry"],
+  [src, 'import "effect/Tracer";', null],
+  [routes, 'import "node:fs";', "browser-contract"],
+  [routes, 'import "@monque/management";', "browser-contract"],
+  [routes, 'import "@monque/core";', "browser-contract"],
+  [routes, 'import "mongodb";', "browser-contract"],
+  [routes, 'import "@monque/management/contract";', null],
+  [routes, 'import "react";', null],
+  [src, 'import "@/index";', "core-public-entry"],
+  [service, 'import "@/effect.js";', "core-public-entry"],
+  [src, 'import "@/jobs";', null],
+  [unit, 'import "@/index";', null],
+  [service, 'import "node:timers";', "scheduler-clock"],
+  [service, 'import "timers/promises";', "scheduler-clock"],
+  [service, 'import "effect/Clock";', null],
+  [unit, 'import "node:timers/promises";', null],
+  ["packages/core/src/jobs", 'import "@/scheduler";', "job-types"],
+  ["packages/core/src/events", 'import "../scheduler/monque";', "job-types"],
+  ["packages/core/src/jobs", 'import "@/shared";', null],
+  [src, 'import "effect/internal/core";', "effect-internals"],
+  [src, 'import "effect/dist/Effect.js";', "effect-internals"],
+  [unit, 'import "@effect/vitest/src/index";', "effect-internals"],
+  [src, 'import "effect/unstable/http/HttpClient";', null],
+  [management, 'import "@monque/management-express";', "management-hosts"],
+  [management, 'import "@monque/dashboard";', "management-hosts"],
+  [management, 'import "@monque/core";', null],
+  [unit, 'import "fishery";', "test-generators"],
+  [unit, 'import "@faker-js/faker";', "test-generators"],
+  [unit, 'import "effect/Arbitrary";', null],
+  [service, 'import { runPromise as run } from "effect/Effect"; run(work)', "core-effect-runtime"],
+  [service, `${namespace}Task.runPromise(work)`, "core-effect-runtime"],
+  [service, `${namespace}Task.runPromiseExit(work)`, "core-effect-runtime"],
+  [service, `${namespace}Task.runPromiseWith(context)(work)`, "core-effect-runtime"],
+  [service, `${namespace}Task.runPromiseExitWith(context)(work)`, "core-effect-runtime"],
+  [service, `${namespace}Task.map(work, fn)`, null],
+  [service, 'import * as Task from "./local"; Task.runPromise(work)', null],
+  [src, `${namespace}Task.runPromise(work)`, null],
+  [src, "const x = value as unknown as User", "double-assertion"],
+  ["packages/management/src", "use(data as unknown as Row)", "double-assertion"],
+  [src, "const x = value as unknown", null],
+  [src, "const x = value as const", null],
+  ["packages/core/tests", "const x = value as unknown as Job", null],
+  [
+    "packages/dashboard-express/src",
+    'import type { T } from "@monque/dashboard/src/job"',
+    "package-boundaries",
+  ],
+  ["packages/dashboard-express/src", 'import "@monque/dashboard/dist"', "package-boundaries"],
+  [
+    "packages/dashboard-express/src",
+    'import "@monque/dashboard/tests/setup"',
+    "package-boundaries",
+  ],
+  ["packages/dashboard-express/src", 'import "@monque/management/effect"', null],
+  [src, 'import "./internal"', null],
+  [src, 'import { Effect } from "effect"', "effect-subpaths"],
+  ["examples/host/src", 'import * as E from "effect"', "effect-subpaths"],
+  [src, 'import type * as E from "effect/Effect"', null],
+  [src, 'import { it } from "@effect/vitest"', "production-imports"],
+  [src, 'import "@test-utils/db"', "production-imports"],
+  [src, 'import "../tests/setup"', "production-imports"],
+  [src, 'import "vite-plus/test"', "production-imports"],
+  ["packages/core/tests", 'import "vite-plus/test"', null],
+] as const;
+
+const reportSchema = z.object({
+  rules: z.array(z.object({ name: z.string() })),
+  violations: z.array(z.object({ file: z.string(), rule: z.string() })),
+});
+
+const checkCases = () => {
+  const root = mkdtempSync(path.join(tmpdir(), "monque-semguard-"));
+
+  try {
+    cpSync(".semguard/rules", path.join(root, ".semguard/rules"), { recursive: true });
+    cpSync("semguard.toml", path.join(root, "semguard.toml"));
+
+    for (const [index, [dir, code]] of cases.entries()) {
+      mkdirSync(path.join(root, dir), { recursive: true });
+      writeFileSync(path.join(root, dir, `${String(index)}.ts`), code);
+    }
+
+    const result = spawnSync(
+      path.resolve("node_modules/.bin/semguard"),
+      ["check", "--root", root, "--no-cache", "--no-server", "--format", "json"],
+      { encoding: "utf-8" },
+    );
+
+    expect(result.status, result.stderr).toBe(1);
+
+    return reportSchema.parse(JSON.parse(result.stdout));
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+describe("Semguard rules", () => {
+  const report = checkCases();
+  it("exercises every rule", () => {
+    expect(new Set(report.rules.map(({ name }) => name))).toStrictEqual(
+      new Set(cases.flatMap((entry) => (entry[2] ? [entry[2]] : []))),
+    );
+  });
+  it.each(
+    cases.map(([dir, code, rule], index) => ({
+      file: `${dir}/${String(index)}.ts`,
+      code,
+      rule,
+    })),
+  )("$file $code", ({ file, rule }) => {
+    expect(
+      report.violations.flatMap((item) => (item.file === file ? [item.rule] : [])),
+    ).toStrictEqual(rule ? [rule] : []);
+  });
+});

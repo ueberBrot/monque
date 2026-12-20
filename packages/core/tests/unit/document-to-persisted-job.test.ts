@@ -1,10 +1,12 @@
+import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
+import * as Schema from "effect/Schema";
 import type { Document, WithId } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { assert, describe, expect } from "vite-plus/test";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import { JobFactory } from "@tests/factories";
+import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
 
 describe(documentToPersistedJob, () => {
   it("copies only known fields and preserves inherited optional values", () => {
@@ -38,47 +40,42 @@ describe(documentToPersistedJob, () => {
     expect(documentToPersistedJob(doc)).toStrictEqual(original);
   });
 
-  it("maps every populated field and preserves reference identity", () => {
-    interface OrderData {
-      orderId: string;
-      items: string[];
-      total: number;
-    }
+  it.prop(
+    "maps every populated field and preserves reference identity",
+    [
+      objectIdBytes,
+      Schema.Struct({
+        orderId: Schema.String,
+        items: Schema.Array(Schema.String),
+        total: Schema.Finite,
+      }),
+    ],
+    ([bytes, data]) => {
+      const now = new Date();
 
-    const data: OrderData = { orderId: "order-123", items: ["item-a", "item-b"], total: 99.99 };
-    const now = new Date();
+      const doc = JobFactory.build({
+        data,
+        _id: toObjectId(bytes),
+        status: JobStatus.PROCESSING,
+        failCount: 3,
+        createdAt: now,
+        updatedAt: now,
+        lockedAt: now,
+        claimedBy: "instance-1",
+        claimId: "claim-1",
+        leaseExpiresAt: now,
+        lastHeartbeat: now,
+        heartbeatInterval: 5000,
+        failReason: "timeout",
+        repeatInterval: "0 * * * *",
+        timezone: "Europe/Berlin",
+        uniqueKey: "dedup-key",
+      });
 
-    const doc: WithId<Document> = {
-      data,
-      _id: new ObjectId(),
-      name: "test-job",
-      status: JobStatus.PROCESSING,
-      priority: 0,
-      nextRunAt: now,
-      failCount: 3,
-      createdAt: now,
-      updatedAt: now,
-      lockedAt: now,
-      claimedBy: "instance-1",
-      claimId: "claim-1",
-      leaseExpiresAt: now,
-      lastHeartbeat: now,
-      heartbeatInterval: 5000,
-      failReason: "timeout",
-      repeatInterval: "0 * * * *",
-      timezone: "Europe/Berlin",
-      uniqueKey: "dedup-key",
-    };
-
-    const result = documentToPersistedJob<OrderData>(doc);
-    expect({
-      result,
-      resultData: Object.is(result.data, data),
-      resultLeaseExpiresAt: Object.is(result.leaseExpiresAt, now),
-    }).toStrictEqual({
-      result: doc,
-      resultData: true,
-      resultLeaseExpiresAt: true,
-    });
-  });
+      const result = documentToPersistedJob<typeof data>({ ...doc });
+      assert.deepStrictEqual(result, doc);
+      assert.strictEqual(result.data, data);
+      assert.strictEqual(result.leaseExpiresAt, now);
+    },
+  );
 });

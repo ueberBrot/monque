@@ -1,0 +1,5 @@
+% Use the public management contract in browser code. Keep server dependencies on the host.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/dashboard/src/(routes|components|hooks|lib)/"),
+Specifier != "@monque/management/contract",
+matchesRegex(Specifier, "^(node:|mongodb$|@monque/(core|management|dashboard-express|dashboard-effect)(/|$)|express$)")

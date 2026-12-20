@@ -121,6 +121,7 @@ Run these commands from the repository root.
 ```bash
 vp install --frozen-lockfile
 vp run check
+vp run lint:semguard
 vp run test
 vp run build
 ```

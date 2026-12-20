@@ -40,6 +40,9 @@ jobs:
       - name: Fast lint
         run: vp run lint:fast
 
+      - name: Check package boundaries and Effect usage
+        run: vp run lint:semguard
+
       - name: Test CI selection and gate
         run: vp test run --project ci
 

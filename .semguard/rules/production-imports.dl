@@ -1,0 +1,3 @@
+% Keep test dependencies out of published modules.
+ts:import_kind(File, Specifier, _, _), matchesRegex(File, "^packages/[^/]+/src/"),
+matchesRegex(Specifier, "^(@tests/|@test-utils/|vitest(/|$)|@effect/vitest(/|$)|vite-plus/test$|vitest-spock(/|$)|([.][.]/)+tests/)")
