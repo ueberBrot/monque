@@ -211,7 +211,6 @@ describe("isolated package consumption", () => {
           : minimumManagementVersion;
 
       const cases = [
-        // 1.15.1 was never published; 1.16.0 is the first release satisfying ^1.15.1.
         {
           name: "minimum-core",
           core: "1.16.0",
@@ -220,7 +219,8 @@ describe("isolated package consumption", () => {
         },
         {
           name: "minimum-management",
-          core: tarballs["@monque/core"],
+          // Management 0.12 requires Core 1.x.
+          core: "1.21.0",
           management: minimumManagement,
           mongodb: "7.8.0",
         },
@@ -256,13 +256,13 @@ describe("isolated package consumption", () => {
         dependencies.set("@monque/management", scenario.management);
         dependencies.set("@orpc/client", "2.0.0-beta.51");
         dependencies.set("vitest", "5.1.0");
-        dependencies.set("@effect/vitest", "4.1.2");
+        dependencies.set("@effect/vitest", "4.2.1");
         dependencies.set("express", "5.2.1");
-        dependencies.set("effect", "4.1.2");
+        dependencies.set("effect", "4.2.1");
         dependencies.set("mongodb", scenario.mongodb);
         dependencies.set("@types/node", "^22.20.5");
         dependencies.set("@types/express", "^5.0.6");
-        dependencies.set("@opentelemetry/api", "^1.9.0");
+        dependencies.set("@opentelemetry/api", "^1.10.0");
         dependencies.set("rxjs", "^7.8.2");
 
         if (scenario.name === "current" || scenario.name === "mongodb-6") {

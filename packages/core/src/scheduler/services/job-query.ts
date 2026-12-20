@@ -68,7 +68,7 @@ const aggregationError = (cause: unknown, operation: string) => {
   const error = toError(cause);
 
   return isMongoMaxTimeMSExpiredError(error)
-    ? new AggregationTimeoutError()
+    ? new AggregationTimeoutError(undefined, { cause: error })
     : new ConnectionError(`Failed to get ${operation}: ${error.message}`, { cause: error });
 };
 

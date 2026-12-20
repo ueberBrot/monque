@@ -1,7 +1,6 @@
 import { Context, Effect, Layer, Scope } from "effect";
 import type { Db } from "mongodb";
 
-import type { MonqueError } from "../shared/errors/monque-error.js";
 import { Monque } from "./monque.js";
 import type { MonqueOptions } from "./types.js";
 
@@ -14,7 +13,11 @@ export class MonqueEffect extends Context.Service<MonqueEffect, Monque["effects"
     db: Db,
     options: MonqueOptions = {},
     setup?: (monque: Monque) => Effect.Effect<A, E, R>,
-  ): Layer.Layer<MonqueEffect, MonqueError | E, Exclude<R, Scope.Scope>> {
+  ): Layer.Layer<
+    MonqueEffect,
+    Effect.Error<ReturnType<typeof Monque.scoped>> | E,
+    Exclude<R, Scope.Scope>
+  > {
     return Layer.effect(
       MonqueEffect,
       Effect.gen(function* acquireConfiguredScheduler() {

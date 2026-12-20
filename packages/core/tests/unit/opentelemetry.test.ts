@@ -1,13 +1,8 @@
 import { it as effectIt } from "@effect/vitest";
 import { context, trace } from "@opentelemetry/api";
-import type { Tracer, TracerProvider } from "@opentelemetry/api";
+import type { Tracer, TracerProvider as ApiTracerProvider } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-  AlwaysOffSampler,
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+import { AlwaysOffSampler, TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { Effect, Exit } from "effect";
 import { MongoServerError, ObjectId } from "mongodb";
@@ -17,7 +12,11 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { openTelemetry } from "@/opentelemetry.js";
 import { Monque } from "@/scheduler/monque.js";
 import { makeOperationTelemetry } from "@/scheduler/services/operation-telemetry.js";
-import { failureInstrumentation, telemetryFaults } from "@test-utils/telemetry-faults";
+import {
+  failureInstrumentation,
+  makeTestTracer,
+  telemetryFaults,
+} from "@test-utils/telemetry-faults";
 import { createMockContext } from "@tests/factories";
 
 describe("OpenTelemetry", () => {
@@ -29,11 +28,7 @@ describe("OpenTelemetry", () => {
   });
 
   it("exports an operation under the active application parent without payloads", async () => {
-    const exporter = new InMemorySpanExporter();
-
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
-    });
+    const { exporter, provider } = makeTestTracer();
 
     const ctx = createMockContext();
     ctx.mockCollection.insertOne.mockResolvedValue({
@@ -63,11 +58,7 @@ describe("OpenTelemetry", () => {
   });
 
   it("leaves tracing inactive until an instance explicitly opts in", async () => {
-    const exporter = new InMemorySpanExporter();
-
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
-    });
+    const { exporter, provider } = makeTestTracer();
 
     openTelemetry(provider);
 
@@ -138,7 +129,7 @@ describe("telemetry failure isolation", () => {
   );
 
   it("preserves synchronous callback throws and Promise results when span observation fails", async () => {
-    const provider = fromPartial<TracerProvider>({
+    const provider = fromPartial<ApiTracerProvider>({
       getTracer: () =>
         fromPartial<Tracer>({
           startSpan: () => {
@@ -170,14 +161,10 @@ describe("telemetry failure isolation", () => {
   });
 
   it("preserves an admitted operation when the actual exporter throws", async () => {
-    const exporter = new InMemorySpanExporter();
+    const { exporter, provider } = makeTestTracer();
 
     const exportSpan = vi.spyOn(exporter, "export").mockImplementation(() => {
       throw new Error("export unavailable");
-    });
-
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
     });
 
     const ctx = createMockContext();
@@ -203,11 +190,7 @@ describe("telemetry failure isolation", () => {
 describe("exported interruptions", () => {
   effectIt.effect("distinguishes interruption from Worker failure", () =>
     Effect.gen(function* verifyInterruptedExport() {
-      const exporter = new InMemorySpanExporter();
-
-      const provider = new BasicTracerProvider({
-        spanProcessors: [new SimpleSpanProcessor(exporter)],
-      });
+      const { exporter, provider } = makeTestTracer();
 
       const telemetry = makeOperationTelemetry(openTelemetry(provider).tracer);
       const exit = yield* telemetry.observe("worker", Effect.interrupt).pipe(Effect.exit);
@@ -226,7 +209,7 @@ describe("exported interruptions", () => {
 
 describe("host sampling", () => {
   it("preserves a host decision not to sample in active downstream context", async () => {
-    const provider = new BasicTracerProvider({ sampler: new AlwaysOffSampler() });
+    const provider = new TracerProvider({ sampler: new AlwaysOffSampler() });
     const ctx = createMockContext();
     let flags: number | undefined;
     ctx.mockCollection.insertOne.mockImplementation(async () => {

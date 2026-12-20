@@ -93,6 +93,9 @@ export const makeOperationTelemetry = (
   context?: Tracer.Tracer["context"],
 ) => {
   const tracer = safeTracer(observer, context);
+  // Reuse the timer boundaries and Effect's series cache across operations.
+  const count = Metric.counter("monque.operations", { incremental: true });
+  const duration = Metric.timer("monque.operation.duration");
 
   const finish = (
     operation: Operation,
@@ -112,9 +115,6 @@ export const makeOperationTelemetry = (
         ? Duration.nanos(setup.clock.monotonicTimeNanosUnsafe() - setup.started)
         : undefined;
 
-      const count = Metric.counter("monque.operations", { attributes, incremental: true });
-      const duration = Metric.timer("monque.operation.duration", { attributes });
-
       const end = Effect.sync(() => {
         if (setup) {
           setup.span.attribute("outcome", outcome);
@@ -131,12 +131,8 @@ export const makeOperationTelemetry = (
         }
 
         yield* end;
-      });
-    }).pipe(
-      Effect.provideService(Metric.MetricRegistry, registry),
-      Effect.provideService(Metric.CurrentMetricAttributes, {}),
-      Effect.ignoreCause,
-    );
+      }).pipe(Effect.provideService(Metric.CurrentMetricAttributes, attributes));
+    }).pipe(Effect.provideService(Metric.MetricRegistry, registry), Effect.ignoreCause);
 
   const observe = <A, E, R>(operation: Operation, body: Effect.Effect<A, E, R>) =>
     Effect.gen(function* observeOperation() {

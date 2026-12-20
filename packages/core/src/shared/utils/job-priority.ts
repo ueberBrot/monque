@@ -13,7 +13,7 @@ export const validateJobPriority = (priority: unknown): void => {
 
   try {
     decodePriority(priority);
-  } catch {
-    throw new InvalidJobPriorityError();
+  } catch (error) {
+    throw new InvalidJobPriorityError({ cause: error });
   }
 };

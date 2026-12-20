@@ -179,8 +179,8 @@ const decodeStructuredCursor = (jsonPayload: string): DecodedCursor => {
 
   try {
     payload = decodeStructuredCursorPayload(jsonPayload);
-  } catch {
-    throw new InvalidCursorError("Invalid cursor payload");
+  } catch (error) {
+    throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
 
   return {
@@ -230,7 +230,7 @@ const decodeCursor = (cursor: string): DecodedCursor => {
       throw error;
     }
 
-    throw new InvalidCursorError("Invalid cursor payload");
+    throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
 };
 

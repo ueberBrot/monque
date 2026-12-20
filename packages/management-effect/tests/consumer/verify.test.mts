@@ -16,7 +16,7 @@ describe("isolated package consumption", () => {
       execFileSync(command, args, { cwd, stdio: "inherit" });
 
     try {
-      const dependencies: Record<string, string> = { effect: "4.1.4", mongodb: "7.9.0" };
+      const dependencies: Record<string, string> = { effect: "4.2.1", mongodb: "7.10.1" };
 
       const archives = await packRelease(
         root,

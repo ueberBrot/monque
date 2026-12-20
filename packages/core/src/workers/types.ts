@@ -25,7 +25,7 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
   schema?: StandardSchemaV1<unknown, T>;
   /**
    * Number of concurrent jobs this worker can process.
-   * @default 5 (uses defaultConcurrency from MonqueOptions)
+   * @default 5 (uses workerConcurrency from MonqueOptions)
    */
   concurrency?: number;
   /**

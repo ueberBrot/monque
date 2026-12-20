@@ -57,6 +57,10 @@ describe("backoff", () => {
       ).toStrictEqual([1000, 2000, 4000, 8000, 16_000, 32_000, 1_024_000]);
     });
 
+    it("keeps a zero retry interval immediate even after exponential overflow", () => {
+      expect(calculateBackoffDelay(1024, 0)).toBe(0);
+    });
+
     it("supports custom and zero base intervals", () => {
       expect({
         calculateBackoffDelay3500Undefined0: calculateBackoffDelay(3, 500, undefined, 0),

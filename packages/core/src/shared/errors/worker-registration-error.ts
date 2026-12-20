@@ -21,6 +21,7 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class WorkerRegistrationError extends MonqueError {
+  override readonly _tag = "WorkerRegistrationError";
   public readonly jobName: string;
   constructor(message: string, jobName: string) {
     super(message);

@@ -9,17 +9,22 @@ describe("runtime options", () => {
   const db = new MongoClient("mongodb://localhost:27017").db("options");
 
   it.each([
-    "workerConcurrency",
-    "instanceConcurrency",
-    "defaultConcurrency",
-    "maxConcurrency",
-    "maxRetries",
-    "maxPayloadSize",
-  ] as const)("rejects invalid %s values", (name) => {
-    for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
-    }
+    ["defaultConcurrency", "workerConcurrency"],
+    ["maxConcurrency", "instanceConcurrency"],
+  ] as const)("reports the replacement for %s", (oldName, replacement) => {
+    expect(() => new Monque(db, { [oldName]: 3 })).toThrow(
+      `Replace ${oldName} with ${replacement}.`,
+    );
   });
+
+  it.each(["workerConcurrency", "instanceConcurrency", "maxRetries", "maxPayloadSize"] as const)(
+    "rejects invalid %s values",
+    (name) => {
+      for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+        expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
+      }
+    },
+  );
 
   it.each(["baseRetryInterval", "maxBackoffDelay", "lockTimeout", "statsCacheTtlMs"] as const)(
     "validates %s while preserving fractional milliseconds",

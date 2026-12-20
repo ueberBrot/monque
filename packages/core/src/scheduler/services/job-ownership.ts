@@ -4,14 +4,8 @@ import type { Collection, Document, Filter } from "mongodb";
 
 import { documentToPersistedJob, isPersistedJob, JobStatus } from "@/jobs";
 import type { Job, PersistedJob } from "@/jobs";
-import {
-  DEFAULT_JITTER_FACTOR,
-  DEFAULT_MAX_BACKOFF_DELAY,
-  calculateBackoffDelay,
-  getNextCronDate,
-  NonRetryableError,
-  InvalidCronError,
-} from "@/shared";
+import { getNextCronDate, NonRetryableError, InvalidCronError } from "@/shared";
+import { backoffWithRandom } from "@/shared/utils/backoff.js";
 import type { RetryOptions } from "@/workers";
 
 import { JobPersistenceError } from "./job-persistence-error.js";
@@ -95,19 +89,15 @@ export const makeNativeJobOwnership = (
     failCount: number,
     options: RetryOptions,
   ): Effect.fn.Return<Date> {
-    const maxDelay =
-      options.maxBackoffDelay ?? defaults.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY;
+    const random = yield* Random.Random;
 
-    const baseDelay = calculateBackoffDelay(
+    const delay = backoffWithRandom(
+      () => random.nextDoubleUnsafe(),
       failCount,
       options.baseRetryInterval ?? defaults.baseRetryInterval,
-      maxDelay,
-      0,
+      options.maxBackoffDelay ?? defaults.maxBackoffDelay,
     );
 
-    const spread = baseDelay * DEFAULT_JITTER_FACTOR;
-    const jitter = baseDelay <= 0 ? 0 : ((yield* Random.next) * 2 - 1) * spread;
-    const delay = Math.min(Math.max(0, Math.round(baseDelay + jitter)), maxDelay);
     const now = yield* DateTime.now;
 
     return DateTime.toDateUtc(DateTime.mapEpochMillis(now, (millis) => millis + delay));

@@ -14,6 +14,9 @@ Requires Node.js 22.12 or newer and MongoDB 4.4 or newer. Install `mongodb` with
 package's peer dependency range. Change Streams and transactions require a replica set
 or sharded cluster; workers can use polling with standalone MongoDB.
 
+Before you upgrade from Core 1, see the [Core 2 upgrade guide](https://github.com/ueberBrot/monque/blob/main/UPGRADE.md)
+for concurrency settings, compatible packages and OpenTelemetry changes.
+
 ## Run a worker
 
 ```typescript

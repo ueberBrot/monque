@@ -73,13 +73,6 @@ export interface MonqueOptions {
    */
   workerConcurrency?: number;
   /**
-   * Default number of concurrent jobs per worker.
-   *
-   * @default 5
-   * @deprecated Use `workerConcurrency` instead. Will be removed in a future major version.
-   */
-  defaultConcurrency?: number;
-  /**
    * Maximum time in milliseconds a job can be in 'processing' status before
    * being considered stale and eligible for recovery.
    *
@@ -167,12 +160,6 @@ export interface MonqueOptions {
    * ```
    */
   instanceConcurrency?: number | undefined;
-  /**
-   * Maximum number of concurrent jobs processed by this instance across all registered workers.
-   *
-   * @deprecated Use `instanceConcurrency` instead. Will be removed in a future major version.
-   */
-  maxConcurrency?: number | undefined;
   /**
    * Skip automatic index creation during initialization.
    *

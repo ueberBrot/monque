@@ -18,6 +18,7 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class PayloadTooLargeError extends MonqueError {
+  override readonly _tag = "PayloadTooLargeError";
   public readonly actualSize: number;
   public readonly maxSize: number;
   constructor(message: string, actualSize: number, maxSize: number) {

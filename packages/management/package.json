@@ -59,28 +59,28 @@
     "access": "public"
   },
   "dependencies": {
-    "@orpc/contract": "2.0.0-beta.51",
-    "@orpc/effect": "2.0.0-beta.51",
-    "@orpc/openapi": "2.0.0-beta.51",
-    "@orpc/server": "2.0.0-beta.51",
+    "@orpc/contract": "catalog:",
+    "@orpc/effect": "catalog:",
+    "@orpc/openapi": "catalog:",
+    "@orpc/server": "catalog:",
     "@orpc/zod": "2.0.0-beta.51",
-    "effect": "^4.1.2",
-    "zod": "^4.6.7"
+    "effect": "catalog:runtime",
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "catalog:",
     "@monque/core": "workspace:*",
-    "@orpc/client": "2.0.0-beta.51",
-    "@total-typescript/ts-reset": "^0.6.1",
-    "@types/node": "^22.20.5",
-    "mongodb": "^7.9.0",
-    "unplugin-unused": "^0.6.0",
+    "@orpc/client": "catalog:",
+    "@total-typescript/ts-reset": "catalog:",
+    "@types/node": "catalog:",
+    "mongodb": "catalog:",
+    "unplugin-unused": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@monque/core": "^1.15.1",
-    "mongodb": "^6.22.0 || ^7.8.0"
+    "@monque/core": "^1.16.0 || ^2.0.0",
+    "mongodb": "catalog:peers"
   },
   "engines": {
     "node": ">=22.12.0"

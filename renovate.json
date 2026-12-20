@@ -109,10 +109,28 @@
       "enabled": false
     },
     {
-      "description": "Preserve supported peer versions and review added compatibility explicitly",
-      "matchDepTypes": ["peerDependencies"],
-      "rangeStrategy": "widen",
+      "description": "Review Effect and telemetry compatibility together",
+      "matchPackageNames": [
+        "effect",
+        "@effect/opentelemetry",
+        "@effect/platform-bun",
+        "@effect/platform-node",
+        "@effect/vitest",
+        "@opentelemetry/**"
+      ],
+      "groupName": "Effect and OpenTelemetry",
       "automerge": false
+    },
+    {
+      "description": "Keep oRPC prereleases aligned",
+      "matchPackageNames": ["@orpc/**"],
+      "groupName": "oRPC",
+      "automerge": false
+    },
+    {
+      "description": "Review minimum versions explicitly",
+      "matchDepTypes": ["peerDependencies", "bun.catalog.peers", "bun.catalog.runtime"],
+      "enabled": false
     }
   ]
 }

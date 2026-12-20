@@ -59,10 +59,25 @@ management and read methods, `pause`, `resume`, `isPaused`, `getProcessingState`
 (`yield* scheduler.start`); methods with arguments return Effects. Acquisition
 initializes the scheduler. `stop` permits a later `start`; `dispose` is terminal.
 
-Expected operation failures use the `MonqueError` channel. Recover from validation
-and state errors with `instanceof InvalidCronError`, `JobStateError`, or another
-public error. Database failures use `ConnectionError` with the underlying error
-in `cause`.
+Each operation lists the errors it can return. Use `Effect.catchTag` to handle
+a specific error. For example, if a saved cursor is invalid, fetch the first page.
+
+```typescript
+import { MonqueEffect } from "@monque/core/effect";
+import { Effect } from "effect";
+
+export const loadPage = (cursor: string) =>
+  MonqueEffect.use((scheduler) =>
+    scheduler
+      .getJobsWithCursor({ cursor })
+      .pipe(Effect.catchTag("InvalidCursorError", () => scheduler.getJobsWithCursor())),
+  );
+```
+
+Other errors still reach the caller. Existing `instanceof` checks continue to work.
+When Monque wraps a library error, `cause` holds the original error. For example,
+if `cron-parser` rejects a schedule, `InvalidCronError.expression` holds the input
+and `InvalidCronError.cause` holds the parser error.
 
 Worker failures follow the configured retry policy. `NonRetryableError` skips retries.
 

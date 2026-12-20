@@ -107,8 +107,6 @@ describe("native policy and hooks", () => {
 
         const invalid = createNativeManagementOperations({
           monque: nativeScheduler({
-            // oxlint-disable-next-line effecttsgo/global-error-in-effect-failure -- Exercise the existing public untagged domain error contract.
-            // @effect-diagnostics-next-line globalErrorInEffectFailure:off
             getJobsWithCursor: () => Effect.fail(new InvalidCursorError("Invalid cursor")),
           }),
         });

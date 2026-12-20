@@ -17,6 +17,7 @@ Dashboard to inspect jobs and control processing from your application.
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Getting started](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
+[Upgrade to Core 2](./UPGRADE.md) ·
 [Dashboard setup](https://ueberBrot.github.io/monque/dashboard/express/)
 
 ## Packages

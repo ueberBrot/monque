@@ -3,11 +3,17 @@ import { fromPartial } from "@total-typescript/shoehorn";
 import { Context, Data, Deferred, Effect, Exit, Fiber, Layer, Scheduler } from "effect";
 import { TestClock } from "effect/testing";
 import { ObjectId } from "mongodb";
-import type { Collection, Db, UpdateResult } from "mongodb";
+import type { ClientSession, Collection, Db, UpdateResult } from "mongodb";
 import { vi } from "vite-plus/test";
 
 import { MonqueEffect } from "@/effect.js";
-import { ConnectionError, Monque, JobStatus, ShutdownTimeoutError } from "@/index.js";
+import {
+  ConnectionError,
+  InvalidCronError,
+  Monque,
+  JobStatus,
+  ShutdownTimeoutError,
+} from "@/index.js";
 import { JobFactoryHelpers } from "@tests/factories";
 
 it.effect("acquires a producer, composes reads and closes admission with its scope", () =>
@@ -349,6 +355,64 @@ describe("native Workers", () => {
   );
 });
 
+describe("operation failures", () => {
+  it.effect("recovers invalid schedules by tag and keeps the original error class", () =>
+    Effect.gen(function* recoverSchedule() {
+      const collection = fromPartial<Collection>({
+        findOne: async () => await Promise.resolve(null),
+        updateMany: async () => await Promise.resolve(fromPartial<UpdateResult>({})),
+      });
+
+      const monque = yield* Monque.scoped(fromPartial<Db>({ collection: () => collection }), {
+        skipIndexCreation: true,
+        recoverStaleJobs: false,
+      });
+
+      const expression = yield* monque.effects.schedule("bad cron", "mail", {}).pipe(
+        Effect.catchTag("InvalidCronError", (error) => {
+          expect(error).toBeInstanceOf(InvalidCronError);
+          expect(error.cause).toBeInstanceOf(Error);
+
+          return Effect.succeed(error.expression);
+        }),
+      );
+
+      expect(expression).toBe("bad cron");
+    }).pipe(Effect.scoped),
+  );
+
+  it("preserves the driver error for Promise writes and as the native failure cause", async () => {
+    const session = fromPartial<ClientSession>({ inTransaction: () => true });
+    const problem = new Error("write failed");
+
+    const collection = fromPartial<Collection>({
+      findOne: async () => await Promise.resolve(null),
+      updateMany: async () => await Promise.resolve(fromPartial<UpdateResult>({})),
+      insertOne: vi.fn<Collection["insertOne"]>().mockRejectedValue(problem),
+    });
+
+    const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
+      skipIndexCreation: true,
+      recoverStaleJobs: false,
+    });
+
+    await monque.initialize();
+
+    try {
+      await expect(monque.now("mail", {}, { session })).rejects.toBe(problem);
+
+      const failure = await Effect.runPromise(
+        Effect.flip(monque.effects.now("mail", {}, { session })),
+      );
+
+      expect(failure).toBeInstanceOf(ConnectionError);
+      expect(failure.cause).toBe(problem);
+    } finally {
+      await monque.dispose();
+    }
+  });
+});
+
 describe("synchronous controls", () => {
   it("ordinary controls still throw synchronously after native disposal", async () => {
     const monque = new Monque(fromPartial<Db>({}));
@@ -360,6 +424,51 @@ describe("synchronous controls", () => {
 });
 
 describe("native admission ownership", () => {
+  it("waits for both native reads when one fails during disposal", async () => {
+    const first = Promise.withResolvers<null>();
+    const last = Promise.withResolvers<null>();
+    const started = Promise.withResolvers<undefined>();
+    const findOne = vi.fn<Collection["findOne"]>().mockResolvedValue(null);
+
+    const collection = fromPartial<Collection>({
+      updateMany: async () => await Promise.resolve(fromPartial<UpdateResult>({})),
+      findOne,
+    });
+
+    const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
+      skipIndexCreation: true,
+      recoverStaleJobs: false,
+    });
+
+    await monque.initialize();
+    findOne.mockReturnValueOnce(first.promise).mockImplementationOnce(async () => {
+      started.resolve(undefined);
+
+      return await last.promise;
+    });
+
+    const read = monque.effects.getJob(new ObjectId());
+    const failed = Effect.runPromise(Effect.flip(read));
+    const pending = Effect.runPromise(read);
+    await started.promise;
+
+    let disposed = false;
+
+    const disposal = (async () => {
+      await monque.dispose();
+      disposed = true;
+    })();
+
+    first.reject(new Error("offline"));
+    await expect(failed).resolves.toBeInstanceOf(ConnectionError);
+    await expect(Effect.runPromise(Effect.flip(read))).resolves.toBeInstanceOf(ConnectionError);
+    expect(disposed).toBe(false);
+    last.resolve(null);
+    await expect(pending).resolves.toBeNull();
+    await disposal;
+    expect(disposed).toBe(true);
+  });
+
   it.each(Array.from({ length: 12 }, (_, index) => index + 1))(
     "disposes after caller interruption at native read yield point %i",
     async (target) => {

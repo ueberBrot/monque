@@ -6,11 +6,12 @@ API separately and start the listener in your host.
 ## Installation
 
 ```sh
-bun add @monque/dashboard-effect effect@4.1.4
+bun add @monque/dashboard-effect effect@4.2.1
 ```
 
-The package includes the built Dashboard. Requires Effect 4.1.4 and your host's
-Node or Bun platform services. See [compatibility](../management/README.md#compatibility).
+The package includes the Dashboard. Use Effect 4.1.4 or a 4.2.x release from 4.2.1 onward.
+Your application supplies the Node or Bun platform services.
+See [compatibility](../management/README.md#compatibility).
 
 ## Usage
 

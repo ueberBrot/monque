@@ -264,7 +264,8 @@ export default defineConfig({
       "test:benchmark": { command: "vp run @monque/verification#test:benchmark", cache: false },
       "release:publish": {
         // Build publishable packages only when Changesets takes its publish path.
-        command: "vp run --filter './packages/*' build && vp exec changeset publish",
+        command:
+          "vp run --filter './packages/*' build && vp exec changeset publish-plan --output .verification/publish-plan.json && bun scripts/verification/pack-publication.mts && vp exec changeset publish --from-pack-dir .verification/publication",
         cache: false,
       },
       "release:version": {

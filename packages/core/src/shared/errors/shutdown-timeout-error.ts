@@ -19,6 +19,7 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class ShutdownTimeoutError extends MonqueError {
+  override readonly _tag = "ShutdownTimeoutError";
   public readonly incompleteJobs: Job[];
   constructor(message: string, incompleteJobs: Job[]) {
     super(message);

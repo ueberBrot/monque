@@ -16,6 +16,7 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class ConnectionError extends MonqueError {
+  override readonly _tag = "ConnectionError";
   constructor(
     message: string,
     options?: {

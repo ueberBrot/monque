@@ -117,6 +117,59 @@ describe(Monque, () => {
     },
   );
 
+  it("keeps the timezone error when a schedule is rejected", async () => {
+    await monque.initialize();
+
+    try {
+      await expect(
+        monque.schedule("0 9 * * *", "mail", {}, { timezone: "Bad/Zone" }),
+      ).rejects.toSatisfy(
+        (error: InvalidCronError) =>
+          error instanceof InvalidCronError && error.cause instanceof RangeError,
+      );
+    } finally {
+      await monque.dispose();
+    }
+  });
+
+  it("retains the MongoDB timeout on the tagged aggregation error", async () => {
+    const timeout = new MongoServerError({ code: 50, message: "max time expired" });
+    mockCollection.aggregate.mockImplementationOnce(() => {
+      throw timeout;
+    });
+    await monque.initialize();
+
+    try {
+      const failure = await Effect.runPromise(Effect.flip(monque.effects.getQueueStats()));
+      expect(failure._tag).toBe("AggregationTimeoutError");
+      expect(failure.cause).toBe(timeout);
+    } finally {
+      await monque.dispose();
+    }
+  });
+
+  it("preserves the decoding failures for malformed cursors and priorities", async () => {
+    const cursor = `F${Buffer.from("{}").toString("base64url")}`;
+    await monque.initialize();
+
+    try {
+      const invalidCursor = await Effect.runPromise(
+        Effect.flip(monque.effects.getJobsWithCursor({ cursor })),
+      );
+
+      const invalidPriority = await Effect.runPromise(
+        Effect.flip(monque.effects.now("mail", {}, { priority: 1.5 })),
+      );
+
+      expect(invalidCursor._tag).toBe("InvalidCursorError");
+      expect(invalidCursor.cause).toBeInstanceOf(Error);
+      expect(invalidPriority._tag).toBe("InvalidJobPriorityError");
+      expect(invalidPriority.cause).toBeInstanceOf(Error);
+    } finally {
+      await monque.dispose();
+    }
+  });
+
   it("rejects invalid runAt Dates through Promise adapters before any write", async () => {
     await monque.initialize();
     const runAt = new Date(Number.NaN);
@@ -167,6 +220,24 @@ describe(Monque, () => {
       throw failure;
     });
     await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toBe(failure);
+  });
+
+  it("preserves a listener failure after a bulk write through both adapters", async () => {
+    await monque.initialize();
+    const failure = new MonqueError("Observer domain failure");
+    mockCollection.deleteMany.mockResolvedValue({ acknowledged: true, deletedCount: 1 });
+    monque.on("jobs:deleted", () => {
+      throw failure;
+    });
+
+    try {
+      await expect(monque.deleteJobs({})).rejects.toBe(failure);
+      await expect(Effect.runPromise(Effect.flip(monque.effects.deleteJobs({})))).resolves.toBe(
+        failure,
+      );
+    } finally {
+      await monque.dispose();
+    }
   });
 
   it("retains the non-Error callback fallback after a successful management write", async () => {
@@ -849,6 +920,24 @@ describe(Monque, () => {
         }
       },
     );
+
+    it("clears pending wakeups on stop and closes the restarted run on disposal", async () => {
+      await monque.initialize();
+      monque.start();
+      await monque.enqueue("later", {}, { runAt: new Date(Date.now() + 5000) });
+      await monque.now("immediate", {});
+      await monque.stop();
+      expect(vi.getTimerCount()).toBe(0);
+
+      monque.start();
+      await monque.enqueue("next", {}, { runAt: new Date(Date.now() + 1000) });
+      expect(monque.isHealthy()).toBe(true);
+      expect(vi.getTimerCount()).toBeGreaterThan(0);
+      await monque.dispose();
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(vi.getTimerCount()).toBe(0);
+    });
 
     it("leaves no maintenance after a connected listener stops synchronously", async () => {
       const stream = createStream();

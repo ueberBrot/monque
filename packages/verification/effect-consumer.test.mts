@@ -57,6 +57,12 @@ describe("isolated package consumption", () => {
         yield* Effect.gen(function* application() {
           const scheduler = yield* MonqueEffect;
           assert.strictEqual(yield* scheduler.isHealthy, true);
+
+          const invalid = yield* scheduler
+            .getJobsWithCursor({ cursor: "bad" })
+            .pipe(Effect.catchTag("InvalidCursorError", () => Effect.succeed("invalid cursor")));
+
+          assert.strictEqual(invalid, "invalid cursor");
           const job = yield* scheduler.now("greet", {});
           assert.strictEqual((yield* scheduler.getJob(job._id))?.name, "greet");
           yield* Deferred.await(completed);

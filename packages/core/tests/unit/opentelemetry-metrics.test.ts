@@ -7,7 +7,7 @@ import {
   MeterProvider,
   PeriodicExportingMetricReader,
 } from "@opentelemetry/sdk-metrics";
-import { BasicTracerProvider } from "@opentelemetry/sdk-trace-base";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -25,7 +25,7 @@ import { createMockContext } from "@tests/factories";
 
 describe("OpenTelemetry metrics", () => {
   it("exports each instance once and unregisters only disposed instances from a shared host reader", async () => {
-    const tracer = new BasicTracerProvider();
+    const tracer = new TracerProvider();
 
     const instrumentation = openTelemetry(tracer, {
       metrics: { resource: resourceFromAttributes({ "service.name": "host" }) },
@@ -158,7 +158,7 @@ describe("OpenTelemetry metrics", () => {
 describe("metric outcomes", () => {
   effectIt.effect("exports exact Worker durations and failure/interruption counts", () =>
     Effect.gen(function* exportMetricOutcomes() {
-      const provider = new BasicTracerProvider();
+      const provider = new TracerProvider();
       const resource = resourceFromAttributes({});
       const instrumentation = openTelemetry(provider, { metrics: { resource } });
       const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
@@ -244,7 +244,7 @@ describe("metric outcomes", () => {
 
 describe("metric failure isolation", () => {
   it("keeps scheduling and synchronous callbacks intact when the metric exporter throws", async () => {
-    const provider = new BasicTracerProvider();
+    const provider = new TracerProvider();
 
     const instrumentation = openTelemetry(provider, {
       metrics: { resource: resourceFromAttributes({}) },
