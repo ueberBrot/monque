@@ -133,7 +133,7 @@ jobs:
         run: bash scripts/ci/test-backend.sh
 
   consumers:
-    name: MongoDB Driver Compatibility
+    name: Package Compatibility
     if: needs.quality.outputs.runtime == 'true'
     needs: quality
     runs-on: ubuntu-26.04
@@ -152,7 +152,7 @@ jobs:
         with:
           name: build-artifacts
           path: packages
-      - name: Verify packed packages with MongoDB drivers 6 and 7
+      - name: Test packed packages with MongoDB drivers 6 and 7 and OpenTelemetry SDKs 2 and 3
         run: vp run verify:consumer
 
   dashboard-e2e:

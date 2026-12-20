@@ -15,7 +15,7 @@ Install `mongodb` in the `^6.22.0` or `^7.8.0` range.
 Change Streams and transactions require a replica set or sharded cluster.
 Workers can poll a standalone MongoDB server.
 
-Before you upgrade from Core 1, see the [Core 2 upgrade guide](https://github.com/ueberBrot/monque/blob/main/UPGRADE.md)
+See the [Core 1.22 upgrade guide](https://github.com/ueberBrot/monque/blob/main/UPGRADE.md)
 for concurrency settings, compatible packages and OpenTelemetry changes.
 
 ## Run a worker

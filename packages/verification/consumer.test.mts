@@ -152,14 +152,7 @@ describe("isolated package consumption", () => {
       await promise;
     };
 
-    const verifyNativeConsumer = async (directory: string, uri: string): Promise<void> => {
-      await copyFile(
-        nodePath.join(import.meta.dirname, effectConsumer),
-        nodePath.join(directory, effectConsumer),
-      );
-      await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
-        MONQUE_VERIFY_URI: uri,
-      });
+    const checkTypes = async (directory: string, ...files: string[]) => {
       await run(
         nodePath.join(root, "node_modules/.bin/effect-tsgo"),
         [
@@ -172,11 +165,21 @@ describe("isolated package consumption", () => {
           "es2023",
           "--types",
           "node",
-          esmTypes,
-          cjsTypes,
+          ...files,
         ],
         directory,
       );
+    };
+
+    const verifyNativeConsumer = async (directory: string, uri: string): Promise<void> => {
+      await copyFile(
+        nodePath.join(import.meta.dirname, effectConsumer),
+        nodePath.join(directory, effectConsumer),
+      );
+      await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
+        MONQUE_VERIFY_URI: uri,
+      });
+      await checkTypes(directory, esmTypes, cjsTypes);
     };
 
     const scratch = await mkdtemp(nodePath.join(tmpdir(), "monque-consumer-"));
@@ -220,8 +223,7 @@ describe("isolated package consumption", () => {
         },
         {
           name: "minimum-management",
-          // Management 0.12 requires Core 1.x.
-          core: "1.21.0",
+          core: tarballs["@monque/core"],
           management: minimumManagement,
           mongodb: "7.8.0",
         },
@@ -241,6 +243,46 @@ describe("isolated package consumption", () => {
 
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
       container = mongoContainer;
+
+      const verifyTelemetry = async (bridge: string, api: string, sdk: string) => {
+        const directory = nodePath.join(scratch, `telemetry-${sdk}`);
+        const filename = "telemetry-consumer.mts";
+        await mkdir(directory);
+        await writeFile(
+          nodePath.join(directory, "package.json"),
+          JSON.stringify({
+            private: true,
+            type: "module",
+            dependencies: {
+              "@monque/core": tarballs["@monque/core"],
+              "@effect/opentelemetry": bridge,
+              "@opentelemetry/api": api,
+              "@opentelemetry/resources": sdk,
+              "@opentelemetry/sdk-metrics": sdk,
+              "@types/node": rootManifest.workspaces.catalog["@types/node"],
+              effect: rootManifest.workspaces.catalog.effect,
+              mongodb: driver ?? "7.8.0",
+            },
+          }),
+        );
+        await copyFile(
+          nodePath.join(import.meta.dirname, filename),
+          nodePath.join(directory, filename),
+        );
+        await run(
+          "npm",
+          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
+          directory,
+        );
+        await checkTypes(directory, filename);
+        await run("node", [filename], directory, {
+          MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
+        });
+      };
+
+      await verifyTelemetry("4.1.2", "1.9.0", "2.0.0");
+      await verifyTelemetry("4.2.1", "1.10.0", "3.0.0");
+
       const results: unknown[] = [];
 
       const verifyCase = async (index: number): Promise<void> => {

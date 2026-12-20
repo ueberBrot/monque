@@ -63,7 +63,7 @@
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@monque/core": "^1.16.0 || ^2.0.0",
+    "@monque/core": "^1.16.0",
     "@monque/management": ">=0.12.0 <0.14.0",
     "express": "catalog:peers",
     "mongodb": "catalog:peers"

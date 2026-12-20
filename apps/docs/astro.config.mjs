@@ -95,7 +95,7 @@ export default defineConfig({
           items: [
             { label: "Installation", slug: "getting-started/installation" },
             { label: "Quick Start", slug: "getting-started/quick-start" },
-            { label: "Upgrade to Core 2", slug: "getting-started/upgrade" },
+            { label: "Upgrade to Core 1.22", slug: "getting-started/upgrade" },
           ],
         },
         {

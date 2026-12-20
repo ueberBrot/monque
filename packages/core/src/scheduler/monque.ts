@@ -31,7 +31,8 @@ import type {
   QueueViewSummary,
   ScheduleOptions,
 } from "@/jobs";
-import { ConnectionError, MonqueError, toError } from "@/shared";
+import type { MonqueError } from "@/shared";
+import { ConnectionError, toError } from "@/shared";
 import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerOptions } from "@/workers";
 
@@ -98,6 +99,11 @@ type SchedulerRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Success<ReturnType<typeof makeSchedulerLayer>>,
   never
 >;
+
+interface LegacyConcurrencyOptions {
+  defaultConcurrency?: number | undefined;
+  maxConcurrency?: number | undefined;
+}
 
 const isRetentionUnset = (duration: number | null | undefined): duration is null | undefined =>
   duration === null || duration === undefined;
@@ -190,15 +196,7 @@ export class Monque extends EventEmitter {
     this.setMaxListeners(20);
     this.db = db;
     this.#instrumentation = options.instrumentation;
-
-    if ("defaultConcurrency" in options) {
-      throw new MonqueError("Replace defaultConcurrency with workerConcurrency.");
-    }
-
-    if ("maxConcurrency" in options) {
-      throw new MonqueError("Replace maxConcurrency with instanceConcurrency.");
-    }
-
+    const legacyOptions: LegacyConcurrencyOptions = options;
     this.options = {
       collectionName: options.collectionName ?? DEFAULTS.collectionName,
       pollInterval: options.pollInterval ?? DEFAULTS.pollInterval,
@@ -206,12 +204,13 @@ export class Monque extends EventEmitter {
       maxRetries: options.maxRetries ?? DEFAULTS.maxRetries,
       baseRetryInterval: options.baseRetryInterval ?? DEFAULTS.baseRetryInterval,
       shutdownTimeout: options.shutdownTimeout ?? DEFAULTS.shutdownTimeout,
-      workerConcurrency: options.workerConcurrency ?? DEFAULTS.workerConcurrency,
+      workerConcurrency:
+        options.workerConcurrency ?? legacyOptions.defaultConcurrency ?? DEFAULTS.workerConcurrency,
       lockTimeout: options.lockTimeout ?? DEFAULTS.lockTimeout,
       ...definedProperty(options, "leaseDuration"),
       recoverStaleJobs: options.recoverStaleJobs ?? DEFAULTS.recoverStaleJobs,
       maxBackoffDelay: options.maxBackoffDelay,
-      instanceConcurrency: options.instanceConcurrency,
+      instanceConcurrency: options.instanceConcurrency ?? legacyOptions.maxConcurrency,
       schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
       heartbeatInterval: options.heartbeatInterval ?? DEFAULTS.heartbeatInterval,
       jobRetention: options.jobRetention,
@@ -221,6 +220,18 @@ export class Monque extends EventEmitter {
     };
     validateOptions(this.options);
     this.#admission = new WorkerAdmissionState(this.options);
+
+    if (legacyOptions.defaultConcurrency !== undefined) {
+      console.warn(
+        '[@monque/core] "defaultConcurrency" is deprecated and will be removed in a future major version. Use "workerConcurrency" instead.',
+      );
+    }
+
+    if (legacyOptions.maxConcurrency !== undefined) {
+      console.warn(
+        '[@monque/core] "maxConcurrency" is deprecated and will be removed in a future major version. Use "instanceConcurrency" instead.',
+      );
+    }
   }
   /**
    * Initialize the scheduler by setting up the MongoDB collection and indexes.

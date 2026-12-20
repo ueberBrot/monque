@@ -1,4 +1,5 @@
 ---
+"@monque/core": minor
 "@monque/dashboard-effect": minor
 "@monque/dashboard-express": minor
 "@monque/management": minor

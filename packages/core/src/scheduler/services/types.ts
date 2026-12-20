@@ -18,6 +18,8 @@ export interface ResolvedMonqueOptions
         | "instanceConcurrency"
         | "maxPayloadSize"
         | "leaseDuration"
+        | "defaultConcurrency"
+        | "maxConcurrency"
         | "instrumentation"
       >
     >,

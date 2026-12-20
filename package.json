@@ -65,10 +65,10 @@
     },
     "catalogs": {
       "peers": {
-        "@effect/opentelemetry": "~4.2.1",
-        "@opentelemetry/api": "~1.10.0",
-        "@opentelemetry/resources": "^3.0.0",
-        "@opentelemetry/sdk-metrics": "^3.0.0",
+        "@effect/opentelemetry": "^4.1.2",
+        "@opentelemetry/api": ">=1.9.0 <2",
+        "@opentelemetry/resources": "^2.0.0 || ^3.0.0",
+        "@opentelemetry/sdk-metrics": "^2.0.0 || ^3.0.0",
         "@tsed/di": "^8.41.2",
         "effect": "4.1.4 || ~4.2.1",
         "express": "^5.2.1",

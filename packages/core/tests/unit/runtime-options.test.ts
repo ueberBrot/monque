@@ -1,5 +1,5 @@
 import { MongoClient } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Monque, MonqueError } from "@/index";
 
@@ -11,20 +11,25 @@ describe("runtime options", () => {
   it.each([
     ["defaultConcurrency", "workerConcurrency"],
     ["maxConcurrency", "instanceConcurrency"],
-  ] as const)("reports the replacement for %s", (oldName, replacement) => {
-    expect(() => new Monque(db, { [oldName]: 3 })).toThrow(
-      `Replace ${oldName} with ${replacement}.`,
-    );
+  ] as const)("accepts %s and gives %s precedence", (legacy, current) => {
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => new Monque(db, { [legacy]: 3 })).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(current));
+    expect(() => new Monque(db, { [legacy]: -1, [current]: 2 })).not.toThrow();
   });
 
-  it.each(["workerConcurrency", "instanceConcurrency", "maxRetries", "maxPayloadSize"] as const)(
-    "rejects invalid %s values",
-    (name) => {
-      for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-        expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
-      }
-    },
-  );
+  it.each([
+    "workerConcurrency",
+    "instanceConcurrency",
+    "defaultConcurrency",
+    "maxConcurrency",
+    "maxRetries",
+    "maxPayloadSize",
+  ] as const)("rejects invalid %s values", (name) => {
+    for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
+    }
+  });
 
   it.each(["baseRetryInterval", "maxBackoffDelay", "lockTimeout", "statsCacheTtlMs"] as const)(
     "validates %s while preserving fractional milliseconds",

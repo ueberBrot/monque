@@ -71,7 +71,7 @@
     "zod": "catalog:"
   },
   "peerDependencies": {
-    "@monque/core": "^1.21.0 || ^2.0.0",
+    "@monque/core": "^1.21.0",
     "@tsed/core": "^8.41.2",
     "@tsed/di": "catalog:peers",
     "@tsed/mongoose": "^8.41.2",
