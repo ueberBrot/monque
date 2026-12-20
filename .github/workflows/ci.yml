@@ -40,13 +40,13 @@ jobs:
       - name: Fast lint
         run: vp run lint:fast
 
-      - name: Check package boundaries and Effect usage
+      - name: Check Semguard rules
         run: vp run lint:semguard
 
       - name: Test CI selection and gate
         run: vp test run --project ci
 
-      - name: Check scheduler models
+      - name: Check Spock models
         run: vp run check:models
 
       - name: Build packages
@@ -84,6 +84,9 @@ jobs:
       # Built declarations are available; check types alongside the runtime suites.
       - name: Type check and typed lint
         run: vp exec effect-tsgo vp lint
+
+      - name: Check TLA-ts models
+        run: vp run --ignore-depends-on check:tla
 
       - name: Check documentation types
         run: vp run --filter @monque/docs --ignore-depends-on type-check

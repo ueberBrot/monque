@@ -122,6 +122,8 @@ Run these commands from the repository root.
 vp install --frozen-lockfile
 vp run check
 vp run lint:semguard
+vp run check:models
+vp run check:tla
 vp run test
 vp run build
 ```
@@ -129,6 +131,9 @@ vp run build
 `vp run test` runs the unit and integration tests. To include CI scripts and Dashboard
 browser tests, [set up MongoDB and Chromium](./apps/dashboard-dev/README.md#tests).
 Then run `vp run test:all` from the repository root.
+
+`vp run check:models` checks the Spock models. `vp run check:tla` checks retry delays,
+queue summaries and dashboard permissions.
 
 If the install reports an unsupported `@oxlint-tsgolint` version, move the root
 `node_modules` directory aside. Run `vp install --frozen-lockfile` again.

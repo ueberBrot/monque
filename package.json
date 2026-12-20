@@ -124,6 +124,7 @@
     "semguard": "^0.11.0",
     "spock-cli": "0.18.0",
     "taze": "^21.3.0",
+    "tla": "0.0.24",
     "ultracite": "8.4.0",
     "vite": "catalog:",
     "vite-plus": "catalog:",
