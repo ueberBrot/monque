@@ -63,7 +63,7 @@ export default defineConfig({
         command: "vp test run --config vite.unit.config.ts",
         dependsOn: ["type-check"],
         cache: {
-          env: ["CI", "TZ"],
+          env: ["ARBITRARY_SEED", "CI", "TZ"],
           output: [],
         },
       },
