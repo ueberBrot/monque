@@ -86,6 +86,7 @@
   "type": "module",
   "scripts": {
     "prepare": "vp config --no-agent && effect-tsgo patch --no-typescript --tsrs --oxlint",
+    "check:models": "spock check",
     "build": "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' build",
     "type-check": "vp run --filter './packages/*' build && effect-tsgo vp lint && vp run --filter @monque/docs type-check",
     "lint": "vp run --filter './packages/*' build && effect-tsgo vp lint",
@@ -119,6 +120,7 @@
     "knip": "^6.57.0",
     "publint": "catalog:",
     "rimraf": "^6.1.6",
+    "spock-cli": "0.18.0",
     "taze": "^21.3.0",
     "ultracite": "8.4.0",
     "vite": "catalog:",

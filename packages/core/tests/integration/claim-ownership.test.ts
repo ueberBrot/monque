@@ -1,7 +1,9 @@
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { createTrace } from "vitest-spock";
 
 import { JobStatus, Monque } from "@/index";
+import { checkTrace } from "@test-utils/spock";
 import {
   cleanupTestDb,
   getTestDb,
@@ -22,6 +24,74 @@ describe("claim ownership", () => {
 
   afterAll(async () => {
     await cleanupTestDb(db);
+  });
+
+  it.each(["first", "second"])("keeps a single owner when %s starts first", async (leader) => {
+    const collectionName = uniqueCollectionName("race");
+
+    const first = new Monque(db, {
+      collectionName,
+      schedulerInstanceId: "first",
+      pollInterval: 20,
+    });
+
+    const second = new Monque(db, {
+      collectionName,
+      schedulerInstanceId: "second",
+      pollInterval: 20,
+    });
+
+    instances.push(first, second);
+    await first.initialize();
+    await second.initialize();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const started = Promise.withResolvers<string>();
+    const handlers = new Set<string>();
+
+    const handle = (id: string) => async () => {
+      handlers.add(id);
+      started.resolve(id);
+      await release.promise;
+    };
+
+    first.register("work", handle("first"));
+    second.register("work", handle("second"));
+    const job = await first.enqueue("work", {});
+
+    const observe = async () => {
+      const current = await first.getJob(job._id);
+
+      return {
+        first: current?.claimedBy === "first",
+        second: current?.claimedBy === "second",
+        done: current?.status === JobStatus.COMPLETED,
+      };
+    };
+
+    const trace = createTrace(await observe());
+
+    try {
+      const order = leader === "first" ? [first, second] : [second, first];
+
+      for (const scheduler of order) {
+        scheduler.start();
+      }
+
+      const winner = await started.promise;
+      trace.step(`claim_${winner}`, await observe());
+      release.resolve();
+      await waitFor(async () => {
+        const state = await observe();
+
+        return state.done;
+      });
+      await Promise.all([first.stop(), second.stop()]);
+      trace.step("finish", await observe());
+      expect(handlers).toStrictEqual(new Set([winner]));
+      await expect(checkTrace("ownership", trace)).resolves.toMatchObject({ kind: "matches" });
+    } finally {
+      release.resolve();
+    }
   });
 
   it.each([false, true])(
@@ -70,6 +140,18 @@ describe("claim ownership", () => {
         await replacement.initialize();
         replacement.start();
         await secondStarted.promise;
+
+        const observe = async () => {
+          const current = await replacement.getJob(job._id);
+
+          return {
+            processing: current?.status === JobStatus.PROCESSING,
+            completed: current?.status === JobStatus.COMPLETED,
+            stale_event: completed.mock.calls.length > 0 || failed.mock.calls.length > 0,
+          };
+        };
+
+        const trace = createTrace(await observe());
         firstRelease.resolve();
         await waitFor(async () => {
           const awaitedResult1 = await original.getQueueViewSummaries();
@@ -80,12 +162,15 @@ describe("claim ownership", () => {
         expect(awaitedResult2?.status).toBe(JobStatus.PROCESSING);
         expect(completed).not.toHaveBeenCalled();
         expect(failed).not.toHaveBeenCalled();
+        trace.step("late_result", await observe());
         secondRelease.resolve();
         await waitFor(async () => {
           const awaitedResult3 = await replacement.getJob(job._id);
 
           return awaitedResult3?.status === JobStatus.COMPLETED;
         });
+        trace.step("complete", await observe());
+        await expect(checkTrace("lease", trace)).resolves.toMatchObject({ kind: "matches" });
       } finally {
         firstRelease.resolve();
         secondRelease.resolve();
