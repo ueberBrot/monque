@@ -17,7 +17,7 @@ See [compatible Core versions](../management/README.md#compatibility).
 
 ```ts
 import { createManagementEffectRoutes } from "@monque/management-effect";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 
 const routes = createManagementEffectRoutes({

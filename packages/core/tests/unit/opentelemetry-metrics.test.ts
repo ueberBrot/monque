@@ -9,7 +9,8 @@ import {
 } from "@opentelemetry/sdk-metrics";
 import { TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Effect, Fiber } from "effect";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";

@@ -1,7 +1,8 @@
 import { createRequire } from "node:module";
 import { Monque } from "@monque/core/effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
-import { Context, Effect } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 import { MongoClient } from "mongodb";
 // @effect-diagnostics unstableApiUsage:off

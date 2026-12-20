@@ -21,6 +21,7 @@ const ignoredFiles = [
 ];
 
 const schedulerSource = "packages/core/src/scheduler/monque.ts";
+const typedLint = process.env.MONQUE_FAST_LINT !== "1";
 const effectTestBlocks = ["it.effect", "it.live"];
 const sonarJs = selectJsPlugins(["sonarjs"]);
 
@@ -111,7 +112,7 @@ export default defineConfig({
       "**/components/ui/**",
     ],
     // CI runs native rules before builds, then typed lint and TypeScript together.
-    options: { typeAware: false },
+    options: { typeAware: typedLint, typeCheck: typedLint, denyWarnings: true },
     rules: {
       "no-restricted-imports": [
         "error",

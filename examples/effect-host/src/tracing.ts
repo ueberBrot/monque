@@ -1,7 +1,7 @@
 import { openTelemetry } from "@monque/core/opentelemetry";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import { TracerProvider, ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 // Only the opt-in entry imports telemetry. The provider belongs to this application.
 export const tracing = Effect.gen(function* acquireTracing() {

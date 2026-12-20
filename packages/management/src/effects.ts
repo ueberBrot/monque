@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 export const attempt = function attempt<A>(operation: () => A): Effect.Effect<A, unknown> {
   return Effect.try({

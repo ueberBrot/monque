@@ -1,6 +1,11 @@
-import { Clock, Effect, Exit, FiberHandle, FiberSet, Scope } from "effect";
-import type { Fiber } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { catch as catchFailure } from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as Fiber from "effect/Fiber";
+import * as FiberHandle from "effect/FiberHandle";
+import * as FiberSet from "effect/FiberSet";
+import * as Scope from "effect/Scope";
 
 import type { MonqueEventMap } from "@/events";
 import { toError } from "@/shared";

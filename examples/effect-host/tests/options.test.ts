@@ -1,4 +1,5 @@
-import { ConfigProvider, Effect } from "effect";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
 
 import { host } from "../src/host.js";

@@ -100,7 +100,6 @@
     "sonner": "^2.0.8",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
-    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   },

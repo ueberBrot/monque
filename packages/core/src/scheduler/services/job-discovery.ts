@@ -1,4 +1,6 @@
-import { Cause, Clock, Effect } from "effect";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import type { Collection } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";

@@ -56,7 +56,7 @@ const config = defineConfig(({ mode }) => {
           cache: false,
         },
         "type-check": {
-          command: "effect-tsgo --tsrs-lint vp lint --type-aware --type-check --deny-warnings",
+          command: "effect-tsgo vp lint",
           dependsOn: [
             {
               task: "build",

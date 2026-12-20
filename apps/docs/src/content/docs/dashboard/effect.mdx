@@ -11,7 +11,8 @@ Your application supplies authentication, platform services and the HTTP listene
 ```ts
 import { NodeFileSystem } from "@effect/platform-node";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
-import { Layer, Path } from "effect";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
 
 const Platform = Layer.mergeAll(

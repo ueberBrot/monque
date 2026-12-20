@@ -32,7 +32,6 @@
     "jsdom": "catalog:",
     "oxc-transform-react": "catalog:",
     "playwright": "catalog:",
-    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }

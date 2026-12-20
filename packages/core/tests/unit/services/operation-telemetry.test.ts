@@ -1,19 +1,17 @@
 import { it as effectIt } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import {
-  Cause,
-  Clock,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Fiber,
-  Layer,
-  Metric,
-  Scope,
-  Tracer,
-} from "effect";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
+import * as Layer from "effect/Layer";
+import * as Metric from "effect/Metric";
+import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
+import * as Tracer from "effect/Tracer";
 import type { ClientSession } from "mongodb";
 import { MongoServerError, ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";

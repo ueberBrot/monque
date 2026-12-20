@@ -3,7 +3,8 @@ import type { EffectWrapOptions, WithEffectContext } from "@orpc/effect";
 import "@orpc/effect/extensions/effect";
 import { implement, ORPCError, os } from "@orpc/server";
 import type { ContractedRouter } from "@orpc/server";
-import { Context, Effect } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 
 import { createManagementOperations } from "../compatibility.js";
 import type { NativeManagementOptions } from "../native.js";

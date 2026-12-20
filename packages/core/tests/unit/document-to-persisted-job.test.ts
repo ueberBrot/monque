@@ -1,12 +1,12 @@
 import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import type { Document, WithId } from "mongodb";
 import { assert, describe, expect } from "vite-plus/test";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import { JobFactory } from "@tests/factories";
-import { objectIdBytes, seed, toObjectId } from "@tests/factories/arbitrary.js";
+import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
 
 describe(documentToPersistedJob, () => {
   it("copies only known fields and preserves inherited optional values", () => {
@@ -77,6 +77,5 @@ describe(documentToPersistedJob, () => {
       assert.strictEqual(result.data, data);
       assert.strictEqual(result.leaseExpiresAt, now);
     },
-    { arbitrary: { seed } },
   );
 });

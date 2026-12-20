@@ -2,7 +2,10 @@
 import { describe, expect, it } from "@effect/vitest";
 import { Monque } from "@monque/core/effect";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { Context, Effect, Scope, Exit } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { MongoClient } from "mongodb";
 
 import { createNativeManagementRouter } from "@/index";

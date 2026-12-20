@@ -9,7 +9,11 @@ import {
   MeterProvider,
 } from "@opentelemetry/sdk-metrics";
 import { TracerProvider } from "@opentelemetry/sdk-trace";
-import { Context, Data, Deferred, Effect, Tracer } from "effect";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Tracer from "effect/Tracer";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { Monque, MonqueEffect, MonqueError, NonRetryableError } from "@/index";

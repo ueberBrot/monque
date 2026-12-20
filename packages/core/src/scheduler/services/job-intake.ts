@@ -1,5 +1,8 @@
-import { Context, DateTime, Effect, Layer } from "effect";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import { forEach as forEachEffect } from "effect/Effect";
+import * as Layer from "effect/Layer";
 import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import type {
   BulkWriteResult,

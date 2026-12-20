@@ -5,8 +5,12 @@ import type { MonqueOptions } from "@monque/core";
 import { Monque } from "@monque/core/effect";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
-import { Context, Effect, Exit, Layer, Scope } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
 import { MongoClient } from "mongodb";
 
 import { HostError } from "./host-error.js";

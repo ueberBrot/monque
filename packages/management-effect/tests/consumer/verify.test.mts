@@ -75,7 +75,7 @@ describe("isolated package consumption", () => {
           include: ["consumer.test.mts"],
         }),
       );
-      run(path.join(root, "node_modules/.bin/tsrs"), ["-p", "tsconfig.json"]);
+      run(path.join(root, "node_modules/.bin/effect-tsgo"), ["tsrs", "-p", "tsconfig.json"]);
       expect(() =>
         run("node", [
           "node_modules/vitest/vitest.mjs",

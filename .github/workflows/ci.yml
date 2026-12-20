@@ -77,11 +77,8 @@ jobs:
 
       # Built declarations are available; check types alongside the runtime suites.
       - name: Type check and typed lint
-        run: |
-          vp exec effect-tsgo --tsrs-lint vp lint \
-            --type-aware --type-check --deny-warnings
+        run: vp exec effect-tsgo vp lint
 
-      # Package builds are already satisfied by the downloaded artifacts.
       - name: Check documentation types
         run: vp run --filter @monque/docs --ignore-depends-on type-check
 
