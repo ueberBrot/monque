@@ -1,6 +1,6 @@
 // @ts-check
 
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import astroMermaid from "astro-mermaid";
@@ -32,24 +32,6 @@ const apiReferences = [
   { package: "dashboard", output: "api-dashboard", label: "Dashboard API" },
   { package: "dashboard-express", output: "api-dashboard-express", label: "Dashboard Express API" },
 ];
-
-const reuseApi = process.env.MONQUE_DOCS_REUSE_API === "1";
-
-if (reuseApi) {
-  for (const { output } of apiReferences) {
-    const directory = new URL(`src/content/docs/${output}/`, import.meta.url);
-
-    if (
-      !readdirSync(directory, { recursive: true, encoding: "utf-8" }).some((file) =>
-        file.endsWith(".md"),
-      )
-    ) {
-      throw new Error(
-        `Missing generated documentation in ${output}; run vp run generate:api first.`,
-      );
-    }
-  }
-}
 
 // https://astro.build/config
 export default defineConfig({
@@ -177,26 +159,24 @@ export default defineConfig({
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),
-        ...(reuseApi
-          ? []
-          : apiReferences.map(({ package: name, output, label }) =>
-              starlightTypeDoc({
-                output,
-                entryPoints: [`../../packages/${name}/src/index.ts`],
-                tsconfig: `../../packages/${name}/tsconfig.json`,
-                sidebar: { label, collapsed: true },
-                typeDoc: {
-                  excludePrivate: true,
-                  excludeProtected: true,
-                  excludeInternal: true,
-                  readme: "none",
-                  parametersFormat: "table",
-                  enumMembersFormat: "table",
-                  useCodeBlocks: true,
-                  gitRevision: "main",
-                },
-              }),
-            )),
+        ...apiReferences.map(({ package: name, output, label }) =>
+          starlightTypeDoc({
+            output,
+            entryPoints: [`../../packages/${name}/src/index.ts`],
+            tsconfig: `../../packages/${name}/tsconfig.json`,
+            sidebar: { label, collapsed: true },
+            typeDoc: {
+              excludePrivate: true,
+              excludeProtected: true,
+              excludeInternal: true,
+              readme: "none",
+              parametersFormat: "table",
+              enumMembersFormat: "table",
+              useCodeBlocks: true,
+              gitRevision: "main",
+            },
+          }),
+        ),
       ],
     }),
   ],

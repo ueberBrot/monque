@@ -1,0 +1,4 @@
+% Keep HTTP host and dashboard dependencies in their adapters.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/management/src/"),
+matchesRegex(Specifier, "^(@monque/(dashboard|management-)|express$|@tsed/|react$)")

@@ -55,7 +55,7 @@ use the same credentials.
 
 ## Optional tracing
 
-Set `MONQUE_TRACING=true` to create a `BasicTracerProvider` with a console exporter.
+Set `MONQUE_TRACING=true` to create a `TracerProvider` with a console exporter.
 `openTelemetry(provider)` passes it to Monque without global registration.
 Configure your sampler, resource and exporters in `src/tracing.ts`.
 To reuse a provider, pass `instrumentation` to `host()` and keep the provider's

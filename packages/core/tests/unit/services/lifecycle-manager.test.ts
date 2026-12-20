@@ -1,6 +1,9 @@
 import { it as effectIt } from "@effect/vitest";
-import { Clock, Effect, Exit, Scope } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { map as mapEffect } from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 

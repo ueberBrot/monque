@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import type { Scope } from "effect";
-import { Cause, Context, Effect, Layer, ManagedRuntime, Option, Tracer } from "effect";
+import * as Cause from "effect/Cause";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Latch from "effect/Latch";
+import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
+import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
+import * as Tracer from "effect/Tracer";
 import type { ObjectId, Collection, Db } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";
@@ -24,11 +31,13 @@ import type {
   QueueViewSummary,
   ScheduleOptions,
 } from "@/jobs";
-import { ConnectionError, MonqueError, toError } from "@/shared";
+import type { MonqueError } from "@/shared";
+import { ConnectionError, toError } from "@/shared";
 import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerOptions } from "@/workers";
 
 import { attempt, fromPromise } from "./effects.js";
+import { nativeFailure } from "./native-failure.js";
 import { makeSchedulerLayer, Processing } from "./runtime.js";
 import { JobIntake } from "./services/job-intake.js";
 import { JobManagement } from "./services/job-manager.js";
@@ -60,13 +69,10 @@ const DEFAULTS = {
   heartbeatInterval: 30_000,
 } as const;
 
-const nativeFailure = (failure: Error): MonqueError =>
-  failure instanceof MonqueError
-    ? failure
-    : new ConnectionError("Scheduler operation failed", { cause: failure });
-
-const nativeAttempt = <A>(operation: () => A) =>
-  attempt(operation).pipe(Effect.mapError((failure) => nativeFailure(toError(failure))));
+const nativeAttempt = <A, E extends MonqueError>(
+  operation: () => A,
+  classify: (error: Error) => E,
+) => attempt(operation).pipe(Effect.mapError((failure) => classify(toError(failure))));
 
 const captureWorker =
   <T, E, R>(
@@ -182,7 +188,9 @@ export class Monque extends EventEmitter {
   #disposed = false;
   #disposal: Promise<void> | null = null;
   readonly #stops = new Set<Promise<void>>();
-  readonly #operations = new Set<Promise<unknown>>();
+  readonly #nativeIdle = Latch.makeUnsafe(true);
+  #activeNative = 0;
+  readonly #pendingPromises = new Set<Promise<unknown>>();
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
     this.setMaxListeners(20);
@@ -346,12 +354,12 @@ export class Monque extends EventEmitter {
       parent ? Effect.withParentSpan(operation, parent) : operation,
     );
 
-    this.#operations.add(pending);
+    this.#pendingPromises.add(pending);
 
     try {
       return await pending;
     } finally {
-      this.#operations.delete(pending);
+      this.#pendingPromises.delete(pending);
     }
   }
 
@@ -406,40 +414,42 @@ export class Monque extends EventEmitter {
   /** Native operations on this same instance. Effects are lazy; controls run when evaluated. */
   readonly effects = {
     enqueue: <T>(name: string, data: T, options: EnqueueOptions = {}) =>
-      this.#runEffect(this.#jobs.enqueue(name, data, options)),
+      this.#runEffect(this.#jobs.enqueue(name, data, options), nativeFailure.enqueue),
     enqueueMany: (jobs: readonly EnqueueJob[], options: JobWriteOptions = {}) =>
-      this.#runEffect(this.#jobs.enqueueMany(jobs, options)),
+      this.#runEffect(this.#jobs.enqueueMany(jobs, options), nativeFailure.enqueue),
     now: <T>(name: string, data: T, options: NowOptions = {}) =>
-      this.#runEffect(this.#jobs.now(name, data, options)),
+      this.#runEffect(this.#jobs.now(name, data, options), nativeFailure.intake),
     schedule: <T>(cron: string, name: string, data: T, options: ScheduleOptions = {}) =>
-      this.#runEffect(this.#jobs.schedule(cron, name, data, options)),
-    cancelJob: (jobId: string) => this.#runEffect(this.#jobs.cancelJob(jobId)),
-    retryJob: (jobId: string) => this.#runEffect(this.#jobs.retryJob(jobId)),
+      this.#runEffect(this.#jobs.schedule(cron, name, data, options), nativeFailure.schedule),
+    cancelJob: (jobId: string) => this.#runEffect(this.#jobs.cancelJob(jobId), nativeFailure.state),
+    retryJob: (jobId: string) => this.#runEffect(this.#jobs.retryJob(jobId), nativeFailure.state),
     rescheduleJob: (jobId: string, runAt: Date) =>
-      this.#runEffect(this.#jobs.rescheduleJob(jobId, runAt)),
+      this.#runEffect(this.#jobs.rescheduleJob(jobId, runAt), nativeFailure.state),
     setJobPriority: (jobId: string, priority: number) =>
-      this.#runEffect(this.#jobs.setJobPriority(jobId, priority)),
-    deleteJob: (jobId: string) => this.#runEffect(this.#jobs.deleteJob(jobId)),
-    cancelJobs: (filter: JobSelector) => this.#runEffect(this.#jobs.cancelJobs(filter)),
-    retryJobs: (filter: JobSelector) => this.#runEffect(this.#jobs.retryJobs(filter)),
-    deleteJobs: (filter: JobSelector) => this.#runEffect(this.#jobs.deleteJobs(filter)),
-    getJob: <T = unknown>(id: ObjectId | string) => this.#runEffect(this.#jobs.getJob<T>(id)),
+      this.#runEffect(this.#jobs.setJobPriority(jobId, priority), nativeFailure.priority),
+    deleteJob: (jobId: string) => this.#runEffect(this.#jobs.deleteJob(jobId), nativeFailure.base),
+    cancelJobs: (filter: JobSelector) =>
+      this.#runEffect(this.#jobs.cancelJobs(filter), nativeFailure.bulk),
+    retryJobs: (filter: JobSelector) =>
+      this.#runEffect(this.#jobs.retryJobs(filter), nativeFailure.bulk),
+    deleteJobs: (filter: JobSelector) =>
+      this.#runEffect(this.#jobs.deleteJobs(filter), nativeFailure.bulk),
+    getJob: <T = unknown>(id: ObjectId | string) =>
+      this.#runEffect(this.#jobs.getJob<T>(id), nativeFailure.connection),
     getJobs: <T = unknown>(filter: GetJobsFilter = {}) =>
-      this.#runEffect(this.#jobs.getJobs<T>(filter)),
+      this.#runEffect(this.#jobs.getJobs<T>(filter), nativeFailure.query),
     getJobsWithCursor: <T = unknown>(options: CursorOptions = {}) =>
-      this.#runEffect(this.#jobs.getJobsWithCursor<T>(options)),
+      this.#runEffect(this.#jobs.getJobsWithCursor<T>(options), nativeFailure.cursor),
     getJobSummariesWithCursor: (options: CursorOptions = {}) =>
-      this.#runEffect(this.#jobs.getJobSummariesWithCursor(options)),
+      this.#runEffect(this.#jobs.getJobSummariesWithCursor(options), nativeFailure.cursor),
     getQueueStats: (filter?: Pick<JobSelector, "name">) =>
-      this.#runEffect(this.#jobs.getQueueStats(filter)),
+      this.#runEffect(this.#jobs.getQueueStats(filter), nativeFailure.stats),
     getQueueViewSummaries: (filter?: Pick<JobSelector, "name">) =>
-      this.#runEffect(this.#jobs.getQueueViewSummaries(filter)),
+      this.#runEffect(this.#jobs.getQueueViewSummaries(filter), nativeFailure.stats),
     start: nativeAttempt(() => {
       this.start();
-    }),
-    stop: Effect.suspend(() =>
-      this.#trackEffect(this.#initialized?.processing.stop ?? Effect.void),
-    ),
+    }, nativeFailure.connection),
+    stop: this.#trackEffect(() => this.#initialized?.processing.stop ?? Effect.void),
     dispose: Effect.contextWith((context: Context.Context<never>) =>
       fromPromise(async () => {
         await this.#beginDisposal(async () => {
@@ -447,20 +457,21 @@ export class Monque extends EventEmitter {
         });
       }),
     ).pipe(
-      Effect.mapError((failure) => nativeFailure(toError(failure))),
+      Effect.mapError((failure) => nativeFailure.connection(toError(failure))),
       Effect.uninterruptible,
     ),
     pause: (name?: string) =>
       nativeAttempt(() => {
         this.pause(name);
-      }),
+      }, nativeFailure.name),
     resume: (name?: string) =>
       nativeAttempt(() => {
         this.resume(name);
-      }),
-    isPaused: (name?: string) => nativeAttempt(() => this.isPaused(name)),
+      }, nativeFailure.name),
+    isPaused: (name?: string) => nativeAttempt(() => this.isPaused(name), nativeFailure.name),
     isHealthy: Effect.sync(() => this.isHealthy()),
-    getProcessingState: (name?: string) => nativeAttempt(() => this.getProcessingState(name)),
+    getProcessingState: (name?: string) =>
+      nativeAttempt(() => this.getProcessingState(name), nativeFailure.name),
     register: <T, E, R>(
       name: string,
       handler: (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>,
@@ -471,47 +482,51 @@ export class Monque extends EventEmitter {
         yield* nativeAttempt(() => {
           this.#assertLive();
           this.#admission.registerEffect(name, captureWorker(handler, services), options);
-        });
+        }, nativeFailure.registration);
       }),
   };
-  #runEffect<A, E>(
+  #runEffect<A, E, F extends MonqueError>(
     operation: Effect.Effect<A, E, Layer.Success<ReturnType<typeof makeSchedulerLayer>>>,
-  ): Effect.Effect<A, MonqueError> {
-    return Effect.suspend((): Effect.Effect<A, E | ConnectionError> => {
+    classify: (error: Error) => F,
+  ): Effect.Effect<A, F> {
+    return this.#trackEffect((): Effect.Effect<A, E | ConnectionError> => {
       if (this.#disposed || !this.#initialized) {
         return Effect.fail(new ConnectionError("Monque is disposed or not initialized."));
       }
 
       const { runtime } = this.#initialized;
 
-      return this.#trackEffect(
-        Effect.gen(function* runNativeOperation() {
-          const context = yield* runtime.contextEffect;
+      return Effect.gen(function* runNativeOperation() {
+        const context = yield* runtime.contextEffect;
 
-          return yield* operation.pipe(Effect.provideContext(context));
-        }),
-      );
-    }).pipe(Effect.mapError((failure) => nativeFailure(toError(failure))));
+        return yield* operation.pipe(Effect.provideContext(context));
+      });
+    }).pipe(Effect.mapError((failure) => classify(toError(failure))));
   }
-  #trackEffect<A, E>(operation: Effect.Effect<A, E>): Effect.Effect<A, E> {
+  #trackEffect<A, E>(operation: () => Effect.Effect<A, E>): Effect.Effect<A, E> {
     return Effect.suspend(() => {
-      const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
-      this.#operations.add(completion.promise);
+      const work = operation();
 
-      return operation.pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            this.#operations.delete(completion.promise);
-            completion.resolve();
-          }),
-        ),
-      );
+      if (this.#activeNative === 0) {
+        this.#nativeIdle.closeUnsafe();
+      }
+
+      this.#activeNative += 1;
+
+      return work.pipe(Effect.ensuring(this.#releaseNative));
     }).pipe(Effect.uninterruptible);
   }
+  readonly #releaseNative = Effect.sync(() => {
+    this.#activeNative -= 1;
+
+    if (this.#activeNative === 0) {
+      this.#nativeIdle.openUnsafe();
+    }
+  });
   /** Acquire an initialized instance whose terminal cleanup belongs to the caller's scope. */
   static scoped(db: Db, options: MonqueOptions = {}) {
     return Effect.gen(function* acquireMonque() {
-      const monque = yield* nativeAttempt(() => new Monque(db, options));
+      const monque = yield* nativeAttempt(() => new Monque(db, options), nativeFailure.base);
       yield* Effect.acquireRelease(
         monque.#initializeRuntime().pipe(Effect.as(monque)),
         (instance) => instance.effects.dispose.pipe(Effect.orDie),
@@ -1138,7 +1153,7 @@ export class Monque extends EventEmitter {
    * @param name - Job type identifier to handle
    * @param handler - Async function to execute for each job
    * @param options - Worker configuration
-   * @param options.concurrency - Maximum concurrent jobs for this worker (default: `defaultConcurrency`)
+   * @param options.concurrency - Maximum concurrent jobs for this worker (default: `workerConcurrency`)
    * @param options.replace - When `true`, replace existing worker instead of throwing error
    * @throws {InvalidJobIdentifierError} If `name` fails public identifier validation
    * @throws {WorkerRegistrationError} When a worker is already registered for `name` and `replace` is not `true`
@@ -1372,7 +1387,12 @@ export class Monque extends EventEmitter {
     } finally {
       try {
         // Keep admitted reads and writes alive until their native results settle.
-        await Promise.allSettled(this.#operations);
+        await Promise.allSettled(this.#pendingPromises);
+
+        if (!this.#nativeIdle.isOpen()) {
+          await Effect.runPromise(this.#nativeIdle.await);
+        }
+
         await initialized?.runtime.dispose();
       } finally {
         this.#initialized = null;

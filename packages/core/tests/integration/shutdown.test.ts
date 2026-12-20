@@ -1,17 +1,7 @@
 import { setTimeout as pauseFor, setImmediate } from "node:timers/promises";
-/**
- * Tests for graceful shutdown behavior in the Monque scheduler.
- *
- * These tests verify:
- * - stop() method stops the polling loop
- * - No new jobs are picked up after stop() is called
- * - In-progress jobs complete before stop() resolves
- * - Shutdown timeout behavior with ShutdownTimeoutError emission
- *
- * @see {@link ../../src/scheduler/monque.ts}
- */
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { createTrace } from "vitest-spock";
 
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
@@ -19,6 +9,7 @@ import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { ShutdownTimeoutError } from "@/shared";
 import { TEST_CONSTANTS } from "@test-utils/constants.js";
+import { checkTrace } from "@test-utils/spock";
 import {
   cleanupTestDb,
   clearCollection,
@@ -27,6 +18,8 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils.js";
+
+import { forEachSequential } from "./helpers";
 
 const completeAfter100Milliseconds = async () => {
   await pauseFor(100);
@@ -451,6 +444,40 @@ describe("stop() - Graceful Shutdown", () => {
       expect(errorEmitted).toBe(false);
     });
   });
+  it.each([
+    { actions: ["start", "stop", "start"] },
+    { actions: ["start", "start", "stop", "stop"] },
+    { actions: ["stop", "start"] },
+    { actions: ["start", "stop"] },
+    { actions: [] },
+  ] as const)("rejects restarts after disposal following $actions", async ({ actions }) => {
+    collectionName = uniqueCollectionName("lifecycle");
+    monque = new Monque(db, { collectionName });
+    monqueInstances.push(monque);
+    await monque.initialize();
+    const observe = () => ({ running: monque.isHealthy() });
+    const trace = createTrace(observe());
+
+    await forEachSequential<"start" | "stop">(actions, async (action) => {
+      if (action === "start") {
+        monque.start();
+      } else {
+        await monque.stop();
+      }
+
+      trace.step(action, observe());
+    });
+
+    await monque.dispose();
+    trace.step("dispose", observe());
+    expect(() => {
+      monque.start();
+    }).toThrow(/disposed/u);
+    trace.step("rejected_start", observe());
+    await expect(monque.initialize()).rejects.toThrow(/disposed/u);
+    await expect(checkTrace("lifecycle", trace)).resolves.toMatchObject({ kind: "matches" });
+  });
+
   describe("isHealthy() after stop", () => {
     it("should return false after stop() is called", async () => {
       collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);

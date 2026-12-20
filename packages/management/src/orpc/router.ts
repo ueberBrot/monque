@@ -3,7 +3,8 @@ import type { EffectWrapOptions, WithEffectContext } from "@orpc/effect";
 import "@orpc/effect/extensions/effect";
 import { implement, ORPCError, os } from "@orpc/server";
 import type { ContractedRouter } from "@orpc/server";
-import { Context, Effect } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
 
 import { createManagementOperations } from "../compatibility.js";
 import type { NativeManagementOptions } from "../native.js";
@@ -56,6 +57,21 @@ export const createNativeManagementRouter = function createNativeManagementRoute
   return createOperationsRouter(options, createNativeManagementOperations(options));
 };
 
+// oRPC generators accept only declared failures. Keep arbitrary hook rejections
+// distinct from defects until the host's effect/wrap can handle them.
+class OperationFailureError extends Error {
+  override readonly name = "OperationFailureError";
+}
+
+// oxlint-disable-next-line promise/prefer-await-to-callbacks -- Effect.catch transforms the failure channel of an Effect.
+const wrapOperationFailure = Effect.catch((error) =>
+  Effect.die(new OperationFailureError("Management operation failed", { cause: error })),
+);
+
+const restoreFailure = Effect.catchDefect((defect) =>
+  defect instanceof OperationFailureError ? Effect.fail(defect.cause) : Effect.die(defect),
+);
+
 const createOperationsRouter = function createOperationsRouter<TContext, R>(
   options: {
     authorize?: unknown;
@@ -72,7 +88,11 @@ const createOperationsRouter = function createOperationsRouter<TContext, R>(
           context: {
             // The official runner squashes Fail and Die alike; keep defects opaque at this seam.
             "effect/wrap": <A>(effect: Effect.Effect<A, unknown>, wrapOptions: EffectWrapOptions) =>
-              Effect.suspend(() => context["effect/wrap"]?.(effect, wrapOptions) ?? effect).pipe(
+              Effect.suspend(() => {
+                const operation = restoreFailure(effect);
+
+                return context["effect/wrap"]?.(operation, wrapOptions) ?? operation;
+              }).pipe(
                 Effect.catchDefect((cause) =>
                   Effect.die(new Error("Management handler defect", { cause })),
                 ),
@@ -87,11 +107,13 @@ const createOperationsRouter = function createOperationsRouter<TContext, R>(
     context: ManagementOpenApiContext<TContext>,
   ) {
     if (requireContext && context.managementContext === undefined) {
-      return Effect.fail(
-        new ORPCError("INTERNAL_SERVER_ERROR", {
-          message:
-            "Missing managementContext in openApiHandler.handle() context; managementContext is required for authorize/serializePayload hooks.",
-        }),
+      return wrapOperationFailure(
+        Effect.fail(
+          new ORPCError("INTERNAL_SERVER_ERROR", {
+            message:
+              "Missing managementContext in openApiHandler.handle() context; managementContext is required for authorize/serializePayload hooks.",
+          }),
+        ),
       );
     }
 
@@ -104,122 +126,132 @@ const createOperationsRouter = function createOperationsRouter<TContext, R>(
       input,
       context,
     }) {
-      return yield* operations.processingState(
-        input?.name,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.processingState(input?.name, yield* getOpenApiManagementContext(context)),
       );
     }),
     pauseProcessing: managementImplementer.pauseProcessing.effect(function* pauseProcessing({
       input,
       context,
     }) {
-      return yield* operations.processingAction(
-        "pause",
-        input,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.processingAction("pause", input, yield* getOpenApiManagementContext(context)),
       );
     }),
     resumeProcessing: managementImplementer.resumeProcessing.effect(function* resumeProcessing({
       input,
       context,
     }) {
-      return yield* operations.processingAction(
-        "resume",
-        input,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.processingAction("resume", input, yield* getOpenApiManagementContext(context)),
       );
     }),
     selectedJobActions: managementImplementer.selectedJobActions.effect(
       function* selectedJobActions({ input, context }) {
-        return yield* operations.selectedJobActions(
-          input,
-          yield* getOpenApiManagementContext(context),
+        return yield* wrapOperationFailure(
+          operations.selectedJobActions(input, yield* getOpenApiManagementContext(context)),
         );
       },
     ),
     health: managementImplementer.health.effect(function* health() {
-      return yield* operations.health();
+      return yield* wrapOperationFailure(operations.health());
     }),
     capabilities: managementImplementer.capabilities.effect(function* capabilities({
       input,
       context,
     }) {
-      return yield* operations.capabilities(
-        input?.name,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.capabilities(input?.name, yield* getOpenApiManagementContext(context)),
       );
     }),
     queueViews: managementImplementer.queueViews.effect(function* queueViews({ input, context }) {
-      return yield* operations.queueViews(input, yield* getOpenApiManagementContext(context));
+      return yield* wrapOperationFailure(
+        operations.queueViews(input, yield* getOpenApiManagementContext(context)),
+      );
     }),
     jobs: managementImplementer.jobs.effect(function* jobs({ input, context }) {
-      return yield* operations.jobs(input, yield* getOpenApiManagementContext(context));
+      return yield* wrapOperationFailure(
+        operations.jobs(input, yield* getOpenApiManagementContext(context)),
+      );
     }),
     jobStats: managementImplementer.jobStats.effect(function* jobStats({ input, context }) {
-      return yield* operations.jobStats(input, yield* getOpenApiManagementContext(context));
+      return yield* wrapOperationFailure(
+        operations.jobStats(input, yield* getOpenApiManagementContext(context)),
+      );
     }),
     job: managementImplementer.job.effect(function* job({ input, context }) {
-      return yield* operations.job(input.params.id, yield* getOpenApiManagementContext(context));
+      return yield* wrapOperationFailure(
+        operations.job(input.params.id, yield* getOpenApiManagementContext(context)),
+      );
     }),
     cancelJob: managementImplementer.cancelJob.effect(function* cancelJob({ input, context }) {
-      return yield* operations.mutateJob(
-        { action: "cancel" },
-        input.params.id,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.mutateJob(
+          { action: "cancel" },
+          input.params.id,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
     retryJob: managementImplementer.retryJob.effect(function* retryJob({ input, context }) {
-      return yield* operations.mutateJob(
-        { action: "retry" },
-        input.params.id,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.mutateJob(
+          { action: "retry" },
+          input.params.id,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
     rescheduleJob: managementImplementer.rescheduleJob.effect(function* rescheduleJob({
       input,
       context,
     }) {
-      return yield* operations.mutateJob(
-        { action: "reschedule", nextRunAt: input.body.nextRunAt },
-        input.params.id,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.mutateJob(
+          { action: "reschedule", nextRunAt: input.body.nextRunAt },
+          input.params.id,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
     setJobPriority: managementImplementer.setJobPriority.effect(function* setJobPriority({
       input,
       context,
     }) {
-      return yield* operations.mutateJob(
-        { action: "setJobPriority", priority: input.body.priority },
-        input.params.id,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.mutateJob(
+          { action: "setJobPriority", priority: input.body.priority },
+          input.params.id,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
     deleteJob: managementImplementer.deleteJob.effect(function* deleteJob({ input, context }) {
-      return yield* operations.deleteJob(
-        input.params.id,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.deleteJob(input.params.id, yield* getOpenApiManagementContext(context)),
       );
     }),
     cancelJobs: managementImplementer.cancelJobs.effect(function* cancelJobs({ input, context }) {
-      return yield* operations.bulkJobMutation(
-        "cancelBulk",
-        input,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.bulkJobMutation(
+          "cancelBulk",
+          input,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
     retryJobs: managementImplementer.retryJobs.effect(function* retryJobs({ input, context }) {
-      return yield* operations.bulkJobMutation(
-        "retryBulk",
-        input,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.bulkJobMutation("retryBulk", input, yield* getOpenApiManagementContext(context)),
       );
     }),
     deleteJobs: managementImplementer.deleteJobs.effect(function* deleteJobs({ input, context }) {
-      return yield* operations.bulkJobMutation(
-        "deleteBulk",
-        input,
-        yield* getOpenApiManagementContext(context),
+      return yield* wrapOperationFailure(
+        operations.bulkJobMutation(
+          "deleteBulk",
+          input,
+          yield* getOpenApiManagementContext(context),
+        ),
       );
     }),
   });

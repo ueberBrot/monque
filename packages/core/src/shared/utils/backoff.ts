@@ -1,3 +1,14 @@
+const jitter = (delay: number, factor: number, random: () => number): number => {
+  if (factor <= 0 || delay <= 0) {
+    return delay;
+  }
+
+  const spread = delay * factor;
+  const offset = (random() * 2 - 1) * spread;
+
+  return Math.max(0, Math.round(delay + offset));
+};
+
 /**
  * Apply random jitter to a delay value.
  *
@@ -15,17 +26,8 @@
  * const jittered = applyJitter(4000, 0.25);
  * ```
  */
-export const applyJitter = (delay: number, factor: number): number => {
-  if (factor <= 0 || delay <= 0) {
-    return delay;
-  }
-
-  const spread = delay * factor;
-  // Uniform random in [-spread, +spread]
-  const jitter = (Math.random() * 2 - 1) * spread;
-
-  return Math.max(0, Math.round(delay + jitter));
-};
+export const applyJitter = (delay: number, factor: number): number =>
+  jitter(delay, factor, Math.random);
 
 /**
  * Default base interval for exponential backoff in milliseconds.
@@ -53,6 +55,25 @@ export const DEFAULT_JITTER_FACTOR = 0.25;
  */
 export const DEFAULT_MAX_BACKOFF_DELAY = 24 * 60 * 60 * 1000;
 
+/** The caller supplies its own random source.
+ * @internal
+ */
+export const backoffWithRandom = (
+  random: () => number,
+  failCount: number,
+  baseInterval: number,
+  maxDelay: number = DEFAULT_MAX_BACKOFF_DELAY,
+  jitterFactor: number = DEFAULT_JITTER_FACTOR,
+): number => {
+  if (baseInterval === 0) {
+    return 0;
+  }
+
+  const baseDelay = Math.min(2 ** failCount * baseInterval, maxDelay);
+
+  return Math.min(jitter(baseDelay, jitterFactor, random), maxDelay);
+};
+
 /**
  * Calculate just the delay in milliseconds for a given fail count, with jitter.
  *
@@ -67,13 +88,7 @@ export const calculateBackoffDelay = (
   baseInterval: number = DEFAULT_BASE_INTERVAL,
   maxDelay?: number,
   jitterFactor: number = DEFAULT_JITTER_FACTOR,
-): number => {
-  const effectiveMaxDelay = maxDelay ?? DEFAULT_MAX_BACKOFF_DELAY;
-  const baseDelay = Math.min(2 ** failCount * baseInterval, effectiveMaxDelay);
-  const jittered = applyJitter(baseDelay, jitterFactor);
-
-  return Math.min(jittered, effectiveMaxDelay);
-};
+): number => backoffWithRandom(Math.random, failCount, baseInterval, maxDelay, jitterFactor);
 
 /**
  * Calculate the next run time using exponential backoff with jitter.

@@ -15,8 +15,9 @@ import { captureErrorStack } from "./capture-error-stack.js";
  * ```
  */
 export class MonqueError extends Error {
-  constructor(message: string) {
-    super(message);
+  readonly _tag: string = "MonqueError";
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "MonqueError";
     // Maintains proper stack trace for where our error was thrown (only available on V8)
     captureErrorStack(this, MonqueError);

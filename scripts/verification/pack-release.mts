@@ -38,13 +38,58 @@ const readReleasePlan = async (root: string, directory: string) => {
     .parse(hasChangesets ? JSON.parse(await readFile(planPath, "utf-8")) : { releases: [] });
 };
 
-/**
- * Pack projected Changesets versions without changing the workspace.
- * Dist files are copied, not rebuilt, so archives check compatibility, not embedded
- * version metadata or byte-equivalence. Release builds run after versioning.
- */
-export const packRelease = async (root: string, names: string[], directory: string) => {
-  const plan = await readReleasePlan(root, directory);
+const readCatalogs = async (root: string) => {
+  const catalog = z.record(z.string(), z.string());
+
+  return z
+    .object({
+      workspaces: z.object({
+        catalog,
+        catalogs: z.record(z.string(), catalog),
+      }),
+    })
+    .parse(JSON.parse(await readFile(path.join(root, manifestFile), "utf-8"))).workspaces;
+};
+
+const resolveRange = (
+  name: string,
+  range: string,
+  workspace: Awaited<ReturnType<typeof readCatalogs>>,
+  versions: Map<string, string>,
+) => {
+  if (range.startsWith("catalog:")) {
+    const group = range.slice("catalog:".length);
+    const resolved = (group ? workspace.catalogs?.[group] : workspace.catalog)?.[name];
+
+    if (resolved === undefined) {
+      throw new Error(`Missing ${name} in ${range}`);
+    }
+
+    return resolved;
+  }
+
+  if (!range.startsWith("workspace:")) {
+    return range;
+  }
+
+  const version = versions.get(name);
+  const prefix = range.slice("workspace:".length);
+
+  if (version === undefined || !["*", "^", "~"].includes(prefix)) {
+    throw new Error(`Unsupported workspace dependency ${name} at ${range}`);
+  }
+
+  return prefix === "*" ? version : prefix + version;
+};
+
+// Stage resolved manifests for both npm publication and isolated consumer tests.
+export const stagePackages = async (
+  root: string,
+  names: string[],
+  directory: string,
+  releases: { name: string; newVersion: string }[] = [],
+) => {
+  const workspace = await readCatalogs(root);
   const versions = new Map<string, string>();
   const packages = path.join(root, "packages");
 
@@ -60,11 +105,11 @@ export const packRelease = async (root: string, names: string[], directory: stri
     versions.set(manifest.name, manifest.version);
   }
 
-  for (const release of plan.releases) {
+  for (const release of releases) {
     versions.set(release.name, release.newVersion);
   }
 
-  const archives: Record<string, string> = {};
+  const stages: Record<string, string> = {};
 
   for (const name of names) {
     const source = path.join(root, "packages", name);
@@ -80,6 +125,7 @@ export const packRelease = async (root: string, names: string[], directory: stri
         name: z.string(),
         version: z.string(),
         dependencies: z.record(z.string(), z.string()).optional(),
+        optionalDependencies: z.record(z.string(), z.string()).optional(),
         devDependencies: z.unknown().optional(),
         peerDependencies: z.record(z.string(), z.string()).optional(),
       })
@@ -89,27 +135,45 @@ export const packRelease = async (root: string, names: string[], directory: stri
     delete manifest.devDependencies;
     manifest.version = versions.get(manifest.name) ?? manifest.version;
 
-    for (const dependencies of [manifest.dependencies, manifest.peerDependencies]) {
-      for (const [dependency, range] of Object.entries(dependencies ?? {})) {
-        if (range.startsWith("workspace:") && dependencies !== undefined) {
-          const version =
-            versions.get(dependency) ??
-            (() => {
-              throw new Error(`Unknown workspace dependency ${dependency}`);
-            })();
+    for (const dependencies of [
+      manifest.dependencies,
+      manifest.optionalDependencies,
+      manifest.peerDependencies,
+    ]) {
+      if (dependencies === undefined) {
+        continue;
+      }
 
-          dependencies[dependency] = `${range === "workspace:*" ? "" : "^"}${version}`;
-        }
+      for (const [dependency, range] of Object.entries(dependencies)) {
+        dependencies[dependency] = resolveRange(dependency, range, workspace, versions);
       }
     }
 
     await writeFile(path.join(stage, manifestFile), `${JSON.stringify(manifest, null, 2)}\n`);
+    stages[manifest.name] = stage;
+  }
+
+  return stages;
+};
+
+/**
+ * Pack projected Changesets versions without changing the workspace.
+ * Dist files are copied, not rebuilt, so archives check compatibility, not embedded
+ * version metadata or byte-equivalence. Release builds run after versioning.
+ */
+export const packRelease = async (root: string, names: string[], directory: string) => {
+  const plan = await readReleasePlan(root, directory);
+  const stages = await stagePackages(root, names, directory, plan.releases);
+  const archives: Record<string, string> = {};
+
+  for (const [packageName, stage] of Object.entries(stages)) {
+    const name = path.basename(stage);
     const archive = path.join(directory, `${name}.tgz`);
     execFileSync("bun", ["pm", "pack", "--filename", archive, "--ignore-scripts", "--quiet"], {
       cwd: stage,
       stdio: "pipe",
     });
-    archives[manifest.name] = archive;
+    archives[packageName] = archive;
   }
 
   return archives;

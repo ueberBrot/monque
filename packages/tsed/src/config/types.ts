@@ -18,7 +18,7 @@ import type { Db } from "mongodb";
  *   monque: {
  *     db: mongoClient.db("myapp"),
  *     collectionName: "jobs",
- *     defaultConcurrency: 5
+ *     workerConcurrency: 5
  *   }
  * })
  * export class Server {}

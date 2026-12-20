@@ -16,8 +16,12 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class AggregationTimeoutError extends MonqueError {
-  constructor(message = "Statistics aggregation exceeded 30 second timeout") {
-    super(message);
+  override readonly _tag = "AggregationTimeoutError";
+  constructor(
+    message = "Statistics aggregation exceeded 30 second timeout",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
     this.name = "AggregationTimeoutError";
     captureErrorStack(this, AggregationTimeoutError);
   }

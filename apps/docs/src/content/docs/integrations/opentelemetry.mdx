@@ -3,16 +3,27 @@ title: OpenTelemetry
 description: Export Monque spans and operation metrics through application-owned OpenTelemetry providers.
 ---
 
-Tracing is optional. Ordinary `@monque/core` imports and execution need no OpenTelemetry packages.
-Install the integration dependencies only when you enable tracing:
+Core 1.22 supports OpenTelemetry SDK 2 and 3. Choose the versions for your SDK.
+
+| OpenTelemetry SDK | `@effect/opentelemetry` | `@opentelemetry/api` | `@opentelemetry/resources` and `@opentelemetry/sdk-metrics` |
+| ----------------- | ----------------------- | -------------------- | ----------------------------------------------------------- |
+| 2                 | `~4.1.2`                | `1.9.0`              | `^2.0.0`                                                    |
+| 3                 | `~4.2.1`                | `~1.10.0`            | `^3.0.0`                                                    |
+
+If you use SDK 2, keep your trace provider and use `~4.1.2` for
+`@effect/opentelemetry`. The range `^4.1.2` also allows 4.2.x, which requires SDK 3.
+
+The examples below use SDK 3. On Node.js, use 22.19 or later for
+`@effect/opentelemetry` 4.2.1.
 
 ```sh
-bun add @effect/opentelemetry@4.1.2 @opentelemetry/api@^1.9.0
+bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api@~1.10.0 @opentelemetry/resources@^3.0.0 @opentelemetry/sdk-metrics@^3.0.0
 ```
 
-Use the official Effect integration version shown above with Monque's Effect 4.1.2 runtime.
-Importing the integration alone does not enable tracing. Pass its configuration to each
-Scheduler Instance you want to trace.
+If you switch from SDK 2 to SDK 3, replace `@opentelemetry/sdk-trace-base`
+with `@opentelemetry/sdk-trace`. Use `TracerProvider` instead of
+`BasicTracerProvider`. Pass `{ exporter }` to `SimpleSpanProcessor` or
+`BatchSpanProcessor`.
 
 ## Promise application setup
 
@@ -21,7 +32,7 @@ processors and exporters instead. Configure resource metadata, sampling, credent
 export destinations in that provider.
 
 ```sh
-bun add @opentelemetry/sdk-trace-base@^2.12.0 @opentelemetry/context-async-hooks@^2.12.0
+bun add @opentelemetry/sdk-trace@^3.0.0 @opentelemetry/context-async-hooks@^3.0.0
 ```
 
 ```ts
@@ -30,17 +41,17 @@ import { openTelemetry } from "@monque/core/opentelemetry";
 import { context, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import {
-  BasicTracerProvider,
+  TracerProvider,
   InMemorySpanExporter,
   SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
+} from "@opentelemetry/sdk-trace";
 import { MongoClient } from "mongodb";
 
 const manager = new AsyncLocalStorageContextManager().enable();
 context.setGlobalContextManager(manager);
 const exporter = new InMemorySpanExporter();
-const provider = new BasicTracerProvider({
-  spanProcessors: [new SimpleSpanProcessor(exporter)],
+const provider = new TracerProvider({
+  spanProcessors: [new SimpleSpanProcessor({ exporter })],
 });
 // Hosts using global auto-instrumentation should also register this provider
 // through their existing SDK setup. Monque never registers globals itself.
@@ -103,8 +114,7 @@ integration; applications should not import private scheduler services.
 
 ## Operation metrics
 
-Install `@opentelemetry/sdk-metrics@^2.12.0` and `@opentelemetry/resources@^2.12.0`
-when enabling metrics. Add the integration's producer to one host reader:
+Add the metric producer to one reader in your application.
 
 ```ts
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -135,11 +145,12 @@ await scheduler.dispose();
 await meters.shutdown(); // Host-owned; call only after all users finish.
 ```
 
-Use your host exporter in production. Configure the same resource on the MeterProvider:
-SDK readers retain that provider's resource when collecting additional producers.
-The integration uses the official Effect 4.1.2 `OtelMetrics.makeProducer` conversion.
-It exports cumulative measurements regardless of the reader's temporality preference.
-Do not sum successive collections; calculate rates from counter differences.
+In production, use your application's exporter. Set the same resource on the
+`MeterProvider` because the reader uses that resource for all producers.
+
+Effect 4.2.1 uses `OtelMetrics.makeProducer` to export cumulative values, even if
+the reader requests changes since the previous collection. To calculate a rate,
+divide the change in the counter by the elapsed time.
 
 | Instrument                  | Unit           | Meaning                                                                           |
 | --------------------------- | -------------- | --------------------------------------------------------------------------------- |

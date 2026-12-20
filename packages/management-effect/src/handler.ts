@@ -1,4 +1,4 @@
-/* effect/http is intentionally public in this portable adapter; consumers pin Effect 4.1.4. */
+/* This adapter exposes effect/http types so hosts can mount its routes. */
 // @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import {
   createNativeManagementSurface,
@@ -6,9 +6,10 @@ import {
 } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
 import type { WithEffectContext } from "@orpc/effect";
-import { Effect, Option } from "effect";
-import type { Scope } from "effect";
+import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
 
 import { ManagementTransportError } from "./errors.js";
 import { normalizePrefix } from "./options.js";
@@ -30,7 +31,6 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
   return Effect.gen(function* managementRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const original = yield* HttpServerRequest.toWeb(request);
     const url = HttpServerRequest.toURL(request);
 
     if (Option.isNone(url)) {
@@ -62,13 +62,15 @@ export const createManagementEffectHandler = function createManagementEffectHand
       });
     }
 
+    const original = yield* HttpServerRequest.toWeb(request);
+
     const managementContext =
       options.context === undefined ? undefined : yield* options.context(request);
 
     const context = yield* Effect.context<R | Scope.Scope>();
     const rpcPrefix = `${prefix ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
-    let pending: Promise<unknown> = Promise.resolve();
+    let pending: Promise<unknown> | undefined;
 
     return yield* Effect.tryPromise({
       try: async (signal) => {
@@ -100,11 +102,12 @@ export const createManagementEffectHandler = function createManagementEffectHand
       },
       catch: (cause) => new ManagementTransportError({ cause }),
     }).pipe(
-      Effect.ensuring(
+      Effect.onInterrupt(() =>
         Effect.promise(async () => {
-          await pending.catch(() => {
-            /* Failure was delivered by tryPromise; join runner termination before request scope closure. */
-          });
+          // Join transport shutdown before closing the request scope.
+          if (pending !== undefined) {
+            await Promise.allSettled([pending]);
+          }
         }),
       ),
     );

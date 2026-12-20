@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { fromPartial } from "@total-typescript/shoehorn";
-import { Clock, Effect } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import type { FindCursor, ChangeStream, Collection, Db, Document, WithId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -25,6 +26,7 @@ describe("Monque Shutdown Race Condition", () => {
     // Create a partial mock of the collection
     collection = fromPartial<NativeMock<Collection>>({
       options: vi.fn<MockFunction<Collection["options"]>>().mockResolvedValue({}),
+      // oxlint-disable-next-line typescript/no-deprecated -- The mock implements the standard overload. Only the three-argument overload is deprecated.
       createIndexes: vi.fn<MockFunction<Collection["createIndexes"]>>(),
       findOneAndUpdate: vi.fn<MockFunction<Collection["findOneAndUpdate"]>>(),
       aggregate: vi.fn<MockFunction<Collection["aggregate"]>>().mockReturnValue(

@@ -12,8 +12,9 @@ In an existing Ts.ED application:
 bun add @monque/tsed @monque/core mongodb
 ```
 
-Requires `@monque/core` 1.18.0 or newer within version 1, plus the Ts.ED and MongoDB peers
-listed in [package.json](./package.json). Mongoose is optional.
+Use Core 1.x from 1.21.0 onward. Install `@tsed/core` and `@tsed/di`
+in the `^8.41.2` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
+If you use Mongoose, install `@tsed/mongoose` in the `^8.41.2` range too.
 
 ## Configure the database
 

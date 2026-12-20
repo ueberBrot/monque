@@ -1,4 +1,10 @@
-import { Context, DateTime, Effect, Layer, Predicate, Result, Stream } from "effect";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
 import { ObjectId } from "mongodb";
 import type { Collection, Document, WithId } from "mongodb";
 

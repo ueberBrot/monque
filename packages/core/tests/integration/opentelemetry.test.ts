@@ -8,17 +8,21 @@ import {
   PeriodicExportingMetricReader,
   MeterProvider,
 } from "@opentelemetry/sdk-metrics";
-import {
-  BasicTracerProvider,
-  InMemorySpanExporter,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
-import { Context, Data, Deferred, Effect, Tracer } from "effect";
+import { TracerProvider } from "@opentelemetry/sdk-trace";
+import * as Context from "effect/Context";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Tracer from "effect/Tracer";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { Monque, MonqueEffect, MonqueError, NonRetryableError } from "@/index";
 import { openTelemetry } from "@/opentelemetry.js";
-import { failureInstrumentation, telemetryFaults } from "@test-utils/telemetry-faults";
+import {
+  failureInstrumentation,
+  makeTestTracer,
+  telemetryFaults,
+} from "@test-utils/telemetry-faults";
 import { cleanupTestDb, getTestDb, waitFor } from "@test-utils/test-utils";
 
 class NativeMailer extends Context.Service<NativeMailer, { delivered: string[] }>()(
@@ -99,11 +103,7 @@ describe("OpenTelemetry", () => {
 
   it("activates Worker context across awaits, records failed attempts and leaves the host and other instances alive", async () => {
     const db = await getTestDb("otel");
-    const exporter = new InMemorySpanExporter();
-
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
-    });
+    const { exporter, provider } = makeTestTracer();
 
     const resource = resourceFromAttributes({ "service.name": "host" });
     const instrumentation = openTelemetry(provider, { metrics: { resource } });
@@ -200,11 +200,7 @@ describe("OpenTelemetry", () => {
 
   it("preserves native caller parents and exports downstream Effect Worker spans", async () => {
     const db = await getTestDb("otel-native");
-    const exporter = new InMemorySpanExporter();
-
-    const provider = new BasicTracerProvider({
-      spanProcessors: [new SimpleSpanProcessor(exporter)],
-    });
+    const { exporter, provider } = makeTestTracer();
 
     const delivered: string[] = [];
     let requestSpanId: string | undefined;
@@ -264,7 +260,7 @@ describe("OpenTelemetry", () => {
     "exports native Worker %s through the shared metrics configuration",
     async (outcome) => {
       const db = await getTestDb(`native-metrics-${outcome}`);
-      const provider = new BasicTracerProvider();
+      const provider = new TracerProvider();
       const resource = resourceFromAttributes({ "service.name": "native-host" });
       const instrumentation = openTelemetry(provider, { metrics: { resource } });
       const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);

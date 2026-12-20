@@ -1,6 +1,12 @@
-import type { Scope } from "effect";
-import { Cause, Deferred, Duration, Effect, Exit, Option, Semaphore } from "effect";
+import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 import { forEach as forEachEffect } from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Option from "effect/Option";
+import type * as Scope from "effect/Scope";
+import * as Semaphore from "effect/Semaphore";
 import type { Collection } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";

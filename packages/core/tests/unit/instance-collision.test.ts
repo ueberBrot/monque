@@ -26,6 +26,7 @@ describe("Instance Collision Detection", () => {
   beforeEach(() => {
     findOneSpy = vi.fn<FindOne>().mockResolvedValue(null);
     mockCollection = fromPartial<NativeMock<Collection>>({
+      // oxlint-disable-next-line typescript/no-deprecated -- The mock implements the standard overload. Only the three-argument overload is deprecated.
       createIndexes: vi
         .fn<MockFunction<Collection["createIndexes"]>>()
         .mockResolvedValue(["index_name"]),

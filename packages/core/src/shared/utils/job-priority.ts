@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 import { InvalidJobPriorityError } from "../errors.js";
 
@@ -13,7 +13,7 @@ export const validateJobPriority = (priority: unknown): void => {
 
   try {
     decodePriority(priority);
-  } catch {
-    throw new InvalidJobPriorityError();
+  } catch (error) {
+    throw new InvalidJobPriorityError({ cause: error });
   }
 };

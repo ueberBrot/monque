@@ -22,7 +22,7 @@ export interface MongooseConnection {
 export interface MongooseService {
   /**
    * Get a connection by its ID (configuration key).
-   * @param id The connection ID (default: "default")
+   * @param id - The connection ID (default: "default")
    */
   // oxlint-disable-next-line typescript/method-signature-style -- Match the public method contract of TsED MongooseService.
   get(id?: string): MongooseConnection | undefined;
@@ -33,7 +33,7 @@ export interface MongooseService {
  *
  * Checks if the object has a `get` method.
  *
- * @param value The value to check
+ * @param value - The value to check
  */
 export const isMongooseService = function isMongooseService(
   value: unknown,
@@ -48,7 +48,7 @@ export const isMongooseService = function isMongooseService(
  *
  * Checks if the object has a `db` property.
  *
- * @param value The value to check
+ * @param value - The value to check
  */
 export const isMongooseConnection = function isMongooseConnection(
   value: unknown,

@@ -1,4 +1,4 @@
-/* effect/http is intentionally public in this portable adapter; consumers pin Effect 4.1.4. */
+/* This adapter exposes effect/http types so hosts can mount its routes. */
 // @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import { HttpRouter } from "effect/http";
 

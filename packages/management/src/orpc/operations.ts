@@ -1,8 +1,9 @@
 import { InvalidCursorError, InvalidJobIdentifierError, JobStateError } from "@monque/core";
 import type { BulkOperationResult, CursorOptions, JobSelector, PersistedJob } from "@monque/core";
-import { COMMON_ERROR_STATUS_MAP } from "@orpc/openapi";
+import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
+import { forEach as forEachEffect } from "effect/Effect";
 
 import { attempt, fromPromise } from "../effects.js";
 import {
@@ -206,7 +207,7 @@ export const createNativeManagementOperations = function createNativeManagementO
 
     const persistedJobs = yield* attempt(() => page.jobs);
 
-    const jobs = yield* Effect.forEach(persistedJobs, (job) => serializeJob(job, context), {
+    const jobs = yield* forEachEffect(persistedJobs, (job) => serializeJob(job, context), {
       concurrency: "unbounded",
     });
 
@@ -411,7 +412,7 @@ export const createNativeManagementOperations = function createNativeManagementO
     yield* policy.requireAction(capability, context, { ids });
     const result: BulkActionResultDto = { count: 0, errors: [] };
     // oxlint-disable-next-line unicorn/no-array-for-each -- Effect.forEach traverses Effects, not an Array callback.
-    yield* Effect.forEach(
+    yield* forEachEffect(
       ids,
       (id) => {
         let operation: Effect.Effect<unknown, unknown, R>;
@@ -444,7 +445,7 @@ export const createNativeManagementOperations = function createNativeManagementO
                   jobId: id,
                   status:
                     error instanceof ORPCError
-                      ? (Object.entries(COMMON_ERROR_STATUS_MAP).find(
+                      ? (Object.entries(COMMON_ERROR_STATUSES).find(
                           ([code]) => code === error.code,
                         )?.[1] ?? 400)
                       : 500,

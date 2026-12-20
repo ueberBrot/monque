@@ -1,4 +1,7 @@
-import type { Effect, Metric, Scope, Tracer } from "effect";
+import type * as Effect from "effect/Effect";
+import type * as Metric from "effect/Metric";
+import type * as Scope from "effect/Scope";
+import type * as Tracer from "effect/Tracer";
 
 /** Telemetry configuration supplied by an explicitly enabled integration. */
 export interface MonqueInstrumentation {

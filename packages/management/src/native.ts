@@ -1,5 +1,5 @@
 /* oxlint-disable sonarjs/no-redundant-optional -- Explicit undefined supports live optional facade getters with exactOptionalPropertyTypes. */
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 
 import type {
   ManagementMonque,
@@ -16,9 +16,8 @@ type NativeMethod<F, R> = F extends (...args: infer A) => infer B
 export type ManagementEffects<R = never> = {
   [K in keyof ManagementMonque]: K extends "isHealthy"
     ? Effect.Effect<boolean, unknown, R>
-    :
-        | NativeMethod<ManagementMonque[K], R>
-        | (undefined extends ManagementMonque[K] ? undefined : never);
+    : | NativeMethod<ManagementMonque[K], R>
+      | (undefined extends ManagementMonque[K] ? undefined : never);
 };
 
 /** Hooks run in the caller's Effect context; the host owns provision and request scope. */

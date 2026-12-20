@@ -1,5 +1,6 @@
-import { Cause, Effect } from "effect";
-import type { Scope } from "effect";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import { ObjectId } from "mongodb";
 import type { Collection, Document } from "mongodb";
 
@@ -68,7 +69,7 @@ const aggregationError = (cause: unknown, operation: string) => {
   const error = toError(cause);
 
   return isMongoMaxTimeMSExpiredError(error)
-    ? new AggregationTimeoutError()
+    ? new AggregationTimeoutError(undefined, { cause: error })
     : new ConnectionError(`Failed to get ${operation}: ${error.message}`, { cause: error });
 };
 

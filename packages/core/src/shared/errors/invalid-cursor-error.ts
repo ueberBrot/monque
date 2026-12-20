@@ -16,8 +16,9 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class InvalidCursorError extends MonqueError {
-  constructor(message: string) {
-    super(message);
+  override readonly _tag = "InvalidCursorError";
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
     this.name = "InvalidCursorError";
     captureErrorStack(this, InvalidCursorError);
   }

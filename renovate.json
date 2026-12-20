@@ -8,7 +8,7 @@
     "group:monorepos",
     "helpers:pinGitHubActionDigests"
   ],
-  "enabledManagers": ["bun", "github-actions"],
+  "enabledManagers": ["bun", "github-actions", "docker-compose"],
   "timezone": "Europe/Berlin",
   "schedule": ["* 6-18 1,15 * *"],
   "labels": ["dependencies"],
@@ -69,6 +69,12 @@
       ]
     },
     {
+      "description": "Update the Node.js types when the workspace changes Node.js majors",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Ignore minor/patch/pin updates for Node.js to keep ranges wide and avoid aggressive pinning",
       "matchPackageNames": ["node"],
       "matchUpdateTypes": ["minor", "patch", "pin"],
@@ -109,10 +115,34 @@
       "enabled": false
     },
     {
-      "description": "Preserve supported peer versions and review added compatibility explicitly",
-      "matchDepTypes": ["peerDependencies"],
-      "rangeStrategy": "widen",
+      "description": "Update both Playwright packages together",
+      "matchPackageNames": ["playwright", "@playwright/test"],
+      "groupName": "Playwright",
       "automerge": false
+    },
+    {
+      "description": "Review Effect and telemetry compatibility together",
+      "matchPackageNames": [
+        "effect",
+        "@effect/opentelemetry",
+        "@effect/platform-bun",
+        "@effect/platform-node",
+        "@effect/vitest",
+        "@opentelemetry/**"
+      ],
+      "groupName": "Effect and OpenTelemetry",
+      "automerge": false
+    },
+    {
+      "description": "Keep oRPC prereleases aligned",
+      "matchPackageNames": ["@orpc/**"],
+      "groupName": "oRPC",
+      "automerge": false
+    },
+    {
+      "description": "Review minimum versions explicitly",
+      "matchDepTypes": ["peerDependencies", "bun.catalog.peers", "bun.catalog.runtime"],
+      "enabled": false
     }
   ]
 }

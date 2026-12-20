@@ -28,10 +28,10 @@ const isMountPath = (value: string): boolean => {
 
 const DashboardRuntimeConfigSchema = z.strictObject({
   apiBaseUrl: z.string().refine(isApiBaseUrl, {
-    message: "apiBaseUrl must be an HTTP(S) URL or a relative API path.",
+    error: "apiBaseUrl must be an HTTP(S) URL or a relative API path.",
   }),
   basePath: z.string().refine(isMountPath, {
-    message: "basePath must be a mount path without a query, fragment, or dot segments.",
+    error: "basePath must be a mount path without a query, fragment, or dot segments.",
   }),
   pollingIntervalMs: z.number().int().positive().optional(),
 });

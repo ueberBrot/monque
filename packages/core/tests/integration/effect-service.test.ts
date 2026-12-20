@@ -1,4 +1,9 @@
-import { Data, Effect } from "effect";
+import { it as effectIt } from "@effect/vitest";
+import * as Data from "effect/Data";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Random from "effect/Random";
+import { TestClock } from "effect/testing";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -51,6 +56,38 @@ describe("ordinary and native Effect consumers", () => {
         await monque.dispose();
       }
     },
+  );
+
+  effectIt.effect.each([
+    { random: 0, delay: 750 },
+    { random: 0.5, delay: 1000 },
+    { random: 0.99, delay: 1000 },
+  ])("jitters a capped Worker retry to $delay ms with random=$random", ({ random, delay }) =>
+    Effect.gen(function* retryDeadline() {
+      const failed = yield* Deferred.make<Date>();
+      const start = Date.UTC(2026, 0, 1);
+      yield* TestClock.setTime(start);
+
+      const monque = yield* Monque.scoped(db, {
+        collectionName: uniqueCollectionName("retry-deadline"),
+        baseRetryInterval: 1000,
+        maxBackoffDelay: 1000,
+      });
+
+      monque.on("job:fail", ({ job }) => {
+        Deferred.doneUnsafe(failed, Effect.succeed(job.nextRunAt));
+      });
+      yield* monque.effects.register("mail", () => Effect.fail(new MailFailure()));
+      yield* monque.effects.now("mail", {});
+      yield* monque.effects.start;
+      expect(yield* Deferred.await(failed)).toStrictEqual(new Date(start + delay));
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(Random.Random, {
+        nextDoubleUnsafe: () => random,
+        nextIntUnsafe: () => 0,
+      }),
+    ),
   );
 
   it.each(["typed", "defect", "interrupt", "terminal"] as const)(

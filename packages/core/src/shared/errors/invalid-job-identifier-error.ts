@@ -16,6 +16,7 @@ import { MonqueError } from "./monque-error.js";
  * ```
  */
 export class InvalidJobIdentifierError extends MonqueError {
+  override readonly _tag = "InvalidJobIdentifierError";
   public readonly field: "name" | "uniqueKey";
   public readonly value: string;
   constructor(field: "name" | "uniqueKey", value: string, message: string) {

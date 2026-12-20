@@ -1,4 +1,5 @@
-import { Effect, Schema } from "effect";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 import type { Collection, Document, Filter, FindOptions, WithId } from "mongodb";
 
@@ -119,12 +120,11 @@ const encodeCursor = (
   return prefix + buffer.toString("base64url");
 };
 
-// oxlint-disable-next-line typescript/consistent-return -- All typed sort fields return; retain the legacy fallthrough for an invalid runtime option.
 const createPageCursor = <T>(
   jobs: PersistedJob<T>[],
   direction: CursorDirectionType,
   sort: JobCursorSort,
-  // oxlint-disable-next-line sonarjs/no-inconsistent-returns -- All typed sort fields return; invalid runtime options retain the existing fallthrough.
+  // oxlint-disable-next-line sonarjs/no-inconsistent-returns, typescript/consistent-return -- All typed sort fields return; invalid runtime options retain the existing fallthrough.
 ): string | null => {
   const lastJob = direction === CursorDirection.BACKWARD ? jobs[0] : jobs.at(-1);
 
@@ -179,8 +179,8 @@ const decodeStructuredCursor = (jsonPayload: string): DecodedCursor => {
 
   try {
     payload = decodeStructuredCursorPayload(jsonPayload);
-  } catch {
-    throw new InvalidCursorError("Invalid cursor payload");
+  } catch (error) {
+    throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
 
   return {
@@ -230,7 +230,7 @@ const decodeCursor = (cursor: string): DecodedCursor => {
       throw error;
     }
 
-    throw new InvalidCursorError("Invalid cursor payload");
+    throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
 };
 

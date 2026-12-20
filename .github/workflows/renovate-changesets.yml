@@ -1,7 +1,7 @@
 name: Renovate Changesets
 
 on:
-  pull_request_target: # zizmor: ignore[dangerous-triggers] Only trusted base code runs; PR files are read through Git.
+  pull_request:
     types: [opened, reopened, synchronize]
 
 permissions:

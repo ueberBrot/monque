@@ -7,10 +7,10 @@ import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
 ## Prerequisites
 
-- **Node.js 22.12 or newer**
-- **MongoDB 4.4 or newer**, supported by your selected Node.js driver
-  - Monque works with regular polling on standalone MongoDB
-  - Change Streams and transactions require a replica set or sharded cluster (MongoDB Atlas provides this by default)
+- Node.js 22.12 or later.
+- MongoDB 4.4 or later. Choose a version your Node.js driver supports.
+  Workers can poll a standalone server. Change Streams and transactions require
+  a replica set or sharded cluster. MongoDB Atlas provides this by default.
 
 <Aside type="tip">
   Start a local MongoDB replica set with Docker:

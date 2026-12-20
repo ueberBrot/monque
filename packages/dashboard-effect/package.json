@@ -47,22 +47,22 @@
     "@monque/dashboard": "workspace:^"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.1.4",
+    "@effect/platform-node": "catalog:",
     "@monque/core": "workspace:*",
     "@monque/management-express": "workspace:*",
-    "@testcontainers/mongodb": "^12.2.1",
-    "@types/express": "^5.0.6",
-    "@types/node": "^22.20.5",
-    "effect": "4.1.4",
-    "express": "^5.3.0",
-    "mongodb": "^7.9.0",
-    "playwright": "^1.65.1",
+    "@testcontainers/mongodb": "catalog:",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "effect": "catalog:",
+    "express": "catalog:",
+    "mongodb": "catalog:",
+    "playwright": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "effect": "4.1.4"
+    "effect": "catalog:peers"
   },
   "engines": {
     "node": ">=22.12.0"

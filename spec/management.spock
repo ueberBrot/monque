@@ -1,0 +1,45 @@
+struct Management {
+    pending: Bool,
+    cancelled: Bool,
+    deleted: Bool,
+}
+
+impl Management {
+    action init() -> Management {
+        Management { pending: true, cancelled: false, deleted: false }
+    }
+
+    action cancel(self) -> Management {
+        require !self.deleted;
+        Self { ..self, pending: false, cancelled: true }
+    }
+
+    action retry(self) -> Management {
+        require self.cancelled;
+        Self { ..self, pending: true, cancelled: false }
+    }
+
+    action remove(self) -> Management {
+        require !self.deleted;
+        Self { ..self, deleted: true, pending: false, cancelled: false }
+    }
+
+    action missing(self) -> Management {
+        require self.deleted;
+        self
+    }
+
+    action next(self) -> Management {
+        any { self.cancel(), self.retry(), self.remove(), self.missing() }
+    }
+
+    fn single_status(self) -> Bool {
+        (self.deleted == (!self.pending && !self.cancelled)) && !(self.pending && self.cancelled)
+    }
+}
+
+model management {
+    init = Management::init;
+    next = Management::next;
+    invariants = [Management::single_status];
+}

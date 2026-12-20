@@ -234,6 +234,10 @@ monque.register<{ resourceId: string }>("check-external-resource", async (job) =
 
 ## Concurrency Control
 
+Use `workerConcurrency` instead of `defaultConcurrency` and `instanceConcurrency`
+instead of `maxConcurrency`. The old names still work but trigger a warning.
+If you set both names, the new name takes precedence.
+
 ### Global Default
 
 Set in [`MonqueOptions`](/monque/api/interfaces/monqueoptions/):

@@ -1,6 +1,6 @@
 // @effect-diagnostics unstableApiUsage:off
 import { BunRuntime } from "@effect/platform-bun";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 
 import { HostError } from "../src/host-error.js";
 import { host } from "../src/host.js";

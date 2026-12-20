@@ -12,7 +12,7 @@ import type {
   ProcessingActionDto,
   ProcessingStateDto,
 } from "@monque/management/contract";
-import { COMMON_ERROR_STATUS_MAP } from "@orpc/openapi";
+import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
@@ -81,9 +81,11 @@ const getScenarioOrThrow = (context: MockManagementContext): DashboardDevScenari
 };
 
 const assertScenarioResponseAllowed = (scenario: DashboardDevScenario): void => {
-  if (
-    !(scenario.apiError === undefined || scenario.apiError === null || scenario.apiError === "")
-  ) {
+  if (!(
+    scenario.apiError === undefined ||
+    scenario.apiError === null ||
+    scenario.apiError === ""
+  )) {
     throw new ORPCError("INTERNAL_SERVER_ERROR", {
       data: { error: scenario.apiError },
       message: scenario.apiError,
@@ -495,7 +497,7 @@ const createMockManagementHandler = () => {
             error: error instanceof Error ? error.message : "Job action failed",
             status:
               error instanceof ORPCError
-                ? (Object.entries(COMMON_ERROR_STATUS_MAP).find(
+                ? (Object.entries(COMMON_ERROR_STATUSES).find(
                     ([code]) => code === error.code,
                   )?.[1] ?? 400)
                 : 500,

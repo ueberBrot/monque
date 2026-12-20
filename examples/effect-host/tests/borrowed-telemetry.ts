@@ -1,19 +1,15 @@
 // @effect-diagnostics unstableApiUsage:off
 import { BunRuntime } from "@effect/platform-bun";
 import { openTelemetry } from "@monque/core/opentelemetry";
-import {
-  BasicTracerProvider,
-  ConsoleSpanExporter,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace-base";
-import { Effect } from "effect";
+import { TracerProvider, ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+import * as Effect from "effect/Effect";
 
 import { host } from "../src/host.js";
 import { configuration } from "../src/options.js";
 
 // An embedding application owns this provider outside the complete host's scope.
-const provider = new BasicTracerProvider({
-  spanProcessors: [new SimpleSpanProcessor(new ConsoleSpanExporter())],
+const provider = new TracerProvider({
+  spanProcessors: [new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() })],
 });
 
 BunRuntime.runMain(

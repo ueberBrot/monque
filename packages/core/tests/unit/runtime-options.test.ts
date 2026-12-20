@@ -1,5 +1,5 @@
 import { MongoClient } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { Monque, MonqueError } from "@/index";
 
@@ -7,6 +7,16 @@ const handler = async () => {};
 
 describe("runtime options", () => {
   const db = new MongoClient("mongodb://localhost:27017").db("options");
+
+  it.each([
+    ["defaultConcurrency", "workerConcurrency"],
+    ["maxConcurrency", "instanceConcurrency"],
+  ] as const)("accepts %s and gives %s precedence", (legacy, current) => {
+    using warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(() => new Monque(db, { [legacy]: 3 })).not.toThrow();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(current));
+    expect(() => new Monque(db, { [legacy]: -1, [current]: 2 })).not.toThrow();
+  });
 
   it.each([
     "workerConcurrency",

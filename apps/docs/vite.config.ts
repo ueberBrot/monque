@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-const astroInputs = [{ auto: true }, "!**/.astro", "!**/.astro/**"];
+const astroInputs = [{ auto: true }, "!**/.astro", "!**/.astro/**", "!src/content/docs/api*/**"];
 
 export default defineConfig({
   run: {
@@ -19,17 +19,9 @@ export default defineConfig({
         command: "astro dev",
         cache: false,
       },
-      "generate:api": {
-        command: "astro sync",
-        dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
-        cache: {
-          input: [...astroInputs, "!src/content/docs/api*", "!src/content/docs/api*/**"],
-          output: ["src/content/docs/api*/**"],
-        },
-      },
       build: {
-        command: "MONQUE_DOCS_REUSE_API=1 astro build",
-        dependsOn: ["generate:api"],
+        command: "astro build",
+        dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
         cache: {
           input: [...astroInputs, "!dist", "!dist/**"],
           output: ["dist/**"],
@@ -48,8 +40,8 @@ export default defineConfig({
         cache: false,
       },
       "type-check": {
-        command: "MONQUE_DOCS_REUSE_API=1 astro check",
-        dependsOn: ["generate:api"],
+        command: "astro check",
+        dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
         cache: {
           input: astroInputs,
           output: [".astro/**"],

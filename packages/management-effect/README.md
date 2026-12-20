@@ -6,17 +6,18 @@ RPC and HTTP share the same authorization and serialization hooks.
 ## Installation
 
 ```sh
-bun add @monque/management-effect @monque/management @monque/core mongodb effect@4.1.4
+bun add @monque/management-effect @monque/management @monque/core mongodb effect@4.2.1
 ```
 
-Requires Management 0.12.x and Effect 4.1.4. Provide your host's Node or Bun HTTP
-server and platform services. See [compatibility](../management/README.md#compatibility).
+Use Management 0.12.x or 0.13.x with Effect 4.2.1 or a later 4.2.x release.
+Your application supplies the Node or Bun HTTP server and platform services.
+See [compatible Core versions](../management/README.md#compatibility).
 
 ## Usage
 
 ```ts
 import { createManagementEffectRoutes } from "@monque/management-effect";
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 
 const routes = createManagementEffectRoutes({

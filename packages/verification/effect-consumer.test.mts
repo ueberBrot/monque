@@ -3,7 +3,11 @@ import { createRequire } from "node:module";
 import { assert, it, describe } from "@effect/vitest";
 import { Monque as RootMonque, MonqueEffect as RootEffect } from "@monque/core";
 import { Monque, MonqueEffect } from "@monque/core/effect";
-import { Context, Deferred, Effect, Layer, Predicate } from "effect";
+import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Predicate from "effect/Predicate";
 import { MongoClient } from "mongodb";
 
 class Greeting extends Context.Service<Greeting, { text: string }>()("consumer/Greeting") {}
@@ -57,6 +61,12 @@ describe("isolated package consumption", () => {
         yield* Effect.gen(function* application() {
           const scheduler = yield* MonqueEffect;
           assert.strictEqual(yield* scheduler.isHealthy, true);
+
+          const invalid = yield* scheduler
+            .getJobsWithCursor({ cursor: "bad" })
+            .pipe(Effect.catchTag("InvalidCursorError", () => Effect.succeed("invalid cursor")));
+
+          assert.strictEqual(invalid, "invalid cursor");
           const job = yield* scheduler.now("greet", {});
           assert.strictEqual((yield* scheduler.getJob(job._id))?.name, "greet");
           yield* Deferred.await(completed);

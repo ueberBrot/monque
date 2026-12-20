@@ -1,8 +1,8 @@
 # @monque/dashboard-dev
 
 Run the Dashboard locally with mock data, a MongoDB scheduler, or your own Management API.
-This app is for repository development and is not published. Use Vite+ with the repository's pinned Bun and Node versions; MongoDB mode
-and browser tests also require Docker with Compose.
+Use [Node.js 24, Bun and Vite+](../../README.md#development).
+MongoDB mode and browser tests also require Docker Compose.
 
 To add the dashboard to your own application, use
 [`@monque/dashboard-express`](../../packages/dashboard-express/README.md).
@@ -30,10 +30,14 @@ docker compose -f apps/dashboard-dev/compose.yml up -d --wait
 vp run @monque/dashboard-dev#dev:db
 ```
 
-This starts a scheduler and workers using MongoDB. A recurring demo creates work every
-15 seconds, including successful jobs, a job that retries once, and a job that exhausts its retries.
-External service calls are simulated. Fresh databases also receive 170 sample jobs.
-Existing data is retained, and due jobs with registered workers can execute.
+The demo starts a scheduler and workers. Every 15 seconds it creates jobs that
+succeed, retry once or exhaust their retries. It simulates external calls.
+The demo adds 170 sample jobs to a fresh database. It keeps existing data
+and runs due jobs that have a registered worker.
+
+If MongoDB cannot elect a primary after you reuse a volume, find the original
+hostname under `localConfigSetName` in the MongoDB logs. Set `MONQUE_ATLAS_HOSTNAME`
+to that hostname before starting Compose. Keep this setting while you use the volume.
 
 The database defaults to `monque_dashboard_dev`, with jobs in `monque_dashboard_jobs`.
 The scheduler stops with the dev server.

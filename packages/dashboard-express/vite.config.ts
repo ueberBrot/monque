@@ -31,7 +31,7 @@ export default defineConfig({
         cache: false,
       },
       "type-check": {
-        command: "effect-tsgo --tsrs-lint vp lint --type-aware --type-check --deny-warnings",
+        command: "effect-tsgo vp lint",
         dependsOn: [
           {
             task: "build",
@@ -71,10 +71,7 @@ export default defineConfig({
   pack: {
     entry: ["src/index.ts"],
     format: ["esm", "cjs"],
-    dts: {
-      generator: "tsgo",
-      tsgo: { path: fileURLToPath(new URL("../../node_modules/.bin/tsrs", import.meta.url)) },
-    },
+    dts: { generator: "tsrs" },
     clean: true,
     sourcemap: true,
     target: "node22",

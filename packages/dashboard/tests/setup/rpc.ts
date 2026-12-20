@@ -1,4 +1,4 @@
-import { COMMON_ERROR_STATUS_MAP } from "@orpc/client";
+import { COMMON_ERROR_STATUSES } from "@orpc/client";
 import { z } from "zod";
 
 /** Native RPC wire fixtures; no Management implementation is imported into UI tests. */
@@ -12,7 +12,7 @@ export const rpcResponse = (body: unknown, init?: ResponseInit): Response => {
       ? {
           defined: false,
           code:
-            Object.entries(COMMON_ERROR_STATUS_MAP).find(([, value]) => value === status)?.[0] ??
+            Object.entries(COMMON_ERROR_STATUSES).find(([, value]) => value === status)?.[0] ??
             "INTERNAL_SERVER_ERROR",
           message: error.data.error,
           data: body,

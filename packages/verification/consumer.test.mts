@@ -7,6 +7,7 @@ import { MongoDBContainer } from "@testcontainers/mongodb";
 import { assert, it, describe } from "vitest";
 import { z } from "zod";
 
+import rootManifest from "../../package.json" with { type: "json" };
 import { packRelease } from "../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
@@ -151,18 +152,11 @@ describe("isolated package consumption", () => {
       await promise;
     };
 
-    const verifyNativeConsumer = async (directory: string, uri: string): Promise<void> => {
-      await copyFile(
-        nodePath.join(import.meta.dirname, effectConsumer),
-        nodePath.join(directory, effectConsumer),
-      );
-      await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
-        MONQUE_VERIFY_URI: uri,
-      });
+    const checkTypes = async (directory: string, ...files: string[]) => {
       await run(
-        "node",
+        nodePath.join(root, "node_modules/.bin/effect-tsgo"),
         [
-          nodePath.join(root, "node_modules/typescript/bin/tsc"),
+          "tsrs",
           "--noEmit",
           "--strict",
           "--module",
@@ -171,11 +165,21 @@ describe("isolated package consumption", () => {
           "es2023",
           "--types",
           "node",
-          esmTypes,
-          cjsTypes,
+          ...files,
         ],
         directory,
       );
+    };
+
+    const verifyNativeConsumer = async (directory: string, uri: string): Promise<void> => {
+      await copyFile(
+        nodePath.join(import.meta.dirname, effectConsumer),
+        nodePath.join(directory, effectConsumer),
+      );
+      await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
+        MONQUE_VERIFY_URI: uri,
+      });
+      await checkTypes(directory, esmTypes, cjsTypes);
     };
 
     const scratch = await mkdtemp(nodePath.join(tmpdir(), "monque-consumer-"));
@@ -211,7 +215,6 @@ describe("isolated package consumption", () => {
           : minimumManagementVersion;
 
       const cases = [
-        // 1.15.1 was never published; 1.16.0 is the first release satisfying ^1.15.1.
         {
           name: "minimum-core",
           core: "1.16.0",
@@ -240,6 +243,46 @@ describe("isolated package consumption", () => {
 
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
       container = mongoContainer;
+
+      const verifyTelemetry = async (bridge: string, api: string, sdk: string) => {
+        const directory = nodePath.join(scratch, `telemetry-${sdk}`);
+        const filename = "telemetry-consumer.mts";
+        await mkdir(directory);
+        await writeFile(
+          nodePath.join(directory, "package.json"),
+          JSON.stringify({
+            private: true,
+            type: "module",
+            dependencies: {
+              "@monque/core": tarballs["@monque/core"],
+              "@effect/opentelemetry": bridge,
+              "@opentelemetry/api": api,
+              "@opentelemetry/resources": sdk,
+              "@opentelemetry/sdk-metrics": sdk,
+              "@types/node": rootManifest.workspaces.catalog["@types/node"],
+              effect: rootManifest.workspaces.catalog.effect,
+              mongodb: driver ?? "7.8.0",
+            },
+          }),
+        );
+        await copyFile(
+          nodePath.join(import.meta.dirname, filename),
+          nodePath.join(directory, filename),
+        );
+        await run(
+          "npm",
+          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
+          directory,
+        );
+        await checkTypes(directory, filename);
+        await run("node", [filename], directory, {
+          MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
+        });
+      };
+
+      await verifyTelemetry("4.1.2", "1.9.0", "2.0.0");
+      await verifyTelemetry("4.2.1", "1.10.0", "3.0.0");
+
       const results: unknown[] = [];
 
       const verifyCase = async (index: number): Promise<void> => {
@@ -254,15 +297,15 @@ describe("isolated package consumption", () => {
         const dependencies = new Map(Object.entries(tarballs));
         dependencies.set("@monque/core", scenario.core);
         dependencies.set("@monque/management", scenario.management);
-        dependencies.set("@orpc/client", "2.0.0-beta.51");
-        dependencies.set("vitest", "5.1.0");
-        dependencies.set("@effect/vitest", "4.1.2");
+        dependencies.set("@orpc/client", rootManifest.workspaces.catalog["@orpc/client"]);
+        dependencies.set("vitest", rootManifest.workspaces.catalog.vitest);
+        dependencies.set("@effect/vitest", rootManifest.workspaces.catalog["@effect/vitest"]);
         dependencies.set("express", "5.2.1");
-        dependencies.set("effect", "4.1.2");
+        dependencies.set("effect", rootManifest.workspaces.catalog.effect);
         dependencies.set("mongodb", scenario.mongodb);
-        dependencies.set("@types/node", "^22.20.5");
-        dependencies.set("@types/express", "^5.0.6");
-        dependencies.set("@opentelemetry/api", "^1.9.0");
+        dependencies.set("@types/node", rootManifest.workspaces.catalog["@types/node"]);
+        dependencies.set("@types/express", rootManifest.workspaces.catalog["@types/express"]);
+        dependencies.set("@opentelemetry/api", "^1.10.0");
         dependencies.set("rxjs", "^7.8.2");
 
         if (scenario.name === "current" || scenario.name === "mongodb-6") {

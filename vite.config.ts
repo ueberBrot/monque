@@ -20,6 +20,8 @@ const ignoredFiles = [
   "apps/docs/src/content/docs/api*/**",
 ];
 
+const schedulerSource = "packages/core/src/scheduler/monque.ts";
+const typedLint = process.env.MONQUE_FAST_LINT !== "1";
 const effectTestBlocks = ["it.effect", "it.live"];
 const sonarJs = selectJsPlugins(["sonarjs"]);
 
@@ -31,6 +33,14 @@ const vitestPreset: OxlintConfig = {
     files: ["**/*.test.{ts,tsx,js,jsx,mts,cts,mjs,cjs}"],
     rules: {
       ...override.rules,
+      // Keep test spacing under the formatter's control.
+      "vitest/padding-around-expect-groups": "off",
+      "vitest/padding-around-test-blocks": "off",
+      "vitest/padding-around-describe-blocks": "off",
+      "vitest/padding-around-before-all-blocks": "off",
+      "vitest/padding-around-after-all-blocks": "off",
+      "vitest/padding-around-before-each-blocks": "off",
+      "vitest/padding-around-after-each-blocks": "off",
       // Vitest supports an optional assertion diagnostic message.
       "vitest/valid-expect": ["error", { maxArgs: 2 }],
       "vitest/expect-expect": [
@@ -101,8 +111,7 @@ export default defineConfig({
       // Registry-managed shadcn components are formatted but retain upstream code.
       "**/components/ui/**",
     ],
-    // CI runs native rules before builds, then typed lint and TypeScript together.
-    options: { typeAware: false },
+    options: { typeAware: typedLint, typeCheck: typedLint, denyWarnings: true },
     rules: {
       "no-restricted-imports": [
         "error",
@@ -122,6 +131,19 @@ export default defineConfig({
       "effecttsgo/any-unknown-in-error-context": "off",
     },
     overrides: [
+      {
+        files: [
+          schedulerSource,
+          "packages/core/src/scheduler/services/cursor-listing.ts",
+          "packages/core/src/scheduler/services/job-discovery.ts",
+          "packages/core/src/scheduler/services/job-processor.ts",
+          "packages/core/src/scheduler/services/job-query.ts",
+          "packages/core/src/scheduler/services/pending-notification-router.ts",
+          "packages/core/src/scheduler/services/query-cache.ts",
+        ],
+        // Oxlint misses private members read through the receiver bound by Effect generators.
+        rules: { "no-unused-private-class-members": "off" },
+      },
       {
         files: [
           "packages/management-effect/tests/**/*.test.*",
@@ -152,7 +174,7 @@ export default defineConfig({
       },
       {
         files: [
-          "packages/core/src/scheduler/monque.ts",
+          schedulerSource,
           "packages/core/src/scheduler/types.ts",
           "packages/dashboard/src/components/processing-controls.tsx",
           "packages/dashboard/src/components/ui/calendar.tsx",
@@ -224,7 +246,7 @@ export default defineConfig({
       },
       {
         files: [
-          "packages/core/src/scheduler/monque.ts",
+          schedulerSource,
           "packages/core/src/scheduler/services/cursor-listing.ts",
           "packages/core/src/scheduler/services/job-intake.ts",
           "packages/core/src/scheduler/services/job-query.ts",
@@ -245,6 +267,11 @@ export default defineConfig({
   },
   run: {
     tasks: {
+      "check:tla": {
+        command: "bash scripts/ci/check-tla.sh",
+        dependsOn: ["@monque/management#build"],
+        cache: false,
+      },
       "test:unit:incremental": {
         command:
           "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' test:unit:incremental",
@@ -264,7 +291,8 @@ export default defineConfig({
       "test:benchmark": { command: "vp run @monque/verification#test:benchmark", cache: false },
       "release:publish": {
         // Build publishable packages only when Changesets takes its publish path.
-        command: "vp run --filter './packages/*' build && vp exec changeset publish",
+        command:
+          "vp run --filter './packages/*' build && vp exec changeset publish-plan --output .verification/publish-plan.json && bun scripts/verification/pack-publication.mts && vp exec changeset publish --from-pack-dir .verification/publication",
         cache: false,
       },
       "release:version": {

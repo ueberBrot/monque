@@ -1,5 +1,5 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
 
 import type { JobHandler, PersistedJob } from "@/jobs";
 import type { MonqueOptions } from "@/scheduler/types";
@@ -25,7 +25,7 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
   schema?: StandardSchemaV1<unknown, T>;
   /**
    * Number of concurrent jobs this worker can process.
-   * @default 5 (uses defaultConcurrency from MonqueOptions)
+   * @default 5 (uses workerConcurrency from MonqueOptions)
    */
   concurrency?: number;
   /**

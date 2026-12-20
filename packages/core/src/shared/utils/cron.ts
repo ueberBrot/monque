@@ -11,6 +11,7 @@ const handleCronParseError = (expression: string, error: unknown): never => {
     `Invalid cron expression "${expression}": ${errorMessage}. ` +
       'Expected 5-field format: "minute hour day-of-month month day-of-week" or predefined expression (e.g. @daily). ' +
       'Example: "0 9 * * 1" (every Monday at 9am)',
+    { cause: error },
   );
 };
 
@@ -59,10 +60,11 @@ export const getNextCronDate = (
 
       // Intl rejects host-relative aliases such as Luxon's "local" and "system".
       Intl.DateTimeFormat("en", { timeZone: timezone });
-    } catch {
+    } catch (error) {
       throw new InvalidCronError(
         expression,
         `Invalid timezone "${timezone}". Expected an IANA timezone such as "Europe/Berlin" or "UTC".`,
+        { cause: error },
       );
     }
   }
@@ -97,6 +99,6 @@ export const validateCronExpression = (expression: string): void => {
   try {
     parseCronExpression(expression);
   } catch (error) {
-    return handleCronParseError(expression, error);
+    handleCronParseError(expression, error);
   }
 };

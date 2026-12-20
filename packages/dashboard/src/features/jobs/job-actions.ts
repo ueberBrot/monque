@@ -1,5 +1,5 @@
 import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
-import { COMMON_ERROR_STATUS_MAP, ORPCError } from "@orpc/client";
+import { COMMON_ERROR_STATUSES, ORPCError } from "@orpc/client";
 
 import { toDateTimeLocalValue } from "@/lib/dates";
 import type { DashboardManagementApi } from "@/management-client";
@@ -192,7 +192,7 @@ const runJobActions = async (
     jobs: [],
     firstError: first
       ? new ORPCError(
-          Object.entries(COMMON_ERROR_STATUS_MAP).find(
+          Object.entries(COMMON_ERROR_STATUSES).find(
             ([, status]) => status === first.status,
           )?.[0] ?? "INTERNAL_SERVER_ERROR",
           { message: first.error },

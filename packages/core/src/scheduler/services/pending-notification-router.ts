@@ -1,6 +1,11 @@
-import { Clock, Effect, Exit, FiberHandle, FiberSet, Scope } from "effect";
-import type { Fiber } from "effect";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import { catch as catchFailure } from "effect/Effect";
+import * as Exit from "effect/Exit";
+import type * as Fiber from "effect/Fiber";
+import * as FiberHandle from "effect/FiberHandle";
+import * as FiberSet from "effect/FiberSet";
+import * as Scope from "effect/Scope";
 
 import type { MonqueEventMap } from "@/events";
 import { toError } from "@/shared";
@@ -26,23 +31,21 @@ export type PendingNotificationSink = Pick<
   "notifyPendingJob" | "notifyRunnableJob" | "setChangeStreamActive"
 >;
 
-const makeTimers = () => {
+const makeTimers = Effect.gen(function* makeNotificationTimers() {
   // Closing an uninterruptible Claim handoff must not delay timer cleanup.
-  const scope = Scope.makeUnsafe("parallel");
+  const scope = yield* Scope.make("parallel");
 
-  const handles = Effect.runSync(
-    Effect.gen(function* createTimerHandles() {
-      return {
-        polls: yield* FiberSet.make<Effect.Success<typeof Effect.void>, never>(),
-        batch: yield* FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
-        wakeup: yield* FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
-        fullPoll: yield* FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
-      };
-    }).pipe(Effect.provideService(Scope.Scope, scope)),
-  );
+  const handles = yield* Effect.all({
+    polls: FiberSet.make<Effect.Success<typeof Effect.void>, never>(),
+    batch: FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
+    wakeup: FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
+    fullPoll: FiberHandle.make<Effect.Success<typeof Effect.void>, never>(),
+  }).pipe(Scope.provide(scope));
 
   return { scope, ...handles };
-};
+});
+
+type Timers = Effect.Success<typeof makeTimers>;
 
 /** Minimum poll interval floor to prevent tight loops (ms) */
 const MIN_POLL_INTERVAL = 100;
@@ -79,22 +82,24 @@ export class PendingNotificationRouter {
   private readonly wakeups: WakeupDeadline[] = [];
   private wakeupNameCount = 0;
   private fullPollDueAt: bigint | null = null;
-  private state = {
-    changeStreamActive: false,
-    started: false,
-    generation: 0,
-    timers: makeTimers(),
-  };
+  private changeStreamActive = false;
+  private started = false;
+  private timers: Timers | undefined;
+  /** Notifications can arrive synchronously before the first full poll. */
+  private currentTimers(): Timers {
+    this.timers ??= Effect.runSync(makeTimers);
+
+    return this.timers;
+  }
   /** Start full discovery, followed by fallback or safety polling. */
   start(): void {
-    const { state } = this;
-
-    if (this.disposed || state.started || !this.ctx.isRunning()) {
+    if (this.disposed || this.started || !this.ctx.isRunning()) {
       return;
     }
 
-    this.state = { ...state, started: true };
-    this.dispatchPoll(state, this.pollAndScheduleNext(state.generation));
+    this.started = true;
+    const timers = this.currentTimers();
+    this.runFork(this.forkPoll(timers, this.pollAndScheduleNext(timers)));
   }
   /** Stream availability can shorten, but never postpone, full discovery. */
   setChangeStreamActive(active: boolean): void {
@@ -102,7 +107,7 @@ export class PendingNotificationRouter {
       return;
     }
 
-    this.state = { ...this.state, changeStreamActive: active };
+    this.changeStreamActive = active;
     this.scheduleFullPoll();
   }
   private readonly ctx: NotificationDependencies;
@@ -156,13 +161,9 @@ export class PendingNotificationRouter {
     return this.closeRun();
   });
   private closeRun(): Effect.Effect<void> {
-    const { state } = this;
-    this.state = {
-      ...state,
-      started: false,
-      generation: state.generation + 1,
-      timers: makeTimers(),
-    };
+    const { timers } = this;
+    this.timers = undefined;
+    this.started = false;
     this.fullPollDueAt = null;
     this.batchPending = false;
     this.wakeupTime = null;
@@ -171,7 +172,19 @@ export class PendingNotificationRouter {
     this.wakeups.length = 0;
     this.wakeupNameCount = 0;
 
-    return Scope.close(state.timers.scope, Exit.void);
+    return timers ? Scope.close(timers.scope, Exit.void) : Effect.void;
+  }
+  private scheduleTimer(
+    timers: Timers,
+    key: "batch" | "wakeup" | "fullPoll",
+    delay: number,
+    action: Effect.Effect<void>,
+  ): void {
+    const timer = Effect.sleep(Math.min(delay, MAX_TIMER_DELAY)).pipe(
+      Effect.andThen(() => (timers === this.timers ? action : Effect.void)),
+    );
+
+    FiberHandle.setUnsafe(timers[key], observeTimerFailure(this.runFork(timer)));
   }
   /**
    * Schedule a poll at the end of a fixed batch window with collected target names.
@@ -185,26 +198,20 @@ export class PendingNotificationRouter {
     }
 
     this.batchPending = true;
-    const { state } = this;
+    const timers = this.currentTimers();
 
-    const fiber = this.runFork(
+    this.scheduleTimer(
+      timers,
+      "batch",
+      MIN_POLL_INTERVAL,
       Effect.gen({ self: this }, function* flushPendingBatch() {
-        yield* Effect.sleep(MIN_POLL_INTERVAL);
-
-        if (state.generation !== this.state.generation) {
-          return;
-        }
-
         this.batchPending = false;
         const names = this.fullBatchPollRequested ? undefined : new Set(this.pendingTargetNames);
         this.pendingTargetNames.clear();
         this.fullBatchPollRequested = false;
-        yield* this.forkPoll(state, this.poll(names));
+        yield* this.forkPoll(timers, this.poll(names));
       }),
     );
-
-    FiberHandle.setUnsafe(state.timers.batch, fiber);
-    observeTimerFailure(fiber);
   }
   /**
    * Schedule a wakeup timer for a future-dated Job.
@@ -259,7 +266,6 @@ export class PendingNotificationRouter {
     this.armWakeup();
   }
   private armWakeup(): void {
-    this.clearWakeupTimer();
     const [headDeadline] = this.wakeups;
 
     if (headDeadline === undefined) {
@@ -274,16 +280,13 @@ export class PendingNotificationRouter {
       MIN_POLL_INTERVAL,
     );
 
-    const { state } = this;
+    const timers = this.currentTimers();
 
-    const fiber = this.runFork(
+    this.scheduleTimer(
+      timers,
+      "wakeup",
+      delay,
       Effect.gen({ self: this }, function* wakePendingNames() {
-        yield* Effect.sleep(Math.min(delay, MAX_TIMER_DELAY));
-
-        if (state.generation !== this.state.generation) {
-          return;
-        }
-
         this.wakeupTime = null;
 
         if (delay > MAX_TIMER_DELAY) {
@@ -313,43 +316,31 @@ export class PendingNotificationRouter {
           [dueDeadline] = this.wakeups;
         }
 
-        yield* this.forkPoll(state, fullPoll ? this.poll() : this.poll(names));
+        yield* this.forkPoll(timers, fullPoll ? this.poll() : this.poll(names));
 
-        if (
-          state.generation === this.state.generation &&
-          this.wakeups.length > 0 &&
-          this.wakeupTime === null
-        ) {
+        if (timers === this.timers && this.wakeups.length > 0 && this.wakeupTime === null) {
           this.armWakeup();
         }
       }),
     );
-
-    FiberHandle.setUnsafe(state.timers.wakeup, fiber);
-    observeTimerFailure(fiber);
-  }
-  private dispatchPoll(state: typeof this.state, effect: Effect.Effect<void>): void {
-    this.runFork(this.forkPoll(state, effect));
   }
   private readonly forkPoll = Effect.fnUntraced(function* forkPendingDiscovery(
     this: PendingNotificationRouter,
-    state: typeof this.state,
+    timers: Timers,
     effect: Effect.Effect<void>,
   ) {
     const fiber = yield* FiberSet.run(
-      state.timers.polls,
-      Effect.suspend(() =>
-        state.generation === this.state.generation && this.ctx.isRunning() ? effect : Effect.void,
-      ),
+      timers.polls,
+      Effect.suspend(() => (timers === this.timers && this.ctx.isRunning() ? effect : Effect.void)),
     );
 
     observeBackgroundFailure(fiber);
   }, Effect.uninterruptible);
-  private pollAndScheduleNext(generation: number): Effect.Effect<void> {
+  private pollAndScheduleNext(timers: Timers): Effect.Effect<void> {
     return this.poll().pipe(
       Effect.ensuring(
         Effect.sync(() => {
-          if (generation === this.state.generation) {
+          if (timers === this.timers) {
             this.scheduleFullPoll();
           }
         }),
@@ -357,8 +348,8 @@ export class PendingNotificationRouter {
     );
   }
   private poll(targetNames?: ReadonlySet<string>): Effect.Effect<void> {
-    const { generation } = this.state;
-    const isCurrent = () => generation === this.state.generation && this.ctx.isRunning();
+    const { timers } = this;
+    const isCurrent = () => timers === this.timers && this.ctx.isRunning();
 
     return Effect.suspend(() =>
       isCurrent() ? this.onPoll(targetNames, isCurrent) : Effect.void,
@@ -371,13 +362,11 @@ export class PendingNotificationRouter {
     );
   }
   private scheduleFullPoll(): void {
-    const { state } = this;
-
-    if (!state.started || !this.ctx.isRunning()) {
+    if (!this.started || !this.ctx.isRunning()) {
       return;
     }
 
-    const interval = state.changeStreamActive
+    const interval = this.changeStreamActive
       ? this.ctx.options.safetyPollInterval
       : this.ctx.options.pollInterval;
 
@@ -396,16 +385,13 @@ export class PendingNotificationRouter {
     }
 
     const delay = Number(this.fullPollDueAt - this.clock.monotonicTimeNanosUnsafe()) / 1_000_000;
-    const { state } = this;
+    const timers = this.currentTimers();
 
-    const fiber = this.runFork(
+    this.scheduleTimer(
+      timers,
+      "fullPoll",
+      delay,
       Effect.gen({ self: this }, function* runSafetyPoll() {
-        yield* Effect.sleep(Math.min(delay, MAX_TIMER_DELAY));
-
-        if (state.generation !== this.state.generation) {
-          return;
-        }
-
         if (this.fullPollDueAt !== null && this.fullPollDueAt > (yield* Clock.monotonicTimeNanos)) {
           this.armFullPoll();
 
@@ -413,16 +399,9 @@ export class PendingNotificationRouter {
         }
 
         this.fullPollDueAt = null;
-        yield* this.forkPoll(state, this.pollAndScheduleNext(state.generation));
+        yield* this.forkPoll(timers, this.pollAndScheduleNext(timers));
       }),
     );
-
-    FiberHandle.setUnsafe(state.timers.fullPoll, fiber);
-    observeTimerFailure(fiber);
-  }
-  private clearWakeupTimer(): void {
-    this.runFork(FiberHandle.clear(this.state.timers.wakeup));
-    this.wakeupTime = null;
   }
 }
 

@@ -6,18 +6,19 @@ API separately and start the listener in your host.
 ## Installation
 
 ```sh
-bun add @monque/dashboard-effect effect@4.1.4
+bun add @monque/dashboard-effect effect@4.2.1
 ```
 
-The package includes the built Dashboard. Requires Effect 4.1.4 and your host's
-Node or Bun platform services. See [compatibility](../management/README.md#compatibility).
+The package includes the Dashboard. Use Effect 4.1.4 or Effect 4.2.x starting with 4.2.1.
+Your application supplies the Node or Bun platform services.
+See [compatibility](../management/README.md#compatibility).
 
 ## Usage
 
 ```ts
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
-import { Layer } from "effect";
 import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
 
 const Dashboard = dashboardEffectLayer({
   basePath: "/ops/ui",

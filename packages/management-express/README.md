@@ -12,9 +12,10 @@ To add the browser dashboard, use [@monque/dashboard-express](../dashboard-expre
 bun add @monque/management-express @monque/management @monque/core express mongodb
 ```
 
-These four dependencies are peers. Requires core 1.15.1 or newer within version 1,
-Management 0.12.x, and the Express and MongoDB versions listed in
-[package.json](./package.json). Job priority changes require core 1.18.0 or newer.
+Your application supplies Core, Management, Express and the MongoDB driver.
+Use [compatible Core and Management versions](../management/README.md#compatibility)
+with `express` in the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
+To change job priorities, use Core 1.18.0 or later.
 
 ## Mount the API
 

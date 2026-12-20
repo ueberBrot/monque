@@ -5,7 +5,22 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { packPublication } from "../../../scripts/verification/pack-publication.mts";
 import { packRelease } from "../../../scripts/verification/pack-release.mts";
+
+const expectPackedAdapter = (archive: string, version: string) => {
+  const packed: unknown = JSON.parse(
+    execFileSync("/usr/bin/tar", ["-xOf", archive, "package/package.json"], {
+      encoding: "utf-8",
+    }),
+  );
+
+  expect(packed).toMatchObject({
+    version,
+    dependencies: { "@fixture/renderer": "^1.2.3", effect: "~4.2.1" },
+    peerDependencies: { "@fixture/core": "2.3.4", mongodb: "^6 || ^7" },
+  });
+};
 
 describe("release packing", () => {
   it.each([false, true])(
@@ -18,8 +33,8 @@ describe("release packing", () => {
       const adapter = {
         name: "@fixture/adapter",
         version: "1.0.0",
-        dependencies: { "@fixture/renderer": "workspace:^" },
-        peerDependencies: { "@fixture/core": "workspace:*" },
+        dependencies: { "@fixture/renderer": "workspace:^", effect: "catalog:" },
+        peerDependencies: { "@fixture/core": "workspace:*", mongodb: "catalog:peers" },
       };
 
       try {
@@ -32,7 +47,15 @@ describe("release packing", () => {
         );
         await writeFile(
           path.join(root, "package.json"),
-          JSON.stringify({ name: "fixture", private: true, workspaces: ["packages/*"] }),
+          JSON.stringify({
+            name: "fixture",
+            private: true,
+            workspaces: {
+              packages: ["packages/*"],
+              catalog: { effect: "~4.2.1" },
+              catalogs: { peers: { mongodb: "^6 || ^7" } },
+            },
+          }),
         );
         await writeFile(path.join(root, "bun.lock"), "{}\n");
         await writeFile(
@@ -106,17 +129,18 @@ describe("release packing", () => {
         const archives = await packRelease(root, ["adapter"], output);
         const archive = z.string().parse(archives[adapter.name]);
 
-        const packed: unknown = JSON.parse(
-          execFileSync("/usr/bin/tar", ["-xOf", archive, "package/package.json"], {
-            encoding: "utf-8",
-          }),
-        );
+        expectPackedAdapter(archive, "1.0.1");
 
-        expect(packed).toMatchObject({
-          version: "1.0.1",
-          dependencies: { "@fixture/renderer": "^1.2.3" },
-          peerDependencies: { "@fixture/core": "2.3.4" },
-        });
+        const plan = path.join(directory, "publish-plan.json");
+        const release = { kind: "publish", name: adapter.name, version: adapter.version };
+
+        await writeFile(plan, JSON.stringify({ version: 1, plan: [[release]] }));
+        await packPublication(root, plan, output);
+
+        expectPackedAdapter(
+          path.join(output, `packages/fixture-adapter-${adapter.version}.tgz`),
+          adapter.version,
+        );
 
         expect(
           JSON.parse(await readFile(path.join(root, "packages/adapter/package.json"), "utf-8")),

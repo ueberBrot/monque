@@ -1,5 +1,5 @@
-import { MutableRef } from "effect";
-import type { Effect } from "effect";
+import type * as Effect from "effect/Effect";
+import * as MutableRef from "effect/MutableRef";
 
 import type { JobHandler, PersistedJob } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";

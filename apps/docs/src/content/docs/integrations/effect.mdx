@@ -3,9 +3,10 @@ title: Effect
 description: Acquire a scoped scheduler and register native Effect Workers.
 ---
 
-Use `MonqueEffect` from `@monque/core/effect`. Its scoped Layer borrows `db`;
-close your MongoDB connection after the scheduler scope finishes. Core includes
-Effect 4 and needs no OpenTelemetry SDK.
+Use `MonqueEffect` from `@monque/core/effect` with Effect 4.2.1 or a later 4.2.x release.
+OpenTelemetry is optional.
+
+The scheduler borrows your MongoDB connection. Close it after the scheduler scope ends.
 
 ## Register and start Workers
 
@@ -15,7 +16,9 @@ disposal and Worker cleanup finish.
 
 ```typescript
 import { MonqueEffect } from "@monque/core/effect";
-import { Context, Effect, Layer } from "effect";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import type { Db } from "mongodb";
 
 class Mailer extends Context.Service<Mailer, { send: (to: string) => Effect.Effect<void> }>()(
@@ -59,10 +62,25 @@ management and read methods, `pause`, `resume`, `isPaused`, `getProcessingState`
 (`yield* scheduler.start`); methods with arguments return Effects. Acquisition
 initializes the scheduler. `stop` permits a later `start`; `dispose` is terminal.
 
-Expected operation failures use the `MonqueError` channel. Recover from validation
-and state errors with `instanceof InvalidCronError`, `JobStateError`, or another
-public error. Database failures use `ConnectionError` with the underlying error
-in `cause`.
+Each operation lists the errors it can return. Use `Effect.catchTag` to handle
+a specific error. For example, if a saved cursor is invalid, fetch the first page.
+
+```typescript
+import { MonqueEffect } from "@monque/core/effect";
+import * as Effect from "effect/Effect";
+
+export const loadPage = (cursor: string) =>
+  MonqueEffect.use((scheduler) =>
+    scheduler
+      .getJobsWithCursor({ cursor })
+      .pipe(Effect.catchTag("InvalidCursorError", () => scheduler.getJobsWithCursor())),
+  );
+```
+
+Other errors still reach the caller. Existing `instanceof` checks continue to work.
+When Monque wraps a library error, `cause` holds the original error. For example,
+if `cron-parser` rejects a schedule, `InvalidCronError.expression` holds the input
+and `InvalidCronError.cause` holds the parser error.
 
 Worker failures follow the configured retry policy. `NonRetryableError` skips retries.
 
