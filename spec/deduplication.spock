@@ -1,0 +1,33 @@
+struct Deduplication {
+    active: Bool,
+    duplicate: Bool,
+}
+
+impl Deduplication {
+    action init() -> Deduplication {
+        Deduplication { active: false, duplicate: false }
+    }
+
+    action enqueue(self) -> Deduplication {
+        Self { ..self, active: true }
+    }
+
+    action cancel(self) -> Deduplication {
+        require self.active;
+        Self { ..self, active: false }
+    }
+
+    action next(self) -> Deduplication {
+        any { self.enqueue(), self.cancel() }
+    }
+
+    fn one_active_job(self) -> Bool {
+        !self.duplicate
+    }
+}
+
+model deduplication {
+    init = Deduplication::init;
+    next = Deduplication::next;
+    invariants = [Deduplication::one_active_job];
+}

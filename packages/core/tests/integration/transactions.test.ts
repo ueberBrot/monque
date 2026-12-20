@@ -1,8 +1,10 @@
 import { Collection, MongoError, MongoServerError } from "mongodb";
 import type { Db } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createTrace } from "vitest-spock";
 
 import { Monque } from "@/scheduler";
+import { checkTrace } from "@test-utils/spock";
 import { getMongoClient } from "@tests/setup/mongodb";
 import { cleanupTestDb, getTestDb, waitFor } from "@tests/setup/test-utils";
 
@@ -19,6 +21,12 @@ const assertNativeTransactionFailure = (failure: unknown, original: MongoServerE
 describe("transactional intake", () => {
   let db: Db;
   let monque: Monque;
+
+  const visible = async () => ({
+    orders: (await db.collection("orders").countDocuments()) > 0,
+    jobs: (await db.collection("monque_jobs").countDocuments()) > 0,
+  });
+
   beforeEach(async () => {
     db = await getTestDb("transactions");
     await db.createCollection("orders");
@@ -32,6 +40,7 @@ describe("transactional intake", () => {
   });
 
   it("publishes business data, a batch, and a recurring job only after commit", async () => {
+    const trace = createTrace(await visible());
     const processed: [unknown, number | undefined][] = [];
     monque.register("work", (job) => {
       processed.push([job.data, job.priority]);
@@ -83,8 +92,11 @@ describe("transactional intake", () => {
           processed: [],
           sessionEnded: false,
         });
+        trace.step("write", await visible());
       });
     });
+    trace.step("commit", await visible());
+    await expect(checkTrace("transaction", trace)).resolves.toMatchObject({ kind: "matches" });
     await waitFor(() => processed.length === 2, { timeout: 5000 });
     expect(processed).toStrictEqual(
       expect.arrayContaining([
@@ -106,6 +118,7 @@ describe("transactional intake", () => {
   it.each([new Error("Caller aborted"), { reason: "Caller aborted" }])(
     "preserves the caller transaction callback rejection %j without retrying",
     async (failure) => {
+      const trace = createTrace(await visible());
       let attempts = 0;
       const client = await getMongoClient();
       await client.withSession(async (session) => {
@@ -117,12 +130,15 @@ describe("transactional intake", () => {
             await monque.now("work", {}, { session });
             await monque.enqueueMany([{ name: "work", data: {} }], { session });
             await monque.schedule("@daily", "work", {}, { session, timezone: "UTC" });
+            trace.step("write", await visible());
             // oxlint-disable-next-line typescript/only-throw-error -- Caller callbacks may reject with arbitrary JavaScript values.
             throw failure;
           }),
         ).rejects.toBe(failure);
         expect(session.hasEnded).toBe(false);
       });
+      trace.step("abort", await visible());
+      await expect(checkTrace("transaction", trace)).resolves.toMatchObject({ kind: "matches" });
       expect({
         attempts,
         orders: await db.collection("orders").countDocuments(),

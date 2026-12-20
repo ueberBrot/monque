@@ -1,0 +1,41 @@
+struct Admission {
+    global_pause: Bool,
+    local_pause: Bool,
+    blocked: Bool,
+}
+
+impl Admission {
+    action init() -> Admission {
+        Admission { global_pause: false, local_pause: false, blocked: false }
+    }
+
+    action pause_worker(self) -> Admission {
+        Self { ..self, local_pause: true, blocked: true }
+    }
+
+    action pause_all(self) -> Admission {
+        Self { ..self, global_pause: true, blocked: true }
+    }
+
+    action resume_worker(self) -> Admission {
+        Self { ..self, local_pause: false, blocked: self.global_pause }
+    }
+
+    action resume_all(self) -> Admission {
+        Self { ..self, global_pause: false, blocked: self.local_pause }
+    }
+
+    action next(self) -> Admission {
+        any { self.pause_worker(), self.pause_all(), self.resume_worker(), self.resume_all() }
+    }
+
+    fn respect_both_pauses(self) -> Bool {
+        self.blocked == (self.global_pause || self.local_pause)
+    }
+}
+
+model admission {
+    init = Admission::init;
+    next = Admission::next;
+    invariants = [Admission::respect_both_pauses];
+}
