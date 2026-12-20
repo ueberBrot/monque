@@ -173,58 +173,65 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
     await cleanupTestDb(db);
   });
 
+  const drainWithLimits = (instanceConcurrency: number, workerConcurrency: number) =>
+    Effect.gen(function* drainQueue() {
+      const scheduler = yield* Monque.scoped(db, {
+        collectionName: uniqueCollectionName("concurrency"),
+        pollInterval: 20,
+        instanceConcurrency,
+        workerConcurrency,
+      });
+
+      let active = 0;
+      let peakWorker = 0;
+      let peakInstance = 0;
+      let completed = 0;
+      const names = ["worker-a", "worker-b"];
+
+      const register = (name: string) => {
+        let workerActive = 0;
+
+        scheduler.register(name, async () => {
+          workerActive += 1;
+          active += 1;
+          peakWorker = Math.max(peakWorker, workerActive);
+          peakInstance = Math.max(peakInstance, active);
+          await pauseFor(45);
+          workerActive -= 1;
+          active -= 1;
+        });
+      };
+
+      for (const name of names) {
+        register(name);
+      }
+
+      scheduler.on("job:complete", () => {
+        completed += 1;
+      });
+
+      const jobs = names.flatMap((name) =>
+        Array.from({ length: 5 }, (_, id) => ({ name, data: { id } })),
+      );
+
+      yield* scheduler.effects.enqueueMany(jobs);
+      yield* scheduler.effects.start;
+      yield* Effect.promise(async () => {
+        await waitFor(() => completed === jobs.length);
+      });
+      expect(peakWorker).toBeLessThanOrEqual(workerConcurrency);
+      expect(peakInstance).toBeLessThanOrEqual(instanceConcurrency);
+    }).pipe(Effect.scoped);
+
+  effectIt.live("holds each worker to one slot when the instance has four", () =>
+    drainWithLimits(4, 1),
+  );
+
   effectIt.live.prop(
     "respects both limits while two workers drain the queue",
     { instanceConcurrency: integer(1, 5), workerConcurrency: integer(1, 10) },
     ({ instanceConcurrency, workerConcurrency }) =>
-      Effect.gen(function* drainQueue() {
-        const scheduler = yield* Monque.scoped(db, {
-          collectionName: uniqueCollectionName("concurrency"),
-          pollInterval: 20,
-          instanceConcurrency,
-          workerConcurrency,
-        });
-
-        let active = 0;
-        let peakWorker = 0;
-        let peakInstance = 0;
-        let completed = 0;
-        const names = ["worker-a", "worker-b"];
-
-        const register = (name: string) => {
-          let workerActive = 0;
-
-          scheduler.register(name, async () => {
-            workerActive += 1;
-            active += 1;
-            peakWorker = Math.max(peakWorker, workerActive);
-            peakInstance = Math.max(peakInstance, active);
-            await pauseFor(45);
-            workerActive -= 1;
-            active -= 1;
-          });
-        };
-
-        for (const name of names) {
-          register(name);
-        }
-
-        scheduler.on("job:complete", () => {
-          completed += 1;
-        });
-
-        const jobs = names.flatMap((name) =>
-          Array.from({ length: 5 }, (_, id) => ({ name, data: { id } })),
-        );
-
-        yield* scheduler.effects.enqueueMany(jobs);
-        yield* scheduler.effects.start;
-        yield* Effect.promise(async () => {
-          await waitFor(() => completed === jobs.length);
-        });
-        expect(peakWorker).toBeLessThanOrEqual(workerConcurrency);
-        expect(peakInstance).toBeLessThanOrEqual(instanceConcurrency);
-      }).pipe(Effect.scoped),
+      drainWithLimits(instanceConcurrency, workerConcurrency),
     { arbitrary: { runs: 6 }, timeout: 30_000 },
   );
 
