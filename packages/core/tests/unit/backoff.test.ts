@@ -1,6 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { it } from "@effect/vitest";
+import { afterEach, assert, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 import { applyJitter, calculateBackoff, calculateBackoffDelay } from "@/shared";
+import { integer, seed } from "@tests/factories/arbitrary.js";
 
 describe("backoff", () => {
   beforeEach(() => {
@@ -61,14 +63,31 @@ describe("backoff", () => {
       expect(calculateBackoffDelay(1024, 0)).toBe(0);
     });
 
-    it("supports custom and zero base intervals", () => {
-      expect({
-        calculateBackoffDelay3500Undefined0: calculateBackoffDelay(3, 500, undefined, 0),
-        calculateBackoffDelay50Undefined0: calculateBackoffDelay(5, 0, undefined, 0),
-      }).toStrictEqual({
-        calculateBackoffDelay3500Undefined0: 4000,
-        calculateBackoffDelay50Undefined0: 0,
-      });
+    it.prop(
+      "stays within the configured cap and jitter range",
+      {
+        failures: integer(0, 1100),
+        base: integer(0, 60_000),
+        cap: integer(1, 86_400_000),
+        percent: integer(0, 100),
+        sample: integer(0, 9999),
+      },
+      ({ failures, base, cap, percent, sample }) => {
+        vi.spyOn(Math, "random").mockReturnValue(sample / 10_000);
+        const delay = calculateBackoffDelay(failures, base, cap, 0);
+        const jittered = calculateBackoffDelay(failures, base, cap, percent / 100);
+
+        assert.isAtLeast(delay, Math.min(base, cap));
+        assert.isAtMost(delay, cap);
+        assert.isAtLeast(jittered, Math.floor(delay * (1 - percent / 100)));
+        assert.isAtMost(jittered, Math.min(cap, Math.ceil(delay * (1 + percent / 100))));
+        assert.strictEqual(calculateBackoffDelay(failures, 0, cap), 0);
+      },
+      { arbitrary: { seed, runs: 250 } },
+    );
+
+    it("doubles a custom base interval", () => {
+      expect(calculateBackoffDelay(3, 500, undefined, 0)).toBe(4000);
     });
 
     it("caps exponential delays at the configured maximum or 24 hours by default", () => {

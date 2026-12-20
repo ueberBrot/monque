@@ -1,3 +1,5 @@
+import { it as effectIt } from "@effect/vitest";
+import { Effect } from "effect";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -12,6 +14,7 @@ import {
   uniqueCollectionName,
 } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
+import { integer, seed } from "@tests/factories/arbitrary.js";
 
 const createJobs = async (
   db: Db,
@@ -106,88 +109,41 @@ describe("Management APIs: Cursor Pagination", () => {
       });
     });
 
-    it("pagination continues correctly with cursor", async () => {
-      const collectionName = uniqueCollectionName("pagination_next");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      await createJobs(db, collectionName, 10, queueName);
-      // Page 1
-      const page1 = await monque.getJobsWithCursor({ limit: 3 });
-      expect({
-        hasCursor: page1.cursor !== null,
-        page1Jobs: page1.jobs.length,
-        page1Jobs0Data: page1.jobs[0]?.data,
-      }).toStrictEqual({
-        hasCursor: true,
-        page1Jobs: 3,
-        page1Jobs0Data: { index: 0 },
-      });
+    effectIt.live.prop(
+      "visits each job once across forward pages",
+      { count: integer(1, 24), limit: integer(1, 8) },
+      ({ count, limit }) =>
+        Effect.gen(function* paginate() {
+          const collectionName = uniqueCollectionName("pagination_next");
+          const scheduler = yield* Monque.scoped(db, { collectionName });
 
-      if (page1.cursor === null) {
-        throw new Error("Cursor should not be null");
-      }
+          const jobs = yield* Effect.promise(
+            async () => await createJobs(db, collectionName, count, queueName),
+          );
 
-      // Page 2
-      const page2 = await monque.getJobsWithCursor({
-        limit: 3,
-        cursor: page1.cursor,
-      });
+          const seen: unknown[] = [];
+          let cursor: string | undefined;
 
-      expect({
-        hasCursor: page2.cursor !== null,
-        page2Jobs: page2.jobs.length,
-        page2Jobs0Data: page2.jobs[0]?.data,
-        page2HasNextPage: page2.hasNextPage,
-        page2HasPreviousPage: page2.hasPreviousPage,
-      }).toStrictEqual({
-        hasCursor: true,
-        page2Jobs: 3,
-        page2Jobs0Data: { index: 3 },
-        page2HasNextPage: true,
-        page2HasPreviousPage: true,
-      });
+          for (let offset = 0; offset < count; offset += limit) {
+            const page = yield* scheduler.effects.getJobsWithCursor(
+              cursor === undefined ? { limit } : { limit, cursor },
+            );
 
-      if (page2.cursor === null) {
-        throw new Error("Cursor should not be null");
-      }
+            expect(page.jobs).toHaveLength(Math.min(count - offset, limit));
+            expect(page.hasPreviousPage).toBe(offset > 0);
+            expect(page.hasNextPage).toBe(offset + limit < count);
+            seen.push(...page.jobs.map((job) => job.data));
+            cursor = page.cursor ?? undefined;
 
-      // Page 3
-      const page3 = await monque.getJobsWithCursor({
-        limit: 3,
-        cursor: page2.cursor,
-      });
+            if (page.hasNextPage) {
+              expect(cursor).toBeDefined();
+            }
+          }
 
-      expect({
-        hasCursor: page3.cursor !== null,
-        page3Jobs: page3.jobs.length,
-        page3Jobs0Data: page3.jobs[0]?.data,
-      }).toStrictEqual({
-        hasCursor: true,
-        page3Jobs: 3,
-        page3Jobs0Data: { index: 6 },
-      });
-
-      if (page3.cursor === null) {
-        throw new Error("Cursor should not be null");
-      }
-
-      // Page 4 (last item)
-      const page4 = await monque.getJobsWithCursor({
-        limit: 3,
-        cursor: page3.cursor,
-      });
-
-      expect({
-        page4Jobs: page4.jobs.length,
-        page4Jobs0Data: page4.jobs[0]?.data,
-        page4HasNextPage: page4.hasNextPage,
-      }).toStrictEqual({
-        page4Jobs: 1,
-        page4Jobs0Data: { index: 9 },
-        page4HasNextPage: false,
-      });
-    });
+          expect(seen).toStrictEqual(jobs.map((job) => job.data));
+        }).pipe(Effect.scoped),
+      { arbitrary: { seed, runs: 12 }, timeout: 30_000 },
+    );
 
     it("supports backward pagination", async () => {
       const collectionName = uniqueCollectionName("pagination_back");

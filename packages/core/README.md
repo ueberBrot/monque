@@ -174,6 +174,8 @@ includes workers, authentication for Management and the Dashboard, and optional 
 
 From this package directory, run `vp run test:unit` for unit tests or `vp run test`
 for the full suite. Integration tests use MongoDB Testcontainers and require Docker.
+Property tests use the seed `monque`. To try another seed, run
+`MONQUE_TEST_SEED=example vp run test`. Use the same seed to repeat the run.
 See the [repository README](../../README.md#development) for workspace commands.
 
 ## License
