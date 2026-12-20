@@ -111,7 +111,6 @@ export default defineConfig({
       // Registry-managed shadcn components are formatted but retain upstream code.
       "**/components/ui/**",
     ],
-    // CI runs native rules before builds, then typed lint and TypeScript together.
     options: { typeAware: typedLint, typeCheck: typedLint, denyWarnings: true },
     rules: {
       "no-restricted-imports": [
