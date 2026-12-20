@@ -2,4 +2,4 @@
 "@monque/dashboard-effect": minor
 ---
 
-Support Effect 4.2.x from 4.2.1 while retaining support for 4.1.4.
+Dashboard Effect now supports Effect 4.2.1 and later 4.2.x releases. You can keep using Effect 4.1.4.

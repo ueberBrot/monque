@@ -69,6 +69,12 @@
       ]
     },
     {
+      "description": "Update the Node.js types when the workspace changes Node.js majors",
+      "matchPackageNames": ["@types/node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Ignore minor/patch/pin updates for Node.js to keep ranges wide and avoid aggressive pinning",
       "matchPackageNames": ["node"],
       "matchUpdateTypes": ["minor", "patch", "pin"],

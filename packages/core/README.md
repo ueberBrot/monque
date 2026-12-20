@@ -10,9 +10,10 @@ and can reuse your application's connection.
 bun add @monque/core mongodb
 ```
 
-Requires Node.js 22.12 or newer and MongoDB 4.4 or newer. Install `mongodb` within the
-package's peer dependency range. Change Streams and transactions require a replica set
-or sharded cluster; workers can use polling with standalone MongoDB.
+Core requires Node.js 22.12 or later and MongoDB 4.4 or later.
+Install `mongodb` in the `^6.22.0` or `^7.8.0` range.
+Change Streams and transactions require a replica set or sharded cluster.
+Workers can poll a standalone MongoDB server.
 
 Before you upgrade from Core 1, see the [Core 2 upgrade guide](https://github.com/ueberBrot/monque/blob/main/UPGRADE.md)
 for concurrency settings, compatible packages and OpenTelemetry changes.
@@ -150,6 +151,17 @@ For HTTP access, use [@monque/management](../management). Express applications c
 [@monque/management-express](../management-express) and
 [@monque/dashboard-express](../dashboard-express).
 
+## Effect applications
+
+Use `MonqueEffect` from `@monque/core/effect` with Effect 4.2.1 or a later 4.2.x release.
+Pass a setup callback to `MonqueEffect.layer(db, options, setup)` to register workers
+and start processing. Omit the callback if you only enqueue jobs.
+The scope disposes the scheduler when it closes. Close your MongoDB client afterward.
+
+See the [Effect guide](https://ueberBrot.github.io/monque/integrations/effect/)
+for services, error handling and shutdown. The [Effect host example](../../examples/effect-host/README.md)
+includes workers, authentication for Management and the Dashboard, and optional tracing.
+
 ## Documentation
 
 - [Jobs, batches, and transactions](https://ueberBrot.github.io/monque/core-concepts/jobs/)
@@ -167,16 +179,3 @@ See the [repository README](../../README.md#development) for workspace commands.
 ## License
 
 [ISC](./LICENSE)
-
-### Effect applications
-
-Import `MonqueEffect` from `@monque/core/effect`. Pass a Worker setup callback to
-`MonqueEffect.layer(db, options, setup)` to initialize, register and start under one
-scoped Layer. Omit setup for a producer that stays stopped. The application scope
-disposes the scheduler. Provide application services through Layers, then compose
-intake, scheduling, reads and management as Effects. MongoDB
-remains application-owned. See the [Effect integration guide](https://ueberBrot.github.io/monque/integrations/effect/)
-for a complete example and failure, interruption and shutdown semantics.
-
-A complete [Effect host example](../../examples/effect-host/README.md) runs native Workers
-with authenticated Management and Dashboard mounts, optional tracing, and scoped cleanup.

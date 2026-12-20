@@ -9,8 +9,11 @@ if (!packageJson) {
 
 export default defineConfig({
   recursive: true,
-  // The oRPC 2 beta is newer than the registry's stable tag.
-  packageMode: { "@orpc/*": "minor" },
+  packageMode: {
+    // The oRPC 2 beta is newer than the registry's stable tag.
+    "@orpc/*": "minor",
+    "@types/node": "minor",
+  },
   githubActions: false,
   nodeVersion: false,
   manifests: [

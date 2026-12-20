@@ -107,44 +107,41 @@ See the guides for [scheduling and transactions](https://ueberBrot.github.io/mon
 
 ## Requirements
 
-- Node.js 22.12 or newer.
+- Node.js 22.12 or later.
 - MongoDB Node.js driver `^6.22.0 || ^7.8.0`.
 - MongoDB 4.4 or newer. Change Streams and transactions require a replica set or sharded cluster.
   Workers can use polling with a standalone MongoDB server.
 
 ## Development
 
-Install the [Vite+ global CLI](https://viteplus.dev/guide/global-cli) and use the versions
-pinned in [package.json](./package.json) and [.node-version](./.node-version).
-Integration tests need Docker for MongoDB Testcontainers.
-If `vp install` reports an unsupported `@oxlint-tsgolint` version after the upgrade,
-move the root `node_modules` directory aside and run `vp install --frozen-lockfile` again.
+Use Node.js 24 from [.node-version](./.node-version) and the Bun version in [package.json](./package.json).
+Install the [Vite+ global CLI](https://viteplus.dev/guide/global-cli) and start Docker for the MongoDB tests.
+Run these commands from the repository root.
 
 ```bash
-vp install
+vp install --frozen-lockfile
 vp run check
 vp run test
 vp run build
 ```
 
-`vp run test` runs the workspace unit and integration tests. To also run the CI-script
-tests and all Dashboard browser tests, complete the [browser-test setup](./apps/dashboard-dev/README.md#tests),
-then run this from the repository root:
+`vp run test` runs the unit and integration tests. To include CI scripts and Dashboard
+browser tests, [set up MongoDB and Chromium](./apps/dashboard-dev/README.md#tests).
+Then run `vp run test:all` from the repository root.
 
-```bash
-vp run test:all
-```
-
-The full suite requires Docker, a running MongoDB instance, and Chromium as described
-in the setup guide. A failed suite stops the command with an error.
+If the install reports an unsupported `@oxlint-tsgolint` version, move the root
+`node_modules` directory aside. Run `vp install --frozen-lockfile` again.
 
 ### Update dependencies
 
-Run `vp run deps:check` to see available versions across the workspace. Run
-`vp run deps:update` to choose updates in Taze and refresh `bun.lock`.
-Review changes to [published minimum versions](./.changeset/README.md) separately.
-Keep the oRPC packages on the same beta. Update `playwright`, `@playwright/test`,
-and the [CI browser image](./.github/workflows/ci.yml) together.
+Run `vp run deps:check` to list available updates. Run `vp run deps:update` to
+choose updates in Taze and refresh `bun.lock`.
+
+- Keep `@types/node` on the same major version as [.node-version](./.node-version).
+- Keep all oRPC packages on the same beta.
+- Update `playwright`, `@playwright/test` and the [CI browser image](./.github/workflows/ci.yml) together.
+- Raise a minimum version only when a package needs a newer API or a fix.
+  Test the minimum versions with `vp run verify:consumer` and [add a changeset](./.changeset/README.md).
 
 ### Documentation
 

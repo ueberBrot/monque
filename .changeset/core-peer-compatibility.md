@@ -5,4 +5,4 @@
 "@monque/tsed": minor
 ---
 
-You can now use Core 2 or keep your supported Core 1 version.
+You can upgrade to Core 2 or keep using a supported Core 1 release.

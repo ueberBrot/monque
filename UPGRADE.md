@@ -1,25 +1,25 @@
 # Upgrade to Core 2
 
+Core 2 runs on Node.js 22.12 or later.
+
 ## 1. Rename scheduler options in `@monque/core`
 
-Search for both old names in application code, tests and configuration files.
-Include the `monque` configuration in Ts.ED applications.
+Rename these options in your code, tests and configuration files.
+In Ts.ED, update the `monque` settings.
 
 | Core 1 option        | Core 2 option         | What it limits                                                     |
 | -------------------- | --------------------- | ------------------------------------------------------------------ |
 | `defaultConcurrency` | `workerConcurrency`   | Jobs that each worker can run at once unless it sets its own limit |
 | `maxConcurrency`     | `instanceConcurrency` | Jobs that all workers in one scheduler instance can run at once    |
 
-Keep each value when you rename the option. If both names have a value, keep
-the value under the new name. Leave each worker's `concurrency` setting unchanged.
-
-Remove the old keys even if their values are `undefined`. Core 2 rejects either
-key when you create a scheduler.
+Keep the current limits. If you set both names, keep the value under the new name.
+Leave each worker's `concurrency` setting unchanged.
+Remove both old keys, even if you set them to `undefined`. Core 2 rejects them
+when you create a scheduler.
 
 ## 2. Update the packages your application uses
 
-For each application, select only the packages it uses. Install them together
-after you review the optional OpenTelemetry changes in step 3.
+Select the packages you use. If you use OpenTelemetry, include the packages in step 3.
 
 | Package                      | Target version | What to do                                                                          |
 | ---------------------------- | -------------- | ----------------------------------------------------------------------------------- |
@@ -31,9 +31,8 @@ after you review the optional OpenTelemetry changes in step 3.
 | `@monque/dashboard-effect`   | 0.2.0          | Upgrade if the host moves to Effect 4.2.x. This adapter also supports Effect 4.1.4. |
 
 If you use `@monque/core/effect` or `@monque/management-effect`, use Effect 4.2.1
-or a later 4.2.x release. Use the matching version of `@effect/platform-node`
-or `@effect/platform-bun` if your host uses one. `@effect/platform-node` 4.2.1
-requires Node.js 22.19.0 or later.
+or a later 4.2.x release. If your application already uses `@effect/platform-node`
+or `@effect/platform-bun`, match its version to Effect.
 
 You can keep your current `@monque/dashboard` and `@monque/dashboard-express`
 versions when you upgrade Core. For the updated Dashboard bundle, use
@@ -44,9 +43,8 @@ versions when you upgrade Core. For the updated Dashboard bundle, use
 
 If you do not use this integration, skip to [Test the upgrade](#4-test-the-upgrade).
 
-Core 2 drops support for OpenTelemetry SDK 2. On Node.js, upgrade to 22.19.0
-or later before installing `@effect/opentelemetry` 4.2.1. Include these packages
-in the upgrade.
+Use OpenTelemetry SDK 3. On Node.js, `@effect/opentelemetry` 4.2.1 requires
+Node.js 22.19 or later.
 
 | Package                                                  | Compatible version             |
 | -------------------------------------------------------- | ------------------------------ |
@@ -67,7 +65,7 @@ See the [OpenTelemetry setup example](https://ueberBrot.github.io/monque/integra
 ## 4. Test the upgrade
 
 1. Install the selected versions together. Resolve any peer dependency conflicts and save the updated lockfile.
-2. Run the application's type checks and tests. Fix any failures before you deploy.
-3. Start a scheduler with the configuration that you plan to deploy. Run a test job to completion.
-4. If you set concurrency limits, queue enough jobs to reach each limit. Confirm that the running job counts stay within both limits.
+2. Run your type checks and tests. Fix any failures before you deploy.
+3. Start a scheduler with your deployment settings. Run a test job to completion.
+4. Queue enough jobs to reach each concurrency limit. Count running jobs per worker and across the scheduler to confirm both limits hold.
 5. If you use tracing or metrics, confirm that your exporter receives the expected spans or measurements.

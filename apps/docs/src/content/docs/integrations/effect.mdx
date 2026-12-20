@@ -3,9 +3,10 @@ title: Effect
 description: Acquire a scoped scheduler and register native Effect Workers.
 ---
 
-Use `MonqueEffect` from `@monque/core/effect`. Its scoped Layer borrows `db`;
-close your MongoDB connection after the scheduler scope finishes. Core includes
-Effect 4 and needs no OpenTelemetry SDK.
+Use `MonqueEffect` from `@monque/core/effect` with Effect 4.2.1 or a later 4.2.x release.
+OpenTelemetry is optional.
+
+The scheduler borrows your MongoDB connection. Close it after the scheduler scope ends.
 
 ## Register and start Workers
 

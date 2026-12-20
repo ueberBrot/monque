@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM oven/bun:1.5.0 AS bun
-FROM node:22.24.0-bookworm-slim AS build
+FROM node:24.24.0-bookworm-slim AS build
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 WORKDIR /app
 ENV VP_GIT_HOOKS=0

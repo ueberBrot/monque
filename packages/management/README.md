@@ -17,7 +17,7 @@ bun add @monque/management @monque/core mongodb
 `@monque/core` and `mongodb` are peer dependencies. Use the same `Monque` instance that owns
 the scheduler you want to expose.
 
-Use Core 2.x or Core 1.x from 1.16.0 onward. To change job priorities, use Core 1.18.0 or later.
+Choose a [compatible Core version](#compatibility). To change job priorities, use Core 1.18.0 or later.
 
 ## Usage
 
@@ -171,14 +171,15 @@ Express mounts `/rpc` beneath its Management mount.
 
 ## Compatibility
 
-Management Express 0.9.x and Management Effect 0.2.x support both combinations.
+Use Management Express 0.9.x or Management Effect 0.2.x with Management 0.12.x or 0.13.x.
 
 | Management | Compatible Core versions       |
 | ---------- | ------------------------------ |
 | 0.12.x     | 1.x from 1.16.0 onward         |
 | 0.13.x     | 1.x from 1.16.0 onward, or 2.x |
 
-The Dashboard adapters include the 0.8.x renderer. Both Effect adapters support
-Effect 4.2.1 and later 4.2.x releases. Dashboard Effect also supports Effect 4.1.4.
+Dashboard Express 0.6.x and Dashboard Effect 0.2.x include Dashboard 0.9.x.
+Both Effect adapters support Effect 4.2.1 and later 4.2.x releases.
+Dashboard Effect also supports Effect 4.1.4.
 
-Supported MongoDB drivers: ^6.22.0 || ^7.8.0.
+Use the MongoDB driver in the `^6.22.0` or `^7.8.0` range.
