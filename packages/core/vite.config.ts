@@ -128,7 +128,7 @@ export default defineConfig({
     // Global setup for MongoDB Testcontainers (returns teardown function)
     globalSetup: ["./tests/setup/global-setup.ts"],
     // Seed faker for deterministic tests
-    setupFiles: ["./tests/setup/seed.ts", "./tests/setup/mongodb-cleanup.ts"],
+    setupFiles: ["./tests/setup/mongodb-cleanup.ts"],
     // Increase timeout for integration tests (container startup can be slow)
     testTimeout: 30_000,
     hookTimeout: 60_000,

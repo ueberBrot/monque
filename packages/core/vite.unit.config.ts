@@ -14,7 +14,6 @@ export default defineConfig({
     environment: "node",
     include: ["tests/unit/**/*.test.ts"],
     // Unit tests don't need MongoDB
-    setupFiles: ["./tests/setup/seed.ts"],
     // Shorter timeouts for unit tests
     testTimeout: 5000,
     hookTimeout: 10_000,
