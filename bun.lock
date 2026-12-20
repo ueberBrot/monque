@@ -19,6 +19,7 @@
         "knip": "^6.57.0",
         "publint": "catalog:",
         "rimraf": "^6.1.6",
+        "semguard": "^0.11.0",
         "taze": "^21.3.0",
         "tsrs": "7.1.0",
         "typescript": "catalog:",
@@ -911,6 +912,16 @@
     "@kobalte/utils": ["@kobalte/utils@0.9.2", "", { "dependencies": { "@solid-primitives/event-listener": "^2.2.14", "@solid-primitives/keyed": "^1.2.0", "@solid-primitives/map": "^0.4.7", "@solid-primitives/media": "^2.2.4", "@solid-primitives/props": "^3.1.8", "@solid-primitives/refs": "^1.0.5", "@solid-primitives/utils": "^6.2.1" }, "peerDependencies": { "solid-js": "^1.8.8" } }, "sha512-jRVXr+zsVHxzDXRoh+CDeXzvCsFJ6uiHhqqNQ26Cw9ZsZ3D6nqPUBt1gGVtj2ZPmRL3a9Uk1v8D1aJ8/I12Dow=="],
 
     "@kwsites/file-exists": ["@kwsites/file-exists@1.1.1", "", { "dependencies": { "debug": "^4.1.1" } }, "sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw=="],
+
+    "@leostera/semguard-darwin-arm64": ["@leostera/semguard-darwin-arm64@0.11.0", "", { "os": "darwin", "cpu": "arm64" }, "sha512-W2mDSJjKYGaaSXwmBw8YmUv83eu3QGWJ1/Hje4lWuKTinl2SvYHoij5I/oHRaIuOpx1n6tbZRfgOKVIP3qTXwg=="],
+
+    "@leostera/semguard-darwin-x64": ["@leostera/semguard-darwin-x64@0.11.0", "", { "os": "darwin", "cpu": "x64" }, "sha512-e4O+/bKk1CXh+aBo2y+i9HTtz5I5OWUT24rjaLwgTxOR5mHI21T9lE2KmUnWpdBxIkBFP1LW2G+a5a8Aj7wVWQ=="],
+
+    "@leostera/semguard-linux-arm64": ["@leostera/semguard-linux-arm64@0.11.0", "", { "os": "linux", "cpu": "arm64" }, "sha512-NnBuTeSi8xjLF4HlmvwzpykUcSFYNONHkOwqFpGGctFpRWxBJaLnEzZ3ONuBX+JI5FiZ5jfnQ2hq7VfgPURMDA=="],
+
+    "@leostera/semguard-linux-x64": ["@leostera/semguard-linux-x64@0.11.0", "", { "os": "linux", "cpu": "x64" }, "sha512-VtGAcOKX8XoplLEbxGm3N1oBaR8d2RbzWutYtk91PtwPBm4zwDLmWgkoZtCEDUVkRjnTHaob7FAeORwJ0qu2HA=="],
+
+    "@leostera/semguard-win32-x64": ["@leostera/semguard-win32-x64@0.11.0", "", { "os": "win32", "cpu": "x64" }, "sha512-Nks8d68V4h4spAExeIb41O82JLG5gqPDxqYCLRC+MaszeJthY5xD5Phi6OE8YyD7v043TqBPaFIgaKXFeZyIqw=="],
 
     "@lit-labs/ssr-dom-shim": ["@lit-labs/ssr-dom-shim@1.6.0", "", {}, "sha512-VHb0ALPMTlgKjM6yIxxoQNnpKyUKLD04VzeQdsiXkMqkvYlAHxq9glGLmgbb889/1GsohSOAjvQYoiBppXFqrQ=="],
 
@@ -3249,6 +3260,8 @@
     "scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 
     "scslre": ["scslre@0.3.0", "", { "dependencies": { "@eslint-community/regexpp": "^4.8.0", "refa": "^0.12.0", "regexp-ast-analysis": "^0.7.0" } }, "sha512-3A6sD0WYP7+QrjbfNA2FN3FsOaGGFoekCVgTyypy53gPxhbkCIjtO6YWgdrfM+n/8sI8JeXZOIxsHjMTNxQ4nQ=="],
+
+    "semguard": ["semguard@0.11.0", "", { "optionalDependencies": { "@leostera/semguard-darwin-arm64": "0.11.0", "@leostera/semguard-darwin-x64": "0.11.0", "@leostera/semguard-linux-arm64": "0.11.0", "@leostera/semguard-linux-x64": "0.11.0", "@leostera/semguard-win32-x64": "0.11.0" }, "bin": { "semguard": "bin/semguard" } }, "sha512-/ApR2cDL5bTdUYWqRdFFMWIQG92s4EsM6j7HcykOXsx1HfqS2mRS8eByKq+GFo+4Qge5whwKZ8bPKtgMwr5QkA=="],
 
     "semver": ["semver@7.8.6", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw=="],
 

@@ -121,6 +121,7 @@ Run these commands from the repository root.
 ```bash
 vp install --frozen-lockfile
 vp run check
+vp run lint:semguard
 vp run test
 vp run build
 ```
@@ -131,6 +132,9 @@ Then run `vp run test:all` from the repository root.
 
 If the install reports an unsupported `@oxlint-tsgolint` version, move the root
 `node_modules` directory aside. Run `vp install --frozen-lockfile` again.
+
+Run `vp run lint:semguard` to find imports of package internals, double type assertions
+and conversions to Promises inside Core scheduler services.
 
 ### Update dependencies
 
