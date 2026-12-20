@@ -1,4 +1,4 @@
-import { toQueueViewSummaryListDto } from "../../../packages/management/src/mappers/queue-view.ts";
+import { toQueueViewSummaryListDto } from "../../packages/management/src/mappers/queue-view.ts";
 
 let preserved = true;
 

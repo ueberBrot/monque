@@ -40,16 +40,16 @@ jobs:
       - name: Fast lint
         run: vp run lint:fast
 
-      - name: Check package boundaries and Effect usage
+      - name: Check Semguard rules
         run: vp run lint:semguard
 
       - name: Test CI selection and gate
         run: vp test run --project ci
 
-      - name: Check scheduler models
+      - name: Check Spock models
         run: vp run check:models
 
-      - name: Check retry delays and job statuses
+      - name: Check TLA-ts models
         run: vp run check:tla
 
       - name: Build packages

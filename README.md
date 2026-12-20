@@ -132,9 +132,8 @@ vp run build
 browser tests, [set up MongoDB and Chromium](./apps/dashboard-dev/README.md#tests).
 Then run `vp run test:all` from the repository root.
 
-`vp run check:models` checks the Spock models. `vp run check:tla` checks retry delays
-and job statuses. Add `--nightly` to include claim recovery, queue summaries and
-dashboard permissions.
+`vp run check:models` checks the Spock models. `vp run check:tla` checks retry delays,
+job statuses, claim recovery, queue summaries and dashboard permissions.
 
 If the install reports an unsupported `@oxlint-tsgolint` version, move the root
 `node_modules` directory aside. Run `vp install --frozen-lockfile` again.

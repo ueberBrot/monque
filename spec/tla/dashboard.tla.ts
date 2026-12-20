@@ -1,4 +1,4 @@
-import { listDashboardCapabilityStates } from "../../../packages/dashboard/src/capabilities.ts";
+import { listDashboardCapabilityStates } from "../../packages/dashboard/src/capabilities.ts";
 
 let consistent = true;
 
