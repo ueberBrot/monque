@@ -3,9 +3,15 @@ title: OpenTelemetry
 description: Export Monque spans and operation metrics through application-owned OpenTelemetry providers.
 ---
 
-Core 1.22 supports OpenTelemetry SDK 2 and 3. If you use SDK 2, keep
-`@effect/opentelemetry` on 4.1.x and `@opentelemetry/api` on 1.9.0.
-See the [upgrade guide](/monque/getting-started/upgrade/#opentelemetry) for compatible versions.
+Core 1.22 supports OpenTelemetry SDK 2 and 3. Choose the versions for your SDK.
+
+| OpenTelemetry SDK | `@effect/opentelemetry` | `@opentelemetry/api` | `@opentelemetry/resources` and `@opentelemetry/sdk-metrics` |
+| ----------------- | ----------------------- | -------------------- | ----------------------------------------------------------- |
+| 2                 | `~4.1.2`                | `1.9.0`              | `^2.0.0`                                                    |
+| 3                 | `~4.2.1`                | `~1.10.0`            | `^3.0.0`                                                    |
+
+If you use SDK 2, keep your trace provider and use `~4.1.2` for
+`@effect/opentelemetry`. The range `^4.1.2` also allows 4.2.x, which requires SDK 3.
 
 The examples below use SDK 3. On Node.js, use 22.19 or later for
 `@effect/opentelemetry` 4.2.1.
@@ -14,7 +20,10 @@ The examples below use SDK 3. On Node.js, use 22.19 or later for
 bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api@~1.10.0 @opentelemetry/resources@^3.0.0 @opentelemetry/sdk-metrics@^3.0.0
 ```
 
-To enable tracing, pass the instrumentation to each scheduler that you want to trace.
+If you switch from SDK 2 to SDK 3, replace `@opentelemetry/sdk-trace-base`
+with `@opentelemetry/sdk-trace`. Use `TracerProvider` instead of
+`BasicTracerProvider`. Pass `{ exporter }` to `SimpleSpanProcessor` or
+`BatchSpanProcessor`.
 
 ## Promise application setup
 

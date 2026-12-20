@@ -1,13 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-const astroInputs = [
-  { auto: true },
-  "../../UPGRADE.md",
-  "!**/.astro",
-  "!**/.astro/**",
-  "!src/content/docs/api*/**",
-  "!src/content/docs/getting-started/upgrade.md",
-];
+const astroInputs = [{ auto: true }, "!**/.astro", "!**/.astro/**", "!src/content/docs/api*/**"];
 
 export default defineConfig({
   run: {

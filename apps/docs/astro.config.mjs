@@ -1,6 +1,6 @@
 // @ts-check
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
 import astroMermaid from "astro-mermaid";
@@ -19,17 +19,6 @@ const parsedPackage = z
 
 const corePackage = parsedPackage.success ? parsedPackage.data : { version: "unknown" };
 const coreVersion = corePackage.version;
-
-const upgrade = readFileSync(new URL("../../UPGRADE.md", import.meta.url), "utf-8");
-const upgradePage = new URL("src/content/docs/getting-started/upgrade.md", import.meta.url);
-
-writeFileSync(
-  upgradePage,
-  upgrade.replace(
-    /^# (?<title>.+)\r?\n/u,
-    "---\ntitle: $<title>\neditUrl: https://github.com/ueberBrot/monque/edit/main/UPGRADE.md\n---\n",
-  ),
-);
 
 const apiReferences = [
   { package: "core", output: "api", label: "Core API" },
@@ -95,7 +84,6 @@ export default defineConfig({
           items: [
             { label: "Installation", slug: "getting-started/installation" },
             { label: "Quick Start", slug: "getting-started/quick-start" },
-            { label: "Upgrade to Core 1.22", slug: "getting-started/upgrade" },
           ],
         },
         {
