@@ -1,0 +1,4 @@
+% Import the defining module from inside Core to avoid cycles through its public entry points.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/core/src/"),
+matchesRegex(Specifier, "^@/(index|effect)([.]js)?$")
