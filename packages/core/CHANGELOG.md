@@ -1,5 +1,21 @@
 # @monque/core
 
+## 1.22.0
+
+### Minor Changes
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - Core now supports OpenTelemetry SDK 3 with `@effect/opentelemetry` 4.2.1. To keep SDK 2, use [`@effect/opentelemetry` 4.1.x](https://ueberBrot.github.io/monque/integrations/opentelemetry/).
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - Update runtime dependencies.
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - Each Effect operation now lists the errors it can return. Use `Effect.catchTag` to handle `InvalidCronError` from `schedule` or keep your existing `instanceof` checks.
+
+### Patch Changes
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - If Monque rejects a cron expression, timezone, cursor or priority, read `cause` to see the original error. MongoDB aggregation timeouts also expose the original error through `cause`.
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - A zero retry interval now stays at zero even after 1,024 failures.
+
 ## 1.21.0
 
 ### Minor Changes

@@ -1,5 +1,18 @@
 # @monque/dashboard-effect
 
+## 0.2.0
+
+### Minor Changes
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - Dashboard Effect now supports Effect 4.2.1 and later 4.2.x releases. You can keep using Effect 4.1.4.
+
+- [#717](https://github.com/ueberBrot/monque/pull/717) [`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948) - Update runtime dependencies.
+
+### Patch Changes
+
+- Updated dependencies [[`b2da212`](https://github.com/ueberBrot/monque/commit/b2da21202a6d913735c238f8dacd52ba7af96948)]:
+  - @monque/dashboard@0.9.0
+
 ## 0.1.0
 
 ### Minor Changes
