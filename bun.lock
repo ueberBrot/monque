@@ -127,7 +127,7 @@
     },
     "packages/core": {
       "name": "@monque/core",
-      "version": "1.21.0",
+      "version": "1.22.0",
       "dependencies": {
         "@standard-schema/spec": "^1.1.0",
         "cron-parser": "^5.10.2",
@@ -169,7 +169,7 @@
     },
     "packages/dashboard": {
       "name": "@monque/dashboard",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "dependencies": {
         "zod": "catalog:runtime",
       },
@@ -225,7 +225,7 @@
     },
     "packages/dashboard-effect": {
       "name": "@monque/dashboard-effect",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@monque/dashboard": "workspace:^",
       },
@@ -250,7 +250,7 @@
     },
     "packages/dashboard-express": {
       "name": "@monque/dashboard-express",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "dependencies": {
         "@monque/dashboard": "workspace:^",
       },
@@ -270,7 +270,7 @@
     },
     "packages/management": {
       "name": "@monque/management",
-      "version": "0.12.0",
+      "version": "0.13.0",
       "dependencies": {
         "@orpc/contract": "catalog:",
         "@orpc/effect": "catalog:",
@@ -298,7 +298,7 @@
     },
     "packages/management-effect": {
       "name": "@monque/management-effect",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "dependencies": {
         "@orpc/effect": "catalog:",
         "effect": "catalog:runtime",
@@ -326,7 +326,7 @@
     },
     "packages/management-express": {
       "name": "@monque/management-express",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "devDependencies": {
         "@monque/core": "workspace:*",
         "@monque/management": "workspace:*",
