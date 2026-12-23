@@ -59,10 +59,8 @@ describe("Job Execution Flow", () => {
     const monqueService = PlatformTest.get<MonqueService>(MonqueService);
     const job = await monqueService.enqueue("execution.success", {});
 
-    // Check Pending
-    const pendingJob = await monqueService.getJob(job._id.toString());
-    expect(pendingJob).not.toBeNull();
-    expect(pendingJob?.status).toBe(JobStatus.PENDING);
+    // A worker can claim the job before another read, so check the enqueue result.
+    expect(job.status).toBe(JobStatus.PENDING);
 
     // Wait for completion via DB polling
     await waitFor(async () => {

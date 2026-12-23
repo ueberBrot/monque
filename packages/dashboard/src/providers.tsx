@@ -6,13 +6,15 @@ import { lazy, Suspense } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { getRouter } from "@/router";
 
-const DashboardDevtools = lazy(async () => {
-  const module = await import("@/devtools");
+// Gate the import itself so production builds never load the devtools or emit their assets.
+const DashboardDevtools =
+  import.meta.env.DEV && import.meta.env.MODE !== "test"
+    ? lazy(async () => {
+        const module = await import("@/devtools");
 
-  return { default: module.DashboardDevtools };
-});
-
-const shouldRenderDashboardDevtools = import.meta.env.DEV && import.meta.env.MODE !== "test";
+        return { default: module.DashboardDevtools };
+      })
+    : null;
 
 const DashboardProviders = ({
   queryClient,
@@ -24,7 +26,7 @@ const DashboardProviders = ({
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
       <RouterProvider router={router} />
-      {shouldRenderDashboardDevtools ? (
+      {DashboardDevtools ? (
         <Suspense fallback={null}>
           <DashboardDevtools queryClient={queryClient} router={router} />
         </Suspense>

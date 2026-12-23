@@ -108,7 +108,6 @@ const config = defineConfig({
   },
   test: {
     name: "@monque/dashboard",
-    maxWorkers: 2,
     include: ["tests/unit/**/*.test.{ts,tsx}"],
     setupFiles: ["./tests/setup/browser.ts"],
   },

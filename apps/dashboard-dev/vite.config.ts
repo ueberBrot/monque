@@ -112,7 +112,6 @@ const config = defineConfig(({ mode }) => {
     },
     test: {
       environment: "node",
-      maxWorkers: 2,
       include: ["tests/unit/**/*.test.{ts,tsx}"],
       setupFiles: ["../../packages/dashboard/tests/setup/browser.ts"],
     },
