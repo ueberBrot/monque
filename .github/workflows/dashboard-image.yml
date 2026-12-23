@@ -45,6 +45,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Check released Dashboard version
         if: inputs.version != ''
@@ -66,7 +67,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=dashboard-image
-          cache-to: type=gha,scope=dashboard-image,mode=max
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=dashboard-image,mode=max' || '' }}
 
       - name: Verify container runtime
         run: bash packages/dashboard/tests/docker/dashboard-image.sh monque-dashboard:verify

@@ -8,10 +8,7 @@ on:
   workflow_dispatch:
   workflow_call:
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: pages
@@ -21,6 +18,8 @@ jobs:
   build:
     name: Build Docs
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     timeout-minutes: 10
     outputs:
       should_deploy: ${{ steps.decide.outputs.should_deploy }}
@@ -30,6 +29,7 @@ jobs:
         with:
           # Starlight reads each page's last commit; shallow history dates every page at HEAD.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Decide whether to deploy
         id: decide
@@ -71,6 +71,9 @@ jobs:
     needs: build
     if: needs.build.outputs.should_deploy == 'true'
     runs-on: ubuntu-26.04
+    permissions:
+      pages: write
+      id-token: write
     timeout-minutes: 10
     environment:
       name: github-pages
