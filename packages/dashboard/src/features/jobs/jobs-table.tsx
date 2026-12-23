@@ -8,10 +8,15 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import type { CellContext, ColumnDef, RowSelectionState, Updater } from "@tanstack/react-table";
-import { useTanStackTableDevtools } from "@tanstack/react-table-devtools";
+import type {
+  CellContext,
+  ColumnDef,
+  RowSelectionState,
+  Table as TableInstance,
+  Updater,
+} from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from "lucide-react";
-import { createContext, useContext } from "react";
+import { createContext, lazy, Suspense, useContext } from "react";
 
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { JobTimestamp, RelativeTimestamp } from "@/components/job-timestamp";
@@ -302,6 +307,16 @@ const getColumnVisibilityClass = (id: string): string => {
   return "";
 };
 
+// Gate the import itself so production builds never load the devtools or emit their assets.
+const JobsTableDevtools =
+  import.meta.env.DEV && import.meta.env.MODE !== "test"
+    ? lazy(async () => {
+        const module = await import("./jobs-table-devtools.js");
+
+        return { default: module.JobsTableDevtools };
+      })
+    : null;
+
 const JobsTable = ({
   jobs,
   rowSelection,
@@ -344,8 +359,6 @@ const JobsTable = ({
     },
   });
 
-  useTanStackTableDevtools(table, { enabled: import.meta.env.DEV });
-
   return (
     <div className="overflow-x-auto">
       <SelectionFormContext value={selectionForm}>
@@ -387,10 +400,17 @@ const JobsTable = ({
           </JobsColumnsContext>
         </CompactTableContext>
       </SelectionFormContext>
+      {JobsTableDevtools ? (
+        <Suspense fallback={null}>
+          <JobsTableDevtools table={table} />
+        </Suspense>
+      ) : null}
     </div>
   );
 };
 
 type JobCellProps = CellContext<typeof features, JobDto>;
 
-export { type JobsColumnsOptions, JobsTable };
+type JobsTableInstance = TableInstance<typeof features, JobDto>;
+
+export { type JobsColumnsOptions, JobsTable, type JobsTableInstance };
