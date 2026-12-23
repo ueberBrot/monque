@@ -13,6 +13,7 @@ const ignoredFiles = [
   "**/.astro/**",
   "**/.vitest/**",
   "**/.agents/**",
+  "**/.claude/skills/**",
   "**/.opencode/**",
   "**/routeTree.gen.ts",
   "**/playwright-report/**",

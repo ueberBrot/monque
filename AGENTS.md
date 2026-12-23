@@ -2,7 +2,9 @@
 
 When writing or reviewing documentation, follow the [coding standards](./CODING_STANDARDS.md).
 
-## Agent skills
+### pstack
+
+For pstack tasks, use the [project models](.agents/pstack-models.md).
 
 ### Dependency skills
 
@@ -27,8 +29,8 @@ callback delivery.
 
 ### Issue tracker
 
-Issues, specs, and Wayfinder maps are tracked in GitHub Issues for `ueberBrot/monque`.
-See `docs/agents/issue-tracker.md` for tracker commands and Wayfinding operations.
+Issues and specs are tracked in GitHub Issues for `ueberBrot/monque`.
+See `docs/agents/issue-tracker.md` for tracker commands.
 
 ### Triage labels
 
@@ -40,10 +42,10 @@ Single-context layout: root `GLOSSARY.md` plus `docs/adr/`. See `docs/agents/dom
 
 ### Reviewing uncommitted work
 
-When `code-review` reviews work before a commit, compare the working tree against the
-merge-base with the requested base: `git diff "$(git merge-base <base> HEAD)"`.
+When reviewing work before a commit, compare the working tree against the merge-base
+with the requested base: `git diff "$(git merge-base <base> HEAD)"`.
 Also read relevant untracked files from `git ls-files --others --exclude-standard`.
-The skill's `<base>...HEAD` comparison covers committed changes only; an empty commit
+A `<base>...HEAD` comparison covers committed changes only; an empty commit
 diff does not mean there is no work to review. Use the user's request as the spec when
 it describes the work without a separate ticket or spec file.
 
