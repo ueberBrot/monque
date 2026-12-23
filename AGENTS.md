@@ -50,3 +50,14 @@ it describes the work without a separate ticket or spec file.
 ## Testing
 
 Test runtime behavior. Don't write tests for guarantees already enforced by the type system.
+
+While editing, run the narrowest check that covers the change:
+
+- `vp run <package>#test:unit`, for example `vp run @monque/management#test:unit`,
+  tests one package.
+- `vp run test:unit:incremental` tests every package affected since its last run.
+- `vp run type-check` builds the packages and runs lint and type checks. Don't run
+  `vp run lint` as well; it repeats the same checks.
+
+Before finishing, run `vp run check` and `vp run test:unit`. Run a package's
+`test:integration` task when its database or adapter behavior changes.
