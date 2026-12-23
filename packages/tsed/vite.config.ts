@@ -118,7 +118,6 @@ export default defineConfig({
     environment: "node",
     include: ["tests/**/*.test.ts"],
     globalSetup: ["./tests/integration/helpers/global-setup.ts"],
-    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },
