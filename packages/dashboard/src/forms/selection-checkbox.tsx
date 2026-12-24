@@ -28,7 +28,7 @@ export const SelectionCheckbox = ({
         },
       }}
     >
-      {(field) => <field.CheckboxField bare label={label} indeterminate={indeterminate} />}
+      {(field) => <field.CheckboxField label={label} indeterminate={indeterminate} />}
     </form.AppField>
   );
 };

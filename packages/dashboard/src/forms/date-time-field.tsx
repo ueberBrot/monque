@@ -1,5 +1,3 @@
-import { useId } from "react";
-
 import { DateTimePicker } from "@/components/date-time-picker";
 import { Field, FieldLabel } from "@/components/ui/field";
 
@@ -10,19 +8,17 @@ export const DateTimeField = ({
   label,
   allowClear = true,
 }: {
-  id?: string;
+  id: string;
   label: string;
   allowClear?: boolean;
 }) => {
   const field = useFieldContext<string>();
-  const generatedId = useId();
-  const fieldId = id ?? generatedId;
 
   return (
     <Field>
-      <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <DateTimePicker
-        id={fieldId}
+        id={id}
         label={label}
         value={field.state.value}
         onChange={field.handleChange}

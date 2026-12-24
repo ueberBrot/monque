@@ -205,7 +205,7 @@ const JobsFilters = ({
                     },
                   }}
                 >
-                  {(field) => <field.CheckboxField label={getStatusLabel(status)} bare />}
+                  {(field) => <field.CheckboxField label={getStatusLabel(status)} />}
                 </form.AppField>
                 <span>{getStatusLabel(status)}</span>
               </div>

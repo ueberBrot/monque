@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import {
   Select,
   SelectContent,
@@ -10,12 +10,9 @@ import {
 } from "@/components/ui/select";
 
 import { useFieldContext } from "./context.js";
-import { getFieldErrors } from "./field-errors.js";
 
 interface SelectFieldProps {
   label: string;
-  description?: string;
-  placeholder?: string;
   id?: string;
   bare?: boolean;
   className?: string;
@@ -25,19 +22,10 @@ interface SelectFieldProps {
   }[];
 }
 
-export const SelectField = ({
-  description,
-  label,
-  options,
-  placeholder,
-  id,
-  bare = false,
-  className,
-}: SelectFieldProps) => {
+export const SelectField = ({ label, options, id, bare = false, className }: SelectFieldProps) => {
   const field = useFieldContext<string>();
   const generatedId = useId();
   const fieldId = id ?? generatedId;
-  const error = getFieldErrors(field.state.meta.errors);
 
   const control = (
     <Select
@@ -52,10 +40,9 @@ export const SelectField = ({
         id={fieldId}
         aria-label={label}
         className={className}
-        aria-invalid={Boolean(error)}
         onBlur={field.handleBlur}
       >
-        <SelectValue placeholder={placeholder} />
+        <SelectValue />
       </SelectTrigger>
       <SelectContent>
         {options.map((option) => (
@@ -72,15 +59,9 @@ export const SelectField = ({
   }
 
   return (
-    <Field data-invalid={Boolean(error)}>
+    <Field>
       <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
       {control}
-      {description === undefined || description === null || description === "" ? null : (
-        <FieldDescription>{description}</FieldDescription>
-      )}
-      {error === undefined || error === null || error === "" ? null : (
-        <FieldError>{error}</FieldError>
-      )}
     </Field>
   );
 };
