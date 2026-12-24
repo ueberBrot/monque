@@ -6,7 +6,7 @@
  */
 
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
-import type { Job, MonqueOptions, ScheduleOptions, WorkerOptions } from "@monque/core";
+import type { JobHandler, MonqueOptions, ScheduleOptions, WorkerOptions } from "@monque/core";
 import {
   Configuration,
   DIContext,
@@ -151,7 +151,7 @@ export class MonqueModule implements OnInit, OnDestroy {
 
         registeredJobs.add(fullName);
 
-        const handler = async (job: Job) => {
+        const handler: JobHandler = async (job, context) => {
           const $ctx = new DIContext({
             injector: this.injector,
             id: job._id?.toString() ?? "unknown",
@@ -175,6 +175,9 @@ export class MonqueModule implements OnInit, OnDestroy {
                 });
               }
 
+              // Resolving a request-scoped controller can outlast the shutdown timeout.
+              context.signal.throwIfAborted();
+
               /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get -- Runtime DI instances and decorator method names form this dynamic invocation boundary; preserve the method receiver. */
               if (
                 targetInstance !== null &&
@@ -183,7 +186,7 @@ export class MonqueModule implements OnInit, OnDestroy {
                 const jobMethod: unknown = Reflect.get(targetInstance, method);
 
                 if (typeof jobMethod === "function") {
-                  await jobMethod.call(targetInstance, job);
+                  await jobMethod.call(targetInstance, job, context);
 
                   return;
                 }

@@ -25,7 +25,7 @@ import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import type { WorkerRegistration } from "@/workers";
 import { createMockContext, createWorker, JobFactory, JobFactoryHelpers } from "@tests/factories";
 import { clockWithWallTime } from "@tests/setup/clock.js";
-import { objectContainingMatcher } from "@tests/setup/matchers.js";
+import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
@@ -662,7 +662,9 @@ describe(JobProcessor, () => {
         const nextFinished = observeJobCompletion();
         yield* processor.poll();
         yield* nextFinished;
-        expect(handler).toHaveBeenCalledExactlyOnceWith(next);
+        expect(handler).toHaveBeenCalledExactlyOnceWith(next, {
+          signal: anyMatcher(AbortSignal),
+        });
         expect({
           workerActiveJobsSize: worker.activeJobs.size,
           notifyJobFinishedMockCallsLength: ctx.notifyJobFinished.mock.calls.length,
@@ -1202,7 +1204,7 @@ describe(JobProcessor, () => {
         yield* processor.poll(new Set([job.name]));
         yield* finished;
         expect(worker.activeJobs.size).toBe(0);
-        expect(handler).toHaveBeenCalledWith(job);
+        expect(handler).toHaveBeenCalledWith(job, { signal: anyMatcher(AbortSignal) });
         expect(ctx.emitHistory).toContainEqual(objectContainingMatcher({ event: "job:start" }));
         expect(ctx.emitHistory).toContainEqual(objectContainingMatcher({ event: "job:complete" }));
       }),

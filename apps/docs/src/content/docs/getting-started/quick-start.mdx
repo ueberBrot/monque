@@ -107,11 +107,11 @@ instances that never started processing. A disposed instance cannot initialize o
 its database operations fail with `ConnectionError`.
 
 Use `stop()` to drain processing and restart it later with `start()`. Both operations use
-`shutdownTimeout` and report incomplete jobs through `job:error`. Disposal also waits for
-admitted operations, started writes, and Promise Workers to settle before releasing owned
-resources. This can outlast the drain timeout. Cancellation cannot undo writes or external
-side effects; late results still require the original Claim. Jobs whose claims expire can
-be recovered by another scheduler.
+`shutdownTimeout` and report incomplete jobs through `job:error`. After the timeout,
+`dispose()` aborts the [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown)
+of every handler that still runs. It then waits for these handlers and for started writes, so
+a handler that ignores its signal delays shutdown. Aborting cannot undo writes or external
+side effects.
 
 Set scheduler options in your application's code:
 

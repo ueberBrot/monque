@@ -13,6 +13,16 @@ export interface MonqueInstrumentation {
   readonly parentSpan: () => Tracer.AnySpan | undefined;
 }
 
+/** The time source of a scheduler. All values are milliseconds. */
+export interface MonqueClock {
+  /** Current Unix time. Job dates and schedules use it. */
+  now: () => number;
+  /** Time since any fixed point. It must never go backwards. Intervals and deadlines use it. */
+  monotonicNow: () => number;
+  /** Call `callback` once after `ms`, at most 2,147,483,647. Returns a function that cancels it. */
+  setTimer: (callback: () => void, ms: number) => () => void;
+}
+
 /**
  * Configuration options for the Monque scheduler.
  *
@@ -30,6 +40,16 @@ export interface MonqueInstrumentation {
  * ```
  */
 export interface MonqueOptions {
+  /**
+   * Time source for timestamps, timers and deadlines, for example a manual clock in a test.
+   * @default the clock and timers of Node.js
+   */
+  clock?: MonqueClock;
+  /**
+   * Returns a number from 0 up to, but not including, 1. Retry jitter uses it.
+   * @default Math.random
+   */
+  random?: () => number;
   /** Optional tracing and metrics. Import openTelemetry from @monque/core/opentelemetry to enable it. */
   instrumentation?: MonqueInstrumentation;
   /**

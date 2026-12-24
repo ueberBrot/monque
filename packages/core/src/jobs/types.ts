@@ -196,6 +196,15 @@ export interface ScheduleOptions extends JobWriteOptions {
   uniqueKey?: string;
 }
 
+/** Second argument of every job handler. */
+export interface JobHandlerContext {
+  /**
+   * Aborts when `dispose()` reaches `shutdownTimeout` while this attempt still runs.
+   * `stop()` never aborts it.
+   */
+  readonly signal: AbortSignal;
+}
+
 /**
  * Handler function signature for processing jobs.
  *
@@ -203,12 +212,19 @@ export interface ScheduleOptions extends JobWriteOptions {
  *
  * @example
  * ```typescript
- * const emailHandler: JobHandler<EmailJobData> = async (job) => {
- *   await sendEmail(job.data.to, job.data.subject);
+ * const emailHandler: JobHandler<EmailJobData> = async (job, { signal }) => {
+ *   await fetch("https://mail.example.com/send", {
+ *     method: "POST",
+ *     body: JSON.stringify(job.data),
+ *     signal,
+ *   });
  * };
  * ```
  */
-export type JobHandler<T = unknown> = (job: Job<T>) => Promise<void> | void;
+export type JobHandler<T = unknown> = (
+  job: Job<T>,
+  context: JobHandlerContext,
+) => Promise<void> | void;
 
 /**
  * Valid cursor directions for pagination.

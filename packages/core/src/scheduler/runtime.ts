@@ -38,6 +38,8 @@ export class Processing extends Context.Service<
   {
     readonly start: () => void;
     readonly stop: Effect.Effect<void>;
+    /** Abort the signal of every running handler. */
+    readonly abortRunning: () => void;
     readonly notifyRunnableJob: (name?: string) => void;
   }
 >()("@monque/core/scheduler/Processing") {}
@@ -140,12 +142,12 @@ const makeProcessingLayer = ({
         }
       };
 
+      const clock = yield* Clock.Clock;
+
       const stop = Effect.gen(function* stopProcessing() {
         if (!admission.running) {
           return;
         }
-
-        const clock = yield* Clock.Clock;
 
         const deadline =
           clock.monotonicTimeNanosUnsafe() + BigInt(Math.ceil(options.shutdownTimeout * 1_000_000));
@@ -187,11 +189,12 @@ const makeProcessingLayer = ({
 
           emit("job:error", { error });
         }
-      });
+      }).pipe(Effect.provideService(Clock.Clock, clock));
 
       return {
         start,
         stop,
+        abortRunning: processing.abortRunning,
         notifyRunnableJob: (name?: string) => {
           notifications.notifyRunnableJob(name);
         },

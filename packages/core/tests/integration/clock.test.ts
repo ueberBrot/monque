@@ -1,0 +1,100 @@
+import type { Db } from "mongodb";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { JobStatus, Monque } from "@/index";
+import {
+  cleanupTestDb,
+  getTestDb,
+  stopMonqueInstances,
+  uniqueCollectionName,
+  waitFor,
+} from "@test-utils/test-utils";
+import { createManualClock } from "@tests/setup/clock.js";
+
+const START = Date.UTC(2030, 0, 1);
+const HOUR = 3_600_000;
+
+describe("clock and random settings", () => {
+  let db: Db;
+  const instances: Monque[] = [];
+  beforeAll(async () => {
+    db = await getTestDb("clock-settings");
+  });
+  afterEach(async () => {
+    await stopMonqueInstances(instances);
+  });
+  afterAll(async () => {
+    await cleanupTestDb(db);
+  });
+
+  it("runs a delayed job when the clock reaches its date", async () => {
+    const { clock, advance } = createManualClock(START);
+
+    const monque = new Monque(db, { collectionName: uniqueCollectionName("clock"), clock });
+    instances.push(monque);
+    await monque.initialize();
+    const runs: number[] = [];
+    monque.register("work", () => {
+      runs.push(clock.now());
+    });
+    const job = await monque.enqueue("work", {}, { runAt: new Date(START + HOUR) });
+    monque.start();
+
+    advance(HOUR - 1000);
+    await monque.now("work", {});
+    await waitFor(() => {
+      advance(10);
+
+      return runs.length === 1;
+    });
+    await expect(monque.getJob(job._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
+
+    await waitFor(() => {
+      advance(100);
+
+      return runs.length === 2;
+    });
+    expect(runs[1]).toBeGreaterThanOrEqual(START + HOUR);
+  });
+
+  it("uses the clock for cron dates, and both settings for retry dates", async () => {
+    const { clock, advance } = createManualClock(START);
+
+    const monque = new Monque(db, {
+      clock,
+      collectionName: uniqueCollectionName("retry"),
+      random: () => 0,
+      baseRetryInterval: 1000,
+    });
+
+    instances.push(monque);
+    await monque.initialize();
+    const failed = Promise.withResolvers<Date>();
+    monque.once("job:fail", ({ job }) => {
+      failed.resolve(job.nextRunAt);
+    });
+    monque.register("work", () => {
+      throw new Error("Failed");
+    });
+
+    const daily = await monque.schedule("0 0 * * *", "report", {}, { timezone: "UTC" });
+    expect(daily).toMatchObject({
+      createdAt: new Date(START),
+      nextRunAt: new Date(START + 24 * HOUR),
+    });
+
+    await monque.enqueue("work", {});
+    monque.start();
+    let failedAt = 0;
+    monque.once("job:start", () => {
+      failedAt = clock.now();
+    });
+    await waitFor(() => {
+      advance(1);
+
+      return failedAt > 0;
+    });
+    // The first retry waits 2 seconds. A random value of 0 takes off the full 25% jitter.
+    await expect(failed.promise).resolves.toStrictEqual(new Date(failedAt + 1500));
+  });
+});

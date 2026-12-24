@@ -99,8 +99,8 @@ Each claim is a lease that heartbeats renew while the handler runs. After a cras
 expires, and another scheduler returns the job to pending. See
 [Heartbeat Mechanism](/monque/advanced/heartbeat/) for the lease duration.
 
-Call `await monque.stop()` during shutdown, before closing the MongoDB client. It stops
-claiming more jobs and waits for running handlers up to `shutdownTimeout`.
+Call `await monque.dispose()` during shutdown, before closing the MongoDB client. It stops
+claiming more jobs, waits for running handlers up to `shutdownTimeout`, and then aborts them.
 
 ## Monitoring
 

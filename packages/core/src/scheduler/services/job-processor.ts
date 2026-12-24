@@ -77,6 +77,7 @@ export class JobProcessor {
   };
   private readonly discovery: JobDiscovery;
   private readonly drainChecks = new Set<() => void>();
+  private readonly attempts = new Set<AbortController>();
   private readonly ctx: ExecutionDependencies;
   private readonly ownership: JobOwnership["Service"];
   private readonly admission: WorkerAdmission["Service"];
@@ -96,6 +97,12 @@ export class JobProcessor {
     this.executionScope = executionScope;
     this.discovery = new JobDiscovery(ctx);
   }
+  /** Abort the signal of every running handler. Their results are still recorded. */
+  readonly abortRunning = (): void => {
+    for (const controller of this.attempts) {
+      controller.abort();
+    }
+  };
   captureDrain(): ExecutionDrain {
     const jobs = new Set(this.admission.activeJobs());
     const incompleteJobs = () => this.admission.activeJobs().filter((job) => jobs.has(job));
@@ -430,6 +437,9 @@ export class JobProcessor {
     worker: WorkerRegistration,
     finishExecution: () => void,
   ): Effect.Effect<void, unknown> {
+    const controller = new AbortController();
+    this.attempts.add(controller);
+
     return Effect.gen({ self: this }, function* executeClaimedJob() {
       const [duration] = yield* Effect.gen({ self: this }, function* measureWorkerExecution() {
         yield* attempt(() => this.ctx.emit("job:start", job));
@@ -451,7 +461,15 @@ export class JobProcessor {
           effectHandler
             ? Effect.suspend(() => effectHandler(handlerJob)).pipe(Effect.interruptible)
             : fromPromise(async () => {
-                await worker.handler(handlerJob);
+                // Payload validation can outlast the shutdown timeout.
+                controller.signal.throwIfAborted();
+
+                try {
+                  await worker.handler(handlerJob, { signal: controller.signal });
+                } finally {
+                  // Storing the result can outlast the shutdown timeout too.
+                  this.attempts.delete(controller);
+                }
               }),
         );
 
@@ -496,6 +514,7 @@ export class JobProcessor {
       ),
       Effect.ensuring(
         Effect.sync(() => {
+          this.attempts.delete(controller);
           finishExecution();
           this.ctx.notifyJobFinished(job.name);
 

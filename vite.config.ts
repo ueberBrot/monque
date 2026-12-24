@@ -309,7 +309,7 @@ export default defineConfig({
     ],
   },
   staged: {
-    "*": "vp fmt",
+    "*": "vp fmt --no-error-on-unmatched-pattern",
     // Typed linting needs full project context, even when only one file is staged.
     "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}": () => "vp run lint:fix",
     "**/package.json": () => "vp install --frozen-lockfile",

@@ -60,11 +60,18 @@ including instances that only enqueue jobs. It closes admission immediately and 
 Monque-owned resources. Repeated calls share one Promise; a disposed instance cannot
 initialize, restart, or perform database operations.
 
-Disposal uses the same drain timeout and `job:error` reporting as `stop()`. Final cleanup
-also waits for admitted reads, started writes, and Promise Workers to settle, so it may
-outlast `shutdownTimeout`. It cannot undo MongoDB writes or Worker side effects.
-Late results still require the original Claim. Monque borrows your database connection;
-close your MongoDB client after disposal finishes.
+After `shutdownTimeout`, disposal aborts the `signal` of every handler that still runs:
+
+```typescript
+monque.register<{ url: string }>("import-feed", async (job, { signal }) => {
+  const response = await fetch(job.data.url, { signal });
+  await saveFeed(await response.json());
+});
+```
+
+It then waits for these handlers and for started writes, so a handler that ignores its signal
+delays disposal. Monque borrows your database connection; close your MongoDB client after
+disposal finishes.
 
 ## Scheduling and execution
 

@@ -94,7 +94,7 @@ const server = app.listen(3000);
 
 async function shutdown() {
   server.close();
-  await monque.stop();
+  await monque.dispose();
   await client.close();
 }
 

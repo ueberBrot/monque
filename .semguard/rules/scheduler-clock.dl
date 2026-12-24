@@ -1,4 +1,17 @@
-% Use Effect time in scheduler services so TestClock can control delays.
-ts:import_kind(File, Specifier, _, _),
-matchesRegex(File, "^packages/core/src/scheduler/services/"),
-matchesRegex(Specifier, "^(node:)?timers(/promises)?$")
+% Take time from the scheduler's clock and jitter from its random setting, so an application can replace both.
+core(File) :- ts:file(File), startsWith(File, "packages/core/src/").
+core(File), ts:import(File, _, Target, _, Line),
+matchesRegex(Target, "^(node:)?(timers(/promises)?|perf_hooks)$");
+core(File), ts:expr(Name, _, name, Global, File, Line), ts:names(Name, Global),
+matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance)$");
+core(File), ts:expr(Member, _, member, Global, File, Line), ts:operand(Member, 0, Object), ts:names(Object, Root),
+matchesRegex(Root, "^(global|globalThis)$"),
+matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|process|Date|Math)$");
+core(File), ts:expr(Name, _, name, Root, File, Line), ts:names(Name, Root), ts:destructures(_, Name),
+matchesRegex(Root, "^(global|globalThis)$"), ts:identifier(Global, "name", File, _),
+matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|process|Date|Math)$");
+core(File), ts:expr(Member, _, member, "hrtime", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "process");
+core(File), ts:expr(Member, _, member, "now", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "Date");
+core(File), File != "packages/core/src/shared/utils/cron.ts",
+ts:expr(Call, _, new, "Date", File, Line), !ts:argument(Call, 0, _);
+core(File), ts:expr(Member, _, member, "random", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "Math")

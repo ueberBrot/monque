@@ -134,6 +134,20 @@ describe("operation telemetry", () => {
       }),
   );
 
+  effectIt.effect.each([
+    { error: new DOMException("Stopped", "AbortError"), outcome: "interrupted" },
+    { error: { name: "AbortError" }, outcome: "interrupted" },
+    { error: new DOMException("Too slow", "TimeoutError"), outcome: "failure" },
+  ])("reports a worker that rejects with $error.name as $outcome", ({ error, outcome }) =>
+    Effect.gen(function* rejectedWorker() {
+      const { spans, tracer } = record();
+      const telemetry = makeOperationTelemetry(tracer);
+      const exit = yield* telemetry.observe("worker", Effect.fail(error)).pipe(Effect.exit);
+      expect(exit).toStrictEqual(Exit.fail(error));
+      expect(spans[0]?.attributes.get("outcome")).toBe(outcome);
+    }),
+  );
+
   effectIt.effect("relates Claims and surviving Worker execution through the composed Layer", () =>
     Effect.gen(function* relatedExecution() {
       const spans: Tracer.NativeSpan[] = [];

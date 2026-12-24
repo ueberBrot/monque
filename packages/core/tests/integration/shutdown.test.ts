@@ -177,10 +177,12 @@ describe("stop() - Graceful Shutdown", () => {
         monque.once("changestream:closed", streamClosed.resolve);
         let stopped = false;
 
-        // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-        const stopping = monque.stop().then(() => {
+        const stop = async () => {
+          await monque.stop();
           stopped = true;
-        });
+        };
+
+        const stopping = stop();
 
         await streamClosed.promise;
         await setImmediate();
@@ -239,10 +241,12 @@ describe("stop() - Graceful Shutdown", () => {
         monque.once("changestream:closed", streamClosed.resolve);
         let stopped = false;
 
-        // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-        const stopping = monque.stop().then(() => {
+        const stop = async () => {
+          await monque.stop();
           stopped = true;
-        });
+        };
+
+        const stopping = stop();
 
         await streamClosed.promise;
         await setImmediate();
