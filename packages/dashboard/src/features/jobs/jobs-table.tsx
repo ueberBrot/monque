@@ -21,6 +21,7 @@ import { createContext, lazy, Suspense, useContext } from "react";
 import { JobStatusBadge } from "@/components/job-status-badge";
 import { JobTimestamp, RelativeTimestamp } from "@/components/job-timestamp";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -35,8 +36,6 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SelectionCheckbox } from "@/forms/selection-checkbox";
-import { SelectionFormContext, useSelectionForm } from "@/forms/selection-form";
 import { getJobRunLabel } from "@/lib/job-detail";
 import { useMediaQuery } from "@/lib/use-media-query";
 
@@ -215,21 +214,21 @@ const createJobsColumns = (): ColumnDef<typeof features, JobDto>[] => [
   {
     id: "select",
     header: ({ table }) => (
-      <SelectionCheckbox
-        label="Select all jobs on this page"
-        name="all"
+      <Checkbox
+        aria-label="Select all jobs on this page"
+        checked={table.getIsAllPageRowsSelected()}
         indeterminate={table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()}
-        onChange={(checked) => {
+        onCheckedChange={(checked) => {
           table.toggleAllPageRowsSelected(checked);
         }}
       />
     ),
     cell: ({ row }) => (
-      <SelectionCheckbox
-        label={`Select job row ${row.original.name} ${row.original.id}`}
-        name={`selected.${row.id}`}
-        onChange={() => {
-          row.toggleSelected();
+      <Checkbox
+        aria-label={`Select job row ${row.original.name} ${row.original.id}`}
+        checked={row.getIsSelected()}
+        onCheckedChange={(checked) => {
+          row.toggleSelected(checked);
         }}
       />
     ),
@@ -328,13 +327,6 @@ const JobsTable = ({
   readonly onRowSelectionChange: (updater: Updater<RowSelectionState>) => void;
   readonly options: JobsColumnsOptions;
 }) => {
-  const selected = Object.fromEntries(jobs.map((job) => [job.id, Boolean(rowSelection[job.id])]));
-
-  const selectionForm = useSelectionForm(
-    selected,
-    jobs.length > 0 && jobs.every((job) => rowSelection[job.id]),
-  );
-
   const compact = useMediaQuery("(max-width: 767px)");
   const narrow = useMediaQuery("(max-width: 639px)");
 
@@ -361,45 +353,43 @@ const JobsTable = ({
 
   return (
     <div className="overflow-x-auto">
-      <SelectionFormContext value={selectionForm}>
-        <CompactTableContext value={compact}>
-          <JobsColumnsContext value={options}>
-            <Table className="table-fixed md:min-w-296">
-              <TableHeader>
-                {table.getHeaderGroups().map((headerGroup) => (
-                  <TableRow key={headerGroup.id}>
-                    {headerGroup.headers.map((header) => (
-                      <TableHead
-                        key={header.id}
-                        aria-sort={getSortAriaValue(
-                          options.activeSortBy === header.column.id,
-                          options.direction,
-                        )}
-                        className={getColumnVisibilityClass(header.column.id)}
-                      >
-                        {header.isPlaceholder
-                          ? null
-                          : flexRender(header.column.columnDef.header, header.getContext())}
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => (
-                  <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell key={cell.id} className={getColumnVisibilityClass(cell.column.id)}>
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </JobsColumnsContext>
-        </CompactTableContext>
-      </SelectionFormContext>
+      <CompactTableContext value={compact}>
+        <JobsColumnsContext value={options}>
+          <Table className="table-fixed md:min-w-296">
+            <TableHeader>
+              {table.getHeaderGroups().map((headerGroup) => (
+                <TableRow key={headerGroup.id}>
+                  {headerGroup.headers.map((header) => (
+                    <TableHead
+                      key={header.id}
+                      aria-sort={getSortAriaValue(
+                        options.activeSortBy === header.column.id,
+                        options.direction,
+                      )}
+                      className={getColumnVisibilityClass(header.column.id)}
+                    >
+                      {header.isPlaceholder
+                        ? null
+                        : flexRender(header.column.columnDef.header, header.getContext())}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              ))}
+            </TableHeader>
+            <TableBody>
+              {table.getRowModel().rows.map((row) => (
+                <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell key={cell.id} className={getColumnVisibilityClass(cell.column.id)}>
+                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </JobsColumnsContext>
+      </CompactTableContext>
       {JobsTableDevtools ? (
         <Suspense fallback={null}>
           <JobsTableDevtools table={table} />

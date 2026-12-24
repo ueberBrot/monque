@@ -2,12 +2,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 
 import { useFieldContext } from "./context.js";
 
-interface CheckboxFieldProps {
-  label: string;
-  indeterminate?: boolean;
-}
-
-export const CheckboxField = ({ label, indeterminate = false }: CheckboxFieldProps) => {
+export const CheckboxField = ({ label }: { label: string }) => {
   const field = useFieldContext<boolean>();
 
   return (
@@ -15,7 +10,6 @@ export const CheckboxField = ({ label, indeterminate = false }: CheckboxFieldPro
       name={field.name}
       aria-label={label}
       checked={field.state.value}
-      indeterminate={indeterminate}
       onBlur={field.handleBlur}
       onCheckedChange={field.handleChange}
     />
