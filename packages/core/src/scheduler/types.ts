@@ -48,7 +48,10 @@ export interface MonqueInstrumentation {
   ) => MonqueObservation;
 }
 
-/** The time source of a scheduler. All values are milliseconds. */
+/**
+ * The time source of a scheduler. All values are milliseconds. The scheduler uses it in the middle
+ * of its own work, so only the callback of a timer can call the scheduler.
+ */
 export interface MonqueClock {
   /** Current Unix time. Job dates and schedules use it. */
   now: () => number;

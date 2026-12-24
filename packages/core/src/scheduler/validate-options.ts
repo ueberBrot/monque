@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import { MonqueError } from "@/shared";
 import type { RetryOptions } from "@/workers";
 
+import { MAX_TIMER_DELAY } from "./services/timers.js";
 import type { ResolvedMonqueOptions } from "./services/types.js";
 
 const isNonNegativeSafeInteger = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
@@ -37,7 +38,6 @@ export const validateRetryOptions = (options: RetryOptions): void => {
   validateNumberOption("maxBackoffDelay", options.maxBackoffDelay);
 };
 
-const MAX_TIMER_DELAY = 2_147_483_647;
 const positiveTimerDelay = numberRange(1, MAX_TIMER_DELAY);
 
 /** Ten heartbeats of at least one millisecond each. */

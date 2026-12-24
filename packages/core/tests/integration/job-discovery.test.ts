@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as pauseFor } from "node:timers/promises";
-import { MongoClient } from "mongodb";
+import { Long, MongoClient } from "mongodb";
 import type {
   CommandStartedEvent,
   CommandSucceededEvent,
@@ -113,6 +113,41 @@ describe("job discovery", () => {
     consumer.start();
     await waitFor(() => handled.length === 3, { timeout: 3000, interval: 10 });
     expect(handled).toStrictEqual(expect.arrayContaining(["due", "future", "other"]));
+  });
+
+  it("runs every other job when stored dates do not fit into JavaScript", async () => {
+    const collectionName = "invalid-dates";
+
+    const monque = new Monque(db, {
+      collectionName,
+      pollInterval: 60_000,
+      safetyPollInterval: 60_000,
+    });
+
+    instances.push(monque);
+    await monque.initialize();
+    const handled: string[] = [];
+
+    for (const name of ["shared", "distant", "soon"]) {
+      monque.register<string>(name, (job) => {
+        handled.push(job.data);
+      });
+    }
+
+    const storeRunAt = async (name: string, milliseconds: Long) => {
+      const { _id } = await monque.enqueue(name, "invalid", { runAt: new Date(4_000_000_000_000) });
+      await db
+        .collection(collectionName)
+        .updateOne({ _id }, [{ $set: { nextRunAt: { $toDate: milliseconds } } }]);
+    };
+
+    await storeRunAt("shared", Long.MIN_VALUE);
+    await storeRunAt("distant", Long.MAX_VALUE);
+    await monque.enqueue("shared", "due");
+    await monque.enqueue("soon", "soon", { runAt: new Date(Date.now() + 700) });
+    monque.start();
+    await waitFor(() => handled.length === 3, { timeout: 5000, interval: 10 });
+    expect(handled.toSorted()).toStrictEqual(["due", "invalid", "soon"]);
   });
 
   it("runs a case-variant future job enqueued after startup discovery", async () => {

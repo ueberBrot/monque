@@ -1,5 +1,6 @@
-import type * as Clock from "effect/Clock";
-import type * as Effect from "effect/Effect";
+import * as Clock from "effect/Clock";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
 
 import type { MonqueClock } from "@/scheduler/types.js";
 
@@ -55,3 +56,25 @@ export const createManualClock = (start: number) => {
 
   return { clock, advance, pendingTimers: () => timers.size };
 };
+
+/** The clock of the running Effect, for example a `TestClock`, as a `MonqueClock`. */
+export const effectClock = Effect.gen(function* readEffectClock() {
+  const clock = yield* Clock.Clock;
+  const runFork = Effect.runForkWith(yield* Effect.context());
+
+  const monqueClock: MonqueClock = {
+    now: () => clock.currentTimeMillisUnsafe(),
+    monotonicNow: () => Number(clock.monotonicTimeNanosUnsafe()) / 1_000_000,
+    setTimer: (callback, ms) => {
+      const timer = runFork(
+        clock.sleep(Duration.millis(ms)).pipe(Effect.andThen(Effect.sync(callback))),
+      );
+
+      return () => {
+        timer.interruptUnsafe();
+      };
+    },
+  };
+
+  return monqueClock;
+});

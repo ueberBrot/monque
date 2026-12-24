@@ -1,10 +1,8 @@
 import { EventEmitter } from "node:events";
 import { it as effectIt } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -16,14 +14,15 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import { makeSchedulerLayer, Processing } from "@/scheduler/runtime.js";
-import { makeChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
+import { ChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import { JobExecution, makeJobExecution } from "@/scheduler/services/job-execution.js";
 import { JobQueryService } from "@/scheduler/services/job-query.js";
-import { makeSchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
-import { makePendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
+import { SchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
+import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, createWorker, JobFactoryHelpers } from "@tests/factories";
+import { effectClock } from "@tests/setup/clock.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import { renewals } from "@tests/setup/renewals.js";
 
@@ -31,7 +30,7 @@ describe("composed initialization", () => {
   effectIt.effect("recovers before checking collisions without publishing processing", () =>
     Effect.gen(function* initializeRecovery() {
       const order: string[] = [];
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.mockCollection.updateMany.mockImplementationOnce(async () => {
         order.push("recover");
 
@@ -71,7 +70,7 @@ describe("composed initialization", () => {
     "preserves %s recovery failure and allows a fresh initialization attempt",
     (stage) =>
       Effect.gen(function* retryRecovery() {
-        const ctx = createMockContext();
+        const ctx = { ...createMockContext(), clock: yield* effectClock };
         const failure = new Error("recovery failed");
         ctx.mockCollection.updateMany.mockResolvedValue({
           acknowledged: true,
@@ -108,7 +107,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("keeps recovery unpublished while the whole graph acquires", () =>
     Effect.gen(function* recoveryReadiness() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.admission.register("email", () => {});
       ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
       ctx.mockCollection.updateMany.mockResolvedValue({
@@ -145,7 +144,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("isolates local producer routing when the same Layer is acquired twice", () =>
     Effect.gen(function* isolatedProducerRouting() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.admission.register("email", () => {});
       ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
       const layer = makeSchedulerLayer(ctx);
@@ -162,7 +161,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("retains an active Promise execution until its initialized owner can close", () =>
     Effect.gen(function* closeExecutionOwner() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       const started = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
       const release = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
       ctx.admission.register("email", async () => {
@@ -225,7 +224,7 @@ describe("composed initialization", () => {
     "keeps reads, maintenance and Promise Workers alive across stream replacement and notification close",
     () =>
       Effect.gen(function* closeOnlyNotifications() {
-        const ctx = createMockContext();
+        const ctx = { ...createMockContext(), clock: yield* effectClock };
         const started = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
         const reading = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
         const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
@@ -290,23 +289,30 @@ describe("composed initialization", () => {
             }),
           );
 
+        const runPromise = Effect.runPromiseWith(yield* Effect.context());
+
         const execution = yield* makeJobExecution(ctx).pipe(
           Effect.provideService(WorkerAdmission, ctx.admission),
         );
 
-        const notifications = yield* makePendingNotificationRouter(ctx, (names, isCurrent) =>
-          execution.poll(names, isCurrent),
-        );
+        const notifications = new PendingNotificationRouter({
+          options: ctx.options,
+          isRunning: ctx.isRunning,
+          clock: ctx.clock,
+          dispatch: async (names, signal) => {
+            await runPromise(execution.poll(names, () => !signal.aborted));
+          },
+        });
 
-        const streams = yield* makeChangeStreamHandler(ctx, notifications);
+        const streams = new ChangeStreamHandler(ctx, notifications);
 
-        const timers = yield* makeSchedulerMaintenance({
+        const timers = new SchedulerMaintenance({
           ...ctx,
           activeClaimIds: () => ctx.admission.activeClaimIds(),
         });
 
         const queries = new JobQueryService(ctx);
-        const run = yield* timers.start;
+        const run = timers.start();
 
         try {
           streams.setup();
@@ -314,7 +320,7 @@ describe("composed initialization", () => {
           yield* Deferred.await(started);
           const read = queries.getQueueViewSummaries();
           yield* Deferred.await(reading);
-          const closing = yield* streams.close().pipe(Effect.forkChild);
+          const closing = streams.close();
           yield* Deferred.await(streamClosing);
           streams.setup();
           notifications.close();
@@ -327,12 +333,14 @@ describe("composed initialization", () => {
             [{ claimId: { $in: ["surviving"] } }, anyMatcher(Array)],
           ]);
           streamClosed.resolve();
-          yield* Fiber.join(closing);
+          yield* Effect.promise(async () => {
+            await closing;
+          });
           query.resolve([]);
           expect(yield* Effect.promise(async () => await read)).toMatchObject([
             { name: "email", worker: { activeCount: 1 } },
           ]);
-          yield* run.stop;
+          run.stop();
           completion.resolve();
           yield* execution.captureDrain().await(1000);
           expect(ctx.admission.availableSlots("email")).toBe(1);
@@ -357,23 +365,21 @@ describe("composed initialization", () => {
           query.resolve([]);
           completion.resolve();
           notifications.close();
-          yield* streams.close();
-          yield* run.stop;
+          yield* Effect.promise(async () => {
+            await streams.dispose();
+          });
+          run.stop();
         }
       }).pipe(Effect.scoped),
   );
 
   effectIt.effect.each([false, true])(
-    "fences late Claims while maintenance teardown waits (restart: %s)",
+    "fences late Claims while the stream closes (restart: %s)",
     (restart) =>
-      Effect.gen(function* stopBeforeMaintenanceWaits() {
-        const ctx = createMockContext();
-        ctx.options.jobRetention = { completed: 1000, interval: 37_000 };
+      Effect.gen(function* stopBeforeStreamCloses() {
+        const ctx = { ...createMockContext(), clock: yield* effectClock };
         ctx.admission.stop();
-        const clock = yield* Clock.Clock;
-        const sleeping = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-        const cancelling = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-        const releaseCancellation = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
+        const closed = Promise.withResolvers<undefined>();
         const claiming = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
         const handled = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
 
@@ -418,7 +424,7 @@ describe("composed initialization", () => {
 
         // oxlint-disable-next-line unicorn/prefer-event-target -- Native MongoDB cursors deliver Node EventEmitter callbacks.
         const stream = Object.assign(new EventEmitter(), {
-          close: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
+          close: vi.fn<() => Promise<void>>().mockReturnValue(closed.promise),
         });
 
         // oxlint-disable-next-line unicorn/prefer-event-target -- Native MongoDB cursors deliver Node EventEmitter callbacks.
@@ -430,39 +436,15 @@ describe("composed initialization", () => {
           .mockReturnValueOnce(fromPartial<ChangeStream>(stream))
           .mockReturnValue(fromPartial<ChangeStream>(replacement));
 
-        const blockingClock: Clock.Clock = {
-          currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
-          currentTimeMillis: clock.currentTimeMillis,
-          currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-          currentTimeNanos: clock.currentTimeNanos,
-          monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-          monotonicTimeNanos: clock.monotonicTimeNanos,
-          sleep: (duration) =>
-            Duration.toMillis(duration) === 37_000
-              ? Deferred.succeed(sleeping, undefined).pipe(
-                  Effect.andThen(clock.sleep(duration)),
-                  Effect.onInterrupt(() =>
-                    Deferred.succeed(cancelling, undefined).pipe(
-                      Effect.andThen(Deferred.await(releaseCancellation)),
-                    ),
-                  ),
-                )
-              : clock.sleep(duration),
-        };
-
-        const context = yield* makeSchedulerLayer(ctx).pipe(
-          Layer.build,
-          Effect.provideService(Clock.Clock, blockingClock),
-        );
+        const context = yield* makeSchedulerLayer(ctx).pipe(Layer.build);
 
         const processing = Context.get(context, Processing);
         processing.start();
-        yield* Deferred.await(sleeping);
         yield* Deferred.await(claiming);
-        const stopping = yield* processing.stop.pipe(Effect.forkChild);
+        const stopping = yield* processing.stop.pipe(Effect.forkChild({ startImmediately: true }));
 
         try {
-          yield* Deferred.await(cancelling);
+          expect(stream.close).toHaveBeenCalledOnce();
 
           if (restart) {
             processing.start();
@@ -483,7 +465,7 @@ describe("composed initialization", () => {
               $set: objectContainingMatcher({ status: JobStatus.PENDING }),
             }),
           );
-          yield* Deferred.succeed(releaseCancellation, undefined);
+          closed.resolve(undefined);
           yield* Fiber.join(stopping);
 
           if (restart) {
@@ -496,7 +478,7 @@ describe("composed initialization", () => {
         } finally {
           claim.resolve(null);
           workerCompletion.resolve();
-          yield* Deferred.succeed(releaseCancellation, undefined);
+          closed.resolve(undefined);
           yield* Fiber.join(stopping);
           yield* processing.stop;
         }
@@ -505,7 +487,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("retains native cleanup in the instance after its close waiter times out", () =>
     Effect.gen(function* retainNativeCleanup() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
       const started = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
 
@@ -575,7 +557,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("owns notification scheduling without starting it during Layer acquisition", () =>
     Effect.gen(function* closeNotificationLayer() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.registerWorker("email", createWorker());
       const owner = yield* Scope.make();
 
@@ -599,7 +581,7 @@ describe("composed initialization", () => {
     "keeps captured Worker observations current through replacement and release",
     () =>
       Effect.gen(function* liveWorkerObservations() {
-        const ctx = createMockContext();
+        const ctx = { ...createMockContext(), clock: yield* effectClock };
         ctx.options.instanceConcurrency = 1;
         ctx.mockCollection.aggregate.mockReturnValue(
           fromPartial<ReturnType<typeof ctx.mockCollection.aggregate>>({
@@ -676,7 +658,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("keeps immediate Worker controls while the composed Layer awaits readiness", () =>
     Effect.gen(function* controlsDuringAcquisition() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       const acquiring = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
       const ready: PromiseWithResolvers<void> = Promise.withResolvers();
 
@@ -707,7 +689,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("renews fresh admission records across replacement, drain and restart", () =>
     Effect.gen(function* renewLiveExecutions() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.options.instanceConcurrency = 1;
       ctx.mockCollection.updateMany.mockResolvedValue({
         acknowledged: true,
@@ -718,13 +700,13 @@ describe("composed initialization", () => {
       });
       const context = yield* makeSchedulerLayer(ctx).pipe(Layer.build);
 
-      const timers = yield* makeSchedulerMaintenance({
+      const timers = new SchedulerMaintenance({
         ...ctx,
         activeClaimIds: () => ctx.admission.activeClaimIds(),
       });
 
       const admission = Context.get(context, WorkerAdmission);
-      const earlier = yield* timers.start;
+      const earlier = timers.start();
       admission.register("work", () => {});
 
       const releaseEarlier = admission.beginExecution(
@@ -737,15 +719,15 @@ describe("composed initialization", () => {
         claimId: { $in: ["earlier"] },
         status: JobStatus.PROCESSING,
       });
-      yield* earlier.beginDrain;
+      earlier.beginDrain();
       admission.stop();
       admission.start();
       admission.register("work", () => {}, { replace: true });
       expect(admission.availableSlots("work")).toBe(0);
-      const later = yield* timers.start;
-      yield* later.beginDrain;
-      yield* earlier.stop;
-      yield* earlier.beginDrain;
+      const later = timers.start();
+      later.beginDrain();
+      earlier.stop();
+      earlier.beginDrain();
       yield* TestClock.adjust(1000);
       expect(renewals(ctx.mockCollection.updateMany)[1]?.[0]).toMatchObject({
         claimId: { $in: ["earlier"] },
@@ -768,7 +750,7 @@ describe("composed initialization", () => {
         renewals: renewals(ctx.mockCollection.updateMany).length,
         slots: admission.availableSlots("work"),
       }).toStrictEqual({ renewals: 3, slots: 1 });
-      yield* later.stop;
+      later.stop();
     }).pipe(Effect.scoped),
   );
 
@@ -776,7 +758,7 @@ describe("composed initialization", () => {
     "keeps started native maintenance writes owned by their initialized instance",
     () =>
       Effect.gen(function* awaitOwnedWrites() {
-        const ctx = createMockContext();
+        const ctx = { ...createMockContext(), clock: yield* effectClock };
         ctx.options.jobRetention = { completed: 60_000, interval: 1000 };
         const deletion = Promise.withResolvers<{ acknowledged: boolean; deletedCount: number }>();
         ctx.mockCollection.deleteMany.mockReturnValueOnce(deletion.promise);
@@ -803,7 +785,7 @@ describe("composed initialization", () => {
           yield* TestClock.adjust(0);
           expect(closed).toBe(false);
 
-          const other = createMockContext();
+          const other = { ...createMockContext(), clock: yield* effectClock };
           other.options.jobRetention = { completed: 60_000, interval: 1000 };
           other.mockCollection.deleteMany.mockResolvedValue({
             acknowledged: true,
@@ -837,7 +819,7 @@ describe("composed initialization", () => {
 
   effectIt.effect("releases maintenance schedules with their owning instance scope", () =>
     Effect.gen(function* releaseMaintenance() {
-      const ctx = createMockContext();
+      const ctx = { ...createMockContext(), clock: yield* effectClock };
       ctx.options.jobRetention = { completed: 60_000, interval: 1000 };
       let maintenanceWrites = 0;
       ctx.mockCollection.deleteMany.mockImplementation(async () => {

@@ -1,32 +1,33 @@
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Fiber from "effect/Fiber";
-import * as Predicate from "effect/Predicate";
-import * as Scope from "effect/Scope";
 import type { Collection, ChangeStreamDocument } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 
-import { fromPromise, observeTimerFailure } from "../effects.js";
+import { isNonEmptyName } from "../helpers.js";
+import type { MonqueClock } from "../types.js";
 import type { PendingNotificationSink } from "./pending-notification-router.js";
+import type { EmitEvent } from "./types.js";
 
 interface StreamDependencies {
   readonly collection: Collection;
   readonly isRunning: () => boolean;
-  readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
+  readonly emit: EmitEvent;
+  readonly clock: Pick<MonqueClock, "setTimer">;
 }
 
+interface StreamCursor {
+  connected: boolean;
+  /** Never rejects, and closes only once. */
+  readonly close: () => Promise<void>;
+}
+
+/** From one `setup()` to the next one or to `close()`, across reconnects. */
 interface StreamLifetime {
-  readonly scope: Scope.Closeable;
   attempts: number;
-  cursor: CursorResource | null;
+  cursor: StreamCursor | null;
+  cancelReconnect?: () => void;
 }
 
-interface CursorResource {
-  readonly scope: Scope.Closeable;
-  active: boolean;
-}
+const MAX_RECONNECT_ATTEMPTS = 3;
 
 const pipeline = [
   {
@@ -61,84 +62,87 @@ const pipeline = [
   },
 ];
 
-/** Owns native cursors and reconnect resources; admission and polling live elsewhere. */
+/** Wakes the scheduler for writes of every process, and reconnects after errors. */
 export class ChangeStreamHandler {
-  private lifetime: StreamLifetime | null = null;
-  private disposed = false;
-
   private readonly ctx: StreamDependencies;
   private readonly pendingNotifications: PendingNotificationSink;
-  private readonly cleanupScope: Scope.Closeable;
-  private readonly runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E>;
-
-  constructor(
-    ctx: StreamDependencies,
-    pendingNotifications: PendingNotificationSink,
-    runFork: <A, E>(effect: Effect.Effect<A, E>) => Fiber.Fiber<A, E> = Effect.runFork,
-    cleanupScope: Scope.Closeable = Scope.makeUnsafe("parallel"),
-  ) {
-    this.cleanupScope = cleanupScope;
+  private lifetime: StreamLifetime | null = null;
+  private readonly closings = new Set<Promise<void>>();
+  private disposed = false;
+  constructor(ctx: StreamDependencies, pendingNotifications: PendingNotificationSink) {
     this.ctx = ctx;
     this.pendingNotifications = pendingNotifications;
-    this.runFork = runFork;
   }
-
-  /** Synchronous Node callback boundary. Constructing the service never starts a cursor. */
+  /** Open a stream. It replaces the current one. */
   setup(): void {
     if (this.disposed || !this.ctx.isRunning()) {
       return;
     }
 
     const previous = this.lifetime;
-
-    const lifetime: StreamLifetime = {
-      scope: Scope.makeUnsafe("parallel"),
-      attempts: 0,
-      cursor: null,
-    };
-
-    // Publish the fence before closing: native close/listener hooks can reenter.
+    const lifetime: StreamLifetime = { attempts: 0, cursor: null };
+    // Replace it before closing, because listeners of a closing cursor can call this method.
     this.lifetime = lifetime;
 
     if (previous) {
-      this.closeScope(previous.scope);
+      void this.release(previous);
     }
 
     if (this.isCurrent(lifetime)) {
       this.open(lifetime);
     }
   }
+  /** Close the stream. A later `setup()` opens another one. */
+  async close(): Promise<void> {
+    const { lifetime } = this;
+    this.lifetime = null;
+    this.pendingNotifications.setChangeStreamActive(false);
 
-  private closeScope(scope: Scope.Closeable): void {
-    Fiber.runIn(this.runFork(Scope.close(scope, Exit.void)), this.cleanupScope);
+    if (lifetime) {
+      await this.track(this.finish(lifetime));
+    }
   }
-
-  private isCurrent(lifetime: StreamLifetime, resource: CursorResource | null = null): boolean {
-    return this.lifetime === lifetime && (resource === null || lifetime.cursor === resource);
-  }
-
-  private open(lifetime: StreamLifetime): void {
-    const scope = Scope.forkUnsafe(lifetime.scope);
-    let resource: CursorResource | null = null;
+  /** Close the stream for good, and wait for every cursor that still closes. */
+  async dispose(): Promise<void> {
+    this.disposed = true;
 
     try {
-      const cursor = this.ctx.collection.watch(pipeline, { fullDocument: "updateLookup" });
-      resource = { scope, active: false };
-      const current = resource;
+      await this.close();
+    } finally {
+      await Promise.allSettled(this.closings);
+    }
+  }
+  private async finish(lifetime: StreamLifetime): Promise<void> {
+    await this.release(lifetime);
 
-      const onToken = () => {
-        // watch() is lazy; only a server response acknowledges recovery.
-        if (this.isCurrent(lifetime, current)) {
-          lifetime.attempts = 0;
-        }
-      };
+    if (lifetime.cursor?.connected === true) {
+      this.ctx.emit("changestream:closed", undefined);
+    }
+  }
+  private async release({ cursor, cancelReconnect }: StreamLifetime): Promise<void> {
+    cancelReconnect?.();
 
-      const onChange = (change: ChangeStreamDocument) => {
-        if (this.isCurrent(lifetime, current)) {
-          lifetime.attempts = 0;
-          this.handleEvent(change);
-        }
-      };
+    if (cursor) {
+      await this.track(cursor.close());
+    }
+  }
+  private async track(closing: Promise<void>): Promise<void> {
+    this.closings.add(closing);
+
+    try {
+      await closing;
+    } finally {
+      this.closings.delete(closing);
+    }
+  }
+  private isCurrent(lifetime: StreamLifetime, cursor: StreamCursor | null = null): boolean {
+    return this.lifetime === lifetime && (cursor === null || lifetime.cursor === cursor);
+  }
+  private open(lifetime: StreamLifetime): void {
+    let cursor: StreamCursor | null = null;
+
+    try {
+      const stream = this.ctx.collection.watch(pipeline, { fullDocument: "updateLookup" });
 
       const onError = (error: Error) => {
         if (!this.isCurrent(lifetime, current)) {
@@ -152,124 +156,121 @@ export class ChangeStreamHandler {
         }
       };
 
-      const detachChanges = () => {
-        cursor.removeListener("change", onChange);
-        cursor.removeListener("resumeTokenChanged", onToken);
+      // `watch()` sends nothing yet. The driver reports a token with each answer of the server.
+      const onToken = () => {
+        lifetime.attempts = 0;
       };
 
-      Effect.runSync(
-        Scope.addFinalizer(
-          scope,
-          fromPromise(async () => {
-            try {
-              detachChanges();
-            } finally {
-              try {
-                await cursor.close();
-              } finally {
-                // Closing emitters may still report errors until close settles.
-                cursor.removeListener("error", onError);
-              }
-            }
-          }).pipe(Effect.ignore),
-        ),
-      );
+      const onChange = (change: ChangeStreamDocument) => {
+        if (this.isCurrent(lifetime, current)) {
+          this.handleEvent(change);
+        }
+      };
+
+      const detach = () => {
+        stream.removeListener("change", onChange);
+        stream.removeListener("resumeTokenChanged", onToken);
+      };
+
+      const closeStream = async () => {
+        try {
+          detach();
+        } finally {
+          try {
+            await stream.close();
+          } finally {
+            // A closing cursor can still report errors.
+            stream.removeListener("error", onError);
+          }
+        }
+      };
+
+      let closing: Promise<void> | undefined;
+
+      const current: StreamCursor = {
+        connected: false,
+        close: async () => {
+          closing ??= closeStream();
+          // Nothing can use the cursor any more, so an error does not matter.
+          await Promise.allSettled([closing]);
+        },
+      };
+
+      cursor = current;
 
       if (!this.isCurrent(lifetime)) {
-        this.closeScope(scope);
+        // The driver can call a listener of the application before it returns the cursor.
+        void this.track(cursor.close());
 
         return;
       }
 
-      lifetime.cursor = current;
+      lifetime.cursor = cursor;
 
-      // Install the error listener before change starts MongoDB emitter mode.
+      // The change listener starts the stream, so the error listener comes first.
       for (const attach of [
-        () => cursor.on("error", onError),
-        () => cursor.on("resumeTokenChanged", onToken),
-        () => cursor.on("change", onChange),
+        () => stream.on("error", onError),
+        () => stream.on("resumeTokenChanged", onToken),
+        () => stream.on("change", onChange),
       ]) {
         attach();
 
-        if (!this.isCurrent(lifetime, current)) {
-          // EventEmitter newListener runs before the new listener is added.
-          detachChanges();
+        if (!this.isCurrent(lifetime, cursor)) {
+          // A `newListener` listener closed the cursor before Node.js added this listener.
+          detach();
 
           return;
         }
       }
 
-      current.active = true;
+      cursor.connected = true;
       this.pendingNotifications.setChangeStreamActive(true);
-
-      if (this.isCurrent(lifetime, current)) {
-        this.ctx.emit("changestream:connected", undefined);
-      }
+      this.ctx.emit("changestream:connected", undefined);
     } catch (error) {
-      if (this.isCurrent(lifetime, resource)) {
+      if (this.isCurrent(lifetime, cursor)) {
         lifetime.cursor = null;
         this.pendingNotifications.setChangeStreamActive(false);
       }
 
-      this.closeScope(scope);
+      if (cursor) {
+        void this.track(cursor.close());
+      }
+
       const reason = error instanceof Error ? error.message : "Unknown error";
       this.ctx.emit("changestream:fallback", { reason });
     }
   }
-
   private handleEvent(change: ChangeStreamDocument): void {
     if (!this.ctx.isRunning()) {
       return;
     }
 
-    // Trigger poll on insert (new job) or update where status changes
-    const isInsert = change.operationType === "insert";
-    const isUpdate = change.operationType === "update";
-    // Get fullDocument if available (for insert or with updateLookup option)
-    const fullDocument = "fullDocument" in change ? change.fullDocument : undefined;
-    const currentStatus: unknown = fullDocument?.["status"];
-    const isPendingStatus = currentStatus === JobStatus.PENDING;
+    const { operationType } = change;
+    const document = "fullDocument" in change ? change.fullDocument : undefined;
+    const status: unknown = document?.["status"];
+    const rawName: unknown = document?.["name"];
+    const name = isNonEmptyName(rawName) ? rawName : undefined;
 
-    // A completed/failed status change means a concurrency slot was freed.
-    // Trigger a re-poll so the next pending job is picked up immediately,
-    // rather than waiting for the safety poll interval.
-    const isSlotFreed =
-      isUpdate && (currentStatus === JobStatus.COMPLETED || currentStatus === JobStatus.FAILED);
+    if (
+      operationType === "insert" ||
+      (operationType === "update" && status === JobStatus.PENDING)
+    ) {
+      const nextRunAt: unknown = document?.["nextRunAt"];
 
-    // For inserts: always trigger since new pending jobs need processing
-    // For updates to pending: trigger (retry/release/recurring reschedule)
-    // For updates to completed/failed: trigger (concurrency slot freed)
-    const shouldTrigger = isInsert || (isUpdate && isPendingStatus) || isSlotFreed;
-
-    if (!shouldTrigger) {
-      return;
+      if (name !== undefined && nextRunAt instanceof Date) {
+        this.pendingNotifications.notifyPendingJob(name, nextRunAt);
+      } else {
+        this.pendingNotifications.notifyRunnableJob(name);
+      }
+    } else if (
+      operationType === "update" &&
+      (status === JobStatus.COMPLETED || status === JobStatus.FAILED)
+    ) {
+      // A finished job frees a slot, so a waiting job can start.
+      this.pendingNotifications.notifyRunnableJob(name);
     }
-
-    // Slot-freed events: targeted poll for that worker to pick up waiting jobs
-    if (isSlotFreed) {
-      const rawName: unknown = fullDocument?.["name"];
-      const jobName = Predicate.isString(rawName) ? rawName : undefined;
-      this.pendingNotifications.notifyRunnableJob(jobName);
-
-      return;
-    }
-
-    // Extract job metadata from the full document for smart routing
-    const rawName: unknown = fullDocument?.["name"];
-    const jobName = Predicate.isString(rawName) ? rawName : undefined;
-    const rawNextRunAt: unknown = fullDocument?.["nextRunAt"];
-    const nextRunAt = rawNextRunAt instanceof Date ? rawNextRunAt : undefined;
-
-    if (jobName !== undefined && jobName.length > 0 && nextRunAt !== undefined) {
-      this.pendingNotifications.notifyPendingJob(jobName, nextRunAt);
-
-      return;
-    }
-
-    // Immediate job or missing metadata — collect for targeted/full poll
-    this.pendingNotifications.notifyRunnableJob(jobName);
   }
-  private handleError(lifetime: StreamLifetime, resource: CursorResource, error: Error): void {
+  private handleError(lifetime: StreamLifetime, cursor: StreamCursor, error: Error): void {
     if (!this.ctx.isRunning()) {
       return;
     }
@@ -277,95 +278,28 @@ export class ChangeStreamHandler {
     lifetime.attempts += 1;
     lifetime.cursor = null;
     this.pendingNotifications.setChangeStreamActive(false);
-    this.closeScope(resource.scope);
+    void this.track(cursor.close());
 
-    if (!this.isCurrent(lifetime) || !this.ctx.isRunning()) {
+    // The driver can call a listener of the application, and that one can stop or restart.
+    if (!this.isCurrent(lifetime)) {
       return;
     }
 
-    if (lifetime.attempts > 3) {
+    if (lifetime.attempts > MAX_RECONNECT_ATTEMPTS) {
       this.ctx.emit("changestream:fallback", {
-        reason: `Exhausted 3 reconnection attempts: ${error.message}`,
+        reason: `Exhausted ${MAX_RECONNECT_ATTEMPTS} reconnection attempts: ${error.message}`,
       });
 
       return;
     }
 
-    const delay = 2 ** (lifetime.attempts - 1) * 1000;
-
-    // The same lifetime owns backoff and its next cursor. Fiber.runIn removes
-    // finished fibers; there is no separate timer scope or processing authority.
-    const fiber = this.runFork(
-      Effect.gen({ self: this }, function* reconnect() {
-        yield* Effect.sleep(delay);
-
-        if (this.isCurrent(lifetime) && this.ctx.isRunning()) {
+    lifetime.cancelReconnect = this.ctx.clock.setTimer(
+      () => {
+        if (this.ctx.isRunning()) {
           this.open(lifetime);
         }
-      }),
+      },
+      2 ** (lifetime.attempts - 1) * 1000,
     );
-
-    Fiber.runIn(fiber, lifetime.scope);
-    observeTimerFailure(fiber);
   }
-
-  /** Restartable stream shutdown changes availability, never closes the router. */
-  close = Effect.fnUntraced(function* closeChangeStream(
-    this: ChangeStreamHandler,
-    isCurrent: () => boolean = () => true,
-  ) {
-    if (!isCurrent()) {
-      return;
-    }
-
-    const { lifetime } = this;
-    this.lifetime = null;
-    this.pendingNotifications.setChangeStreamActive(false);
-
-    if (lifetime) {
-      const wasActive = lifetime.cursor?.active === true;
-
-      const closing = yield* Effect.forkIn(
-        Effect.gen({ self: this }, function* releaseStreamLifetime() {
-          yield* Scope.close(lifetime.scope, Exit.void);
-
-          if (wasActive) {
-            this.ctx.emit("changestream:closed", undefined);
-          }
-        }),
-        this.cleanupScope,
-        { startImmediately: true, uninterruptible: true },
-      );
-
-      yield* Fiber.join(closing);
-    }
-  });
-
-  /** Initialized-instance release; ordinary stop remains restartable. */
-  readonly dispose = Effect.suspend(() => {
-    this.disposed = true;
-
-    return this.close().pipe(Effect.ensuring(Scope.close(this.cleanupScope, Exit.void)));
-  });
 }
-
-export const makeChangeStreamHandler = Effect.fnUntraced(function* makeChangeStreamHandler(
-  dependencies: StreamDependencies,
-  notifications: PendingNotificationSink,
-) {
-  const context = yield* Effect.context();
-  const cleanupScope = yield* Scope.fork(yield* Scope.Scope, "parallel");
-
-  return yield* Effect.acquireRelease(
-    Effect.sync(
-      () =>
-        new ChangeStreamHandler(
-          dependencies,
-          notifications,
-          Effect.runForkWith(context),
-          cleanupScope,
-        ),
-    ),
-    (streams) => streams.dispose,
-  );
-});

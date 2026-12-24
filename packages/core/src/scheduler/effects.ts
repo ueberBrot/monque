@@ -92,16 +92,6 @@ export const fromPromise = <A>(operation: () => PromiseLike<A>): Effect.Effect<A
     catch: (error) => error,
   });
 
-export const observeTimerFailure = <A, E>(fiber: Fiber.Fiber<A, E>): Fiber.Fiber<A, E> => {
-  fiber.addObserver((exit) => {
-    if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {
-      throw Cause.squash(exit.cause);
-    }
-  });
-
-  return fiber;
-};
-
 export const observeBackgroundFailure = <A, E>(fiber: Fiber.Fiber<A, E>): Fiber.Fiber<A, E> => {
   fiber.addObserver((exit) => {
     if (Exit.isFailure(exit) && !Cause.hasInterruptsOnly(exit.cause)) {

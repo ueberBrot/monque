@@ -123,6 +123,43 @@ describe("Monque Shutdown Race Condition", () => {
     },
   );
 
+  it("keeps the new change stream when the clock restarts the scheduler during a stop", async () => {
+    const streams = Array.from({ length: 2 }, () =>
+      // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB streams use synchronous Node listeners.
+      Object.assign(new EventEmitter(), { close: vi.fn<ChangeStream["close"]>() }),
+    );
+
+    for (const stream of streams) {
+      collection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+    }
+
+    let restart = false;
+    monque = new Monque(fromPartial<Db>(db), {
+      clock: {
+        ...systemClock,
+        setTimer: (callback, delay) => {
+          const cancel = systemClock.setTimer(callback, delay);
+
+          return () => {
+            cancel();
+
+            if (restart) {
+              restart = false;
+              monque.start();
+            }
+          };
+        },
+      },
+    });
+    await monque.initialize();
+    monque.start();
+    await vi.advanceTimersByTimeAsync(0);
+    restart = true;
+    await monque.stop();
+    expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 0]);
+    await monque.dispose();
+  });
+
   it.each([false, true])(
     "clears the shutdown deadline when a handler drains (failure: %s)",
     async (fail) => {
