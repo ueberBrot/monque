@@ -19,38 +19,40 @@ const limits = [
 
 const statuses = Object.values(JobStatus);
 
+const anyJob = fc.record(
+  {
+    name: fc.constant("work"),
+    status: fc.oneof(fc.constantFrom(...statuses), fc.subarray(statuses)),
+  },
+  { requiredKeys: [] },
+);
+
 const anyLimits = fc.uniqueArray(
   fc.record({ limit: fc.constantFrom(...limits), date: fc.date({ noInvalidDate: true }) }),
   { selector: ({ limit }) => limit.option },
 );
 
 describe(buildSelectorQuery, () => {
-  it("turns each date into one condition of its field", async () => {
+  it("keeps every condition of a filter with a name, statuses and dates", async () => {
     await fc.assert(
-      fc.property(anyLimits, (chosen) => {
-        const query = buildSelectorQuery(
-          Object.fromEntries(chosen.map(({ limit, date }) => [limit.option, date])),
-        );
+      fc.property(anyJob, anyLimits, (job, chosen) => {
+        const query = buildSelectorQuery({
+          ...job,
+          ...Object.fromEntries(chosen.map(({ limit, date }) => [limit.option, date])),
+        });
 
-        const expected: Record<string, Record<string, Date>> = {};
+        const dates: Record<string, Record<string, Date>> = {};
 
         for (const { limit, date } of chosen) {
-          expected[limit.field] = { ...expected[limit.field], [limit.operator]: date };
+          dates[limit.field] = { ...dates[limit.field], [limit.operator]: date };
         }
 
-        expect(query).toStrictEqual(expected);
-      }),
-    );
-  });
+        const { status } = job;
+        const expected = { ...job, ...dates };
 
-  it("selects a name, and one status or any of several", async () => {
-    await fc.assert(
-      fc.property(fc.constantFrom(...statuses), fc.subarray(statuses), (status, several) => {
-        expect(buildSelectorQuery({ name: "work", status })).toStrictEqual({
-          status,
-          name: "work",
-        });
-        expect(buildSelectorQuery({ status: several })).toStrictEqual({ status: { $in: several } });
+        expect(query).toStrictEqual(
+          Array.isArray(status) ? { ...expected, status: { $in: status } } : expected,
+        );
       }),
     );
   });

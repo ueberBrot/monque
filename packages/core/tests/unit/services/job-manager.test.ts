@@ -229,6 +229,20 @@ describe(JobManager, () => {
     expect(error).not.toHaveProperty("cause");
   });
 
+  it.each([
+    {
+      operation: "deleteJob",
+      run: async () => await manager.deleteJob(new ObjectId().toHexString()),
+    },
+    { operation: "deleteJobs", run: async () => await manager.deleteJobs({}) },
+  ])("$operation clears the statistics, also if the database fails", async ({ run }) => {
+    const failure = new Error("Unavailable");
+    ctx.mockCollection.deleteOne.mockRejectedValue(failure);
+    ctx.mockCollection.deleteMany.mockRejectedValue(failure);
+    await expect(run()).rejects.toBeInstanceOf(ConnectionError);
+    expect(clearStatsCache).toHaveBeenCalledOnce();
+  });
+
   it.each<{ operation: "cancelJobs" | "retryJobs"; status: JobStatusType }>([
     { operation: "cancelJobs", status: JobStatus.PROCESSING },
     { operation: "retryJobs", status: JobStatus.COMPLETED },

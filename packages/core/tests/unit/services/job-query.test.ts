@@ -104,6 +104,9 @@ describe(JobQueryService, () => {
     const counts = { pending: 5, processing: 2, completed: 10, failed: 1, cancelled: 0, total: 18 };
     returnStats([{ _id: "", ...counts, avgMs }]);
     await expect(queries.getQueueStats()).resolves.toStrictEqual({ ...counts, ...average });
+    returnStats([{ _id: "work", ...counts, avgMs }]);
+    const [view] = await queries.getQueueViewSummaries();
+    expect(view?.stats).toStrictEqual({ ...counts, ...average });
   });
 
   describe("the cache", () => {

@@ -74,6 +74,7 @@ const cases = [
   [service, 'import { Monque } from "../monque.js";', "scheduler-services"],
   [service, 'import type { Monque } from "../index.js";', "scheduler-services"],
   [service, 'import type { Monque } from "@/scheduler";', "scheduler-services"],
+  [service, 'import type { Monque } from "../../scheduler/monque.js";', "scheduler-services"],
   [service, 'import type { MonqueClock } from "../types.js";', null],
   [service, "update({ $set: { leaseExpiresAt: date } })", "claim-fields"],
   [service, 'update({ $unset: ["claimedBy"] })', "claim-fields"],

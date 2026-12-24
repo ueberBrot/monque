@@ -57,7 +57,7 @@ export interface Job<T = unknown> {
   lastHeartbeat?: Date | null;
   /** Milliseconds between heartbeats of the scheduler that claimed the job. */
   heartbeatInterval?: number;
-  /** Failed attempts since the last success or manual retry. */
+  /** Failed attempts. A manual retry and each success of a recurring job set it back to 0. */
   failCount: number;
   /** Error message of the last failure. */
   failReason?: string;

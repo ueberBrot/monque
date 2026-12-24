@@ -395,7 +395,7 @@ export class Monque extends EventEmitter {
    * Retry every failed or cancelled job that matches the filter, and emit one `jobs:retried` event
    * with the count. Jobs in another status stay as they are.
    *
-   * The jobs start at random times within 30 seconds, so that they do not all run at once.
+   * The jobs become due at random times within 30 seconds, so that they do not all run at once.
    *
    * @returns The number of retried jobs, and an error for each job whose unique key belongs to
    * another pending or processing job
