@@ -243,6 +243,38 @@ describe("instrumentation", () => {
     await scheduler.dispose();
   });
 
+  it("runs a job once when the observer repeats the operation while it starts", async () => {
+    const handled: PromiseWithResolvers<void> = Promise.withResolvers();
+
+    const handler = vi.fn<JobHandler>(() => {
+      handled.resolve();
+    });
+
+    let repeat: (() => void) | undefined;
+
+    const instrumentation: MonqueInstrumentation = {
+      start: (operation) => ({
+        run: (body) => {
+          if (operation === "execution") {
+            repeat = body;
+          }
+
+          body();
+        },
+        end: ignore,
+      }),
+    };
+
+    const { scheduler } = await runJob({ instrumentation }, handler);
+    scheduler.on("job:start", () => {
+      repeat?.();
+    });
+    scheduler.start();
+    await handled.promise;
+    await scheduler.dispose();
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("measures each operation with the monotonic time of the clock", async () => {
     const { find, instrumentation } = recordOperations();
     const { clock, advance } = createManualClock(Date.UTC(2030, 0, 1));

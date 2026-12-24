@@ -37,23 +37,28 @@ const notify = (hook: () => Promise<void>) => {
   hook().catch(() => null);
 };
 
-/** Run `body` once, also if the observer skips it, repeats it or throws. `body` must not throw. */
+/** Run `body` once, also if the observer skips it, repeats it, nests it or throws. */
 const runObserved = <A>(observation: MonqueObservation, body: () => A): A => {
+  let started = false;
   let result: { readonly value: A } | undefined;
 
   const runOnce = () => {
-    result ??= { value: body() };
-
-    return result.value;
+    if (!started) {
+      started = true;
+      result = { value: body() };
+    }
   };
 
   notify(async () => {
-    await observation.run(() => {
-      runOnce();
-    });
+    await observation.run(runOnce);
   });
+  runOnce();
 
-  return runOnce();
+  if (!result) {
+    throw new Error("An observed operation did not start");
+  }
+
+  return result.value;
 };
 
 const toResult = (exit: Exit.Exit<unknown, unknown>, durationMs: number): MonqueOperationResult => {
