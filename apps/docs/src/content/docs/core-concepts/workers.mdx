@@ -108,8 +108,9 @@ const monque = new Monque(db, {
 monque.register("sync-account", syncAccount, { concurrency: 10 });
 ```
 
-`instanceConcurrency` has no limit by default. If workers share this limit, they take turns for slots that
-become free. The first worker can still take all slots that are free at the start.
+`instanceConcurrency` has no limit by default. If workers share this limit, they take turns. When it is
+the turn of a worker, it can still take all slots that are free. To keep slots for other workers, give each
+worker a lower `concurrency`.
 
 The limits are integers from 0. With `0`, a worker starts no jobs.
 

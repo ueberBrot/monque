@@ -42,8 +42,9 @@ The API does not authenticate requests. Authenticate each request before you cal
 ## Authorization
 
 The API calls `authorize` before each read and each action, except the health check. If the hook returns
-`false`, the client gets `403`. An `ORPCError` that the hook throws keeps its status, and any other error
-gives `500`. Without the hook, everything is allowed.
+`false`, the client gets `403`. If the hook throws, the client gets `500`. To send another status, throw an
+`ORPCError` with a standard code, for example `UNAUTHORIZED` for `401`. Import it from the version of
+`@orpc/server` that `@monque/management` depends on. Without the hook, everything is allowed.
 
 | Action name                                                 | Endpoint                                             |
 | ----------------------------------------------------------- | ---------------------------------------------------- |
@@ -156,7 +157,7 @@ All paths are below the mount path of the API.
 
 `/capabilities`, `/processing`, `/queue-views` and `/jobs/stats` accept a job name as `?name=`.
 
-An ID that is twice in a selection is processed once.
+If a selection contains an ID twice, the API processes it once.
 
 Dates are ISO 8601 strings in UTC. In a job, `payload` contains `data`, and `failureReason` contains
 `failReason`.
