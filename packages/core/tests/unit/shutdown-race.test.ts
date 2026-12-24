@@ -9,6 +9,7 @@ import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
+import { recordOperations } from "@tests/setup/telemetry.js";
 
 describe("Monque Shutdown Race Condition", () => {
   let db: NativeMock<Db>;
@@ -123,7 +124,59 @@ describe("Monque Shutdown Race Condition", () => {
     },
   );
 
-  it("keeps the new change stream when the clock restarts the scheduler during a stop", async () => {
+  it("does not abort a handler that a shutdown listener finishes", async () => {
+    monque = new Monque(fromPartial<Db>(db), {
+      clock: systemClock,
+      shutdownTimeout: 10,
+      instrumentation: recordOperations().instrumentation,
+    });
+    await monque.initialize();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const signals: AbortSignal[] = [];
+    collection.findOneAndUpdate
+      .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
+      .mockResolvedValue(null);
+    monque.register("work", async (_job, { signal }) => {
+      signals.push(signal);
+      await release.promise;
+    });
+    monque.on("job:error", () => {
+      release.resolve();
+    });
+    monque.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const disposing = monque.dispose();
+    await vi.advanceTimersByTimeAsync(10);
+    await disposing;
+    expect(signals.map(({ aborted }) => aborted)).toStrictEqual([false]);
+  });
+
+  it("rejects with the error of a listener after the running handler ended", async () => {
+    monque = new Monque(fromPartial<Db>(db), { clock: systemClock, shutdownTimeout: 10 });
+    await monque.initialize();
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    collection.findOneAndUpdate
+      .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
+      .mockResolvedValue(null);
+    monque.register("work", async () => {
+      started.resolve();
+      await release.promise;
+    });
+    monque.on("job:error", () => {
+      throw new Error("Listener failed");
+    });
+    monque.start();
+    await started.promise;
+    const settled = vi.fn<() => void>();
+    const disposing = Promise.allSettled([monque.dispose().finally(settled)]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).not.toHaveBeenCalled();
+    release.resolve();
+    await expect(disposing).resolves.toMatchObject([{ reason: { message: "Listener failed" } }]);
+  });
+
+  it("keeps the new change stream when a driver callback restarts the scheduler during a stop", async () => {
     const streams = Array.from({ length: 2 }, () =>
       // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB streams use synchronous Node listeners.
       Object.assign(new EventEmitter(), { close: vi.fn<ChangeStream["close"]>() }),
@@ -133,28 +186,21 @@ describe("Monque Shutdown Race Condition", () => {
       collection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
     }
 
-    let restart = false;
-    monque = new Monque(fromPartial<Db>(db), {
-      clock: {
-        ...systemClock,
-        setTimer: (callback, delay) => {
-          const cancel = systemClock.setTimer(callback, delay);
+    const read = Promise.withResolvers<[]>();
+    collection.aggregate.mockImplementationOnce((_pipeline, options) => {
+      // The driver ends an aborted read at once.
+      options?.signal?.addEventListener("abort", () => {
+        monque.start();
+        read.resolve([]);
+      });
 
-          return () => {
-            cancel();
-
-            if (restart) {
-              restart = false;
-              monque.start();
-            }
-          };
-        },
-      },
+      return fromPartial({ toArray: async () => await read.promise });
     });
+    monque = new Monque(fromPartial<Db>(db), { clock: systemClock });
     await monque.initialize();
+    monque.register("work", () => {});
     monque.start();
     await vi.advanceTimersByTimeAsync(0);
-    restart = true;
     await monque.stop();
     expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 0]);
     await monque.dispose();

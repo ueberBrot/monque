@@ -24,3 +24,19 @@ export const setRepeatingTimer = (
     cancel = null;
   };
 };
+
+/** Wait at most `ms` for work to settle. This includes the time that `start` itself takes. */
+export const waitAtMost = async (
+  clock: Pick<MonqueClock, "setTimer">,
+  ms: number,
+  start: () => readonly Promise<void>[],
+): Promise<void> => {
+  const timeout: PromiseWithResolvers<void> = Promise.withResolvers();
+  const cancel = clock.setTimer(timeout.resolve, ms);
+
+  try {
+    await Promise.race([Promise.allSettled(start()), timeout.promise]);
+  } finally {
+    cancel();
+  }
+};

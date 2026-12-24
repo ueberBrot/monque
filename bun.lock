@@ -133,10 +133,8 @@
       "dependencies": {
         "@standard-schema/spec": "^1.1.0",
         "cron-parser": "^5.10.2",
-        "effect": "catalog:runtime",
       },
       "devDependencies": {
-        "@effect/vitest": "catalog:",
         "@opentelemetry/api": "catalog:",
         "@opentelemetry/context-async-hooks": "catalog:",
         "@opentelemetry/sdk-metrics": "catalog:",

@@ -6,7 +6,6 @@ import { EventEmitter } from "node:events";
  */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type * as Effect from "effect/Effect";
 import type {
   ChangeStream,
   FindCursor,
@@ -294,7 +293,7 @@ describe(Monque, () => {
       disposed = true;
     });
 
-    await Promise.resolve();
+    await nextTurn();
     expect(disposed).toBe(false);
 
     if (fail) {
@@ -741,7 +740,7 @@ describe(Monque, () => {
     });
 
     it("lets an in-progress poll finish with its captured registration after replacement", async () => {
-      const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
+      const completion: PromiseWithResolvers<void> = Promise.withResolvers();
 
       const original = vi.fn<JobHandler>(async () => {
         await completion.promise;
@@ -792,7 +791,7 @@ describe(Monque, () => {
     ])(
       "bounds stop with pending cleanup, $closeWork ms of close work and timeout $timeout",
       async ({ closeWork, timeout }) => {
-        const closing = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
+        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
         const stream = createStream(closing.promise);
         stream.close.mockImplementation(async () => {
           vi.advanceTimersByTime(closeWork);
@@ -849,8 +848,8 @@ describe(Monque, () => {
     it.each([false, true])(
       "bounds renewable draining across native cleanup (close early: %s)",
       async (closeEarly) => {
-        const closing = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
-        const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
+        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
+        const completion: PromiseWithResolvers<void> = Promise.withResolvers();
         const oldStream = createStream(closing.promise);
         const replacement = createStream();
         Object.assign(mockCollection, {

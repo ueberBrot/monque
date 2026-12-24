@@ -45,9 +45,10 @@ export interface WorkerRegistration<T = unknown> {
   /** Maximum concurrent jobs for this worker */
   readonly concurrency: number;
   /** Retry settings captured when this worker was registered */
-  readonly retryOptions?: RetryOptions;
+  readonly retryOptions: RetryOptions &
+    Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
   /** Optional payload validator for this worker's executions */
   readonly schema?: StandardSchemaV1<unknown, T>;
   /** Map of active claim IDs to their job data */
-  readonly activeJobs: ReadonlyMap<string, PersistedJob<T>>;
+  readonly activeJobs: Map<string, PersistedJob<T>>;
 }

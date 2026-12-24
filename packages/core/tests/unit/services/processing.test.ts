@@ -1,0 +1,306 @@
+import { EventEmitter } from "node:events";
+import { fromPartial } from "@total-typescript/shoehorn";
+import type { ChangeStream } from "mongodb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { JobStatus } from "@/jobs";
+import type { PersistedJob } from "@/jobs";
+import { Processing } from "@/scheduler/services/processing.js";
+import { ConnectionError, ShutdownTimeoutError } from "@/shared";
+import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { objectContainingMatcher } from "@tests/setup/matchers.js";
+import { renewals } from "@tests/setup/renewals.js";
+
+const recovered = (count: number) => ({
+  acknowledged: true,
+  matchedCount: count,
+  modifiedCount: count,
+  upsertedCount: 0,
+  upsertedId: null,
+});
+
+const createStream = (closing: Promise<void> = Promise.resolve()) =>
+  // oxlint-disable-next-line unicorn/prefer-event-target -- Native MongoDB Change Streams use EventEmitter listeners.
+  Object.assign(new EventEmitter(), {
+    close: vi.fn<() => Promise<void>>().mockReturnValue(closing),
+  });
+
+describe(Processing, () => {
+  let ctx: ReturnType<typeof createMockContext>;
+  let processing: Processing;
+
+  /** Register a worker for "email" that runs until the returned function is called. */
+  const holdJobs = () => {
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const handler = vi.fn<() => Promise<void>>().mockReturnValue(release.promise);
+    ctx.admission.register("email", handler);
+
+    return { handler, release: release.resolve };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: 0 });
+    ctx = createMockContext();
+    ctx.mockCollection.watch.mockReturnValue(fromPartial<ChangeStream>(createStream()));
+    ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
+    ctx.mockCollection.aggregate.mockReturnValue(
+      fromPartial({
+        toArray: async () => await Promise.resolve([{ _id: "email", nextRunAt: new Date(0) }]),
+      }),
+    );
+    processing = new Processing(ctx);
+  });
+  afterEach(async () => {
+    await processing.dispose();
+    vi.useRealTimers();
+  });
+
+  describe("prepare", () => {
+    it("recovers expired claims before it looks for another scheduler with the same ID", async () => {
+      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(2));
+      ctx.mockCollection.findOne.mockImplementationOnce(async () => {
+        expect(ctx.emitHistory).toStrictEqual([
+          { event: "stale:recovered", payload: { count: 2 } },
+        ]);
+
+        return await Promise.resolve(JobFactoryHelpers.processing({ name: "email" }));
+      });
+
+      const error = new ConnectionError(
+        'Another active Monque instance is using schedulerInstanceId "test-instance-id". ' +
+          'Found processing job "email" with recent heartbeat. ' +
+          "Use a unique schedulerInstanceId or wait for the other instance to stop.",
+      );
+
+      await expect(processing.prepare()).rejects.toThrow(error);
+      expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
+    });
+    it("emits nothing when no claim expired", async () => {
+      await processing.prepare();
+      expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
+      expect(ctx.emit).not.toHaveBeenCalled();
+    });
+    it.each(["write", "listener"])("rejects with the error of the recovery %s", async (source) => {
+      const failure = new Error("recovery failed");
+
+      if (source === "write") {
+        ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
+      } else {
+        ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
+        ctx.emit.mockImplementationOnce(() => {
+          throw failure;
+        });
+      }
+
+      await expect(processing.prepare()).rejects.toBe(failure);
+      expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
+    });
+    it("does not poll before the scheduler starts", async () => {
+      ctx.admission.register("email", () => {});
+      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
+      await processing.prepare();
+      processing.notifyRunnableJob("email");
+      processing.notifyPendingJob("email", new Date(0));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("start", () => {
+    it("starts once", () => {
+      processing.start();
+      processing.start();
+      expect(processing.running).toBe(true);
+      expect(ctx.mockCollection.watch).toHaveBeenCalledOnce();
+    });
+    it("keeps the heartbeats when a driver callback restarts it during the start", async () => {
+      ctx.admission.register("email", () => {});
+      ctx.mockCollection.options.mockImplementationOnce(async () => {
+        void processing.stop();
+        processing.start();
+
+        return await Promise.resolve({});
+      });
+      processing.start();
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.mockCollection.updateMany.mockClear();
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(processing.running).toBe(true);
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
+    });
+    it.each([false, true])(
+      "lets a listener stop it during the start (restart: %s)",
+      async (restart) => {
+        ctx.emit.mockImplementationOnce(() => {
+          void processing.stop();
+
+          if (restart) {
+            processing.start();
+          }
+
+          return true;
+        });
+        processing.start();
+        expect(processing.running).toBe(restart);
+        ctx.mockCollection.updateMany.mockClear();
+        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+        expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(restart ? 1 : 0);
+        await processing.stop();
+        expect(vi.getTimerCount()).toBe(0);
+      },
+    );
+  });
+
+  describe("stop", () => {
+    it("waits for the running jobs and keeps their claims until they end", async () => {
+      const job = JobFactoryHelpers.processing({ name: "email", claimId: "draining" });
+      const { release } = holdJobs();
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
+      processing.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const stopped = vi.fn<() => void>();
+      const stopping = processing.stop().then(stopped);
+      expect({
+        running: processing.running,
+        clearedCaches: ctx.clearStatsCache.mock.calls.length,
+      }).toStrictEqual({ running: false, clearedCaches: 1 });
+      ctx.mockCollection.updateMany.mockClear();
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(stopped).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.updateMany.mock.calls).toMatchObject([
+        [{ claimId: { $in: ["draining"] } }, {}],
+      ]);
+      release();
+      await stopping;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(ctx.emitHistory).not.toContainEqual(objectContainingMatcher({ event: "job:error" }));
+    });
+    it("uses one time budget for the stream and the running jobs", async () => {
+      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
+      const stream = createStream(closing.promise);
+      ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+      const job = JobFactoryHelpers.processing({ name: "email" });
+      const { release } = holdJobs();
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
+      processing.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const stopped = vi.fn<() => void>();
+      const stopping = processing.stop().then(stopped);
+      await vi.advanceTimersByTimeAsync(ctx.options.shutdownTimeout - 1);
+      closing.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(stopped).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(stopped).toHaveBeenCalledOnce();
+      expect(ctx.emitHistory.at(-1)).toStrictEqual({
+        event: "job:error",
+        payload: {
+          error: new ShutdownTimeoutError(
+            `Shutdown timed out after ${ctx.options.shutdownTimeout}ms with 1 incomplete jobs`,
+            [job],
+          ),
+        },
+      });
+      release();
+      await stopping;
+    });
+    it("does not wait for the jobs of a later start", async () => {
+      const first = holdJobs();
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+        JobFactoryHelpers.processing({ name: "email", claimId: "first" }),
+      );
+      processing.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const stopping = processing.stop();
+      const later: PromiseWithResolvers<void> = Promise.withResolvers();
+      const laterHandler = vi.fn<() => Promise<void>>().mockReturnValue(later.promise);
+      ctx.admission.register("email", laterHandler, { replace: true });
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+        JobFactoryHelpers.processing({ name: "email", claimId: "later" }),
+      );
+      processing.start();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(laterHandler).toHaveBeenCalledOnce();
+      first.release();
+      await stopping;
+      expect(processing.running).toBe(true);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(renewals(ctx.mockCollection.updateMany).at(-1)?.[0]).toMatchObject({
+        claimId: { $in: ["later"] },
+      });
+      later.resolve();
+    });
+    it.each([false, true])(
+      "releases a claim that arrives while the stream closes (restart: %s)",
+      async (restart) => {
+        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
+        const stream = createStream(closing.promise);
+        ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+        const claim = Promise.withResolvers<PersistedJob>();
+        const { handler, release } = holdJobs();
+        ctx.mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
+        processing.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const stopping = processing.stop();
+
+        if (restart) {
+          processing.start();
+        }
+
+        claim.resolve(JobFactoryHelpers.processing({ name: "email", claimId: "late-claim" }));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(handler).not.toHaveBeenCalled();
+        expect(ctx.mockCollection.updateOne).toHaveBeenCalledExactlyOnceWith(
+          objectContainingMatcher({ claimId: "late-claim" }),
+          objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+        );
+        closing.resolve();
+        await stopping;
+        expect(processing.running).toBe(restart);
+        release();
+      },
+    );
+  });
+
+  describe("dispose", () => {
+    it.each(["handler", "stream", "cleanup"])(
+      "waits for a %s that outlasts the shutdown",
+      async (source) => {
+        const pending: PromiseWithResolvers<void> = Promise.withResolvers();
+        ctx.options.jobRetention = { completed: 60_000 };
+        ctx.mockCollection.deleteMany.mockResolvedValue({ acknowledged: true, deletedCount: 0 });
+
+        if (source === "handler") {
+          ctx.admission.register("email", async () => {
+            await pending.promise;
+          });
+          ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+            JobFactoryHelpers.processing({ name: "email" }),
+          );
+        } else if (source === "stream") {
+          const stream = createStream(pending.promise);
+          ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+        } else {
+          ctx.mockCollection.deleteMany.mockImplementationOnce(async () => {
+            await pending.promise;
+
+            return { acknowledged: true, deletedCount: 0 };
+          });
+        }
+
+        processing.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const stopping = processing.stop();
+        await vi.advanceTimersByTimeAsync(ctx.options.shutdownTimeout);
+        await stopping;
+        const disposed = vi.fn<() => void>();
+        const disposing = processing.dispose().then(disposed);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(disposed).not.toHaveBeenCalled();
+        pending.resolve();
+        await disposing;
+        expect(vi.getTimerCount()).toBe(0);
+      },
+    );
+  });
+});

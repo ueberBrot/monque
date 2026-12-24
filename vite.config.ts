@@ -21,7 +21,6 @@ const ignoredFiles = [
   "apps/docs/src/content/docs/api*/**",
 ];
 
-const schedulerSource = "packages/core/src/scheduler/monque.ts";
 const typedLint = process.env.MONQUE_FAST_LINT !== "1";
 const effectTestBlocks = ["it.effect", "it.live"];
 const sonarJs = selectJsPlugins(["sonarjs"]);
@@ -134,16 +133,6 @@ export default defineConfig({
     overrides: [
       {
         files: [
-          schedulerSource,
-          "packages/core/src/scheduler/services/job-discovery.ts",
-          "packages/core/src/scheduler/services/job-processor.ts",
-          "packages/core/src/scheduler/services/pending-notification-router.ts",
-        ],
-        // Oxlint misses private members read through the receiver bound by Effect generators.
-        rules: { "no-unused-private-class-members": "off" },
-      },
-      {
-        files: [
           "packages/effect/tests/**/*.test.ts",
           "packages/management-effect/tests/**/*.test.*",
           "packages/management/tests/unit/native-*.test.ts",
@@ -173,8 +162,6 @@ export default defineConfig({
       },
       {
         files: [
-          "packages/core/src/scheduler/services/job-processor.ts",
-          "packages/core/src/scheduler/services/pending-notification-router.ts",
           "packages/dashboard/src/features/jobs/job-action-dialog.tsx",
           "packages/dashboard/src/features/jobs/job-actions.ts",
           "packages/dashboard/src/features/jobs/jobs-filters.tsx",
@@ -185,11 +172,6 @@ export default defineConfig({
         ],
         // Undefined clears optional state, timers, and search parameters; null has different semantics.
         rules: { "sonarjs/no-undefined-assignment": "off" },
-      },
-      {
-        files: ["packages/core/tests/unit/services/job-processor.test.ts"],
-        // SonarJS's fixed test-call list does not recognize @effect/vitest's it.effect.
-        rules: { "sonarjs/no-empty-test-file": "off" },
       },
       {
         files: ["packages/tsed/tests/integration/*.test.ts"],
@@ -207,7 +189,7 @@ export default defineConfig({
         rules: { "sonarjs/unused-import": "off" },
       },
       {
-        files: ["packages/core/src/**/*.ts", "packages/management/src/**/*.ts"],
+        files: ["packages/management/src/**/*.ts"],
         // Keep unstable Effect types out of published APIs.
         rules: { "effecttsgo/api-stability-leak": "error" },
       },
@@ -216,7 +198,7 @@ export default defineConfig({
         ...ultraciteReact,
       },
       {
-        files: ["packages/core/src/scheduler/effects.ts", "packages/management/src/effects.ts"],
+        files: ["packages/management/src/effects.ts"],
         rules: {
           // These boundaries must preserve unknown third-party rejection values.
           "effecttsgo/unknown-in-effect-catch": "off",
@@ -249,7 +231,7 @@ export default defineConfig({
       },
       "lint:effect": {
         command:
-          "vp run --filter @monque/core --filter @monque/effect --filter @monque/management --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
+          "vp run --filter @monque/effect --filter @monque/management --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
         cache: false,
       },
       benchmark: { command: "vp run @monque/verification#benchmark", cache: false },
