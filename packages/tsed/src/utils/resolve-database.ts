@@ -14,6 +14,9 @@ import type { MonqueTsedConfig } from "@/config";
 import type { MongooseService } from "./guards.js";
 import { isDatabase, isMongooseConnection, isMongooseService } from "./guards.js";
 
+const describeToken = (token: MonqueTsedConfig["dbToken"]) =>
+  nameOf(token) || "a token without a name";
+
 const resolveMongooseDatabase = (
   service: MongooseService,
   config: MonqueTsedConfig,
@@ -27,7 +30,7 @@ const resolveMongooseDatabase = (
 
   if (!connection) {
     throw new ConnectionError(
-      `MongooseService resolved from token "${nameOf(config.dbToken)}" returned no connection for ID "${connectionId}". ` +
+      `MongooseService resolved from token "${describeToken(config.dbToken)}" returned no connection for ID "${connectionId}". ` +
         "Ensure the connection ID is correct and the connection is established.",
     );
   }
@@ -70,7 +73,7 @@ export const resolveDatabase = async function resolveDatabase(
 
   if (resolved === undefined || resolved === null) {
     throw new ConnectionError(
-      `Could not resolve database from token: ${nameOf(config.dbToken)}. ` +
+      `Could not resolve database from token: ${describeToken(config.dbToken)}. ` +
         "Make sure the provider is registered in the DI container.",
     );
   }
@@ -90,7 +93,7 @@ export const resolveDatabase = async function resolveDatabase(
 
   if (!isDatabase(resolved)) {
     throw new ConnectionError(
-      `Resolved value from token "${nameOf(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
+      `Resolved value from token "${describeToken(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
     );
   }
 

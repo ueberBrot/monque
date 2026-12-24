@@ -66,6 +66,7 @@ describe("database configuration", () => {
   it.each([
     ["class", JobsDatabase, "JobsDatabase"],
     ["symbol", Symbol("DATABASE"), "DATABASE"],
+    ["nameless symbol", Symbol(""), "a token without a name"],
   ])("reports the name of a %s token", async (_kind, dbToken, name) => {
     await expect(initialize({ config: { dbToken } })).rejects.toThrow(
       `Could not resolve database from token: ${name}. `,

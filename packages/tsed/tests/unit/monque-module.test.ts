@@ -1,10 +1,4 @@
 import { InvalidCronError, MonqueError, WorkerRegistrationError } from "@monque/core";
-/**
- * Unit tests for MonqueModule.registerJobs() edge cases (TEST-01)
- *
- * Tests scope resolution failure, duplicate job detection,
- * partial registration, and malformed metadata handling.
- */
 import type { JobHandlerContext, Monque, PersistedJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";

@@ -154,7 +154,11 @@ export const stagePackages = async (
     return [manifest.name, stage] as const;
   };
 
-  return Object.fromEntries(await Promise.all(names.map(stagePackage)));
+  const staging = names.map(stagePackage);
+  // The caller deletes the directory after a failure, so no copy can still run then.
+  await Promise.allSettled(staging);
+
+  return Object.fromEntries(await Promise.all(staging));
 };
 
 export const packStages = (stages: Record<string, string>, directory: string) => {
