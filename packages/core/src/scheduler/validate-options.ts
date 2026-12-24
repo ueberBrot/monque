@@ -1,34 +1,29 @@
-import * as Schema from "effect/Schema";
-
 import { MonqueError } from "@/shared";
 import type { RetryOptions } from "@/workers";
 
 import { MAX_TIMER_DELAY } from "./services/timers.js";
 import type { ResolvedMonqueOptions } from "./services/types.js";
 
-const isNonNegativeSafeInteger = Schema.is(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)));
-
 export const validateIntegerOption = (name: string, value: number | undefined): void => {
-  if (value !== undefined && !isNonNegativeSafeInteger(value)) {
+  if (value !== undefined && !(Number.isSafeInteger(value) && value >= 0)) {
     throw new MonqueError(`${name} must be a non-negative safe integer`);
   }
 };
 
-const numberRange = (min: number, max: number) => ({
-  min,
-  max,
-  isValid: Schema.is(Schema.Finite.check(Schema.isBetween({ minimum: min, maximum: max }))),
-});
+interface NumberRange {
+  readonly min: number;
+  readonly max: number;
+}
 
-const nonNegativeNumber = numberRange(0, Number.MAX_VALUE);
+const NON_NEGATIVE: NumberRange = { min: 0, max: Number.MAX_VALUE };
 
 const validateNumberOption = (
   name: string,
   value: number | undefined,
-  range = nonNegativeNumber,
+  { min, max } = NON_NEGATIVE,
 ): void => {
-  if (value !== undefined && !range.isValid(value)) {
-    throw new MonqueError(`${name} must be a finite number between ${range.min} and ${range.max}`);
+  if (value !== undefined && !(Number.isFinite(value) && value >= min && value <= max)) {
+    throw new MonqueError(`${name} must be a finite number between ${min} and ${max}`);
   }
 };
 
@@ -38,24 +33,24 @@ export const validateRetryOptions = (options: RetryOptions): void => {
   validateNumberOption("maxBackoffDelay", options.maxBackoffDelay);
 };
 
-const positiveTimerDelay = numberRange(1, MAX_TIMER_DELAY);
+const POSITIVE_DELAY: NumberRange = { min: 1, max: MAX_TIMER_DELAY };
 
 /** Ten heartbeats of at least one millisecond each. */
-const leaseDurationRange = numberRange(10, MAX_TIMER_DELAY);
-const nonNegativeTimerDelay = numberRange(0, MAX_TIMER_DELAY);
+const LEASE_DURATION: NumberRange = { min: 10, max: MAX_TIMER_DELAY };
+const NON_NEGATIVE_DELAY: NumberRange = { min: 0, max: MAX_TIMER_DELAY };
 
 export const validateOptions = (options: ResolvedMonqueOptions): void => {
-  validateNumberOption("pollInterval", options.pollInterval, positiveTimerDelay);
-  validateNumberOption("safetyPollInterval", options.safetyPollInterval, positiveTimerDelay);
-  validateNumberOption("shutdownTimeout", options.shutdownTimeout, nonNegativeTimerDelay);
+  validateNumberOption("pollInterval", options.pollInterval, POSITIVE_DELAY);
+  validateNumberOption("safetyPollInterval", options.safetyPollInterval, POSITIVE_DELAY);
+  validateNumberOption("shutdownTimeout", options.shutdownTimeout, NON_NEGATIVE_DELAY);
   validateIntegerOption("workerConcurrency", options.workerConcurrency);
   validateIntegerOption("instanceConcurrency", options.instanceConcurrency);
   validateRetryOptions(options);
   validateIntegerOption("maxPayloadSize", options.maxPayloadSize);
-  validateNumberOption("leaseDuration", options.leaseDuration, leaseDurationRange);
+  validateNumberOption("leaseDuration", options.leaseDuration, LEASE_DURATION);
   validateNumberOption("statsCacheTtlMs", options.statsCacheTtlMs);
   validateNumberOption("jobRetention.completed", options.jobRetention?.completed);
   validateNumberOption("jobRetention.failed", options.jobRetention?.failed);
   validateNumberOption("jobRetention.cancelled", options.jobRetention?.cancelled);
-  validateNumberOption("jobRetention.interval", options.jobRetention?.interval, positiveTimerDelay);
+  validateNumberOption("jobRetention.interval", options.jobRetention?.interval, POSITIVE_DELAY);
 };

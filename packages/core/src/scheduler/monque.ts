@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import * as Cause from "effect/Cause";
-import * as Context from "effect/Context";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
 import type { ObjectId, Collection, Db } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";
@@ -29,24 +24,18 @@ import type {
 import { ConnectionError, toError } from "@/shared";
 import type { WorkerOptions } from "@/workers";
 
-import { attempt, fromPromise, timeAndRandomServices } from "./effects.js";
-import { makeSchedulerLayer, Processing } from "./runtime.js";
 import { JobIntake } from "./services/job-intake.js";
 import { JobManager } from "./services/job-manager.js";
 import { JobOwnership } from "./services/job-ownership.js";
 import { JobQueryService } from "./services/job-query.js";
 import { CLEANUP_STATUSES } from "./services/lifecycle-manager.js";
-import { makeOperationObserver, makeOperationTelemetry } from "./services/operation-telemetry.js";
+import { makeOperationObserver } from "./services/operation-telemetry.js";
 import type { ObserveOperation } from "./services/operation-telemetry.js";
+import { Processing } from "./services/processing.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
-import { WorkerAdmissionState } from "./services/worker-admission.js";
+import { WorkerAdmission } from "./services/worker-admission.js";
 import { systemClock, systemRandom } from "./system-clock.js";
-import type {
-  MonqueClock,
-  MonqueInstrumentation,
-  MonqueOptions,
-  ProcessingState,
-} from "./types.js";
+import type { MonqueClock, MonqueOptions, ProcessingState } from "./types.js";
 import { validateOptions } from "./validate-options.js";
 
 /**
@@ -67,15 +56,9 @@ const DEFAULTS = {
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
 
-type SchedulerRuntime = ManagedRuntime.ManagedRuntime<
-  Layer.Success<ReturnType<typeof makeSchedulerLayer>>,
-  never
->;
-
 /** Published together after initialization succeeds. */
 interface Initialized {
-  readonly runtime: SchedulerRuntime;
-  readonly processing: Processing["Service"];
+  readonly processing: Processing;
   readonly intake: JobIntake;
   readonly queries: JobQueryService;
   readonly manager: JobManager;
@@ -152,10 +135,7 @@ const isRetentionUnset = (duration: number | null | undefined): duration is null
 export class Monque extends EventEmitter {
   private readonly db: Db;
   private readonly options: ResolvedMonqueOptions;
-  private collection: Collection | null = null;
-  readonly #admission: WorkerAdmissionState;
-  readonly #instrumentation: MonqueInstrumentation | undefined;
-  readonly #timeAndRandom: Context.Context<never>;
+  readonly #admission: WorkerAdmission;
   readonly #clock: MonqueClock;
   readonly #random: () => number;
   readonly #observe: ObserveOperation;
@@ -169,8 +149,6 @@ export class Monque extends EventEmitter {
     super();
     this.setMaxListeners(20);
     this.db = db;
-    this.#instrumentation = options.instrumentation;
-    this.#timeAndRandom = timeAndRandomServices(options);
     this.#clock = options.clock ?? systemClock;
     this.#random = options.random ?? systemRandom;
     this.#observe = makeOperationObserver(options.instrumentation, this.#clock);
@@ -195,7 +173,7 @@ export class Monque extends EventEmitter {
       statsCacheTtlMs: options.statsCacheTtlMs ?? 5000,
     };
     validateOptions(this.options);
-    this.#admission = new WorkerAdmissionState(this.options);
+    this.#admission = new WorkerAdmission(this.options);
   }
   /**
    * Initialize the scheduler by setting up the MongoDB collection and indexes.
@@ -216,7 +194,7 @@ export class Monque extends EventEmitter {
       return;
     }
 
-    this.#initialization = Effect.runPromise(this.#initializeRuntime());
+    this.#initialization = this.#connect();
 
     try {
       await this.#initialization;
@@ -224,98 +202,67 @@ export class Monque extends EventEmitter {
       this.#initialization = null;
     }
   }
-  #initializeRuntime(): Effect.Effect<void, ConnectionError> {
-    let candidate: SchedulerRuntime | null = null;
-
-    return Effect.gen({ self: this }, function* initializeSchedulerRuntime() {
-      const collection = yield* attempt(() => this.db.collection(this.options.collectionName));
-      this.collection = collection;
+  async #connect(): Promise<void> {
+    try {
+      const collection = this.db.collection(this.options.collectionName);
 
       if (!this.options.skipIndexCreation) {
-        yield* this.createIndexes();
+        await this.createIndexes(collection);
       }
 
-      const emit: EmitEvent = (event, payload) => this.emit(event, payload);
-
-      const queries = new JobQueryService({
-        collection,
-        options: this.options,
-        clock: this.#clock,
-        workerObservations: (name) => this.#admission.workerObservations(name),
-      });
-
-      const clearStatsCache = () => {
-        queries.clearStatsCache();
-      };
-
-      const ownership = new JobOwnership({
-        collection,
-        options: this.options,
-        clock: this.#clock,
-        random: this.#random,
-        observe: this.#observe,
-      });
-
-      const runtime: SchedulerRuntime = ManagedRuntime.make(
-        makeSchedulerLayer(
-          {
-            collection,
-            ownership,
-            emit,
-            clearStatsCache,
-            clock: this.#clock,
-            options: this.options,
-            admission: this.#admission,
-          },
-          makeOperationTelemetry(this.#instrumentation),
-        ).pipe(Layer.provideMerge(Layer.succeedContext(this.#timeAndRandom)), Layer.orDie),
-      );
-
-      candidate = runtime;
-      const context = yield* runtime.contextEffect;
+      const services = this.#createServices(collection);
+      await services.processing.prepare();
       this.#assertLive();
-      const processing = Context.get(context, Processing);
+      this.#initialized = services;
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unknown error during initialization";
 
-      const intake = new JobIntake({
-        collection,
-        options: this.options,
-        clock: this.#clock,
-        notifyPendingJob: processing.notifyPendingJob,
-        observe: this.#observe,
+      throw new ConnectionError(`Failed to initialize Monque: ${message}`, {
+        cause: toError(error),
       });
+    }
+  }
+  #createServices(collection: Collection): Initialized {
+    const emit: EmitEvent = (event, payload) => this.emit(event, payload);
 
-      const manager = new JobManager({
-        collection,
-        emit,
-        clearStatsCache,
-        clock: this.#clock,
-        notifyPendingJob: processing.notifyPendingJob,
-      });
+    const shared = {
+      collection,
+      emit,
+      options: this.options,
+      clock: this.#clock,
+      observe: this.#observe,
+    };
 
-      this.#initialized = { runtime, processing, intake, queries, manager };
-    }).pipe(
-      Effect.catchCause((cause) => {
-        const error = Cause.squash(cause);
+    const queries = new JobQueryService({
+      ...shared,
+      workerObservations: (name) => this.#admission.workerObservations(name),
+    });
 
-        const message =
-          error instanceof Error ? error.message : "Unknown error during initialization";
+    const clearStatsCache = () => {
+      queries.clearStatsCache();
+    };
 
-        const release = candidate ? candidate.disposeEffect.pipe(Effect.ignoreCause) : Effect.void;
+    const processing = new Processing({
+      ...shared,
+      clearStatsCache,
+      admission: this.#admission,
+      ownership: new JobOwnership({ ...shared, random: this.#random }),
+    });
 
-        return release.pipe(
-          Effect.andThen(
-            Effect.fail(
-              new ConnectionError(`Failed to initialize Monque: ${message}`, {
-                cause: toError(error),
-              }),
-            ),
-          ),
-        );
-      }),
-    );
+    const notifyPendingJob = (name: string | undefined, nextRunAt: Date) => {
+      processing.notifyPendingJob(name, nextRunAt);
+    };
+
+    return {
+      processing,
+      queries,
+      intake: new JobIntake({ ...shared, notifyPendingJob }),
+      manager: new JobManager({ ...shared, clearStatsCache, notifyPendingJob }),
+    };
   }
   // ─────────────────────────────────────────────────────────────────────────────
-  // Initialized runtime
+  // Initialized services
   // ─────────────────────────────────────────────────────────────────────────────
   #assertLive(): void {
     if (this.#disposed) {
@@ -356,82 +303,69 @@ export class Monque extends EventEmitter {
    * - `{name, status, nextRunAt, claimedBy}` - For atomic claim queries (find unclaimed pending jobs per worker)
    * - `{lockedAt, lastHeartbeat, status}` - Supports recovery scans and monitoring access patterns
    */
-  private readonly createIndexes = Effect.fnUntraced(function* createSchedulerIndexes(
-    this: Monque,
-  ): Effect.fn.Return<void, unknown> {
-    const { collection } = this;
-
-    if (!collection) {
-      return yield* Effect.fail(new ConnectionError("Collection not initialized"));
-    }
-
-    yield* fromPromise(
-      async () =>
-        await collection.createIndexes([
-          // Compound index for job polling - status + nextRunAt for efficient queries
-          { key: { status: 1, nextRunAt: 1 }, background: true },
-          // Partial unique index for deduplication - scoped by name + uniqueKey
-          // Only enforced where uniqueKey exists and status is pending/processing
-          {
-            key: { name: 1, uniqueKey: 1 },
-            unique: true,
-            partialFilterExpression: {
-              uniqueKey: { $exists: true },
-              status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
+  private async createIndexes(collection: Collection): Promise<void> {
+    await collection.createIndexes([
+      // Compound index for job polling - status + nextRunAt for efficient queries
+      { key: { status: 1, nextRunAt: 1 }, background: true },
+      // Partial unique index for deduplication - scoped by name + uniqueKey
+      // Only enforced where uniqueKey exists and status is pending/processing
+      {
+        key: { name: 1, uniqueKey: 1 },
+        unique: true,
+        partialFilterExpression: {
+          uniqueKey: { $exists: true },
+          status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
+        },
+        background: true,
+      },
+      // Index for job lookup by name
+      { key: { name: 1, status: 1 }, background: true },
+      // Dashboard-grade listing indexes with a stable identifier tie-breaker.
+      { key: { createdAt: -1, _id: -1 }, background: true },
+      { key: { name: 1, createdAt: -1, _id: -1 }, background: true },
+      { key: { status: 1, createdAt: -1, _id: -1 }, background: true },
+      { key: { updatedAt: -1, _id: -1 }, background: true },
+      { key: { nextRunAt: -1, _id: -1 }, background: true },
+      // Compound index for finding jobs claimed by a specific scheduler instance.
+      // Used for heartbeat updates and cleanup on shutdown.
+      { key: { claimedBy: 1, status: 1 }, background: true },
+      // Compound index for monitoring/debugging via heartbeat timestamps.
+      { key: { lastHeartbeat: 1, status: 1 }, background: true },
+      // Compound index for atomic claim queries.
+      // Prefix with `name` to match the acquireJob query shape: { name, status, nextRunAt, claimedBy }.
+      // This enables per-worker index prefix scans instead of scanning across all job types.
+      { key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 }, background: true },
+      // Ordered claims need their own index; retain the deadline-first index above
+      // for discovery and future wakeups independently of priority.
+      { key: { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 }, background: true },
+      // Expanded index that supports recovery scans (status + lockedAt) plus heartbeat monitoring patterns.
+      { key: { status: 1, lockedAt: 1, lastHeartbeat: 1 }, background: true },
+      // Index for efficient lifecycle manager cleanup when jobRetention is configured.
+      // Allows fast queries for deleteMany({ status, updatedAt: { $lt: cutoff } }).
+      ...(this.options.jobRetention
+        ? [
+            {
+              key: { status: 1, updatedAt: 1 } as const,
+              background: true,
+              partialFilterExpression: {
+                status: { $in: CLEANUP_STATUSES },
+                updatedAt: { $exists: true },
+              },
             },
-            background: true,
-          },
-          // Index for job lookup by name
-          { key: { name: 1, status: 1 }, background: true },
-          // Dashboard-grade listing indexes with a stable identifier tie-breaker.
-          { key: { createdAt: -1, _id: -1 }, background: true },
-          { key: { name: 1, createdAt: -1, _id: -1 }, background: true },
-          { key: { status: 1, createdAt: -1, _id: -1 }, background: true },
-          { key: { updatedAt: -1, _id: -1 }, background: true },
-          { key: { nextRunAt: -1, _id: -1 }, background: true },
-          // Compound index for finding jobs claimed by a specific scheduler instance.
-          // Used for heartbeat updates and cleanup on shutdown.
-          { key: { claimedBy: 1, status: 1 }, background: true },
-          // Compound index for monitoring/debugging via heartbeat timestamps.
-          { key: { lastHeartbeat: 1, status: 1 }, background: true },
-          // Compound index for atomic claim queries.
-          // Prefix with `name` to match the acquireJob query shape: { name, status, nextRunAt, claimedBy }.
-          // This enables per-worker index prefix scans instead of scanning across all job types.
-          { key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 }, background: true },
-          // Ordered claims need their own index; retain the deadline-first index above
-          // for discovery and future wakeups independently of priority.
-          { key: { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 }, background: true },
-          // Expanded index that supports recovery scans (status + lockedAt) plus heartbeat monitoring patterns.
-          { key: { status: 1, lockedAt: 1, lastHeartbeat: 1 }, background: true },
-          // Index for efficient lifecycle manager cleanup when jobRetention is configured.
-          // Allows fast queries for deleteMany({ status, updatedAt: { $lt: cutoff } }).
-          ...(this.options.jobRetention
-            ? [
-                {
-                  key: { status: 1, updatedAt: 1 } as const,
-                  background: true,
-                  partialFilterExpression: {
-                    status: { $in: CLEANUP_STATUSES },
-                    updatedAt: { $exists: true },
-                  },
-                },
-              ]
-            : []),
-          ...(isRetentionUnset(this.options.jobRetention?.cancelled)
-            ? []
-            : [
-                {
-                  key: { updatedAt: 1 } as const,
-                  name: "monque_cancelled_retention",
-                  background: true,
-                  partialFilterExpression: { status: JobStatus.CANCELLED },
-                },
-              ]),
-        ]),
-    );
-
-    return yield* Effect.void;
-  });
+          ]
+        : []),
+      ...(isRetentionUnset(this.options.jobRetention?.cancelled)
+        ? []
+        : [
+            {
+              key: { updatedAt: 1 } as const,
+              name: "monque_cancelled_retention",
+              background: true,
+              partialFilterExpression: { status: JobStatus.CANCELLED },
+            },
+          ]),
+    ]);
+  }
   // ─────────────────────────────────────────────────────────────────────────────
   // Public API - Job Scheduling (delegates to JobIntake)
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1032,10 +966,6 @@ export class Monque extends EventEmitter {
   start(): void {
     this.#assertLive();
 
-    if (this.#admission.running) {
-      return;
-    }
-
     if (!this.#initialized) {
       throw new ConnectionError("Monque not initialized. Call initialize() before start().");
     }
@@ -1075,19 +1005,13 @@ export class Monque extends EventEmitter {
    * ```
    */
   async stop(): Promise<void> {
-    if (!this.#admission.running) {
+    const processing = this.#initialized?.processing;
+
+    if (processing?.running !== true) {
       return;
     }
 
-    const initialized = this.#initialized;
-
-    if (!initialized) {
-      return;
-    }
-
-    const stopping = initialized.runtime.runPromise(
-      Processing.use((processing) => processing.stop),
-    );
+    const stopping = processing.stop();
 
     this.#stops.add(stopping);
 
@@ -1114,7 +1038,7 @@ export class Monque extends EventEmitter {
     }
 
     this.#disposed = true;
-    const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
+    const completion: PromiseWithResolvers<void> = Promise.withResolvers();
     this.#disposal = completion.promise;
     // Publish completion before stop listeners can reenter disposal.
     const drains = Promise.allSettled([...this.#stops, this.stop()]);
@@ -1122,13 +1046,11 @@ export class Monque extends EventEmitter {
 
     return this.#disposal;
   }
-  async #finishDisposal(
-    drains: Promise<PromiseSettledResult<Effect.Success<typeof Effect.void>>[]>,
-  ): Promise<void> {
+  async #finishDisposal(drains: Promise<PromiseSettledResult<void>[]>): Promise<void> {
     try {
       await this.#initialization;
     } catch {
-      // Initialization releases its candidate runtime on failure.
+      // Nothing runs after a failed initialization.
     }
 
     const initialized = this.#initialized;
@@ -1142,15 +1064,10 @@ export class Monque extends EventEmitter {
         throw failure.reason;
       }
     } finally {
-      try {
-        // Keep admitted reads and writes alive until their native results settle.
-        await Promise.allSettled(this.#pendingPromises);
-
-        await initialized?.runtime.dispose();
-      } finally {
-        this.#initialized = null;
-        this.collection = null;
-      }
+      // Keep admitted reads and writes alive until their native results settle.
+      await Promise.allSettled(this.#pendingPromises);
+      await initialized?.processing.dispose();
+      this.#initialized = null;
     }
   }
   /**
@@ -1200,7 +1117,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   isHealthy(): boolean {
-    return this.#admission.running && this.#initialized !== null && this.collection !== null;
+    return this.#initialized?.processing.running === true;
   }
   // ─────────────────────────────────────────────────────────────────────────────
   // Private Helpers

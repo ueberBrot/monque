@@ -49,5 +49,5 @@ export interface WorkerRegistration<T = unknown> {
   /** Optional payload validator for this worker's executions */
   readonly schema?: StandardSchemaV1<unknown, T>;
   /** Map of active claim IDs to their job data */
-  readonly activeJobs: ReadonlyMap<string, PersistedJob<T>>;
+  readonly activeJobs: Map<string, PersistedJob<T>>;
 }

@@ -35,8 +35,8 @@ const POLL_GRACE_PERIOD = 200;
 interface NotificationRun {
   readonly controller: AbortController;
   readonly timers: Map<"batch" | "wakeup" | "fullPoll", () => void>;
-  /** Names of the current batch window. Undefined if it needs a poll for all names. */
-  batchNames: Set<string> | undefined;
+  /** Names of the current batch window. Null if it needs a poll for all names. */
+  batchNames: Set<string> | null;
   readonly deadlines: WakeupDeadlines;
   started: boolean;
   fullPollDueAt: number;
@@ -48,7 +48,7 @@ interface NotificationRun {
  */
 export class PendingNotificationRouter {
   private readonly ctx: NotificationDependencies;
-  private run: NotificationRun | undefined;
+  private run: NotificationRun | null = null;
   private readonly polls = new Set<Promise<void>>();
   private changeStreamActive = false;
   private disposed = false;
@@ -95,7 +95,7 @@ export class PendingNotificationRouter {
     const run = this.currentRun();
 
     if (jobName === undefined) {
-      run.batchNames = undefined;
+      run.batchNames = null;
     } else {
       run.batchNames?.add(jobName);
     }
@@ -105,7 +105,7 @@ export class PendingNotificationRouter {
       this.setRunTimer(run, "batch", BATCH_WINDOW, () => {
         const { batchNames } = run;
         run.batchNames = new Set();
-        this.startPoll(run, batchNames);
+        this.startPoll(run, batchNames ?? undefined);
       });
     }
   }
@@ -117,7 +117,7 @@ export class PendingNotificationRouter {
       return;
     }
 
-    this.run = undefined;
+    this.run = null;
 
     for (const cancel of run.timers.values()) {
       cancel();

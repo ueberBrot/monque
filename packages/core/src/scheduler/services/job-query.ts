@@ -19,7 +19,7 @@ import { CursorListing } from "./cursor-listing.js";
 import { QueryCache } from "./query-cache.js";
 import { readJobCursor } from "./read-job-cursor.js";
 import type { ResolvedMonqueOptions } from "./types.js";
-import type { WorkerObservation } from "./worker-admission-state.js";
+import type { WorkerObservation } from "./worker-admission.js";
 
 /** Borrowed read-only inputs; local Worker/admission state has a separate owner. */
 export interface JobQueryDependencies {

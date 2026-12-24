@@ -7,7 +7,7 @@ import type { PersistedJob } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { makeOperationObserver } from "@/scheduler/services/operation-telemetry.js";
 import type { ResolvedMonqueOptions } from "@/scheduler/services/types.js";
-import { WorkerAdmissionState } from "@/scheduler/services/worker-admission.js";
+import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
 import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerRegistration } from "@/workers";
@@ -60,7 +60,7 @@ interface FixtureDependencies {
   collection: Collection;
   options: ResolvedMonqueOptions;
   instanceId: string;
-  admission: WorkerAdmissionState;
+  admission: WorkerAdmission;
   isRunning: () => boolean;
   isPaused: (name?: string) => boolean;
   emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
@@ -77,8 +77,7 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
   }[] = [];
 
   const options = overrides.options ?? { ...DEFAULT_TEST_OPTIONS };
-  const admission = overrides.admission ?? new WorkerAdmissionState(options);
-  admission.start();
+  const admission = overrides.admission ?? new WorkerAdmission(options);
 
   const registerWorker = (name: string, worker: WorkerRegistration) => {
     const { activeJobs } = worker;

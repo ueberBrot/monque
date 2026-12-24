@@ -1,56 +1,47 @@
 import { randomUUID } from "node:crypto";
-import * as Cause from "effect/Cause";
-import * as Deferred from "effect/Deferred";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import { forEach as forEachEffect } from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Option from "effect/Option";
-import type * as Scope from "effect/Scope";
-import * as Semaphore from "effect/Semaphore";
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Collection } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { ConnectionError, PayloadValidationError, toError } from "@/shared";
 import type { WorkerRegistration } from "@/workers";
 
-import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
-import { makeOperationTelemetry } from "./operation-telemetry.js";
-import type { OperationTelemetry } from "./operation-telemetry.js";
-import type { ResolvedMonqueOptions } from "./types.js";
+import type { ObserveOperation } from "./operation-telemetry.js";
+import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 import type { WorkerAdmission } from "./worker-admission.js";
 
-const MAX_REPOLL_TARGET_NAMES = 1024;
+/** A waiting poll for more names than this looks at all names. */
+const MAX_WAITING_NAMES = 1024;
 
-const validatePayload = Effect.fnUntraced(function* validatePayload(
-  job: PersistedJob,
-  schema: NonNullable<WorkerRegistration["schema"]>,
-) {
-  const result = yield* fromPromise(async () => await schema["~standard"].validate(job.data));
-
-  if (result.issues) {
-    return yield* Effect.fail(new PayloadValidationError(job.name, result.issues));
-  }
-
-  return result.value;
-});
-
-interface ProcessingState {
-  repollRequested: boolean;
-  repollIsCurrent: () => boolean;
-  repollTargetNames: Set<string> | undefined;
+interface PollRequest {
+  /** Undefined for all names. */
+  readonly names: ReadonlySet<string> | undefined;
+  readonly signal: AbortSignal;
 }
 
-export interface ExecutionDependencies {
+/** Claims for one name in one poll. Its jobs keep this worker, also if another one replaces it. */
+interface ClaimRound {
+  readonly name: string;
+  readonly worker: WorkerRegistration;
+  readonly signal: AbortSignal;
+}
+
+interface Execution {
+  readonly job: PersistedJob;
+  readonly ended: PromiseWithResolvers<void>;
+}
+
+interface ProcessorDependencies {
   readonly collection: Collection;
   readonly clock: MonqueClock;
+  readonly admission: WorkerAdmission;
   readonly ownership: JobOwnership;
-  readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
+  readonly observe: ObserveOperation;
+  readonly emit: EmitEvent;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
   readonly options: Pick<
@@ -59,470 +50,294 @@ export interface ExecutionDependencies {
   >;
 }
 
-/** A stop captures its original admission identities before any asynchronous wait. */
+/** The jobs that run when a `stop()` begins. Jobs of a later `start()` do not count. */
 export interface ExecutionDrain {
+  readonly ended: Promise<void>;
   readonly incompleteJobs: () => PersistedJob[];
-  readonly await: (timeout: number) => Effect.Effect<boolean>;
 }
 
-/**
- * Instance-owned execution supervisor. Admission alone owns execution records and
- * capacity. Each fork is owned by the initialized scope, never by notifications
- * or a processing generation. Its uninterruptible Promise boundary lets external
- * work settle and record its fenced outcome before releasing admission.
- */
+const validatePayload = async (
+  job: PersistedJob,
+  schema: StandardSchemaV1,
+): Promise<PersistedJob> => {
+  const result = await schema["~standard"].validate(job.data);
+
+  if (result.issues) {
+    throw new PayloadValidationError(job.name, result.issues);
+  }
+
+  return { ...job, data: result.value };
+};
+
+const waitForAll = async (executions: readonly Execution[]): Promise<void> => {
+  await Promise.all(
+    executions.map(async ({ ended }) => {
+      await ended.promise;
+    }),
+  );
+};
+
+/** Claims due jobs and runs their handlers. Handlers keep running when the scheduler stops. */
 export class JobProcessor {
-  private readonly polling = Semaphore.makeUnsafe(1);
-  private readonly state: ProcessingState = {
-    repollRequested: false,
-    repollIsCurrent: () => true,
-    repollTargetNames: undefined,
-  };
+  private readonly ctx: ProcessorDependencies;
   private readonly discovery: JobDiscovery;
-  private readonly drainChecks = new Set<() => void>();
-  private readonly attempts = new Set<AbortController>();
-  private readonly ctx: ExecutionDependencies;
-  private readonly admission: WorkerAdmission["Service"];
-  private readonly executionScope: Scope.Scope;
-  private readonly telemetry: OperationTelemetry;
-  constructor(
-    ctx: ExecutionDependencies,
-    admission: WorkerAdmission["Service"],
-    executionScope: Scope.Scope,
-    telemetry = makeOperationTelemetry(),
-  ) {
-    this.telemetry = telemetry;
+  private polling = false;
+  private waiting: PollRequest | null = null;
+  private readonly executions = new Set<Execution>();
+  private readonly runningHandlers = new Set<AbortController>();
+  constructor(ctx: ProcessorDependencies) {
     this.ctx = ctx;
-    this.admission = admission;
-    this.executionScope = executionScope;
     this.discovery = new JobDiscovery(ctx);
   }
+  /**
+   * Claim due jobs with these names, or with any name. Only one poll runs at a time. The running
+   * poll also does the work of the calls that arrive meanwhile. Rejects only if a listener throws.
+   */
+  async poll(names: ReadonlySet<string> | undefined, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) {
+      return;
+    }
+
+    this.addRequest(names, signal);
+
+    if (this.polling) {
+      return;
+    }
+
+    this.polling = true;
+
+    try {
+      while (this.waiting) {
+        const request = this.waiting;
+        this.waiting = null;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Two polls at once would claim more jobs than there are free slots.
+        await this.claimDueJobs(request);
+      }
+    } finally {
+      this.polling = false;
+    }
+  }
   /** Abort the signal of every running handler. Their results are still recorded. */
-  readonly abortRunning = (): void => {
-    for (const controller of this.attempts) {
+  abortRunning(): void {
+    for (const controller of this.runningHandlers) {
       controller.abort();
     }
-  };
+  }
   captureDrain(): ExecutionDrain {
-    const jobs = new Set(this.admission.activeJobs());
-    const incompleteJobs = () => this.admission.activeJobs().filter((job) => jobs.has(job));
-
-    const { drainChecks } = this;
+    const executions = [...this.executions];
 
     return {
-      incompleteJobs,
-      await: Effect.fnUntraced(function* awaitExecutionSnapshot(timeout: number) {
-        const drain = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-
-        const check = () => {
-          if (incompleteJobs().length === 0) {
-            Deferred.doneUnsafe(drain, Effect.void);
-          }
-        };
-
-        drainChecks.add(check);
-        check();
-
-        const result = yield* Deferred.await(drain).pipe(
-          Effect.timeoutOption(timeout),
-          Effect.ensuring(Effect.sync(() => drainChecks.delete(check))),
-        );
-
-        return Option.isSome(result);
-      }),
+      ended: waitForAll(executions),
+      incompleteJobs: () =>
+        executions.flatMap((execution) => (this.executions.has(execution) ? [execution.job] : [])),
     };
   }
-  readonly poll = (
-    targetNames?: ReadonlySet<string>,
-    isCurrent: () => boolean = () => this.admission.running,
-  ): Effect.Effect<void, unknown> =>
-    Effect.uninterruptibleMask((restore) => this.pollRegistered(targetNames, isCurrent, restore));
-  private readonly pollRegistered = Effect.fnUntraced(function* pollRegisteredWorkers(
-    this: JobProcessor,
-    targetNames: ReadonlySet<string> | undefined,
-    isCurrent: () => boolean,
-    restore: Parameters<Parameters<typeof Effect.uninterruptibleMask>[0]>[0],
-  ): Effect.fn.Return<void, unknown> {
-    if (!isCurrent() || !this.admission.running || this.admission.isPaused()) {
-      return;
-    }
-
-    if (!(yield* this.polling.takeIfAvailable(1))) {
-      let names = targetNames ? this.state.repollTargetNames : undefined;
-
-      if (names && targetNames) {
-        for (const name of targetNames) {
-          if (names.size === MAX_REPOLL_TARGET_NAMES && !names.has(name)) {
-            names = undefined;
-            break;
-          }
-
-          names.add(name);
-        }
-      }
-
-      this.state.repollIsCurrent = isCurrent;
-      this.state.repollRequested = true;
-      this.state.repollTargetNames = names;
-
-      return;
-    }
-
-    let requestedNames = targetNames;
-    let currentRun = isCurrent;
-    yield* restore(
-      Effect.gen({ self: this }, function* runSerializedPoll() {
-        do {
-          this.state.repollRequested = false;
-          this.state.repollTargetNames = new Set<string>();
-
-          if (currentRun()) {
-            yield* this.doPoll(requestedNames, currentRun);
-          }
-
-          requestedNames = this.state.repollTargetNames;
-          currentRun = this.state.repollIsCurrent;
-        } while (
-          this.state.repollRequested &&
-          currentRun() &&
-          this.admission.running &&
-          !this.admission.isPaused()
-        );
-      }),
-    ).pipe(
-      Effect.onExit((exit) =>
-        Effect.gen({ self: this }, function* finishPoll() {
-          yield* this.polling.release(1);
-
-          // The interrupted notification generation cannot own a newer request.
-          // Transfer only its coalesced successor, retaining that run's predicate.
-          if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) {
-            const pending = this.state.repollRequested;
-            const nextNames = pending ? this.state.repollTargetNames : requestedNames;
-            const nextCurrent = pending ? this.state.repollIsCurrent : currentRun;
-            this.state.repollRequested = false;
-
-            if ((pending || nextCurrent !== isCurrent) && nextCurrent()) {
-              const fiber = yield* Effect.forkIn(
-                this.poll(nextNames, nextCurrent),
-                this.executionScope,
-                { startImmediately: true, uninterruptible: false },
-              );
-
-              observeBackgroundFailure(fiber);
-            }
-          }
-        }),
-      ),
-    );
-  });
-  private readonly doPoll = Effect.fnUntraced(function* claimAvailableJobs(
-    this: JobProcessor,
-    targetNames: ReadonlySet<string> | undefined,
-    isCurrent: () => boolean,
-  ): Effect.fn.Return<void, unknown> {
-    const { instanceConcurrency } = this.ctx.options;
-
-    const canClaim = () =>
-      isCurrent() && this.admission.running && this.executionScope.state._tag !== "Closed";
-
-    const names = this.admission.orderedNames();
-    const requestedNames = instanceConcurrency === undefined ? targetNames : undefined;
-
-    const eligibleNames = new Set(
-      names.filter((name) => {
-        const worker = this.admission.workers.get(name);
-
-        return (
-          worker !== undefined &&
-          !this.admission.isPaused(name) &&
-          worker.activeJobs.size < worker.concurrency
-        );
-      }),
-    );
-
-    if (eligibleNames.size === 0) {
-      return;
-    }
-
-    // Discovery is generation-interruptible; native Claim writes below must
-    // settle through dispatch or fenced release before interruption is observed.
-    const dueNames = yield* Effect.promise(
-      async (signal) => await this.discovery.discoverDue(eligibleNames, requestedNames, signal),
-    );
-
-    for (const name of names) {
-      const worker = this.admission.workers.get(name);
-
-      if (
-        !worker ||
-        this.admission.isPaused(name) ||
-        !dueNames.has(name) ||
-        worker.activeJobs.size >= worker.concurrency
-      ) {
-        continue;
-      }
-
-      const availableSlots = this.admission.availableSlots(name);
-
-      if (availableSlots <= 0 || !canClaim()) {
-        return;
-      }
-
-      let remaining = availableSlots;
-
-      // oxlint-disable-next-line sonarjs/misplaced-loop-counter -- Batch size doubles independently while successful claims consume remaining slots.
-      for (let batchSize = 1; remaining > 0 && canClaim(); batchSize *= 2) {
-        const size = Math.min(batchSize, remaining);
-        let found = 0;
-        let acquisitionFailed = false;
-        yield* forEachEffect(
-          Array.from({ length: size }),
-          () => {
-            const claimId = randomUUID();
-            // Heartbeats renew the claim from the moment it is sent until its handler starts.
-            const release = this.admission.holdClaim(claimId);
-
-            return Effect.gen({ self: this }, function* claimJob() {
-              if (!canClaim() || this.admission.isPaused(name)) {
-                return;
-              }
-
-              const [age, job] = yield* Effect.timed(
-                fromPromise(async () => await this.ctx.ownership.claimNext(name, claimId)),
-              );
-
-              if (!job) {
-                return;
-              }
-
-              found += 1;
-              this.admission.noteClaim(name);
-
-              if (!this.canDispatch(name, isCurrent)) {
-                yield* this.releaseClaim(job);
-              } else if (Duration.toMillis(age) < this.ctx.options.heartbeatInterval) {
-                yield* this.dispatchClaim(job, worker, name, isCurrent);
-              } else {
-                yield* this.confirmAndDispatch(job, worker, name, isCurrent);
-              }
-            }).pipe(
-              (body) => this.telemetry.observe("dispatch", body),
-              Effect.catchCause((cause) =>
-                attempt(() => {
-                  acquisitionFailed = true;
-                  this.ctx.emit("job:error", { error: toError(Cause.squash(cause)) });
-                }),
-              ),
-              Effect.exit,
-              Effect.ensuring(Effect.sync(release)),
-            );
-          },
-          { concurrency: "unbounded", discard: true },
-        ).pipe(Effect.uninterruptible);
-
-        if (found < size) {
-          if (!acquisitionFailed && canClaim() && !this.admission.isPaused(name)) {
-            yield* Effect.promise(async (signal) => {
-              await this.discovery.notifyNextRun(name, signal);
-            });
-          }
-
-          break;
-        }
-
-        remaining -= size;
-      }
-    }
-  });
-  /**
-   * Renew a claim whose response took a heartbeat interval or longer, for example because a
-   * handler blocked the event loop. Another scheduler can have recovered it in the meantime.
-   */
-  private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
-    this: JobProcessor,
-    job: PersistedJob,
-  ): Effect.fn.Return<boolean, unknown> {
-    const { leaseDuration, heartbeatInterval } = this.ctx.options;
-
-    const [renewalAge, renewed] = yield* Effect.timed(
-      fromPromise(async () => await this.ctx.ownership.renewClaims([job.claimId ?? ""])),
-    );
-
-    if (renewed === 0) {
-      return false;
-    }
-
-    // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
-    if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
-      return yield* Effect.fail(
-        new ConnectionError(`Did not start job "${job.name}": its lease was renewed too slowly`),
-      );
-    }
-
-    return true;
-  });
-  private readonly confirmAndDispatch = Effect.fnUntraced(function* dispatchLateClaim(
-    this: JobProcessor,
-    job: PersistedJob,
-    worker: WorkerRegistration,
-    name: string,
-    isCurrent: () => boolean,
-  ): Effect.fn.Return<void, unknown> {
-    const confirmed = yield* this.confirmClaim(job).pipe(
-      Effect.tapError(() =>
-        fromPromise(async () => {
-          await this.ctx.ownership.releaseOwnedClaim(job);
-        }).pipe(Effect.ignore),
-      ),
-    );
-
-    if (confirmed) {
-      yield* this.dispatchClaim(job, worker, name, isCurrent);
-    }
-  });
-  private canDispatch(name: string, isCurrent: () => boolean): boolean {
-    return (
-      isCurrent() &&
-      this.admission.running &&
-      !this.admission.isPaused(name) &&
-      this.executionScope.state._tag !== "Closed"
-    );
+  private addRequest(names: ReadonlySet<string> | undefined, signal: AbortSignal): void {
+    const waiting = this.waiting ?? { names: new Set<string>() };
+    const all = names && waiting.names?.union(names);
+    this.waiting = { signal, names: all && all.size <= MAX_WAITING_NAMES ? all : undefined };
   }
-  private releaseClaim(job: PersistedJob): Effect.Effect<void, unknown> {
-    return fromPromise(async () => {
+  private async claimDueJobs({ names, signal }: PollRequest): Promise<void> {
+    for await (const name of this.dueNames(names, signal)) {
+      const { admission } = this.ctx;
+      const worker = admission.workers.get(name);
+
+      if (worker) {
+        await this.claimJobs({ name, worker, signal }, admission.availableSlots(name));
+      }
+    }
+  }
+  /** @yields {string} The names that can have due jobs and have a free slot, in claim order. */
+  private async *dueNames(
+    targetNames: ReadonlySet<string> | undefined,
+    signal: AbortSignal,
+  ): AsyncGenerator<string> {
+    const { admission, options } = this.ctx;
+    const names = admission.orderedNames().filter((name) => this.canStart({ name, signal }));
+    const available = new Set(names.filter((name) => admission.availableSlots(name) > 0));
+
+    if (available.size === 0) {
+      return;
+    }
+
+    const due = await this.discovery.discoverDue(
+      available,
+      // With a limit for the whole instance, the next name in the rotation goes first.
+      options.instanceConcurrency === undefined ? targetNames : undefined,
+      signal,
+    );
+
+    yield* names.filter((name) => due.has(name));
+  }
+  /** Claim up to `slots` jobs. The batches grow, because most polls find only a few jobs. */
+  private async claimJobs(round: ClaimRound, slots: number, batchSize = 1): Promise<void> {
+    const size = Math.min(batchSize, slots);
+
+    if (size <= 0 || !this.canStart(round)) {
+      return;
+    }
+
+    const claims = Array.from({ length: size }, async () => await this.claim(round));
+    // Wait for every claim, also if a listener throws.
+    await Promise.allSettled(claims);
+    const results = await Promise.all(claims);
+
+    if (results.every((result) => result === "claimed")) {
+      await this.claimJobs(round, slots - size, batchSize * 2);
+    } else if (!results.includes("failed") && this.canStart(round)) {
+      await this.discovery.notifyNextRun(round.name, round.signal);
+    }
+  }
+  private async claim(round: ClaimRound): Promise<"claimed" | "empty" | "failed"> {
+    const { admission, clock, emit, observe, options, ownership } = this.ctx;
+    const claimId = randomUUID();
+    // Heartbeats renew the claim from the moment it is sent until its handler starts.
+    const release = admission.holdClaim(claimId);
+
+    try {
+      return await observe("dispatch", async () => {
+        const sentAt = clock.monotonicNow();
+        const job = await ownership.claimNext(round.name, claimId);
+
+        if (!job) {
+          return "empty";
+        }
+
+        admission.noteClaim(round.name);
+
+        // A blocked event loop can delay the response. Another scheduler can have the job by now.
+        const isLate = clock.monotonicNow() - sentAt >= options.heartbeatInterval;
+
+        if (!isLate || !this.canStart(round) || (await this.confirmClaim(job, claimId))) {
+          await this.startOrRelease(job, round);
+        }
+
+        return "claimed";
+      });
+    } catch (error) {
+      emit("job:error", { error: toError(error) });
+
+      return "failed";
+    } finally {
+      release();
+    }
+  }
+  /** Renew a late claim. Returns false if another scheduler has recovered it. */
+  private async confirmClaim(job: PersistedJob, claimId: string): Promise<boolean> {
+    const { clock, options, ownership } = this.ctx;
+
+    try {
+      const sentAt = clock.monotonicNow();
+      const renewed = await ownership.renewClaims([claimId]);
+      const duration = clock.monotonicNow() - sentAt;
+
+      // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
+      if (renewed > 0 && duration + options.heartbeatInterval >= options.leaseDuration) {
+        throw new ConnectionError(
+          `Did not start job "${job.name}": its lease was renewed too slowly`,
+        );
+      }
+
+      return renewed > 0;
+    } catch (error) {
+      await Promise.allSettled([ownership.releaseOwnedClaim(job)]);
+      throw error;
+    }
+  }
+  private canStart({ name, signal }: Pick<ClaimRound, "name" | "signal">): boolean {
+    return !signal.aborted && !this.ctx.admission.isPaused(name);
+  }
+  /** The scheduler can stop or pause while a claim is on its way. */
+  private async startOrRelease(job: PersistedJob, round: ClaimRound): Promise<void> {
+    if (this.canStart(round)) {
+      void this.execute(job, round);
+
+      return;
+    }
+
+    try {
       await this.ctx.ownership.releaseOwnedClaim(job);
-    }).pipe(
-      Effect.catchCause((cause) =>
-        attempt(() => {
-          if (this.admission.running) {
-            this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
-          }
-        }),
-      ),
-    );
-  }
-  private readonly dispatchClaim = Effect.fnUntraced(function* dispatchClaimedJob(
-    this: JobProcessor,
-    job: PersistedJob,
-    worker: WorkerRegistration,
-    name: string,
-    isCurrent: () => boolean,
-  ): Effect.fn.Return<void, unknown> {
-    // The scheduler can stop or pause while a claim is confirmed.
-    if (!this.canDispatch(name, isCurrent)) {
-      yield* this.releaseClaim(job);
-
-      return;
-    }
-
-    const finishExecution = this.admission.beginExecution(name, job);
-
-    const fiber = yield* Effect.forkIn(
-      this.processJob(job, worker, finishExecution).pipe(
-        Effect.catchCause((cause) =>
-          attempt(() => {
-            this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
-          }),
-        ),
-      ),
-      this.executionScope,
-      { startImmediately: true, uninterruptible: true },
-    );
-
-    observeBackgroundFailure(fiber);
-  });
-  private notifyTransition(job: PersistedJob): Effect.Effect<void, unknown> {
-    return job.status === JobStatus.PENDING
-      ? attempt(() => {
-          this.ctx.notifyPendingJob(job.name, job.nextRunAt);
-        })
-      : Effect.void;
-  }
-  private processJob(
-    job: PersistedJob,
-    worker: WorkerRegistration,
-    finishExecution: () => void,
-  ): Effect.Effect<void, unknown> {
-    const controller = new AbortController();
-    this.attempts.add(controller);
-
-    return Effect.gen({ self: this }, function* executeClaimedJob() {
-      const [duration] = yield* Effect.gen({ self: this }, function* measureWorkerExecution() {
-        yield* attempt(() => this.ctx.emit("job:start", job));
-        let handlerJob = job;
-        const { schema } = worker;
-
-        if (schema !== undefined) {
-          const validated = yield* this.telemetry.observe(
-            "validation",
-            validatePayload(job, schema),
-          );
-
-          handlerJob = { ...job, data: validated };
-        }
-
-        yield* this.telemetry.observe(
-          "worker",
-          fromPromise(async () => {
-            // Payload validation can outlast the shutdown timeout.
-            controller.signal.throwIfAborted();
-
-            try {
-              await worker.handler(handlerJob, { signal: controller.signal });
-            } finally {
-              // Storing the result can outlast the shutdown timeout too.
-              this.attempts.delete(controller);
-            }
-          }),
-        );
-
-        return yield* Effect.void;
-      }).pipe(Effect.timed);
-
-      const updatedJob = yield* fromPromise(
-        async () => await this.ctx.ownership.completeOwned(job),
-      );
-
-      if (updatedJob) {
-        yield* this.notifyTransition(updatedJob);
-        yield* attempt(() =>
-          this.ctx.emit("job:complete", { job: updatedJob, duration: Duration.toMillis(duration) }),
-        );
+    } catch (error) {
+      if (!round.signal.aborted) {
+        this.ctx.emit("job:error", { error: toError(error), job });
       }
-    }).pipe(
-      (body) => this.telemetry.observe("execution", body),
-      Effect.catchCause((cause) =>
-        Effect.gen({ self: this }, function* handleWorkerFailure() {
-          const error = toError(Cause.squash(cause));
+    }
+  }
+  /** Run a job in the background. Rejects only if a listener throws. */
+  private async execute(job: PersistedJob, { name, worker }: ClaimRound): Promise<void> {
+    const { admission, emit, notifyJobFinished, observe } = this.ctx;
+    const finish = admission.beginExecution(name, job);
+    const execution: Execution = { job, ended: Promise.withResolvers() };
+    this.executions.add(execution);
 
-          const updatedJob = yield* fromPromise(
-            async () => await this.ctx.ownership.failOwned(job, error, worker.retryOptions),
-          );
+    try {
+      try {
+        await observe("execution", async () => {
+          await this.complete(job, worker);
+        });
+      } catch (error) {
+        await this.fail(job, worker, toError(error));
+      }
+    } catch (error) {
+      emit("job:error", { error: toError(error), job });
+    } finally {
+      this.executions.delete(execution);
+      finish();
+      notifyJobFinished(job.name);
+      execution.ended.resolve();
+    }
+  }
+  /** Run the handler and store that the job is complete. */
+  private async complete(job: PersistedJob, worker: WorkerRegistration): Promise<void> {
+    const { clock, emit, ownership } = this.ctx;
+    const startedAt = clock.monotonicNow();
+    emit("job:start", job);
+    await this.runHandler(job, worker);
+    const duration = clock.monotonicNow() - startedAt;
+    const completed = await ownership.completeOwned(job);
 
-          if (updatedJob) {
-            yield* this.notifyTransition(updatedJob);
-            yield* attempt(() =>
-              this.ctx.emit("job:fail", {
-                error,
-                job: updatedJob,
-                willRetry: updatedJob.status === JobStatus.PENDING,
-              }),
-            );
-          }
-        }),
-      ),
-      Effect.ensuring(
-        Effect.sync(() => {
-          this.attempts.delete(controller);
-          finishExecution();
-          this.ctx.notifyJobFinished(job.name);
+    if (completed) {
+      this.notifyNextRun(completed);
+      emit("job:complete", { job: completed, duration });
+    }
+  }
+  private async runHandler(job: PersistedJob, worker: WorkerRegistration): Promise<void> {
+    const { observe } = this.ctx;
+    const { schema } = worker;
+    const controller = new AbortController();
+    this.runningHandlers.add(controller);
 
-          for (const check of this.drainChecks) {
-            check();
-          }
-        }),
-      ),
-    );
+    try {
+      const input = schema
+        ? await observe("validation", async () => await validatePayload(job, schema))
+        : job;
+
+      await observe("worker", async () => {
+        // The validation can outlast the shutdown timeout.
+        controller.signal.throwIfAborted();
+        await worker.handler(input, { signal: controller.signal });
+      });
+    } finally {
+      // Storing the result can outlast it too, but a finished handler must not abort.
+      this.runningHandlers.delete(controller);
+    }
+  }
+  private async fail(job: PersistedJob, worker: WorkerRegistration, error: Error): Promise<void> {
+    const failed = await this.ctx.ownership.failOwned(job, error, worker.retryOptions);
+
+    if (failed) {
+      this.notifyNextRun(failed);
+      this.ctx.emit("job:fail", {
+        error,
+        job: failed,
+        willRetry: failed.status === JobStatus.PENDING,
+      });
+    }
+  }
+  /** A retry and a recurring job run again. */
+  private notifyNextRun(job: PersistedJob): void {
+    if (job.status === JobStatus.PENDING) {
+      this.ctx.notifyPendingJob(job.name, job.nextRunAt);
+    }
   }
 }
