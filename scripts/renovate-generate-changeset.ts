@@ -50,8 +50,7 @@ const catalogsSchema = z.unknown().transform((input): Catalogs => {
 
 const workspaceCatalogsSchema = z.unknown().transform((input): WorkspaceCatalogs => {
   if (!isJsonObject(input)) {
-    // oxlint-disable-next-line sonarjs/no-undefined-assignment -- Missing catalogs remain undefined so optional catalog resolution uses its existing fallback.
-    return { catalog: undefined, catalogs: undefined };
+    return {};
   }
 
   return {
@@ -90,7 +89,6 @@ const packageManifestSchema = z.unknown().transform((input): PackageManifest | n
 });
 
 const git = (args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}): string =>
-  // oxlint-disable-next-line sonarjs/no-os-command-from-path -- Developer tooling resolves installed Git and shell executables through the invoking environment.
   execFileSync("git", args, { encoding: "utf-8", ...options }).trim();
 
 const readManifestAt = (ref: string, filePath: string): PackageManifest | null => {

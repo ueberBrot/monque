@@ -1,5 +1,3 @@
-/* oxlint-disable eslint/no-await-in-loop -- Pack each artifact sequentially to bound filesystem and subprocess usage. */
-/* oxlint-disable sonarjs/no-os-command-from-path -- Use the workspace-pinned vp and Bun toolchain. */
 import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -51,6 +49,23 @@ const readCatalogs = async (root: string) => {
     .parse(JSON.parse(await readFile(path.join(root, manifestFile), "utf-8"))).workspaces;
 };
 
+const readVersions = async (packages: string) => {
+  const entries = await readdir(packages, { withFileTypes: true });
+  const directories = entries.filter((entry) => entry.isDirectory());
+
+  return new Map(
+    await Promise.all(
+      directories.map(async ({ name }) => {
+        const manifest = z
+          .object({ name: z.string(), version: z.string() })
+          .parse(JSON.parse(await readFile(path.join(packages, name, manifestFile), "utf-8")));
+
+        return [manifest.name, manifest.version] as const;
+      }),
+    ),
+  );
+};
+
 const resolveRange = (
   name: string,
   range: string,
@@ -90,28 +105,13 @@ export const stagePackages = async (
   releases: { name: string; newVersion: string }[] = [],
 ) => {
   const workspace = await readCatalogs(root);
-  const versions = new Map<string, string>();
-  const packages = path.join(root, "packages");
-
-  for (const entry of await readdir(packages, { withFileTypes: true })) {
-    if (!entry.isDirectory()) {
-      continue;
-    }
-
-    const manifest = z
-      .object({ name: z.string(), version: z.string() })
-      .parse(JSON.parse(await readFile(path.join(packages, entry.name, manifestFile), "utf-8")));
-
-    versions.set(manifest.name, manifest.version);
-  }
+  const versions = await readVersions(path.join(root, "packages"));
 
   for (const release of releases) {
     versions.set(release.name, release.newVersion);
   }
 
-  const stages: Record<string, string> = {};
-
-  for (const name of names) {
+  const stagePackage = async (name: string) => {
     const source = path.join(root, "packages", name);
     const stage = path.join(directory, "release", name);
     await mkdir(stage, { recursive: true });
@@ -150,10 +150,11 @@ export const stagePackages = async (
     }
 
     await writeFile(path.join(stage, manifestFile), `${JSON.stringify(manifest, null, 2)}\n`);
-    stages[manifest.name] = stage;
-  }
 
-  return stages;
+    return [manifest.name, stage] as const;
+  };
+
+  return Object.fromEntries(await Promise.all(names.map(stagePackage)));
 };
 
 export const packStages = (stages: Record<string, string>, directory: string) => {
