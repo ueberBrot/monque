@@ -162,6 +162,63 @@ describe("renewable leases", () => {
     await expect(recovered).resolves.not.toBe(claimIds[0]);
   });
 
+  it("recovers its own claim when the response is lost", async () => {
+    const collectionName = uniqueCollectionName("lost-response");
+    const monque = new Monque(db, { collectionName, leaseDuration: 200, pollInterval: 20 });
+    instances.push(monque);
+    await monque.initialize();
+    const worker = vi.fn<() => void>();
+    monque.register("work", worker);
+    const { _id } = await monque.enqueue("work", {});
+    const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+    claim.mockImplementationOnce(async function lostResponse(this: Collection, ...args) {
+      claim.mockRestore();
+      await this.findOneAndUpdate(...args);
+      throw new Error("connection closed");
+    });
+    monque.start();
+    await waitFor(async () => {
+      const job = await monque.getJob(_id);
+
+      return job?.status === JobStatus.COMPLETED;
+    });
+    expect(worker).toHaveBeenCalledOnce();
+  });
+
+  it("releases a late claim without a renewal after stop()", async () => {
+    const collectionName = uniqueCollectionName("late-stop");
+    const monque = new Monque(db, { collectionName, leaseDuration: 200, shutdownTimeout: 1 });
+    instances.push(monque);
+    await monque.initialize();
+    const worker = vi.fn<() => void>();
+    monque.register("work", worker);
+    const { _id } = await monque.enqueue("work", {});
+    const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+    const claimed: PromiseWithResolvers<void> = Promise.withResolvers();
+    const respond: PromiseWithResolvers<void> = Promise.withResolvers();
+    claim.mockImplementationOnce(async function lateResponse(this: Collection, ...args) {
+      claim.mockRestore();
+      const job = requireValue(await this.findOneAndUpdate(...args));
+      claimed.resolve();
+      await respond.promise;
+
+      return job;
+    });
+    monque.start();
+    await claimed.promise;
+    await setTimeout(120);
+    await monque.stop();
+    const update = vi.spyOn(Collection.prototype, "updateMany");
+    respond.resolve();
+    await waitFor(async () => {
+      const job = await monque.getJob(_id);
+
+      return job?.status === JobStatus.PENDING;
+    });
+    expect(update).not.toHaveBeenCalled();
+    expect(worker).not.toHaveBeenCalled();
+  });
+
   it("does not recover its own running job when renewals fail", async () => {
     const collectionName = uniqueCollectionName("failed-renewals");
     const monque = new Monque(db, { collectionName, leaseDuration: 200 });

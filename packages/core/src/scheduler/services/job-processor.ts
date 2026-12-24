@@ -281,7 +281,9 @@ export class JobProcessor {
               found += 1;
               this.admission.noteClaim(name);
 
-              if (yield* this.confirmClaim(job, age)) {
+              if (!this.canDispatch(name, isCurrent)) {
+                yield* this.releaseClaim(job);
+              } else if (yield* this.confirmClaim(job, age)) {
                 yield* this.dispatchClaim(job, worker, name, isCurrent);
               }
             }).pipe(
@@ -345,6 +347,26 @@ export class JobProcessor {
 
     return true;
   });
+  private canDispatch(name: string, isCurrent: () => boolean): boolean {
+    return (
+      isCurrent() &&
+      this.admission.running &&
+      !this.admission.isPaused(name) &&
+      this.executionScope.state._tag !== "Closed"
+    );
+  }
+  private releaseClaim(job: PersistedJob): Effect.Effect<void, unknown> {
+    return this.ownership.releaseOwnedClaim(job).pipe(
+      Effect.mapError((failure) => failure.cause),
+      Effect.catchCause((cause) =>
+        attempt(() => {
+          if (this.admission.running) {
+            this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
+          }
+        }),
+      ),
+    );
+  }
   private readonly dispatchClaim = Effect.fnUntraced(function* dispatchClaimedJob(
     this: JobProcessor,
     job: PersistedJob,
@@ -352,22 +374,9 @@ export class JobProcessor {
     name: string,
     isCurrent: () => boolean,
   ): Effect.fn.Return<void, unknown> {
-    if (
-      !isCurrent() ||
-      !this.admission.running ||
-      this.admission.isPaused(name) ||
-      this.executionScope.state._tag === "Closed"
-    ) {
-      yield* this.ownership.releaseOwnedClaim(job).pipe(
-        Effect.mapError((failure) => failure.cause),
-        Effect.catchCause((cause) =>
-          attempt(() => {
-            if (this.admission.running) {
-              this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
-            }
-          }),
-        ),
-      );
+    // The scheduler can stop or pause while a claim is confirmed.
+    if (!this.canDispatch(name, isCurrent)) {
+      yield* this.releaseClaim(job);
 
       return;
     }
