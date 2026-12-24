@@ -1285,6 +1285,32 @@ describe(JobProcessor, () => {
         >(failEvent?.payload)?.willRetry,
       ).toBe(false);
     });
+    it.each([
+      { result: "completed", outcome: "next run of a recurring job", status: "pending" },
+      { result: "failed", outcome: "retry of a failed job", status: "pending" },
+      { result: "completed", outcome: "end of a completed job", status: "completed" },
+      { result: "failed", outcome: "end of a failed job", status: "failed" },
+    ] as const)(
+      "schedules a wakeup only for a pending job: $outcome",
+      async ({ result, status }) => {
+        const job = JobFactoryHelpers.processing();
+        const nextRunAt = new Date(Date.now() + 5000);
+        ctx.mockCollection.findOneAndUpdate
+          .mockResolvedValueOnce(job)
+          .mockResolvedValueOnce({ ...job, status, nextRunAt });
+        ctx.admission.register(job.name, () => {
+          if (result === "failed") {
+            throw new Error("Handler failed");
+          }
+        });
+        const finished = observeJobCompletion();
+        await poll(job.name);
+        await finished;
+        expect(ctx.notifyPendingJob.mock.calls).toStrictEqual(
+          status === "pending" ? [[job.name, nextRunAt]] : [],
+        );
+      },
+    );
     it("should still remove job from activeJobs even when transition returns null", async () => {
       const job = JobFactoryHelpers.processing();
       const worker = createWorker();

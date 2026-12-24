@@ -123,6 +123,31 @@ describe("Monque Shutdown Race Condition", () => {
     },
   );
 
+  it("rejects with the error of a listener after the running handler ended", async () => {
+    monque = new Monque(fromPartial<Db>(db), { clock: systemClock, shutdownTimeout: 10 });
+    await monque.initialize();
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    collection.findOneAndUpdate
+      .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
+      .mockResolvedValue(null);
+    monque.register("work", async () => {
+      started.resolve();
+      await release.promise;
+    });
+    monque.on("job:error", () => {
+      throw new Error("Listener failed");
+    });
+    monque.start();
+    await started.promise;
+    const settled = vi.fn<() => void>();
+    const disposing = Promise.allSettled([monque.dispose().finally(settled)]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).not.toHaveBeenCalled();
+    release.resolve();
+    await expect(disposing).resolves.toMatchObject([{ reason: { message: "Listener failed" } }]);
+  });
+
   it("keeps the new change stream when the clock restarts the scheduler during a stop", async () => {
     const streams = Array.from({ length: 2 }, () =>
       // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB streams use synchronous Node listeners.

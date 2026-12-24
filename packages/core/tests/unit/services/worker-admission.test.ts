@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { DEFAULT_MAX_BACKOFF_DELAY, InvalidJobIdentifierError } from "@/shared";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 
 describe("worker admission", () => {
@@ -80,5 +81,28 @@ describe("worker admission", () => {
     expect(admission.isPaused("other")).toBe(false);
     admission.resume("work");
     expect(admission.isPaused("work")).toBe(false);
+  });
+  it("rejects an invalid worker name", () => {
+    const { admission } = createMockContext();
+
+    for (const use of [
+      () => {
+        admission.pause("bad name");
+      },
+      () => {
+        admission.resume("bad name");
+      },
+      () => admission.isPaused("bad name"),
+    ]) {
+      expect(use).toThrow(InvalidJobIdentifierError);
+    }
+  });
+  it("reports the default limit for the retry delay", () => {
+    const { admission } = createMockContext();
+    admission.register("work", () => {});
+
+    expect(admission.workerObservations("work")).toMatchObject([
+      { maxBackoffDelay: DEFAULT_MAX_BACKOFF_DELAY },
+    ]);
   });
 });

@@ -1005,13 +1005,11 @@ export class Monque extends EventEmitter {
    * ```
    */
   async stop(): Promise<void> {
-    const processing = this.#initialized?.processing;
-
-    if (processing?.running !== true) {
+    if (!this.#initialized) {
       return;
     }
 
-    const stopping = processing.stop();
+    const stopping = this.#initialized.processing.stop();
 
     this.#stops.add(stopping);
 
@@ -1067,7 +1065,6 @@ export class Monque extends EventEmitter {
       // Keep admitted reads and writes alive until their native results settle.
       await Promise.allSettled(this.#pendingPromises);
       await initialized?.processing.dispose();
-      this.#initialized = null;
     }
   }
   /**

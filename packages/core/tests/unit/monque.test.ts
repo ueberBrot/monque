@@ -293,7 +293,7 @@ describe(Monque, () => {
       disposed = true;
     });
 
-    await Promise.resolve();
+    await nextTurn();
     expect(disposed).toBe(false);
 
     if (fail) {
