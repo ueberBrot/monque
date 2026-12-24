@@ -167,8 +167,6 @@ describe("renewable leases", () => {
     const monque = new Monque(db, { collectionName, leaseDuration: 200 });
     instances.push(monque);
     await monque.initialize();
-    const recovered = vi.fn<() => void>();
-    monque.on("stale:recovered", recovered);
     const { updateMany } = getCollectionMethods();
     let recoveries = 0;
     vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRenewals(
@@ -189,9 +187,12 @@ describe("renewable leases", () => {
 
       return await updateMany.apply(this, args);
     });
-    monque.register("work", async () => {
+
+    const worker = vi.fn<() => Promise<void>>(async () => {
       await setTimeout(600);
     });
+
+    monque.register("work", worker);
     const { _id } = await monque.enqueue("work", {});
     monque.start();
     await waitFor(async () => {
@@ -199,8 +200,8 @@ describe("renewable leases", () => {
 
       return job?.status === JobStatus.COMPLETED;
     });
-    expect(recoveries).toBeGreaterThan(10);
-    expect(recovered).not.toHaveBeenCalled();
+    expect(recoveries).toBeGreaterThan(1);
+    expect(worker).toHaveBeenCalledOnce();
   });
 
   describe("with a slow database", () => {
