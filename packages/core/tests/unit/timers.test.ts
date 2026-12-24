@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { setRepeatingTimer } from "@/scheduler/services/timers.js";
+import { setRepeatingTimer } from "@/scheduler/timers.js";
 import type { MonqueClock } from "@/scheduler/types.js";
 import { createManualClock } from "@tests/setup/clock.js";
 

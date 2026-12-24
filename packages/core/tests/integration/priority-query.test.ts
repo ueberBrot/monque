@@ -5,8 +5,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, inject, it } from "vi
 
 import { Monque } from "@/scheduler";
 import { stopMonqueInstances, waitFor } from "@test-utils/test-utils.js";
+import { forEachSequential } from "@tests/setup/sequential.js";
 
-import { forEachSequential } from "./helpers";
 import { readCommand, readExplanation } from "./mongo-observations";
 
 describe("priority query costs", () => {

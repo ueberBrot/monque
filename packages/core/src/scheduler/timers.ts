@@ -1,4 +1,4 @@
-import type { MonqueClock } from "../types.js";
+import type { MonqueClock } from "./types.js";
 
 /** Node.js runs a timer with a longer delay after 1 ms. */
 export const MAX_TIMER_DELAY = 2_147_483_647;

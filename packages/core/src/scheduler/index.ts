@@ -10,4 +10,5 @@ export type {
   MonqueOperationResult,
   MonqueOptions,
   ProcessingState,
+  WorkerOptions,
 } from "./types.js";

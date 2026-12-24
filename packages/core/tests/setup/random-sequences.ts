@@ -2,8 +2,7 @@ import * as fc from "fast-check";
 import { expect } from "vite-plus/test";
 import { createTrace } from "vitest-spock";
 
-import { forEachSequential } from "@tests/integration/helpers.js";
-
+import { forEachSequential } from "./sequential.js";
 import { checkTrace } from "./spock.js";
 
 export const SEQUENCES_TIMEOUT = 180_000;

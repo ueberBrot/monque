@@ -1,6 +1,6 @@
+import type { ResolvedMonqueOptions } from "../options.js";
+import { MAX_TIMER_DELAY } from "../timers.js";
 import type { MonqueClock } from "../types.js";
-import { MAX_TIMER_DELAY } from "./timers.js";
-import type { ResolvedMonqueOptions } from "./types.js";
 import { WakeupDeadlines } from "./wakeup-deadlines.js";
 
 /**

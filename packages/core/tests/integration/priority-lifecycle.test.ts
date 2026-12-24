@@ -10,8 +10,9 @@ import {
   waitForStatus,
   useSchedulers,
 } from "@test-utils/test-utils";
+import { forEachSequential } from "@tests/setup/sequential.js";
 
-import { requireValue, forEachSequential } from "./helpers";
+import { requireValue } from "./helpers";
 
 describe("priority across Job intake and lifecycle", () => {
   const suite = useSchedulers("priority-lifecycle");

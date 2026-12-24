@@ -1,3 +1,5 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+
 /** The operations that a scheduler reports. */
 export type MonqueOperation =
   | "intake.enqueue"
@@ -185,6 +187,38 @@ export interface MonqueOptions {
    * @default 30000
    */
   safetyPollInterval?: number;
+}
+
+export type RetryOptions = Pick<
+  MonqueOptions,
+  "maxRetries" | "baseRetryInterval" | "maxBackoffDelay"
+>;
+
+/**
+ * Options of `register()`. Retry options that are not set come from the scheduler.
+ *
+ * @example
+ * ```typescript
+ * monque.register('send-email', emailHandler, { concurrency: 3, maxRetries: 5 });
+ * ```
+ */
+export interface WorkerOptions<T = unknown> extends RetryOptions {
+  /**
+   * Checks the stored payload before each run. The handler gets the output of the schema. A payload
+   * that does not match fails the job without a retry.
+   */
+  schema?: StandardSchemaV1<unknown, T>;
+  /**
+   * The most jobs that this worker runs at once.
+   * @default `workerConcurrency` of the scheduler
+   */
+  concurrency?: number;
+  /**
+   * Replace the worker of the same job name. Otherwise a second one throws a
+   * `WorkerRegistrationError`.
+   * @default false
+   */
+  replace?: boolean;
 }
 
 /** The ID and the pause state of a scheduler, or of one worker on it. */

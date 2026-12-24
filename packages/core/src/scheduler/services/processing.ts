@@ -1,7 +1,10 @@
 import type { Collection } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { ConnectionError, ShutdownTimeoutError } from "@/shared";
 
+import type { ResolvedMonqueOptions } from "../options.js";
+import { waitAtMost } from "../timers.js";
 import type { MonqueClock } from "../types.js";
 import { ChangeStreamHandler } from "./change-stream-handler.js";
 import type { JobOwnership } from "./job-ownership.js";
@@ -11,8 +14,6 @@ import type { MaintenanceRun } from "./lifecycle-manager.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import { PendingNotificationRouter } from "./pending-notification-router.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import { waitAtMost } from "./timers.js";
-import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 import type { WorkerAdmission } from "./worker-admission.js";
 
 interface ProcessingDependencies {

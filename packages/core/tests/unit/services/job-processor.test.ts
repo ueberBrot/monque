@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
-import type { WorkerRegistration } from "@/workers";
+import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";

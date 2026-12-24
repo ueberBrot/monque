@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { ObjectId, Collection, Db } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
+import type { EmitEvent, MonqueEventMap } from "@/events";
 import type {
   BulkOperationResult,
   CursorOptions,
@@ -20,8 +20,8 @@ import type {
   ScheduleOptions,
 } from "@/jobs";
 import { ConnectionError, toError } from "@/shared";
-import type { WorkerOptions } from "@/workers";
 
+import type { ResolvedMonqueOptions } from "./options.js";
 import { resolveOptions } from "./options.js";
 import { CursorListing } from "./services/cursor-listing.js";
 import { jobIndexes } from "./services/job-indexes.js";
@@ -33,10 +33,9 @@ import { makeOperationObserver } from "./services/operation-telemetry.js";
 import type { ObserveOperation } from "./services/operation-telemetry.js";
 import type { NotifyPendingJob } from "./services/pending-notification-router.js";
 import { Processing } from "./services/processing.js";
-import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmission } from "./services/worker-admission.js";
 import { systemClock, systemRandom } from "./system-clock.js";
-import type { MonqueClock, MonqueOptions, ProcessingState } from "./types.js";
+import type { MonqueClock, MonqueOptions, ProcessingState, WorkerOptions } from "./types.js";
 
 /** Published together after initialization succeeds. */
 interface Initialized {

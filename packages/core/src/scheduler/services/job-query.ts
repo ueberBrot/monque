@@ -13,9 +13,9 @@ import type {
 import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
 import { parseJobNameFilter } from "../helpers.js";
+import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { QueryCache } from "./query-cache.js";
-import type { ResolvedMonqueOptions } from "./types.js";
 
 export interface JobQueryDependencies {
   readonly collection: Collection;

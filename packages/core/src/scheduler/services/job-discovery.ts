@@ -1,11 +1,11 @@
 import type { Collection } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import { toError } from "@/shared";
 
 import type { MonqueClock } from "../types.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import type { EmitEvent } from "./types.js";
 
 const DISCOVERY_READ_OPTIONS = {
   readPreference: "primary",

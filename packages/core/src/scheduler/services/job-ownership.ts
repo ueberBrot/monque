@@ -3,11 +3,11 @@ import type { Collection, Document, Filter } from "mongodb";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { calculateBackoffDelay, getNextCronDate, NonRetryableError } from "@/shared";
-import type { WorkerRegistration } from "@/workers";
 
+import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
-import type { ResolvedMonqueOptions } from "./types.js";
+import type { WorkerRegistration } from "./worker-admission.js";
 
 /** How long a claim from a 1.x scheduler without `leaseDuration` can stay in processing. */
 const UNLEASED_CLAIM_TIMEOUT = 1_800_000;

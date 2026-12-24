@@ -1,10 +1,23 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
+
 import type { JobHandler, PersistedJob, QueueViewWorkerSummary } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";
-import type { WorkerOptions, WorkerRegistration } from "@/workers";
 
 import { validateIntegerOption, validateRetryOptions } from "../options.js";
-import type { ProcessingState } from "../types.js";
-import type { ResolvedMonqueOptions } from "./types.js";
+import type { ResolvedMonqueOptions } from "../options.js";
+import type { ProcessingState, RetryOptions, WorkerOptions } from "../types.js";
+
+/** A registered worker and the jobs that it runs. */
+export interface WorkerRegistration<T = unknown> {
+  readonly handler: JobHandler<T>;
+  readonly concurrency: number;
+  /** Worker options, or else the scheduler options from the time of the registration. */
+  readonly retryOptions: RetryOptions &
+    Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
+  readonly schema?: StandardSchemaV1<unknown, T>;
+  /** The jobs that run now. A replacement worker takes over the same set. */
+  readonly activeJobs: Set<PersistedJob<T>>;
+}
 
 type AdmissionOptions = Pick<
   ResolvedMonqueOptions,
