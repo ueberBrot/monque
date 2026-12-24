@@ -2,7 +2,7 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import { catch as catchFailure } from "effect/Effect";
 import * as Exit from "effect/Exit";
-import type * as Fiber from "effect/Fiber";
+import * as Fiber from "effect/Fiber";
 import * as FiberHandle from "effect/FiberHandle";
 import * as FiberSet from "effect/FiberSet";
 import * as Scope from "effect/Scope";
@@ -85,6 +85,7 @@ export class PendingNotificationRouter {
   private changeStreamActive = false;
   private started = false;
   private timers: Timers | undefined;
+  private readonly closings = new Set<Fiber.Fiber<void>>();
   /** Notifications can arrive synchronously before the first full poll. */
   private currentTimers(): Timers {
     this.timers ??= Effect.runSync(makeTimers);
@@ -151,14 +152,20 @@ export class PendingNotificationRouter {
 
     this.scheduleBatchPoll();
   }
+  /** Stops new polls without waiting. A claim that was sent still ends in a job or a release. */
   close(): void {
-    this.runFork(this.closeRun());
+    const closing = this.runFork(this.closeRun());
+    this.closings.add(closing);
+    closing.addObserver(() => {
+      this.closings.delete(closing);
+    });
   }
-  /** Initialized Layer finalization; ordinary stop only calls close(). */
+  /** Also waits for the claims of every earlier close, because the database can close next. */
   readonly dispose = Effect.suspend(() => {
     this.disposed = true;
+    this.close();
 
-    return this.closeRun();
+    return Fiber.awaitAll(this.closings);
   });
   private closeRun(): Effect.Effect<void> {
     const { timers } = this;

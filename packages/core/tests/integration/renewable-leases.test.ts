@@ -324,7 +324,7 @@ describe("renewable leases", () => {
     it("starts a job when claims answer late and renewals arrive late", async () => {
       const options = {
         collectionName: uniqueCollectionName("late-both-ways"),
-        leaseDuration: 1000,
+        leaseDuration: 3000,
         statsCacheTtlMs: 0,
       };
 
@@ -337,7 +337,7 @@ describe("renewable leases", () => {
       vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementation(
         async function lateReply(this: Collection, ...args) {
           const job: unknown = await findOneAndUpdate.apply(this, args);
-          await setTimeout(620);
+          await setTimeout(1860);
 
           return job;
         },
@@ -347,7 +347,7 @@ describe("renewable leases", () => {
         ...args
       ) {
         if (!("$or" in args[0])) {
-          await setTimeout(620);
+          await setTimeout(1860);
         }
 
         return await updateMany.apply(this, args);

@@ -348,6 +348,49 @@ describe(Monque, () => {
     await disposing;
   });
 
+  it.each([false, true])(
+    "releases a claim that arrives during disposal before it finishes (stopped first: %s)",
+    async (stopFirst) => {
+      const claiming = Promise.withResolvers<undefined>();
+      const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
+      mockCollection.aggregate.mockReturnValue(
+        fromPartial<ReturnType<Collection["aggregate"]>>({
+          toArray: async () => await Promise.resolve([{ _id: "work", nextRunAt: new Date(0) }]),
+          close: async () => {},
+        }),
+      );
+      mockCollection.findOneAndUpdate.mockImplementationOnce(async () => {
+        claiming.resolve(undefined);
+
+        return await claim.promise;
+      });
+      const actions: string[] = [];
+      Object.assign(mockCollection, {
+        updateOne: async () => {
+          await nextTurn();
+          actions.push("released");
+        },
+      });
+      await monque.initialize();
+      monque.register("work", async () => {}, { concurrency: 1 });
+      monque.start();
+      await claiming.promise;
+
+      if (stopFirst) {
+        await monque.stop();
+      }
+
+      const disposing = monque.dispose().finally(() => {
+        actions.push("disposed");
+      });
+
+      await nextTurn();
+      claim.resolve(JobFactoryHelpers.processing({ name: "work", claimId: "late" }));
+      await disposing;
+      expect(actions).toStrictEqual(["released", "disposed"]);
+    },
+  );
+
   describe("constructor", () => {
     it("should set maxListeners to 20", () => {
       expect(monque.getMaxListeners()).toBe(20);
