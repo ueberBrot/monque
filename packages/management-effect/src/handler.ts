@@ -12,8 +12,10 @@ import type { ManagementEffectOptions } from "./options.js";
 import { createEffectSurface } from "./surface.js";
 
 /**
- * Portable request effect. Provide host services per request and run in a request Scope.
- * The host owns the scheduler, runtime, authentication, listener and shutdown order.
+ * Creates an Effect that answers one request of the Management API.
+ *
+ * Provide `HttpServerRequest`, a `Scope` and the services of your hooks for each request. The Effect
+ * does not authenticate requests.
  */
 export const createManagementEffectHandler = function createManagementEffectHandler<
   TContext = unknown,
@@ -66,7 +68,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const rpcPrefix = `${prefix ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
 
-    // Preserve host middleware URL/header changes even when toWeb returns its original Web source.
+    // `toWeb` can return the original request, without the changes of the host middleware.
     const web = yield* Effect.try({
       try: () =>
         new Request(new Request(effectiveUrl.href, original), { headers: request.headers }),
