@@ -423,7 +423,9 @@ export class Monque extends EventEmitter {
     start: nativeAttempt(() => {
       this.start();
     }, nativeFailure.connection),
-    stop: this.#trackEffect(() => this.#initialized?.processing.stop ?? Effect.void),
+    stop: fromPromise(async () => {
+      await this.stop();
+    }).pipe(Effect.orDie, Effect.uninterruptible),
     dispose: Effect.contextWith((context: Context.Context<never>) =>
       fromPromise(async () => {
         await this.#beginDisposal(async () => {

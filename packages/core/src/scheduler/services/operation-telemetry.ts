@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Metric from "effect/Metric";
+import * as Predicate from "effect/Predicate";
 import * as Tracer from "effect/Tracer";
 
 import type { MonqueInstrumentation } from "../types.js";
@@ -48,7 +49,7 @@ const isInterrupted = (cause: Cause.Cause<unknown>): boolean => {
 
   const error = Cause.squash(cause);
 
-  return error instanceof Error && error.name === "AbortError";
+  return Predicate.hasProperty(error, "name") && error.name === "AbortError";
 };
 
 /** Trust native span state, with guarded delegation to the finite internal observer. */

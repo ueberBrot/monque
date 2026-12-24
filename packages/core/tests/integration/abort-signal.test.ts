@@ -1,5 +1,7 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
+import * as Effect from "effect/Effect";
+import { Collection } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -13,6 +15,8 @@ import {
   uniqueCollectionName,
 } from "@test-utils/test-utils";
 import { createManualClock } from "@tests/setup/clock.js";
+
+import { requireValue } from "./helpers";
 
 const SHUTDOWN_TIMEOUT = 60_000;
 
@@ -138,6 +142,58 @@ describe("abort signal", () => {
       status: JobStatus.PENDING,
       failCount: 1,
     });
+  });
+
+  it("does not abort a handler that finished while its result is still being stored", async () => {
+    const { monque, collection, passShutdownTimeout } = await createScheduler();
+    const storing: PromiseWithResolvers<void> = Promise.withResolvers();
+    const stored: PromiseWithResolvers<void> = Promise.withResolvers();
+    let signal: AbortSignal | undefined;
+    monque.register("work", (_job, context) => {
+      ({ signal } = context);
+      const write = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+      write.mockImplementationOnce(async function slowWrite(this: Collection, ...args) {
+        write.mockRestore();
+        storing.resolve();
+        await stored.promise;
+
+        return requireValue(await this.findOneAndUpdate(...args));
+      });
+    });
+    await monque.enqueue("work", {});
+    monque.start();
+    await storing.promise;
+
+    const disposing = monque.dispose();
+    await passShutdownTimeout();
+    await nextTurn();
+    stored.resolve();
+    await disposing;
+
+    expect(signal?.aborted).toBe(false);
+    await expect(collection.findOne()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+  });
+
+  it("waits for a running Effect stop before it aborts", async () => {
+    const { monque, collection } = await createScheduler();
+    const started = Promise.withResolvers<AbortSignal>();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    monque.register("work", async (_job, { signal }) => {
+      started.resolve(signal);
+      await release.promise;
+    });
+    await monque.enqueue("work", {});
+    monque.start();
+    const signal = await started.promise;
+
+    const stopping = Effect.runPromise(monque.effects.stop);
+    const disposing = monque.dispose();
+    await nextTurn();
+    release.resolve();
+    await Promise.all([stopping, disposing]);
+
+    expect(signal.aborted).toBe(false);
+    await expect(collection.findOne()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
   });
 
   it("keeps handlers running when stop() times out, until dispose()", async () => {

@@ -3,7 +3,8 @@ core(File) :- ts:file(File), startsWith(File, "packages/core/src/").
 core(File), ts:import(File, _, Target, _, Line),
 matchesRegex(Target, "^(node:)?(timers(/promises)?|perf_hooks)$");
 core(File), ts:expr(Name, _, name, Global, File, Line), ts:names(Name, Global),
-matchesRegex(Global, "^(setTimeout|setInterval|performance)$");
+matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|global|globalThis)$");
+core(File), ts:expr(Member, _, member, "hrtime", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "process");
 core(File), ts:expr(Member, _, member, "now", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "Date");
 core(File), File != "packages/core/src/shared/utils/cron.ts",
 ts:expr(Call, _, new, "Date", File, Line), !ts:argument(Call, 0, _);

@@ -9,6 +9,8 @@ import * as Random from "effect/Random";
 
 import type { MonqueClock, MonqueOptions } from "./types.js";
 
+const MAX_TIMER_DELAY = 2_147_483_647;
+
 const toNanos = (millis: number): bigint => {
   const whole = Math.floor(millis);
 
@@ -27,13 +29,22 @@ const toEffectClock = (clock: MonqueClock): Clock.Clock => {
       return Effect.yieldNow;
     }
 
-    return Effect.callback((resume) => {
-      const cancel = clock.setTimer(() => {
-        resume(Effect.void);
-      }, millis);
+    const wait: Effect.Effect<void> = Effect.callback((resume) => {
+      const cancel = clock.setTimer(
+        () => {
+          resume(Effect.void);
+        },
+        Math.min(millis, MAX_TIMER_DELAY),
+      );
 
       return Effect.sync(cancel);
     });
+
+    return millis > MAX_TIMER_DELAY
+      ? wait.pipe(
+          Effect.andThen(Effect.suspend(() => sleep(Duration.millis(millis - MAX_TIMER_DELAY)))),
+        )
+      : wait;
   };
 
   return {

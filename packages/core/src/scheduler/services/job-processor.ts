@@ -463,7 +463,13 @@ export class JobProcessor {
             : fromPromise(async () => {
                 // Payload validation can outlast the shutdown timeout.
                 controller.signal.throwIfAborted();
-                await worker.handler(handlerJob, { signal: controller.signal });
+
+                try {
+                  await worker.handler(handlerJob, { signal: controller.signal });
+                } finally {
+                  // Storing the result can outlast the shutdown timeout too.
+                  this.attempts.delete(controller);
+                }
               }),
         );
 

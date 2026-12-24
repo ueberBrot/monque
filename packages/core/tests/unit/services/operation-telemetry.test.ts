@@ -136,6 +136,7 @@ describe("operation telemetry", () => {
 
   effectIt.effect.each([
     { error: new DOMException("Stopped", "AbortError"), outcome: "interrupted" },
+    { error: { name: "AbortError" }, outcome: "interrupted" },
     { error: new DOMException("Too slow", "TimeoutError"), outcome: "failure" },
   ])("reports a worker that rejects with $error.name as $outcome", ({ error, outcome }) =>
     Effect.gen(function* rejectedWorker() {
