@@ -52,6 +52,12 @@ const broken = (): never => {
   throw new Error("observer unavailable");
 };
 
+const reject = async (): Promise<never> => {
+  await Promise.resolve();
+
+  return broken();
+};
+
 const ignore = vi.fn<() => void>();
 
 const faultyObservers = [
@@ -66,7 +72,7 @@ const faultyObservers = [
       run: (body) => {
         body();
 
-        return broken();
+        broken();
       },
       end: ignore,
     }),
@@ -80,8 +86,7 @@ const faultyObservers = [
     start: () => ({
       run: (body) => {
         body();
-
-        return body();
+        body();
       },
       end: ignore,
     }),
@@ -93,15 +98,23 @@ const faultyObservers = [
         setImmediate(() => {
           body();
         });
-
-        return broken();
+        broken();
       },
       end: ignore,
     }),
   },
   {
     fault: "throws when the operation ends",
-    start: () => ({ run: (body) => body(), end: broken }),
+    start: () => ({
+      run: (body) => {
+        body();
+      },
+      end: broken,
+    }),
+  },
+  {
+    fault: "rejects while the operation runs and when it ends",
+    start: () => ({ run: reject, end: reject }),
   },
 ] satisfies readonly { readonly fault: string; readonly start: Observer }[];
 

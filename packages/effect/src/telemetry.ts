@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { MonqueInstrumentation, MonqueOperation, MonqueOperationResult } from "@monque/core";
+import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
@@ -38,9 +39,21 @@ export const makeTelemetry = (context: Context.Context<never>) => {
     span ? Context.add(services, Tracer.ParentSpan, span) : services;
 
   const endSpan = (span: Tracer.Span, result: MonqueOperationResult) => {
-    span.attribute("outcome", result.outcome);
     const timed = Context.get(services, References.TracerTimingEnabled);
-    span.end(timed ? clock.currentTimeNanosUnsafe() : 0n, toExit(result));
+    const now = timed ? clock.currentTimeNanosUnsafe() : 0n;
+    span.attribute("outcome", result.outcome);
+
+    // An interrupted exit carries no error.
+    if (result.outcome === "interrupted" && result.error !== undefined) {
+      const [exception] = Cause.prettyErrors(Cause.fail(result.error));
+      span.event("exception", now, {
+        "exception.type": exception?.name,
+        "exception.message": exception?.message,
+        "exception.stacktrace": exception?.stack,
+      });
+    }
+
+    span.end(now, toExit(result));
   };
 
   const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
@@ -58,16 +71,24 @@ export const makeTelemetry = (context: Context.Context<never>) => {
 
   const instrumentation: MonqueInstrumentation = {
     start: (operation, { background }) => {
-      const parent = background ? undefined : spans.getStore();
-
-      const span = Effect.runSyncWith(within(parent))(Effect.makeSpan(`monque.${operation}`));
+      // Without `root`, a tracer that bridges to OpenTelemetry joins the span that is active there.
+      const span = Effect.runSyncWith(within(spans.getStore()))(
+        Effect.makeSpan(`monque.${operation}`, { root: background }),
+      );
 
       return {
         // A tracer that bridges to OpenTelemetry activates the span for the code that a fiber runs.
-        run: (body) => spans.run(span, () => Effect.runSyncWith(within(span))(Effect.sync(body))),
+        run: (body) => {
+          spans.run(span, () => {
+            Effect.runSyncWith(within(span))(Effect.sync(body));
+          });
+        },
         end: (result) => {
-          endSpan(span, result);
-          measure(operation, result);
+          try {
+            endSpan(span, result);
+          } finally {
+            measure(operation, result);
+          }
         },
       };
     },

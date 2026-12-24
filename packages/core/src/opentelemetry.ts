@@ -27,6 +27,7 @@ const makeInstruments = (provider: MeterProvider) => {
   const meter = provider.getMeter(SCOPE);
 
   return {
+    provider,
     operations: meter.createCounter("monque.operations", {
       description: "Finished scheduler operations",
       unit: "1",
@@ -43,13 +44,12 @@ const endSpan = (span: Span, { outcome, error }: MonqueOperationResult) => {
   try {
     span.setAttribute("outcome", outcome);
 
-    if (error !== undefined) {
+    if (outcome === "failure") {
       const exception = toError(error);
       span.recordException(exception);
-
-      if (outcome === "failure") {
-        span.setStatus({ code: SpanStatusCode.ERROR, message: exception.message });
-      }
+      span.setStatus({ code: SpanStatusCode.ERROR, message: exception.message });
+    } else if (error !== undefined) {
+      span.recordException(toError(error));
     }
   } finally {
     span.end();
@@ -67,12 +67,20 @@ export const openTelemetry = ({
   const tracer = tracerProvider.getTracer(SCOPE);
   let instruments: ReturnType<typeof makeInstruments> | undefined;
 
+  const instrumentsOf = (provider: MeterProvider) => {
+    if (instruments?.provider !== provider) {
+      instruments = makeInstruments(provider);
+    }
+
+    return instruments;
+  };
+
   const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
-    // The application can register its global meter provider after it creates the scheduler.
-    instruments ??= makeInstruments(meterProvider ?? metrics.getMeterProvider());
+    // The application can register its global meter provider after the first operations.
+    const { operations, duration } = instrumentsOf(meterProvider ?? metrics.getMeterProvider());
     const attributes = { operation, outcome };
-    instruments.operations.add(1, attributes);
-    instruments.duration.record(durationMs, attributes);
+    operations.add(1, attributes);
+    duration.record(durationMs, attributes);
   };
 
   return {
@@ -81,10 +89,15 @@ export const openTelemetry = ({
       const span = tracer.startSpan(`monque.${operation}`, {}, parent);
 
       return {
-        run: (body) => context.with(trace.setSpan(parent, span), body),
+        run: (body) => {
+          context.with(trace.setSpan(parent, span), body);
+        },
         end: (result) => {
-          endSpan(span, result);
-          measure(operation, result);
+          try {
+            endSpan(span, result);
+          } finally {
+            measure(operation, result);
+          }
         },
       };
     },

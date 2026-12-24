@@ -87,7 +87,8 @@ A call such as `scheduler.enqueue` is a child of the span around it. Spans insid
 children of `monque.worker`.
 
 `NodeSdk.layer` installs no context manager. If OpenTelemetry instrumentation, for example for the
-MongoDB driver, must see the active Monque span, install one when the application starts:
+MongoDB driver, must see the active Monque span, add `@opentelemetry/context-async-hooks` and
+install one when the application starts:
 
 ```ts
 import { context } from "@opentelemetry/api";

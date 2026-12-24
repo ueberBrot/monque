@@ -41,7 +41,9 @@ export const recordOperations = () => {
       operations.push(recorded);
 
       return {
-        run: (body) => surrounding.run(operation, body),
+        run: (body) => {
+          surrounding.run(operation, body);
+        },
         end: (result) => {
           recorded.result = result;
         },

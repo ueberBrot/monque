@@ -1,6 +1,6 @@
 import { context, metrics, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { AlwaysOffSampler, TracerProvider } from "@opentelemetry/sdk-trace";
+import { AlwaysOffSampler, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
@@ -26,8 +26,11 @@ const makeScheduler = (instrumentation: MonqueInstrumentation) => {
   return { scheduler, mockCollection };
 };
 
-const finishWorker = (instrumentation: MonqueInstrumentation, result: MonqueOperationResult) => {
-  instrumentation.start("worker", { background: false }).end(result);
+const finishWorker = async (
+  instrumentation: MonqueInstrumentation,
+  result: MonqueOperationResult,
+) => {
+  await instrumentation.start("worker", { background: false }).end(result);
 };
 
 describe("OpenTelemetry", () => {
@@ -71,12 +74,12 @@ describe("OpenTelemetry", () => {
     expect(span?.attributes).toStrictEqual({ outcome: "success" });
   });
 
-  it("starts a new trace for background work", () => {
+  it("starts a new trace for background work", async () => {
     const { tracerProvider, spanExporter } = host;
     const instrumentation = openTelemetry({ tracerProvider });
     const request = tracerProvider.getTracer("application").startSpan("request");
-    context.with(trace.setSpan(context.active(), request), () => {
-      instrumentation
+    await context.with(trace.setSpan(context.active(), request), async () => {
+      await instrumentation
         .start("dispatch", { background: true })
         .end({ outcome: "success", durationMs: 1 });
     });
@@ -86,16 +89,17 @@ describe("OpenTelemetry", () => {
     expect(span?.spanContext().traceId).not.toBe(request.spanContext().traceId);
   });
 
-  it("marks a failure as an error, but not an interruption", () => {
+  it("marks a failure as an error, but not an interruption", async () => {
     const { tracerProvider, spanExporter } = host;
     const instrumentation = openTelemetry({ tracerProvider });
-    finishWorker(instrumentation, { outcome: "failure", error: "offline", durationMs: 1 });
-    finishWorker(instrumentation, {
+    await finishWorker(instrumentation, { outcome: "failure", error: "offline", durationMs: 1 });
+    await finishWorker(instrumentation, {
       outcome: "interrupted",
       error: new DOMException("Stopped", "AbortError"),
       durationMs: 1,
     });
-    finishWorker(instrumentation, { outcome: "interrupted", durationMs: 1 });
+    await finishWorker(instrumentation, { outcome: "interrupted", durationMs: 1 });
+    await finishWorker(instrumentation, { outcome: "failure", error: undefined, durationMs: 1 });
 
     expect(
       spanExporter.getFinishedSpans().map(({ attributes, events, status }) => ({
@@ -111,14 +115,23 @@ describe("OpenTelemetry", () => {
       },
       { outcome: "interrupted", status: { code: SpanStatusCode.UNSET }, exceptions: ["Stopped"] },
       { outcome: "interrupted", status: { code: SpanStatusCode.UNSET }, exceptions: [] },
+      {
+        outcome: "failure",
+        status: { code: SpanStatusCode.ERROR, message: "undefined" },
+        exceptions: ["undefined"],
+      },
     ]);
   });
 
   it("counts and times operations by operation and outcome only", async () => {
     const instrumentation = openTelemetry({ meterProvider: host.meterProvider });
-    finishWorker(instrumentation, { outcome: "success", durationMs: 25 });
-    finishWorker(instrumentation, { outcome: "success", durationMs: 90_000 });
-    finishWorker(instrumentation, { outcome: "failure", error: new Error("x"), durationMs: 3 });
+    await finishWorker(instrumentation, { outcome: "success", durationMs: 25 });
+    await finishWorker(instrumentation, { outcome: "success", durationMs: 90_000 });
+    await finishWorker(instrumentation, {
+      outcome: "failure",
+      error: new Error("x"),
+      durationMs: 3,
+    });
 
     await expect(host.readCounts()).resolves.toStrictEqual([
       { operation: "worker", outcome: "success", value: 2 },
@@ -132,11 +145,24 @@ describe("OpenTelemetry", () => {
 
   it("uses global providers that the application registers later", async () => {
     const instrumentation = openTelemetry();
+    await finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
     trace.setGlobalTracerProvider(host.tracerProvider);
     metrics.setGlobalMeterProvider(host.meterProvider);
-    finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
+    await finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
 
     expect(host.spanExporter.getFinishedSpans()).toHaveLength(1);
+    await expect(host.readCounts()).resolves.toHaveLength(1);
+  });
+
+  it("still counts an operation when a span processor of the application throws", async () => {
+    vi.spyOn(SimpleSpanProcessor.prototype, "onEnd").mockImplementationOnce(() => {
+      throw new Error("processor failed");
+    });
+    const instrumentation = openTelemetry(host);
+
+    await expect(
+      finishWorker(instrumentation, { outcome: "success", durationMs: 1 }),
+    ).rejects.toThrow("processor failed");
     await expect(host.readCounts()).resolves.toHaveLength(1);
   });
 

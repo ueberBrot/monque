@@ -1,5 +1,7 @@
 import { it as effectIt } from "@effect/vitest";
+import { fromPartial } from "@total-typescript/shoehorn";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -51,6 +53,25 @@ describe("operation telemetry", () => {
       expect(find("claim.acquire")?.result).toMatchObject({ outcome: "success", durationMs: 10 });
     }),
   );
+
+  it("keeps the result of an operation when the clock fails", () => {
+    const { find, instrumentation } = recordOperations();
+
+    const clock = fromPartial<Clock.Clock>({
+      monotonicTimeNanosUnsafe: () => {
+        throw new Error("clock failed");
+      },
+    });
+
+    const result = Effect.runSync(
+      makeOperationTelemetry(instrumentation)
+        .observe("intake.enqueue", Effect.succeed("stored"))
+        .pipe(Effect.provideService(Clock.Clock, clock)),
+    );
+
+    expect(result).toBe("stored");
+    expect(find("intake.enqueue")?.result).toStrictEqual({ outcome: "success", durationMs: 0 });
+  });
 
   it("reports the driver error behind a persistence failure", () => {
     const { find, instrumentation } = recordOperations();

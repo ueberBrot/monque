@@ -23,13 +23,18 @@ export interface OperationTelemetry {
 /** Timers start these operations, whatever request happened to create the timer. */
 const BACKGROUND_OPERATIONS = new Set<MonqueOperation>(["dispatch", "recovery"]);
 
-// Only observer calls belong in this guard, never application code.
+// Only observer and clock calls belong in this guard, never the operation.
 const report = <A>(hook: () => A): A | undefined => {
   try {
     return hook();
   } catch {
     return undefined;
   }
+};
+
+/** Call an observer at once, without waiting for its promise, and ignore its errors. */
+const notify = (hook: () => Promise<void>) => {
+  hook().catch(() => null);
 };
 
 /** Run `body` once, also if the observer skips it, repeats it or throws. `body` must not throw. */
@@ -42,7 +47,11 @@ const runObserved = <A>(observation: MonqueObservation, body: () => A): A => {
     return result.value;
   };
 
-  report(() => observation.run(runOnce));
+  notify(async () => {
+    await observation.run(() => {
+      runOnce();
+    });
+  });
 
   return runOnce();
 };
@@ -69,14 +78,18 @@ const forkObserved = Effect.fnUntraced(function* forkObservedOperation<A, E, R>(
   body: Effect.Effect<A, E, R>,
 ) {
   const clock = yield* Clock.Clock;
-  const started = clock.monotonicTimeNanosUnsafe();
+  const started = report(() => clock.monotonicTimeNanosUnsafe());
   const run = Effect.runForkWith(yield* Effect.context<R>());
   const fiber = runObserved(observation, () => run(body));
 
   fiber.addObserver((exit) => {
-    const elapsed = Number(clock.monotonicTimeNanosUnsafe() - started) / 1_000_000;
-    report(() => {
-      observation.end(toResult(exit, elapsed));
+    const ended = report(() => clock.monotonicTimeNanosUnsafe());
+
+    const durationMs =
+      started === undefined || ended === undefined ? 0 : Number(ended - started) / 1_000_000;
+
+    notify(async () => {
+      await observation.end(toResult(exit, durationMs));
     });
   });
 

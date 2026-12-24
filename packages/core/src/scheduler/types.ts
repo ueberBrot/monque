@@ -24,14 +24,18 @@ export interface MonqueOperationResult {
 
 /** One observed operation. */
 export interface MonqueObservation {
-  /** Call `body` once, in the async context that the operation must see, and return its result. */
-  run: <T>(body: () => T) => T;
+  /**
+   * Call `body` once, before `run` returns, in the async context that the operation must see.
+   * `body` starts the operation and does not wait for it.
+   */
+  run: (body: () => void) => Promise<void> | void;
   /** Called once, after the operation. */
-  end: (result: MonqueOperationResult) => void;
+  end: (result: MonqueOperationResult) => Promise<void> | void;
 }
 
 /**
- * A telemetry integration. What it throws is ignored, and it cannot skip or repeat an operation.
+ * A telemetry integration. Nothing waits for its promises, its errors are ignored, and it cannot
+ * skip or repeat an operation.
  */
 export interface MonqueInstrumentation {
   /**

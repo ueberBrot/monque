@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
 import { describe, expect, it } from "@effect/vitest";
-import { context, trace } from "@opentelemetry/api";
+import { context, trace, TraceFlags } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
@@ -74,6 +74,33 @@ const finishJob = Effect.fnUntraced(function* finishJob<E>(
   yield* scheduler.dispose;
 
   return scheduler;
+});
+
+/** The OpenTelemetry setup of an application, with the spans that finished. */
+const openTelemetryBridge = Effect.gen(function* installOpenTelemetry() {
+  context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      context.disable();
+    }),
+  );
+
+  const finished: ReadableSpan[] = [];
+
+  const spanProcessor: SpanProcessor = {
+    onStart: () => {},
+    onEnd: (span) => {
+      finished.push(span);
+    },
+    forceFlush: async () => {
+      await Promise.resolve();
+    },
+    shutdown: async () => {
+      await Promise.resolve();
+    },
+  };
+
+  return { finished, layer: NodeSdk.layer(() => ({ spanProcessor })) };
 });
 
 describe("telemetry", () => {
@@ -198,30 +225,60 @@ describe("telemetry", () => {
     }),
   );
 
-  it.live("activates its spans for OpenTelemetry code in workers and database drivers", () =>
-    Effect.gen(function* openTelemetryBridge() {
-      context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          context.disable();
-        }),
+  it.effect("keeps the error of a worker that fails with an AbortError", () =>
+    Effect.gen(function* abortedWorker() {
+      const { tracer, find } = recordSpans();
+      yield* finishJob(Effect.fail(new DOMException("Stopped", "AbortError"))).pipe(
+        Effect.withTracer(tracer),
+      );
+      expect(find("monque.worker")?.attributes.get("outcome")).toBe("interrupted");
+      expect(find("monque.worker")?.events).toStrictEqual([
+        [
+          "exception",
+          expect.any(BigInt),
+          expect.objectContaining({
+            "exception.type": "AbortError",
+            "exception.message": "Stopped",
+          }),
+        ],
+      ]);
+    }),
+  );
+
+  it.effect("still counts an operation when its span cannot end", () =>
+    Effect.gen(function* failingSpan() {
+      const registry: Metric.MetricRegistry = new Map();
+
+      const tracer = Tracer.make({
+        span: (options) =>
+          Object.assign(new Tracer.NativeSpan(options), {
+            end: () => {
+              throw new Error("processor failed");
+            },
+          }),
+      });
+
+      yield* finishJob(Effect.void).pipe(
+        Effect.provideService(Metric.MetricRegistry, registry),
+        Effect.withTracer(tracer),
       );
 
-      const finished: ReadableSpan[] = [];
+      const metrics = yield* Metric.snapshot.pipe(
+        Effect.provideService(Metric.MetricRegistry, registry),
+      );
 
-      const spanProcessor: SpanProcessor = {
-        onStart: () => {},
-        onEnd: (span) => {
-          finished.push(span);
-        },
-        forceFlush: async () => {
-          await Promise.resolve();
-        },
-        shutdown: async () => {
-          await Promise.resolve();
-        },
-      };
+      expect(metrics).toContainEqual(
+        expect.objectContaining({
+          id: "monque.operations",
+          attributes: { operation: "worker", outcome: "success" },
+        }),
+      );
+    }),
+  );
 
+  it.live("activates its spans for OpenTelemetry code in workers and database drivers", () =>
+    Effect.gen(function* activeSpans() {
+      const { finished, layer } = yield* openTelemetryBridge;
       const active: (string | undefined)[] = [];
 
       const recordActive = () => {
@@ -243,16 +300,44 @@ describe("telemetry", () => {
 
         yield* scheduler.enqueue("mail", {}).pipe(Effect.withSpan("request"));
         yield* finishJob(Effect.sync(recordActive));
-      }).pipe(Effect.scoped, Effect.provide(NodeSdk.layer(() => ({ spanProcessor }))));
+      }).pipe(Effect.scoped, Effect.provide(layer));
 
-      const idOf = (name: string) =>
-        finished.find((span) => span.name === name)?.spanContext().spanId;
-
+      const find = (name: string) => finished.find((span) => span.name === name);
+      const idOf = (name: string) => find(name)?.spanContext().spanId;
       expect(idOf("monque.intake.enqueue")).toBeDefined();
       expect(active).toStrictEqual([idOf("monque.intake.enqueue"), idOf("monque.worker")]);
+      expect(find("monque.intake.enqueue")?.parentSpanContext?.spanId).toBe(idOf("request"));
+    }),
+  );
+
+  it.effect("joins an active OpenTelemetry span, except for background work", () =>
+    Effect.gen(function* activeRequest() {
+      const { finished, layer } = yield* openTelemetryBridge;
+
+      const request = trace.wrapSpanContext({
+        traceId: "0af7651916cd43dd8448eb211c80319c",
+        spanId: "b7ad6b7169203331",
+        traceFlags: TraceFlags.SAMPLED,
+      });
+
+      yield* Effect.contextWith((services: Context.Context<never>) =>
+        Effect.promise(async () => {
+          const { instrumentation } = makeTelemetry(services);
+          await context.with(trace.setSpan(context.active(), request), async () => {
+            const background = instrumentation.start("dispatch", { background: true });
+            const called = instrumentation.start("intake.enqueue", { background: false });
+            await background.end({ outcome: "success", durationMs: 1 });
+            await called.end({ outcome: "success", durationMs: 1 });
+          });
+        }),
+      ).pipe(Effect.provide(layer));
+
       expect(
-        finished.find((span) => span.name === "monque.intake.enqueue")?.parentSpanContext?.spanId,
-      ).toBe(idOf("request"));
+        finished.map(({ name, parentSpanContext }) => [name, parentSpanContext?.spanId]),
+      ).toStrictEqual([
+        ["monque.dispatch", undefined],
+        ["monque.intake.enqueue", request.spanContext().spanId],
+      ]);
     }),
   );
 });
