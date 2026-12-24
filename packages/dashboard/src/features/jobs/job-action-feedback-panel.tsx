@@ -7,12 +7,8 @@ import { cn } from "@/lib/utils";
 
 const feedbackToneClasses = {
   danger: "bg-destructive/10 text-destructive",
-  success: "bg-primary/10 text-foreground",
   warning: "bg-warning/10 text-warning-foreground-strong",
 } satisfies Record<JobActionFeedbackTone, string>;
-
-const getJobActionFeedbackToneClassName = (tone: JobActionFeedbackTone): string =>
-  feedbackToneClasses[tone];
 
 const JobActionFeedbackPanel = ({
   className,
@@ -26,7 +22,7 @@ const JobActionFeedbackPanel = ({
   <output
     className={cn(
       "flex items-start justify-between gap-3 text-sm",
-      getJobActionFeedbackToneClassName(feedback.tone),
+      feedbackToneClasses[feedback.tone],
       className,
     )}
   >

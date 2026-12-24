@@ -20,7 +20,7 @@ interface JobActionFeedback {
   readonly tone: JobActionFeedbackTone;
 }
 
-type JobActionFeedbackTone = "danger" | "success" | "warning";
+type JobActionFeedbackTone = "danger" | "warning";
 
 type JobActionRequest =
   | {
@@ -322,54 +322,35 @@ const getBulkJobActionAvailability = (
   action: JobActionKey,
 ): JobActionAvailability => getActionAvailability(jobs, capabilities, action, true);
 
-const getActionSuccessFeedback = (action: JobActionKey, count = 1): JobActionFeedback => {
-  const noun = count === 1 ? "job" : "jobs";
+const getActionSuccessFeedback = (
+  action: JobActionKey,
+  count = 1,
+): Pick<JobActionFeedback, "title" | "description"> => {
+  const single = count === 1;
+  const jobs = single ? "1 job" : `${count} jobs`;
 
-  switch (action) {
-    case "cancel": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job cancelled" : "Jobs cancelled",
-        description: `${count} ${noun} updated successfully.`,
-      };
-    }
-
-    case "retry": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job retried" : "Jobs retried",
-        description: `${count} ${noun} moved back to pending.`,
-      };
-    }
-
-    case "reschedule": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job rescheduled" : "Jobs rescheduled",
-        description: `${count} ${noun} received the new run time.`,
-      };
-    }
-
-    case "priority": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job priority changed" : "Job priorities changed",
-        description: `${count} ${noun} received the new priority.`,
-      };
-    }
-
-    case "delete": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job deleted" : "Jobs deleted",
-        description: `${count} ${noun} were removed from persistence.`,
-      };
-    }
-
-    default: {
-      throw new RangeError("Unsupported job action.");
-    }
-  }
+  return {
+    cancel: {
+      title: single ? "Job cancelled" : "Jobs cancelled",
+      description: `${jobs} will not run.`,
+    },
+    retry: {
+      title: single ? "Job retried" : "Jobs retried",
+      description: `${jobs} will run again.`,
+    },
+    reschedule: {
+      title: single ? "Job rescheduled" : "Jobs rescheduled",
+      description: `Set a new run time for ${jobs}.`,
+    },
+    priority: {
+      title: single ? "Job priority changed" : "Job priorities changed",
+      description: `Set a new priority for ${jobs}.`,
+    },
+    delete: {
+      title: single ? "Job deleted" : "Jobs deleted",
+      description: `${jobs} deleted permanently.`,
+    },
+  }[action];
 };
 
 const getActionErrorFeedback = (
