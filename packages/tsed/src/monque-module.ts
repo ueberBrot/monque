@@ -211,7 +211,7 @@ export class MonqueModule implements OnInit, OnDestroy {
           const { cronPattern, opts } = metadata;
           this.logger.debug(`Monque: Registering cron job "${fullName}" (${cronPattern})`);
 
-          monque.register(fullName, handler);
+          monque.register(fullName, handler, opts);
           // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
           await monque.schedule(cronPattern, fullName, {}, opts);
         } else {

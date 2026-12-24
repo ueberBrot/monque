@@ -329,7 +329,7 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 - [x] **Ts.ED exports:** Remove `collectJobMetadata`, `getJobToken`, `buildJobName`, `resolveDatabase`, `validateDatabaseConfig` and `InjectorFn`.
 - [x] **Adapter names:** Use one pattern, `create<Package><Host>...`, for example `createDashboardEffectLayer` instead of `dashboardEffectLayer`.
 - [x] **Result:** The PR lists every remaining suppression with its reason.
-- [ ] **Live:** Run the Dashboard end-to-end tests and the Ts.ED consumer app. Pass: both succeed.
+- [x] **Live:** Run the Dashboard end-to-end tests and the Ts.ED consumer app. Pass: both succeed.
 - [x] **Perf:** Dashboard asset size. Fail: larger than trunk by more than 1 KB.
 
 ## V12: dependency rule and final lint configuration

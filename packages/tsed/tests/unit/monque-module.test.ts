@@ -373,12 +373,14 @@ describe("MonqueModule.registerJobs()", () => {
   // ─────────────────────────────────────────────────────────────────────────
   describe("decorated methods", () => {
     it("registers the jobs and cron jobs of a namespaced controller", async () => {
+      const refresh = { name: "refresh", timezone: "UTC", concurrency: 1 };
+
       @JobController("reports")
       class ReportJobs {
         @MonqueJob("send", { concurrency: 2 })
         send(): void {}
 
-        @Cron("*/5 * * * *", { name: "refresh", timezone: "UTC" })
+        @Cron("*/5 * * * *", refresh)
         refresh(): void {}
       }
 
@@ -386,13 +388,13 @@ describe("MonqueModule.registerJobs()", () => {
 
       expect(mockMonque.register.mock.calls).toStrictEqual([
         ["reports.send", expect.any(Function), { concurrency: 2 }],
-        ["reports.refresh", expect.any(Function)],
+        ["reports.refresh", expect.any(Function), refresh],
       ]);
       expect(mockMonque.schedule).toHaveBeenCalledExactlyOnceWith(
         "*/5 * * * *",
         "reports.refresh",
         {},
-        { name: "refresh", timezone: "UTC" },
+        refresh,
       );
     });
 
@@ -430,6 +432,7 @@ describe("MonqueModule.registerJobs()", () => {
       expect(mockMonque.register).toHaveBeenCalledExactlyOnceWith(
         "ns.blank-cron",
         expect.any(Function),
+        { name: "blank-cron" },
       );
     });
   });

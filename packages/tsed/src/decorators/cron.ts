@@ -6,7 +6,7 @@ import { appendJobMetadata } from "./append-job-metadata.js";
  * Method decorator that registers a method as a scheduled cron job.
  *
  * @param pattern - Cron expression (e.g., "* * * * *", "@daily")
- * @param options - Optional cron configuration (name, timezone, etc.)
+ * @param options - Job name, schedule options and worker options
  *
  * @example
  * ```typescript

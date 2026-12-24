@@ -25,7 +25,7 @@ describe("database token", () => {
 
   it.each([
     { source: "a native database", provide: () => db },
-    { source: "a Mongoose connection", provide: () => ({ db }) },
+    { source: "a Mongoose connection", provide: () => ({ db, get: () => null }) },
     {
       source: "the selected connection of a Mongoose service",
       provide: () => ({ get: (id: string) => (id === "reports" ? { db } : null) }),

@@ -20,7 +20,13 @@ class CronTestJobs {
 
 @JobController("timezone-test")
 class TimezoneTestJobs {
-  @Cron("0 9 * * *", { timezone: "Asia/Kathmandu", uniqueKey: "daily-report", priority: 17 })
+  @Cron("0 9 * * *", {
+    timezone: "Asia/Kathmandu",
+    uniqueKey: "daily-report",
+    priority: 17,
+    concurrency: 1,
+    maxRetries: 0,
+  })
   dailyReport(): void {}
 }
 
@@ -52,6 +58,16 @@ describe("Timezone scheduling through Ts.ED", () => {
       priority: 17,
       uniqueKey: "daily-report",
       nextRunAt: new Date("2026-01-15T03:15:00Z"),
+    });
+  });
+
+  it("registers the worker with the worker options of the decorator", async () => {
+    const service = PlatformTest.get<MonqueService>(MonqueService);
+
+    const summaries = await service.getQueueViewSummaries();
+
+    expect(summaries.find(({ name }) => name === "timezone-test.dailyReport")).toMatchObject({
+      worker: { concurrency: 1, maxRetries: 0 },
     });
   });
 

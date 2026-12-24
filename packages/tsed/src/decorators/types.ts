@@ -47,12 +47,8 @@ export interface JobMetadata {
 // Cron Decorator Options
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Options for the @Cron method decorator.
- *
- * Maps to @monque/core ScheduleOptions with additional metadata overrides.
- */
-export interface CronDecoratorOptions extends ScheduleOptions {
+/** Options for the @Cron method decorator: when the job runs, and how its worker runs it. */
+export interface CronDecoratorOptions extends ScheduleOptions, WorkerOptions {
   /**
    * Override job name (defaults to method name).
    */
@@ -85,7 +81,7 @@ export interface CronMetadata {
   method: string | symbol;
 
   /**
-   * Schedule options forwarded to Monque.schedule().
+   * Options forwarded to Monque.schedule() and Monque.register().
    */
   opts: CronDecoratorOptions;
 }

@@ -75,16 +75,17 @@ export const resolveDatabase = async function resolveDatabase(
     );
   }
 
+  // A connection also has a `get` method, which reads its options.
+  if (isMongooseConnection(resolved)) {
+    return resolved.db;
+  }
+
   if (isMongooseService(resolved)) {
     const db = resolveMongooseDatabase(resolved, config);
 
     if (db !== undefined) {
       return db;
     }
-  }
-
-  if (isMongooseConnection(resolved)) {
-    return resolved.db;
   }
 
   if (!isDatabase(resolved)) {

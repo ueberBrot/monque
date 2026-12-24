@@ -147,13 +147,19 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
-        files: ["packages/tsed/src/**/*.ts"],
-        rules: {
-          // Ts.ED uses PascalCase decorators and $-prefixed lifecycle hooks.
-          "sonarjs/function-name": ["error", { format: "^[$_a-zA-Z][a-zA-Z0-9]*$" }],
-          // Ts.ED reads its configuration type from the global TsED namespace.
-          "typescript/no-namespace": ["error", { allowDeclarations: true }],
-        },
+        files: ["packages/tsed/src/decorators/*.ts"],
+        // Decorators have PascalCase names.
+        rules: { "sonarjs/function-name": ["error", { format: "^[_a-zA-Z][a-zA-Z0-9]*$" }] },
+      },
+      {
+        files: ["packages/tsed/src/monque-module.ts"],
+        // Ts.ED calls lifecycle hooks such as $onInit by name.
+        rules: { "sonarjs/function-name": ["error", { format: "^[$_a-z][a-zA-Z0-9]*$" }] },
+      },
+      {
+        files: ["packages/tsed/src/config/config.ts"],
+        // Ts.ED reads its configuration type from the global TsED namespace.
+        rules: { "typescript/no-namespace": ["error", { allowDeclarations: true }] },
       },
       {
         files: ["packages/tsed/tests/**/*.ts"],
