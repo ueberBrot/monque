@@ -298,7 +298,13 @@ describe("renewable leases", () => {
       const { _id } = await monque.enqueue("work", {});
       monque.start();
       await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
-      await expect(monque.getJob(_id)).resolves.toMatchObject({ status: JobStatus.PENDING });
+      // A release wakes the scheduler, which can claim the job again until it stops.
+      await monque.stop();
+      await waitFor(async () => {
+        const job = await monque.getJob(_id);
+
+        return job?.status === JobStatus.PENDING;
+      });
       expect(worker).not.toHaveBeenCalled();
     });
   });
