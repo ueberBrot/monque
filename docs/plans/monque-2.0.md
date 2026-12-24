@@ -133,6 +133,8 @@ The mocked collection in `tests/factories/context.ts` also goes. 14 test files, 
   - These core exports: `applyJitter`, `calculateBackoff`, `calculateBackoffDelay`, the three `DEFAULT_...` constants, `validateJobName` and `validateUniqueKey`. `enqueue()` already rejects invalid names and keys.
 - [ ] **Listing jobs:** Delete `getJobs` and `GetJobsFilter`, and the Ts.ED method that wraps them. `getJobsWithCursor` replaces it. `getJobs` sorts by `nextRunAt`, returns 100 jobs by default and allows a limit of 1,000. The migration guide shows how to set the sort order and the limit on the cursor method, and how to read more pages. Fix the examples for `CursorPage` and `InvalidCursorError`. They call `listJobs`, which does not exist.
 - [ ] **Document:** `getNextCronDate` and `validateCronExpression` stay public. An app needs them to check a cron expression in a form and to show the next run. They have no guide today.
+- [ ] **One version:** The first major changeset breaks the internal peer ranges, so the packages join one version group here. Internal peers use `workspace:^`. A dry run went from `2.0.0-next.0` to `2.0.0` with correct ranges in every package.
+- [ ] **Consumer check:** The cases with Core 1.16.0 and Management 0.12.0 go, because 2.0 packages do not mix with 1.x. Core 1.16.0 still writes the jobs that the upgrade case reads.
 - [ ] **Keep:** Reading claims that 1.x wrote. 1.x and 2.0 instances can share a collection during a rolling upgrade.
 - [ ] **Result:** The old options are type errors, and constructing `Monque` prints no deprecation warning.
 - [ ] **Live:** Create jobs with published `1.22.0`, including one in `processing` with an expired lock. Start 2.0 on the same collection. Pass: every job completes once, and the stale job recovers.
@@ -340,10 +342,9 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V13: `2.0.0-next.0`
 
-- [ ] **Files:** `.changeset/config.json`, all package manifests, `.github/workflows/publish.yml`, the migration guide, package READMEs, `apps/docs`.
+- [ ] **Files:** `.changeset/**`, `.github/workflows/publish.yml`, the migration guide, package READMEs, `apps/docs`.
 - [ ] **Change:**
-  - Set `"fixed": [["@monque/*"]]` and run `changeset pre enter next`.
-  - Set internal peer ranges to `^2.0.0-next.0`. Do not let Changesets rewrite `>=0.12.0 <0.14.0`. A dry run turned it into `>=2.0.0-next.0 <2.0.0`, which excludes `2.0.0`.
+  - Add `@monque/effect` to the packages that the consumer check installs, and run `changeset pre enter next`.
   - Skip the docs deployment for prereleases. Today it runs after every publish, so `next` would replace the 1.x docs.
   - Write one migration guide with a before and after example for each breaking change.
 - [ ] **Maintainer step:** Set up npm publishing for the new `@monque/effect` package.

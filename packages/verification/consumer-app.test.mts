@@ -114,9 +114,7 @@ describe("isolated package consumption", () => {
     const priorityAction = "setJobPriority";
 
     const scenario = process.env.MONQUE_VERIFY_CASE;
-    const current = scenario === "current" || scenario === "mongodb-6";
     const upgrade = scenario === "current";
-    const minimumCore = scenario === "minimum-core";
 
     assert.ok(
       process.env.MONQUE_VERIFY_URI !== undefined && process.env.MONQUE_VERIFY_URI.length > 0,
@@ -130,8 +128,7 @@ describe("isolated package consumption", () => {
     );
 
     const client = new MongoClient(process.env.MONQUE_VERIFY_URI, { directConnection: true });
-    const databaseName = scenario === "minimum-management" ? "management_compatibility" : "upgrade";
-    const db = client.db(scenario === "mongodb-6" ? "driver_6" : databaseName);
+    const db = client.db(upgrade ? "upgrade" : "driver_6");
     const jobs = db.collection<VerificationJob>("monque_jobs");
     const snapshotPath = nodePath.join(process.env.MONQUE_VERIFY_SCRATCH, "legacy.json");
     const checks = [];
@@ -182,10 +179,7 @@ describe("isolated package consumption", () => {
         await Promise.all(
           snapshot.jobs.map(async (before) => {
             const after = await jobs.findOne({ _id: before._id });
-            assert.ok(after, "Upgrade removed a Job");
-            assert.strictEqual(after.priority, 0);
-            delete after.priority;
-            assert.deepEqual(after, before, "Backfill changed fields besides priority");
+            assert.deepEqual(after, before, "Upgrade changed a Job");
           }),
         );
         const indexes = await jobs.indexes();
@@ -213,9 +207,7 @@ describe("isolated package consumption", () => {
           beforeRestart,
           "Repeated initialization changed Jobs",
         );
-        checks.push(
-          "Legacy collection backfill preserves all other fields and indexes; repeated initialization preserves Jobs",
-        );
+        checks.push("Upgrade and repeated initialization preserve Jobs and existing indexes");
 
         const managed = new Monque(db, {
           collectionName: "managed_jobs",
@@ -223,7 +215,6 @@ describe("isolated package consumption", () => {
           recoverStaleJobs: false,
         });
 
-        await db.collection<VerificationJob>("managed_jobs").insertOne(snapshot.jobs[0]);
         await db
           .collection("managed_jobs")
           .createIndexes([{ key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 } }]);
@@ -231,10 +222,8 @@ describe("isolated package consumption", () => {
 
         try {
           await managed.initialize();
-          const managedJob = await db.collection<VerificationJob>("managed_jobs").findOne({});
-          assert.strictEqual(managedJob?.priority, 0);
           assert.deepEqual(await db.collection("managed_jobs").indexes(), managedIndexes);
-          checks.push("Managed indexes stay unchanged while missing priorities are backfilled");
+          checks.push("Managed indexes stay unchanged");
         } finally {
           await managed.stop();
         }
@@ -278,40 +267,21 @@ describe("isolated package consumption", () => {
         isRecord(capabilities) && "actions" in capabilities && isRecord(capabilities.actions),
       );
 
-      if (minimumCore) {
-        assert.strictEqual(
-          priorityAction in capabilities.actions ? capabilities.actions.setJobPriority : undefined,
-          false,
-        );
-      }
+      assert.strictEqual(listed.priority, 7);
+      assert.strictEqual(
+        priorityAction in capabilities.actions ? capabilities.actions.setJobPriority : undefined,
+        true,
+      );
 
-      if (!minimumCore) {
-        assert.strictEqual(listed.priority, 7);
-        assert.strictEqual(
-          priorityAction in capabilities.actions ? capabilities.actions.setJobPriority : undefined,
-          true,
-        );
+      const changed = await request(`/api/v1/jobs/${job._id.toHexString()}/actions/priority`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ priority: -5 }),
+      });
 
-        const changed = await request(`/api/v1/jobs/${job._id.toHexString()}/actions/priority`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ priority: -5 }),
-        });
-
-        assert.strictEqual(changed.status, 200, await changed.text());
-        const updatedJob = await monque.getJob(job._id);
-        assert.strictEqual(updatedJob?.priority, -5);
-      }
-
-      if (minimumCore) {
-        const denied = await request(`/api/v1/jobs/${job._id.toHexString()}/actions/priority`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ priority: 5 }),
-        });
-
-        assert.strictEqual(denied.status, 403);
-      }
+      assert.strictEqual(changed.status, 200, await changed.text());
+      const updatedJob = await monque.getJob(job._id);
+      assert.strictEqual(updatedJob?.priority, -5);
 
       const address = server.address();
       assert.ok(isRecord(address) && "port" in address);
@@ -369,149 +339,101 @@ describe("isolated package consumption", () => {
       assert.ok(isVersionedPackage(driverManifest));
       assert.strictEqual(driverManifest.version, process.env.MONQUE_VERIFY_MONGODB);
 
-      if (current) {
-        const coreDriver: unknown = require(
-          require.resolve("mongodb", { paths: [require.resolve("@monque/core")] }),
-        );
+      const coreDriver: unknown = require(
+        require.resolve("mongodb", { paths: [require.resolve("@monque/core")] }),
+      );
 
-        assert.ok(isDriverEntry(coreDriver));
-        assert.strictEqual(coreDriver.MongoClient, MongoClient);
-        await verifyMongoDB(monque, db, client);
-        checks.push(
-          "BSON round trips, concurrent deduplication, partial bulk failures, transactions, pagination, claims and scoped Change Streams",
-        );
-      }
+      assert.ok(isDriverEntry(coreDriver));
+      assert.strictEqual(coreDriver.MongoClient, MongoClient);
+      await verifyMongoDB(monque, db, client);
+      checks.push(
+        "BSON round trips, concurrent deduplication, partial bulk failures, transactions, pagination, claims and scoped Change Streams",
+      );
 
-      if (minimumCore) {
-        await monque.enqueue(
-          "legacy-future",
-          { preserved: true },
-          { runAt: new Date(Date.now() + 86_400_000) },
-        );
-        const activeMonque = monque;
-        await Promise.all(
-          ["completed", "failed", "cancelled", "processing"].map(async (status) => {
-            const legacy = await activeMonque.enqueue(`legacy-${status}`, { preserved: status });
-            const update = { status, failCount: status === "failed" ? 2 : 0 };
+      const { Configuration } = await import("@tsed/di");
+      const { PlatformTest } = await import("@tsed/platform-http/testing");
+      const { MonqueModule, MonqueService } = await import("@monque/tsed");
 
-            const lease =
-              status === "processing"
-                ? {
-                    claimedBy: "previous-instance",
-                    claimId: "previous-claim",
-                    lockedAt: new Date(),
-                    lastHeartbeat: new Date(),
-                  }
-                : undefined;
+      // Ts.ED uses this empty decorated class as the server DI token.
+      // oxlint-disable-next-line typescript/no-extraneous-class
+      class ConsumerServer {}
 
-            await jobs.updateOne(
-              { _id: legacy._id },
-              { $set: lease === undefined ? update : { ...update, ...lease } },
-            );
-          }),
-        );
-        await writeFile(
-          snapshotPath,
-          BSON.EJSON.stringify({
-            jobs: await jobs.find().toArray(),
-            indexes: await jobs.indexes(),
-          }),
-        );
-      }
+      Configuration({ port: 0, disableComponentScan: true, httpsPort: false })(ConsumerServer);
+      resetTsed = async () => {
+        await PlatformTest.reset();
+      };
 
-      if (current) {
-        const { Configuration } = await import("@tsed/di");
-        const { PlatformTest } = await import("@tsed/platform-http/testing");
-        const { MonqueModule, MonqueService } = await import("@monque/tsed");
+      await PlatformTest.bootstrap(ConsumerServer, {
+        imports: [MonqueModule],
+        monque: { dbFactory: () => client.db("tsed_consumer"), disableJobProcessing: true },
+      })();
+      const service = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
+      const tsedJob = await service.now("tsed-priority", { from: "consumer" }, { priority: 12 });
+      const initialTsedJob = await service.getJob(tsedJob._id);
+      assert.ok(initialTsedJob !== null);
+      assert.strictEqual(initialTsedJob.priority, 12);
+      await service.setJobPriority(tsedJob._id.toHexString(), -2);
+      const updatedTsedJob = await service.getJob(tsedJob._id);
+      assert.ok(updatedTsedJob !== null);
+      assert.strictEqual(updatedTsedJob.priority, -2);
+      assert.strictEqual(
+        service.isHealthy(),
+        false,
+        "Producer-only Ts.ED instance started processing",
+      );
+      checks.push(
+        "Installed Ts.ED module bootstraps through DI and forwards priority intake and changes",
+      );
 
-        // Ts.ED uses this empty decorated class as the server DI token.
-        // oxlint-disable-next-line typescript/no-extraneous-class
-        class ConsumerServer {}
-
-        Configuration({ port: 0, disableComponentScan: true, httpsPort: false })(ConsumerServer);
-        resetTsed = async () => {
-          await PlatformTest.reset();
-        };
-
-        await PlatformTest.bootstrap(ConsumerServer, {
-          imports: [MonqueModule],
-          monque: { dbFactory: () => client.db("tsed_consumer"), disableJobProcessing: true },
-        })();
-        const service = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
-        const tsedJob = await service.now("tsed-priority", { from: "consumer" }, { priority: 12 });
-        const initialTsedJob = await service.getJob(tsedJob._id);
-        assert.ok(initialTsedJob !== null);
-        assert.strictEqual(initialTsedJob.priority, 12);
-        await service.setJobPriority(tsedJob._id.toHexString(), -2);
-        const updatedTsedJob = await service.getJob(tsedJob._id);
-        assert.ok(updatedTsedJob !== null);
-        assert.strictEqual(updatedTsedJob.priority, -2);
+      if (upgrade) {
+        await PlatformTest.reset();
+        const mongooseModuleName = "@tsed/mongoose";
+        const mongooseEntry: unknown = await import(mongooseModuleName);
+        assert.ok(isMongooseEntry(mongooseEntry));
+        const { MongooseModule, MongooseService } = mongooseEntry;
+        const mongooseRequire = createRequire(require.resolve("mongoose"));
+        const mongooseDriver: unknown = mongooseRequire("mongodb");
+        assert.ok(isDriverEntry(mongooseDriver));
         assert.strictEqual(
-          service.isHealthy(),
-          false,
-          "Producer-only Ts.ED instance started processing",
+          mongooseDriver.MongoClient,
+          MongoClient,
+          "Mongoose must share the consumer driver",
         );
-        checks.push(
-          "Installed Ts.ED module bootstraps through DI and forwards priority intake and changes",
-        );
+        Configuration({
+          mongoose: [
+            {
+              id: "default",
+              url: `${process.env.MONQUE_VERIFY_URI}/mongoose_consumer`,
+              connectionOptions: { directConnection: true },
+            },
+          ],
+          monque: { dbToken: MongooseService, disableJobProcessing: true },
+        })(ConsumerServer);
+        await PlatformTest.bootstrap(ConsumerServer, {
+          imports: [MongooseModule, MonqueModule],
+        })();
 
-        if (upgrade) {
-          await PlatformTest.reset();
-          const mongooseModuleName = "@tsed/mongoose";
-          const mongooseEntry: unknown = await import(mongooseModuleName);
-          assert.ok(isMongooseEntry(mongooseEntry));
-          const { MongooseModule, MongooseService } = mongooseEntry;
-          const mongooseRequire = createRequire(require.resolve("mongoose"));
-          const mongooseDriver: unknown = mongooseRequire("mongodb");
-          assert.ok(isDriverEntry(mongooseDriver));
-          assert.strictEqual(
-            mongooseDriver.MongoClient,
-            MongoClient,
-            "Mongoose must share the consumer driver",
-          );
-          Configuration({
-            mongoose: [
-              {
-                id: "default",
-                url: `${process.env.MONQUE_VERIFY_URI}/mongoose_consumer`,
-                connectionOptions: { directConnection: true },
-              },
-            ],
-            monque: { dbToken: MongooseService, disableJobProcessing: true },
-          })(ConsumerServer);
-          await PlatformTest.bootstrap(ConsumerServer, {
-            imports: [MongooseModule, MonqueModule],
-          })();
+        const mongooseService = PlatformTest.get<MongooseRegistry>(MongooseService);
 
-          const mongooseService = PlatformTest.get<MongooseRegistry>(MongooseService);
-
-          const connection = mongooseService.get("default");
-          assert.ok(connection !== undefined && connection.db !== undefined);
-          const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
-          await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
-          checks.push(
-            "Ts.ED/Mongoose 9.12 shares driver 7.8, BSON, sessions and native bulk errors",
-          );
-        }
+        const connection = mongooseService.get("default");
+        assert.ok(connection !== undefined && connection.db !== undefined);
+        const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
+        await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
+        checks.push("Ts.ED/Mongoose 9.12 shares driver 7.8, BSON, sessions and native bulk errors");
       }
 
       const versions: Record<string, string> = {};
       await Promise.all(
-        [
-          "core",
-          "management",
-          "management-express",
-          "dashboard",
-          "dashboard-express",
-          ...(current ? ["tsed"] : []),
-        ].map(async (name) => {
-          const manifest: unknown = JSON.parse(
-            await readFile(`node_modules/@monque/${name}/package.json`, "utf-8"),
-          );
+        ["core", "management", "management-express", "dashboard", "dashboard-express", "tsed"].map(
+          async (name) => {
+            const manifest: unknown = JSON.parse(
+              await readFile(`node_modules/@monque/${name}/package.json`, "utf-8"),
+            );
 
-          assert.ok(isVersionedPackage(manifest));
-          versions[`@monque/${name}`] = manifest.version;
-        }),
+            assert.ok(isVersionedPackage(manifest));
+            versions[`@monque/${name}`] = manifest.version;
+          },
+        ),
       );
       await writeFile(
         "result.json",

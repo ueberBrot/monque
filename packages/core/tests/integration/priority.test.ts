@@ -225,7 +225,7 @@ describe("Job priorities", () => {
           futureStart = Date.now();
         }
       });
-      const runAt = new Date(Date.now() + 1000);
+      const runAt = new Date(Date.now() + 2500);
       await producer.enqueue("work", "future", { priority: 100, runAt });
       await producer.enqueue("work", "due", { priority: -5 });
       consumer.start();

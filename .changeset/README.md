@@ -15,6 +15,9 @@ documentation for usage examples and detailed upgrade instructions.
 - Documentation, tests, development tooling, and behavior-preserving internal refactors
   do not need a changeset.
 
+All published packages share one version, so a changeset for one package releases all of them.
+Set ranges between Monque packages to `workspace:^`.
+
 Group routine dependency updates in one changeset covering all affected published
 packages, each with a **minor** bump and the summary "Update runtime dependencies."
 This includes `dependencies`, `optionalDependencies`, and `peerDependencies`, including

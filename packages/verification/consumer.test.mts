@@ -29,25 +29,9 @@ describe("isolated package consumption", () => {
       "Unsupported MongoDB version",
     );
 
-    const minimumManagementVersion = "0.12.0";
-
     const effectConsumer = "effect-consumer.test.mts";
     const esmTypes = "consumer-types.mts";
     const cjsTypes = "consumer-types.cts";
-
-    const managementExpressManifest = z
-      .object({ peerDependencies: z.object({ "@monque/management": z.string() }) })
-      .parse(
-        JSON.parse(
-          await readFile(nodePath.join(root, "packages/management-express/package.json"), "utf-8"),
-        ),
-      );
-
-    assert.strictEqual(
-      managementExpressManifest.peerDependencies["@monque/management"].split(" ")[0],
-      `>=${minimumManagementVersion}`,
-      "Update the minimum-management case to match the adapter's supported peer range",
-    );
 
     const cancellation = new AbortController();
 
@@ -208,37 +192,9 @@ describe("isolated package consumption", () => {
         ),
       );
 
-      // Before the minimum is published, the matching candidate supplies that case.
-      const minimumManagement =
-        versions["@monque/management"] === minimumManagementVersion
-          ? tarballs["@monque/management"]
-          : minimumManagementVersion;
-
       const cases = [
-        {
-          name: "minimum-core",
-          core: "1.16.0",
-          management: tarballs["@monque/management"],
-          mongodb: "7.8.0",
-        },
-        {
-          name: "minimum-management",
-          core: tarballs["@monque/core"],
-          management: minimumManagement,
-          mongodb: "7.8.0",
-        },
-        {
-          name: "current",
-          core: tarballs["@monque/core"],
-          management: tarballs["@monque/management"],
-          mongodb: "7.8.0",
-        },
-        {
-          name: "mongodb-6",
-          core: tarballs["@monque/core"],
-          management: tarballs["@monque/management"],
-          mongodb: "6.22.0",
-        },
+        { name: "current", mongodb: "7.8.0" },
+        { name: "mongodb-6", mongodb: "6.22.0" },
       ].filter((scenario) => driver === undefined || scenario.mongodb === driver);
 
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
@@ -280,6 +236,31 @@ describe("isolated package consumption", () => {
         });
       };
 
+      // The current case upgrades this collection.
+      const writeLegacyJobs = async () => {
+        const directory = nodePath.join(scratch, "legacy");
+        const filename = "legacy-jobs.mts";
+        await mkdir(directory);
+        await writeFile(
+          nodePath.join(directory, "package.json"),
+          JSON.stringify({
+            private: true,
+            type: "module",
+            dependencies: { "@monque/core": "1.16.0", mongodb: "7.8.0" },
+          }),
+        );
+        await copyFile(
+          nodePath.join(import.meta.dirname, filename),
+          nodePath.join(directory, filename),
+        );
+        await run("bun", ["install", "--ignore-scripts"], directory);
+        await run("node", [filename], directory, {
+          MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
+          MONQUE_VERIFY_SCRATCH: scratch,
+        });
+      };
+
+      await writeLegacyJobs();
       await verifyTelemetry("4.1.2", "1.9.0", "2.0.0");
       await verifyTelemetry("4.2.1", "1.10.0", "3.0.0");
 
@@ -295,8 +276,6 @@ describe("isolated package consumption", () => {
         const directory = nodePath.join(scratch, scenario.name);
         await mkdir(directory);
         const dependencies = new Map(Object.entries(tarballs));
-        dependencies.set("@monque/core", scenario.core);
-        dependencies.set("@monque/management", scenario.management);
         dependencies.set("@orpc/client", rootManifest.workspaces.catalog["@orpc/client"]);
         dependencies.set("vitest", rootManifest.workspaces.catalog.vitest);
         dependencies.set("@effect/vitest", rootManifest.workspaces.catalog["@effect/vitest"]);
@@ -308,17 +287,13 @@ describe("isolated package consumption", () => {
         dependencies.set("@opentelemetry/api", "^1.10.0");
         dependencies.set("rxjs", "^7.8.2");
 
-        if (scenario.name === "current" || scenario.name === "mongodb-6") {
-          dependencies.set("@tsed/core", "8.41.2");
-          dependencies.set("@tsed/di", "8.41.2");
-          dependencies.set("@tsed/platform-http", "8.41.2");
+        dependencies.set("@tsed/core", "8.41.2");
+        dependencies.set("@tsed/di", "8.41.2");
+        dependencies.set("@tsed/platform-http", "8.41.2");
 
-          if (scenario.name === "current") {
-            dependencies.set("@tsed/mongoose", "8.41.2");
-            dependencies.set("mongoose", "9.12.0");
-          }
-        } else {
-          dependencies.delete("@monque/tsed");
+        if (scenario.name === "current") {
+          dependencies.set("@tsed/mongoose", "8.41.2");
+          dependencies.set("mongoose", "9.12.0");
         }
 
         await writeFile(
@@ -369,9 +344,7 @@ describe("isolated package consumption", () => {
             .toArray(),
         );
 
-        if (scenario.name === "current" || scenario.name === "mongodb-6") {
-          await verifyNativeConsumer(directory, mongoContainer.getConnectionString());
-        }
+        await verifyNativeConsumer(directory, mongoContainer.getConnectionString());
 
         await run(
           "node",
