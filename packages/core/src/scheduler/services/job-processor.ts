@@ -94,10 +94,6 @@ export class JobProcessor {
    * poll also does the work of the calls that arrive meanwhile. Rejects only if a listener throws.
    */
   async poll(names: ReadonlySet<string> | undefined, signal: AbortSignal): Promise<void> {
-    if (signal.aborted) {
-      return;
-    }
-
     this.addRequest(names, signal);
 
     if (this.polling) {

@@ -74,6 +74,7 @@ describe(JobProcessor, () => {
       );
       const polling = poll();
       await discovering.promise;
+      await poll("email");
       run.abort();
       expect(ctx.mockCollection.aggregate.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
       run = new AbortController();
@@ -83,8 +84,86 @@ describe(JobProcessor, () => {
       await polling;
       expect(
         ctx.mockCollection.findOneAndUpdate.mock.calls.map(([filter]) => claimName(filter)),
-      ).toStrictEqual(["sms"]);
+      ).toStrictEqual(["email", "sms"]);
       expect(ctx.emitHistory).toStrictEqual([]);
+    });
+
+    it("reads nothing while every worker is paused", async () => {
+      ctx.admission.register("email", () => {});
+      ctx.admission.pause();
+      await poll();
+      expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
+    });
+
+    it("doubles the number of claims while each claim finds a job", async () => {
+      const handler: PromiseWithResolvers<void> = Promise.withResolvers();
+      ctx.admission.register(
+        "email",
+        async () => {
+          await handler.promise;
+        },
+        { concurrency: 8 },
+      );
+      const openClaims: number[] = [];
+      let open = 0;
+      ctx.mockCollection.findOneAndUpdate.mockImplementation(async () => {
+        open += 1;
+        openClaims.push(open);
+        await Promise.resolve();
+        open -= 1;
+
+        return JobFactoryHelpers.processing({ name: "email" });
+      });
+      await poll("email");
+      expect(openClaims).toStrictEqual([1, 1, 2, 1, 2, 3, 4, 1]);
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
+      handler.resolve();
+      await processor.captureDrain().ended;
+    });
+
+    it("does not look for the next job after its worker is paused", async () => {
+      ctx.admission.register("email", () => {});
+      const claim = Promise.withResolvers<null>();
+      ctx.mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
+      const polling = poll("email");
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.admission.pause("email");
+      claim.resolve(null);
+      await polling;
+      expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
+      expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
+    });
+
+    it("waits for every claim when a listener throws", async () => {
+      const handler: PromiseWithResolvers<void> = Promise.withResolvers();
+      ctx.admission.register(
+        "email",
+        async () => {
+          await handler.promise;
+        },
+        { concurrency: 3 },
+      );
+      const claim = Promise.withResolvers<null>();
+      const failure = new Error("listener failed");
+      ctx.mockCollection.findOneAndUpdate
+        .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "email" }))
+        .mockRejectedValueOnce(new Error("claim failed"))
+        .mockReturnValueOnce(claim.promise);
+      ctx.emit.mockImplementation((event) => {
+        if (event === "job:error") {
+          throw failure;
+        }
+
+        return true;
+      });
+      const ended = vi.fn<() => void>();
+      const polling = poll("email").finally(ended);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ended).not.toHaveBeenCalled();
+      claim.resolve(null);
+      await expect(polling).rejects.toBe(failure);
+      handler.resolve();
+      await processor.captureDrain().ended;
     });
 
     it("releases a claim that arrives after its run closed", async () => {
