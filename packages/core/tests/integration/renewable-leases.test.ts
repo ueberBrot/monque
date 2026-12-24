@@ -110,6 +110,7 @@ describe("renewable leases", () => {
     const monque = new Monque(db, {
       collectionName: uniqueCollectionName("blocked"),
       leaseDuration: 200,
+      statsCacheTtlMs: 0,
       workerConcurrency: 5,
     });
 
@@ -266,7 +267,13 @@ describe("renewable leases", () => {
       "starts jobs when each response takes %i ms of a lease of 1000 ms",
       async (delay) => {
         const collectionName = uniqueCollectionName("slow-database");
-        const monque = new Monque(db, { collectionName, leaseDuration: 1000 });
+
+        const monque = new Monque(db, {
+          collectionName,
+          leaseDuration: 1000,
+          statsCacheTtlMs: 0,
+        });
+
         instances.push(monque);
         await monque.initialize();
         slowDown(delay);
@@ -283,29 +290,78 @@ describe("renewable leases", () => {
       },
     );
 
-    it("releases a claim that it cannot confirm within the lease", async () => {
-      const collectionName = uniqueCollectionName("unconfirmed");
-      const monque = new Monque(db, { collectionName, leaseDuration: 100, pollInterval: 60_000 });
+    it.each([
+      { leaseDuration: 100, delay: 150 },
+      { leaseDuration: 1000, delay: 950 },
+    ])(
+      "releases a claim when renewing its lease of $leaseDuration ms takes $delay ms",
+      async ({ leaseDuration, delay }) => {
+        const collectionName = uniqueCollectionName("unconfirmed");
+        const monque = new Monque(db, { collectionName, leaseDuration, pollInterval: 60_000 });
+        instances.push(monque);
+        await monque.initialize();
+        slowDown(delay);
+        const failed = Promise.withResolvers<Error>();
+        monque.on("job:error", ({ error }) => {
+          failed.resolve(error);
+        });
+        const worker = vi.fn<() => void>();
+        monque.register("work", worker);
+        const { _id } = await monque.enqueue("work", {});
+        monque.start();
+        await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
+        // A release wakes the scheduler, which can claim the job again until it stops.
+        await monque.stop();
+        await waitFor(async () => {
+          const job = await monque.getJob(_id);
+
+          return job?.status === JobStatus.PENDING;
+        });
+        expect(worker).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps renewing a late claim while it waits for the confirmation", async () => {
+      const collectionName = uniqueCollectionName("held");
+      const monque = new Monque(db, { collectionName, leaseDuration: 2000 });
       instances.push(monque);
       await monque.initialize();
-      slowDown(150);
-      const failed = Promise.withResolvers<Error>();
-      monque.on("job:error", ({ error }) => {
-        failed.resolve(error);
-      });
-      const worker = vi.fn<() => void>();
-      monque.register("work", worker);
-      const { _id } = await monque.enqueue("work", {});
-      monque.start();
-      await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
-      // A release wakes the scheduler, which can claim the job again until it stops.
-      await monque.stop();
-      await waitFor(async () => {
-        const job = await monque.getJob(_id);
+      const { findOneAndUpdate, updateMany } = getCollectionMethods();
+      const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+      claim.mockImplementationOnce(async function slowClaim(this: Collection, ...args) {
+        claim.mockRestore();
+        const job: unknown = await findOneAndUpdate.apply(this, args);
+        await setTimeout(1100);
 
-        return job?.status === JobStatus.PENDING;
+        return job;
       });
-      expect(worker).not.toHaveBeenCalled();
+      const heartbeat: PromiseWithResolvers<void> = Promise.withResolvers();
+      let renewals = 0;
+      vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function confirm(
+        this: Collection,
+        ...args
+      ) {
+        const result = await updateMany.apply(this, args);
+
+        if (!("$or" in args[0])) {
+          renewals += 1;
+
+          if (renewals === 1) {
+            await heartbeat.promise;
+          } else {
+            heartbeat.resolve();
+          }
+        }
+
+        return result;
+      });
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      monque.register("work", () => {
+        started.resolve();
+      });
+      await monque.enqueue("work", {});
+      monque.start();
+      await expect(started.promise).resolves.toBeUndefined();
     });
   });
 

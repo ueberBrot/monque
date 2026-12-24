@@ -49,7 +49,10 @@ export interface ExecutionDependencies {
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
-  readonly options: Pick<ResolvedMonqueOptions, "instanceConcurrency" | "leaseDuration">;
+  readonly options: Pick<
+    ResolvedMonqueOptions,
+    "instanceConcurrency" | "leaseDuration" | "heartbeatInterval"
+  >;
 }
 
 /** A stop captures its original admission identities before any asynchronous wait. */
@@ -283,8 +286,15 @@ export class JobProcessor {
 
               if (!this.canDispatch(name, isCurrent)) {
                 yield* this.releaseClaim(job);
-              } else if (yield* this.confirmClaim(job, age)) {
+              } else if (this.isFresh(age)) {
                 yield* this.dispatchClaim(job, worker, name, isCurrent);
+              } else {
+                // Heartbeats must renew the claim until its handler starts.
+                yield* Effect.acquireUseRelease(
+                  Effect.sync(() => this.admission.holdClaim(job)),
+                  () => this.confirmAndDispatch(job, worker, name, isCurrent),
+                  Effect.sync,
+                );
               }
             }).pipe(
               Effect.mapError((failure) =>
@@ -315,19 +325,23 @@ export class JobProcessor {
     }
   });
   /**
-   * Renew a claim whose response took at least half the lease, for example because a handler
+   * A renewal that does not include this claim can already be running. If it takes as long as
+   * the claim did, the next heartbeat must still arrive within the lease.
+   */
+  private isFresh(claimAge: Duration.Duration): boolean {
+    const { leaseDuration, heartbeatInterval } = this.ctx.options;
+
+    return 2 * Duration.toMillis(claimAge) + heartbeatInterval < leaseDuration;
+  }
+  /**
+   * Renew a claim whose response took almost half the lease, for example because a handler
    * blocked the event loop. Another scheduler can have recovered it in the meantime.
    */
   private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
     this: JobProcessor,
     job: PersistedJob,
-    claimAge: Duration.Duration,
   ): Effect.fn.Return<boolean, JobPersistenceError | ConnectionError> {
-    const { leaseDuration } = this.ctx.options;
-
-    if (Duration.toMillis(claimAge) < leaseDuration / 2) {
-      return true;
-    }
+    const { leaseDuration, heartbeatInterval } = this.ctx.options;
 
     const [renewalAge, renewed] = yield* Effect.timed(
       this.ownership.renewClaims([job.claimId ?? ""]),
@@ -337,15 +351,27 @@ export class JobProcessor {
       return false;
     }
 
-    if (Duration.toMillis(renewalAge) >= leaseDuration) {
+    // The next heartbeat must still arrive within the lease.
+    if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
       yield* this.ownership.releaseOwnedClaim(job);
 
       return yield* Effect.fail(
-        new ConnectionError(`Released job "${job.name}": renewing it took longer than its lease`),
+        new ConnectionError(`Released job "${job.name}": its lease was renewed too slowly`),
       );
     }
 
     return true;
+  });
+  private readonly confirmAndDispatch = Effect.fnUntraced(function* dispatchLateClaim(
+    this: JobProcessor,
+    job: PersistedJob,
+    worker: WorkerRegistration,
+    name: string,
+    isCurrent: () => boolean,
+  ): Effect.fn.Return<void, unknown> {
+    if (yield* this.confirmClaim(job)) {
+      yield* this.dispatchClaim(job, worker, name, isCurrent);
+    }
   });
   private canDispatch(name: string, isCurrent: () => boolean): boolean {
     return (
