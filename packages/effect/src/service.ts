@@ -29,14 +29,17 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   const random = yield* Random.Random;
 
   const { monque, shutdownTimeout } = yield* Effect.try(() => {
-    const settings = {
-      ...options,
-      shutdownTimeout: options.shutdownTimeout ?? 30_000,
-      clock: toMonqueClock(clock),
-      random: () => random.nextDoubleUnsafe(),
-    };
+    const { shutdownTimeout: timeout = 30_000, ...settings } = options;
 
-    return { monque: new Monque(db, settings), shutdownTimeout: settings.shutdownTimeout };
+    return {
+      shutdownTimeout: timeout,
+      monque: new Monque(db, {
+        ...settings,
+        shutdownTimeout: timeout,
+        clock: toMonqueClock(clock),
+        random: () => random.nextDoubleUnsafe(),
+      }),
+    };
   }).pipe(classifyWith(failure.base));
 
   const events = makeEvents(monque);
