@@ -63,7 +63,6 @@ const snapshots = (registry: Metric.MetricRegistry) =>
 const fixture = Effect.fnUntraced(function* telemetryFixture(
   ctx: ReturnType<typeof createMockContext> = createMockContext(),
 ) {
-  ctx.options.recoverStaleJobs = false;
   const observer = record();
   const scope = yield* Scope.make();
   yield* Effect.addFinalizer(() => Scope.close(scope, Exit.void));
@@ -149,7 +148,6 @@ describe("operation telemetry", () => {
       });
 
       const ctx = createMockContext();
-      ctx.options.recoverStaleJobs = false;
       const started = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
       const release = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
       ctx.admission.register("private-job-name", async () => {
@@ -394,7 +392,11 @@ describe("operation telemetry", () => {
         }),
       );
       expect(a.registry).not.toBe(b.registry);
-      expect(yield* snapshots(b.registry)).toStrictEqual([]);
+      expect(yield* snapshots(b.registry)).not.toContainEqual(
+        objectContainingMatcher({
+          attributes: objectContainingMatcher({ operation: "intake.enqueue" }),
+        }),
+      );
       const metrics = yield* snapshots(a.registry);
       expect(metrics).toContainEqual(
         objectContainingMatcher({
@@ -433,7 +435,8 @@ describe("operation telemetry", () => {
           .filter((span) => span.name === "monque.recovery")
           .map((span) => (span.status._tag === "Ended" ? span.status.exit._tag : "Started"));
 
-        expect(outcomes).toStrictEqual(["Failure", "Success"]);
+        // The first recovery ran during startup.
+        expect(outcomes).toStrictEqual(["Success", "Failure", "Success"]);
       }),
   );
 
@@ -605,7 +608,6 @@ describe("operation telemetry", () => {
     () =>
       Effect.gen(function* intakeContracts() {
         const ctx = createMockContext();
-        ctx.options.recoverStaleJobs = false;
         const observer = record();
         const registry: Metric.MetricRegistry = new Map();
 

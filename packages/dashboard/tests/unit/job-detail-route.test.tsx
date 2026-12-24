@@ -229,7 +229,7 @@ describe("Job detail route", () => {
     cleanup();
   });
 
-  it("shows the lease deadline only when the job uses renewable leases", async () => {
+  it("shows the lease deadline only when the job has a lease", async () => {
     const job = createJobDetail({ leaseExpiresAt: "2026-09-27T16:00:00.000Z" });
     await renderJobDetailRoute({ fetch: createJobDetailFetch(job), jobId: job.id });
     await expect(screen.findByText("Lease expires")).resolves.toBeInstanceOf(HTMLElement);

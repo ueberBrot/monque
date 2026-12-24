@@ -36,7 +36,8 @@ export const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED] as const
 
 /** A stop call keeps this handle across its execution drain, including restarts. */
 export interface MaintenanceRun {
-  readonly beginDrain: (keepHeartbeat: boolean) => Effect.Effect<void>;
+  /** Stops recovery and cleanup. Heartbeats continue, so draining jobs keep their leases. */
+  readonly beginDrain: Effect.Effect<void>;
   readonly stop: Effect.Effect<void>;
 }
 
@@ -46,10 +47,7 @@ export interface SchedulerMaintenance {
 }
 
 interface MaintenanceDependencies {
-  readonly options: Pick<
-    ResolvedMonqueOptions,
-    "heartbeatInterval" | "leaseDuration" | "recoverStaleJobs" | "jobRetention"
-  >;
+  readonly options: Pick<ResolvedMonqueOptions, "heartbeatInterval" | "jobRetention">;
   readonly collection: Collection;
   readonly ownership: JobOwnership["Service"];
   /** The execution owner supplies a fresh snapshot; maintenance owns no Claim registry. */
@@ -146,13 +144,9 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     });
 
     const run: MaintenanceRun = {
-      beginDrain: Effect.fnUntraced(function* beginMaintenanceDrain(keepHeartbeat: boolean) {
+      beginDrain: Effect.gen(function* beginMaintenanceDrain() {
         recovering = false;
         yield* Scope.close(cleanupScope, Exit.void);
-
-        if (!keepHeartbeat) {
-          yield* Scope.close(heartbeatScope, Exit.void);
-        }
       }),
       stop,
     };
@@ -164,7 +158,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
       const claimIds = yield* Effect.sync(activeClaimIds);
       yield* ownership.updateOwnedHeartbeats(claimIds);
 
-      if (recovering && options.leaseDuration !== undefined && options.recoverStaleJobs) {
+      if (recovering) {
         const count = yield* ownership.recoverStaleJobs;
 
         if (count > 0) {

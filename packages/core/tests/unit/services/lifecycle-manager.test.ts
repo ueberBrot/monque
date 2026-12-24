@@ -17,6 +17,7 @@ import type {
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { clockWithWallTime } from "@tests/setup/clock.js";
 import { anyMatcher, anythingMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
+import { renewals } from "@tests/setup/renewals.js";
 
 const readMonotonicNanos = (): bigint => BigInt(Math.round(performance.now() * 1_000_000));
 
@@ -50,13 +51,16 @@ const maintenanceFixture = (ctx: ReturnType<typeof createMockContext>) =>
     notifyPendingJob: ctx.notifyPendingJob,
   });
 
-effectIt.effect("skips heartbeat writes when no claims are active", () =>
+effectIt.effect("only looks for expired claims when no claims are active", () =>
   Effect.gen(function* noActiveClaims() {
     const ctx = createMockContext();
+    ctx.mockCollection.updateMany.mockResolvedValue(writeResult);
     const manager = yield* maintenanceFixture(ctx);
     yield* manager.start;
     yield* TestClock.adjust(ctx.options.heartbeatInterval * 3);
-    expect(ctx.mockCollection.updateMany).not.toHaveBeenCalled();
+    expect(ctx.mockCollection.updateMany.mock.calls.map(([filter]) => filter)).toStrictEqual(
+      Array.from({ length: 3 }, () => objectContainingMatcher({ $or: anyMatcher(Array) })),
+    );
   }),
 );
 
@@ -97,60 +101,34 @@ describe("scheduler maintenance", () => {
       });
 
       run = Effect.runSync(manager.start);
-      Effect.runSync(run.beginDrain(true));
+      Effect.runSync(run.beginDrain);
       run = Effect.runSync(manager.start);
       run = Effect.runSync(manager.start);
       cleanup.mockClear();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect({
-        collectionUpdateManyMockCallsLength: ctx.mockCollection.updateMany.mock.calls.length,
+        heartbeats: renewals(ctx.mockCollection.updateMany).length,
         cleanupMockCallsLength: cleanup.mock.calls.length,
         getTimerCount: vi.getTimerCount(),
       }).toStrictEqual({
-        collectionUpdateManyMockCallsLength: 1,
+        heartbeats: 1,
         cleanupMockCallsLength: 1,
         getTimerCount: 2,
       });
       Effect.runSync(run.stop);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect({
-        collectionUpdateManyMockCallsLength: ctx.mockCollection.updateMany.mock.calls.length,
+        heartbeats: renewals(ctx.mockCollection.updateMany).length,
         cleanupMockCallsLength: cleanup.mock.calls.length,
         getTimerCount: vi.getTimerCount(),
       }).toStrictEqual({
-        collectionUpdateManyMockCallsLength: 1,
+        heartbeats: 1,
         cleanupMockCallsLength: 1,
         getTimerCount: 0,
       });
     });
 
-    it("should set up heartbeat interval", async () => {
-      run = Effect.runSync(manager.start);
-      // Advance by one heartbeat interval
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledExactlyOnceWith(
-        {
-          claimedBy: ctx.instanceId,
-          claimId: { $in: ["owned-claim"] },
-          status: JobStatus.PROCESSING,
-        },
-        { $set: { lastHeartbeat: anyMatcher(Date), updatedAt: anyMatcher(Date) } },
-      );
-    });
-
-    it("waits for in-flight heartbeat maintenance before starting another call", async () => {
-      const pending = Promise.withResolvers<typeof writeResult>();
-      vi.mocked(ctx.mockCollection.updateMany).mockReturnValueOnce(pending.promise);
-      run = Effect.runSync(manager.start);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
-      pending.resolve(writeResult);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
-    });
-
     it("renews owned leases before recovering stale jobs and waits for both operations", async () => {
-      ctx.options.leaseDuration = 3000;
       const heartbeat = Promise.withResolvers<typeof writeResult>();
       const recovery = Promise.withResolvers<typeof writeResult>();
       vi.mocked(ctx.mockCollection.updateMany)
@@ -169,7 +147,7 @@ describe("scheduler maintenance", () => {
         operations: [
           [
             objectContainingMatcher({ claimId: { $in: ["owned-claim"] } }),
-            [{ $set: objectContainingMatcher({ leaseExpiresAt: { $add: ["$$NOW", 3000] } }) }],
+            [{ $set: objectContainingMatcher({ leaseExpiresAt: { $add: ["$$NOW", 10_000] } }) }],
           ],
           [
             objectContainingMatcher({ $or: anyMatcher(Array) }),
@@ -187,12 +165,11 @@ describe("scheduler maintenance", () => {
     });
 
     it("keeps renewing leases after stopping during a heartbeat without recovering stale jobs", async () => {
-      ctx.options.leaseDuration = 3000;
       const heartbeat = Promise.withResolvers<typeof writeResult>();
       vi.mocked(ctx.mockCollection.updateMany).mockReturnValueOnce(heartbeat.promise);
       run = Effect.runSync(manager.start);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      Effect.runSync(run.beginDrain(true));
+      Effect.runSync(run.beginDrain);
       vi.mocked(ctx.isRunning).mockReturnValue(false);
       heartbeat.resolve(writeResult);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
@@ -207,16 +184,7 @@ describe("scheduler maintenance", () => {
       );
     });
 
-    it("skips stale recovery when recovery is disabled", async () => {
-      ctx.options.leaseDuration = 3000;
-      ctx.options.recoverStaleJobs = false;
-      run = Effect.runSync(manager.start);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
-    });
-
     it("emits recovery errors and allows the next maintenance interval to run", async () => {
-      ctx.options.leaseDuration = 3000;
       const recoveryError = new Error("Recovery failed");
       vi.mocked(ctx.mockCollection.updateMany)
         .mockResolvedValueOnce(writeResult)
@@ -284,7 +252,7 @@ describe("scheduler maintenance", () => {
         }),
       );
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(2);
     });
 
     it("should emit job:error when initial cleanupJobs rejects", async () => {
@@ -355,8 +323,6 @@ describe("scheduler maintenance", () => {
     "keeps a later drain renewing after an earlier run stops with a slow heartbeat",
     () =>
       Effect.gen(function* drainAcrossRestart() {
-        ctx.options.heartbeatInterval = 1000;
-        ctx.options.leaseDuration = 3000;
         ctx.options.jobRetention = { completed: 60_000, interval: 1000 };
         const heartbeat = Promise.withResolvers<typeof writeResult>();
         vi.mocked(ctx.mockCollection.updateMany).mockReturnValueOnce(heartbeat.promise);
@@ -368,16 +334,16 @@ describe("scheduler maintenance", () => {
 
         try {
           yield* TestClock.adjust(1000);
-          yield* earlier.beginDrain(true);
+          yield* earlier.beginDrain;
           yield* TestClock.adjust(2000);
           expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
           const later = yield* manager.start;
-          yield* later.beginDrain(true);
+          yield* later.beginDrain;
           heartbeat.resolve(writeResult);
           yield* TestClock.adjust(1000);
           expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
           yield* earlier.stop;
-          yield* earlier.beginDrain(false);
+          yield* earlier.beginDrain;
           yield* TestClock.adjust(1000);
           expect({
             heartbeats: ctx.mockCollection.updateMany.mock.calls.length,
@@ -481,9 +447,6 @@ describe("scheduler maintenance", () => {
         const clock = yield* Clock.Clock;
         let offset = 60_000;
         yield* Effect.gen(function* effectWorkflow4() {
-          ctx.options.heartbeatInterval = 1000;
-          ctx.options.leaseDuration = 1100;
-          ctx.options.recoverStaleJobs = false;
           ctx.options.jobRetention = { completed: 10_000, interval: 1000 };
 
           const deletion = vi.mocked(ctx.mockCollection.deleteMany).mockResolvedValue({
@@ -495,10 +458,10 @@ describe("scheduler maintenance", () => {
             run = yield* manager.start;
             yield* testClock.adjust(1000);
             expect({
-              collectionUpdateManyMockCallsLength: ctx.mockCollection.updateMany.mock.calls.length,
+              heartbeats: renewals(ctx.mockCollection.updateMany).length,
               deletionMockCallsLength: deletion.mock.calls.length,
             }).toStrictEqual({
-              collectionUpdateManyMockCallsLength: 1,
+              heartbeats: 1,
               deletionMockCallsLength: 2,
             });
             offset += shift;
@@ -506,20 +469,18 @@ describe("scheduler maintenance", () => {
             for (let tick = 2; tick <= 4; tick += 1) {
               yield* testClock.adjust(999);
               expect({
-                collectionUpdateManyMockCallsLength:
-                  ctx.mockCollection.updateMany.mock.calls.length,
+                heartbeats: renewals(ctx.mockCollection.updateMany).length,
                 deletionMockCallsLength: deletion.mock.calls.length,
               }).toStrictEqual({
-                collectionUpdateManyMockCallsLength: tick - 1,
+                heartbeats: tick - 1,
                 deletionMockCallsLength: tick,
               });
               yield* testClock.adjust(1);
               expect({
-                collectionUpdateManyMockCallsLength:
-                  ctx.mockCollection.updateMany.mock.calls.length,
+                heartbeats: renewals(ctx.mockCollection.updateMany).length,
                 deletionMockCallsLength: deletion.mock.calls.length,
               }).toStrictEqual({
-                collectionUpdateManyMockCallsLength: tick,
+                heartbeats: tick,
                 deletionMockCallsLength: tick + 1,
               });
             }

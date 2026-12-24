@@ -121,9 +121,9 @@ strings, such as `2026-09-19T12:00:00.000Z`. Job responses use `payload` for the
 and `failureReason` for its latest failure. Absent lock and heartbeat timestamps are `null`;
 absent `heartbeatInterval`, `repeatInterval`, `timezone`, and `uniqueKey` fields are omitted.
 
-Jobs using renewable leases also include `leaseExpiresAt`, an ISO UTC deadline measured
-by MongoDB. Heartbeats extend it while the claim remains valid. Jobs using absolute
-`lockTimeout` have no lease deadline field. Details, full and summary listings, and
+Processing jobs also include `leaseExpiresAt`, an ISO UTC deadline measured by MongoDB.
+Heartbeats extend it while the claim remains valid. Jobs claimed by a 1.x scheduler without
+leases have no such field. Details, full and summary listings, and
 job action responses use the same representation.
 
 Queue views include the local worker's effective `paused` state, `hasSchema` flag, and

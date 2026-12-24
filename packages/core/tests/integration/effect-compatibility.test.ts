@@ -243,8 +243,8 @@ const readServerTime = (database: Db) =>
   );
 
 const ownershipOptions = {
-  heartbeatInterval: 1000,
-  lockTimeout: 30_000,
+  leaseDuration: 30_000,
+  heartbeatInterval: 3000,
   maxRetries: 3,
   baseRetryInterval: 1000,
   maxBackoffDelay: 10_000,
@@ -404,10 +404,7 @@ describe("ownership with controlled Effect services", () => {
       yield* Effect.promise(async () => await collection.insertOne(pending));
 
       const layer = Layer.merge(
-        makeNativeJobOwnershipLayer(collection, "$clock-owner", {
-          ...ownershipOptions,
-          leaseDuration: 30_000,
-        }),
+        makeNativeJobOwnershipLayer(collection, "$clock-owner", ownershipOptions),
         makeNativeJobPersistenceLayer(collection),
       );
 

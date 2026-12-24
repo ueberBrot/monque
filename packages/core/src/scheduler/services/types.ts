@@ -6,14 +6,16 @@ type OptionWithoutDefault =
   | "maxBackoffDelay"
   | "jobRetention"
   | "instanceConcurrency"
-  | "maxPayloadSize"
-  | "leaseDuration";
+  | "maxPayloadSize";
 
 /** Monque options after defaults apply. Options without a default stay optional. */
 export interface ResolvedMonqueOptions
   extends
     Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation">>,
-    Pick<MonqueOptions, OptionWithoutDefault> {}
+    Pick<MonqueOptions, OptionWithoutDefault> {
+  /** A tenth of `leaseDuration`. */
+  heartbeatInterval: number;
+}
 
 export const RETRYABLE_JOB_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED] as const;
 

@@ -164,6 +164,16 @@ const createMulberry32 = (seed: number): (() => number) => {
   };
 };
 
+const UNCLAIMED = { lockedAt: null, claimedBy: null, lastHeartbeat: null };
+
+const createClaim = (lockedAt: Date, index: number) => ({
+  lockedAt: lockedAt.toISOString(),
+  claimedBy: `worker-${(index % 3) + 1}`,
+  lastHeartbeat: new Date(lockedAt.getTime() + 30_000).toISOString(),
+  heartbeatInterval: 30_000,
+  leaseExpiresAt: new Date(lockedAt.getTime() + 330_000).toISOString(),
+});
+
 const createGeneratedJobs = (options: {
   readonly seed: number;
   readonly count: number;
@@ -194,11 +204,7 @@ const createGeneratedJobs = (options: {
         sequence: index + 1,
       },
       nextRunAt: nextRunAt.toISOString(),
-      lockedAt: status === "processing" ? updatedAt.toISOString() : null,
-      claimedBy: status === "processing" ? `worker-${(index % 3) + 1}` : null,
-      lastHeartbeat:
-        status === "processing" ? new Date(updatedAt.getTime() + 15_000).toISOString() : null,
-      heartbeatInterval: status === "processing" ? 15_000 : undefined,
+      ...(status === "processing" ? createClaim(updatedAt, index) : UNCLAIMED),
       failureReason: status === "failed" ? `Scenario failure ${index + 1}` : null,
       repeatInterval: index % 5 === 0 ? "*/15 * * * *" : undefined,
       timezone: index % 10 === 0 ? "Europe/Berlin" : undefined,

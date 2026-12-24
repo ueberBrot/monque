@@ -145,7 +145,7 @@ describe("runtime options", () => {
       await bootstrapMonque({
         imports: [EphemeralLeaseController],
         connectionStrategy: "db",
-        monqueConfig: { leaseDuration: 1000, heartbeatInterval: 20 },
+        monqueConfig: { leaseDuration: 5000 },
       });
       const service = PlatformTest.get<MonqueService>(MonqueService);
       const job = await service.enqueue("lease.work", {});

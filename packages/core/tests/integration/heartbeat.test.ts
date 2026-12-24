@@ -1,13 +1,3 @@
-/**
- * Tests for heartbeat mechanism during job processing.
- *
- * These tests verify:
- * - lastHeartbeat is updated periodically while processing
- * - Heartbeat interval is configurable
- * - Stale jobs are detected using lastHeartbeat
- * - Heartbeat mechanism stops on job completion/failure
- * - Heartbeat cleanup occurs on scheduler shutdown
- */
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -23,9 +13,8 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils.js";
-import { JobFactoryHelpers } from "@tests/factories/job.factory.js";
 
-import { forEachSequential } from "./helpers";
+import { forEachSequential, requireValue } from "./helpers";
 
 describe("heartbeat mechanism", () => {
   let db: Db;
@@ -47,32 +36,29 @@ describe("heartbeat mechanism", () => {
     await cleanupTestDb(db);
   });
   describe("heartbeat updates during processing", () => {
-    it("should set lastHeartbeat when claiming a job", async () => {
+    it.each([
+      { options: {}, lease: 300_000, heartbeat: 30_000 },
+      { options: { leaseDuration: 5005 }, lease: 5005, heartbeat: 500 },
+    ])("claims a job for $lease ms and renews it every $heartbeat ms", async (expected) => {
+      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
+      const claimed: PromiseWithResolvers<Job> = Promise.withResolvers();
+      const monque = new Monque(db, { collectionName, ...expected.options });
+      monqueInstances.push(monque);
+      await monque.initialize();
+      monque.register(TEST_CONSTANTS.JOB_NAME, async (job) => {
+        claimed.resolve(job);
+        await release.promise;
+      });
+      await monque.enqueue(TEST_CONSTANTS.JOB_NAME, {});
+      monque.start();
 
       try {
-        collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-        const monque = new Monque(db, {
-          collectionName,
-          pollInterval: 100,
-          heartbeatInterval: 100,
-        });
-
-        monqueInstances.push(monque);
-        await monque.initialize();
-        let jobStarted = false;
-        monque.register(TEST_CONSTANTS.JOB_NAME, async () => {
-          jobStarted = true;
-          await release.promise;
-        });
-        await monque.enqueue(TEST_CONSTANTS.JOB_NAME, { value: 1 });
-        monque.start();
-        await waitFor(() => jobStarted, { timeout: 5000 });
-        const collection = db.collection<Job>(collectionName);
-        const doc = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-        expect(doc?.lastHeartbeat).toBeInstanceOf(Date);
-        expect(doc?.heartbeatInterval).toBe(100);
+        const { heartbeatInterval, lastHeartbeat, leaseExpiresAt } = await claimed.promise;
+        expect({
+          heartbeatInterval,
+          lease: requireValue(leaseExpiresAt).getTime() - requireValue(lastHeartbeat).getTime(),
+        }).toStrictEqual({ heartbeatInterval: expected.heartbeat, lease: expected.lease });
       } finally {
         release.resolve();
       }
@@ -80,12 +66,10 @@ describe("heartbeat mechanism", () => {
 
     it("should update lastHeartbeat periodically while processing", async () => {
       collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-      // 100ms for faster test
-      const heartbeatInterval = 100;
 
       const monque = new Monque(db, {
         collectionName,
-        heartbeatInterval,
+        leaseDuration: 5000,
         pollInterval: 50,
       });
 
@@ -143,7 +127,6 @@ describe("heartbeat mechanism", () => {
       const monque = new Monque(db, {
         collectionName,
         pollInterval: 100,
-        heartbeatInterval: 50,
       });
 
       monqueInstances.push(monque);
@@ -169,160 +152,6 @@ describe("heartbeat mechanism", () => {
       });
     });
   });
-  describe("heartbeat interval configuration", () => {
-    it("should use custom heartbeat interval", async () => {
-      const release: PromiseWithResolvers<void> = Promise.withResolvers();
-
-      try {
-        collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-        const customInterval = 200;
-
-        const monque = new Monque(db, {
-          collectionName,
-          pollInterval: 50,
-          heartbeatInterval: customInterval,
-        });
-
-        monqueInstances.push(monque);
-        await monque.initialize();
-        let jobStarted = false;
-        monque.register(TEST_CONSTANTS.JOB_NAME, async () => {
-          jobStarted = true;
-          await release.promise;
-        });
-        await monque.enqueue(TEST_CONSTANTS.JOB_NAME, { value: 1 });
-        monque.start();
-        await waitFor(() => jobStarted, { timeout: 5000 });
-        const collection = db.collection<Job>(collectionName);
-        const doc = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-        expect(doc?.heartbeatInterval).toBe(customInterval);
-      } finally {
-        release.resolve();
-      }
-    });
-
-    it("should use default heartbeat interval of 30000ms", async () => {
-      const release: PromiseWithResolvers<void> = Promise.withResolvers();
-
-      try {
-        collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-        const monque = new Monque(db, {
-          collectionName,
-          pollInterval: 50,
-          // No heartbeatInterval specified
-        });
-
-        monqueInstances.push(monque);
-        await monque.initialize();
-        let jobStarted = false;
-        monque.register(TEST_CONSTANTS.JOB_NAME, async () => {
-          jobStarted = true;
-          await release.promise;
-        });
-        await monque.enqueue(TEST_CONSTANTS.JOB_NAME, { value: 1 });
-        monque.start();
-        await waitFor(() => jobStarted, { timeout: 5000 });
-        const collection = db.collection<Job>(collectionName);
-        const doc = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-        expect(doc?.heartbeatInterval).toBe(30_000);
-      } finally {
-        release.resolve();
-      }
-    });
-  });
-  describe("stale job detection using lastHeartbeat", () => {
-    it("should recover jobs with stale lastHeartbeat on startup", async () => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-      // 500ms for faster test
-      const lockTimeout = 500;
-      // Create a stale job (lastHeartbeat older than lockTimeout)
-      const collection = db.collection<Job>(collectionName);
-      const staleTime = new Date(Date.now() - lockTimeout * 2);
-
-      const staleJob = JobFactoryHelpers.processing({
-        name: TEST_CONSTANTS.JOB_NAME,
-        data: { value: "stale" },
-        nextRunAt: new Date(Date.now() - 10_000),
-        claimedBy: "dead-instance",
-        lockedAt: staleTime,
-        lastHeartbeat: staleTime,
-        heartbeatInterval: 100,
-        createdAt: staleTime,
-        updatedAt: staleTime,
-      });
-
-      await collection.insertOne(staleJob);
-
-      const monque = new Monque(db, {
-        collectionName,
-        lockTimeout,
-        pollInterval: 100,
-        recoverStaleJobs: true,
-      });
-
-      monqueInstances.push(monque);
-      let staleRecovered = false;
-      monque.on("stale:recovered", ({ count }) => {
-        if (count > 0) {
-          staleRecovered = true;
-        }
-      });
-      await monque.initialize();
-      // Job should be recovered to pending
-      const doc = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-      expect({
-        docStatus: doc?.status,
-        docClaimedBy: doc?.claimedBy,
-        staleRecovered,
-      }).toStrictEqual({
-        docStatus: JobStatus.PENDING,
-        docClaimedBy: undefined,
-        staleRecovered: true,
-      });
-    });
-
-    it("should not recover jobs with recent lastHeartbeat", async () => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-      const lockTimeout = 5000;
-      // Create a job with recent heartbeat (not stale)
-      const collection = db.collection<Job>(collectionName);
-      const recentTime = new Date();
-
-      const activeJob = JobFactoryHelpers.processing({
-        name: TEST_CONSTANTS.JOB_NAME,
-        data: { value: "active" },
-        nextRunAt: new Date(Date.now() - 10_000),
-        claimedBy: "active-instance",
-        lockedAt: recentTime,
-        lastHeartbeat: recentTime,
-        heartbeatInterval: 100,
-        createdAt: recentTime,
-        updatedAt: recentTime,
-      });
-
-      await collection.insertOne(activeJob);
-
-      const monque = new Monque(db, {
-        collectionName,
-        lockTimeout,
-        pollInterval: 100,
-        recoverStaleJobs: true,
-      });
-
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Job should still be processing (not recovered)
-      const doc = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-      expect({
-        docStatus: doc?.status,
-        docClaimedBy: doc?.claimedBy,
-      }).toStrictEqual({
-        docStatus: JobStatus.PROCESSING,
-        docClaimedBy: "active-instance",
-      });
-    });
-  });
   describe("heartbeat cleanup on shutdown", () => {
     it("should release claimed jobs when stop() is called", async () => {
       collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
@@ -331,7 +160,6 @@ describe("heartbeat mechanism", () => {
       const monque = new Monque(db, {
         collectionName,
         pollInterval: 50,
-        heartbeatInterval: 50,
         schedulerInstanceId: instanceId,
         shutdownTimeout: 5000,
       });

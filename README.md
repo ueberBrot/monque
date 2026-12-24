@@ -58,8 +58,8 @@ dependency injection and Worker examples, or run the [complete Effect host](./ex
 - **Validate payloads:** pass a Standard Schema compatible validator to a worker.
   The handler receives validated output, including schema transformations.
 - **Recover interrupted work:** atomic claims coordinate workers across processes.
-  Optional renewable leases keep long-running jobs claimed and let surviving schedulers
-  recover abandoned work. Change Streams wake workers, with polling as a fallback.
+  Leases keep long-running jobs claimed and let surviving schedulers recover abandoned
+  work. Change Streams wake workers, with polling as a fallback.
 - **Inspect and operate:** browse jobs and worker policies, inspect failures and lease
   deadlines, and retry, cancel, reschedule, or delete jobs through the API or Dashboard.
 
@@ -102,7 +102,7 @@ process.once("SIGTERM", shutdown);
 See the guides for [scheduling and transactions](https://ueberBrot.github.io/monque/core-concepts/jobs/),
 [workers and validation](https://ueberBrot.github.io/monque/core-concepts/workers/),
 [retry settings](https://ueberBrot.github.io/monque/core-concepts/retry/), and
-[renewable leases](https://ueberBrot.github.io/monque/advanced/heartbeat/).
+[leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/).
 
 ## Requirements
 

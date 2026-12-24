@@ -1,88 +1,68 @@
 ---
 title: Heartbeat Mechanism
-description: Monitor worker activity and configure recovery of jobs left processing after a crash.
+description: How leases and heartbeats protect running jobs and recover them after a crash.
 ---
 
-While a job is processing, Monque updates its `lastHeartbeat` timestamp. If the worker
-crashes, that timestamp stops advancing and the job can remain in processing.
-
-By default, startup recovery uses `lockedAt` and `lockTimeout`. A fresh heartbeat does not
-extend that absolute timeout. Enable renewable leases when healthy jobs may run longer
-than a fixed timeout or surviving schedulers should recover crashed work without restarting.
+A scheduler that claims a job holds a lease on it. While the handler runs, the scheduler
+renews the lease with a heartbeat. After a crash the heartbeats stop, the lease expires,
+and another scheduler runs the job.
 
 ## Configuration
 
-```typescript
-const monque = new Monque(db, {
-  heartbeatInterval: 30_000,
-  lockTimeout: 30 * 60 * 1000,
-  recoverStaleJobs: true,
-});
-```
-
-| Option              | Default    | Purpose                                                                                                    |
-| ------------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
-| `heartbeatInterval` | 30 seconds | How often this instance updates heartbeats for its processing jobs.                                        |
-| `lockTimeout`       | 30 minutes | Age of `lockedAt` after which a processing job is eligible for startup recovery.                           |
-| `leaseDuration`     | Disabled   | Renewable claim lifetime in milliseconds; must exceed `heartbeatInterval` and be at most 2,147,483,647 ms. |
-| `recoverStaleJobs`  | `true`     | Recover eligible jobs during initialization and, with leases enabled, during heartbeat maintenance.        |
-
-Set `lockTimeout` above your longest expected job duration, with room for slower runs.
-If a valid handler can take an hour, a 30-minute timeout can cause another initializing
-instance to recover its job while it is still running.
-
-## Renewable Leases
-
-Upgrade every scheduler sharing the collection before enabling leases. Older versions
-recover jobs by absolute lock age and cannot recognize a renewed lease.
+`leaseDuration` sets how long a lease lasts without a heartbeat. The default is 5 minutes.
+A scheduler sends a heartbeat every tenth of the lease, so every 30 seconds by default.
 
 ```typescript
 const monque = new Monque(db, {
-  heartbeatInterval: 30_000,
-  leaseDuration: 90_000,
+  leaseDuration: 10 * 60 * 1000,
 });
 ```
 
-The same settings work in Ts.ED's `monque` configuration. Give the lease several heartbeat
-intervals of headroom for database delays and event-loop pauses. Each heartbeat extends
-`leaseExpiresAt` using MongoDB's clock; `lockedAt` continues to identify the original claim
-time. An expired lease cannot be revived by a delayed heartbeat or completed by a late handler.
+The value is in milliseconds, from 10 to 2,147,483,647. The same setting works in Ts.ED's
+`monque` configuration.
 
-With leases enabled, running schedulers recover expired leases and absolute locks
-after each heartbeat. After a crash, recovery can take up to a lease duration plus
-one `heartbeatInterval`, and longer during database outages.
+- A shorter lease recovers crashed jobs sooner.
+- A longer lease tolerates longer pauses. A handler that blocks the event loop also blocks
+  its own heartbeat, and a database outage delays it.
 
-Enabling leases affects new claims. Existing processing jobs keep their absolute lock
-deadline until they finish or are recovered. Keep `lockTimeout` appropriate for those jobs.
+The duration of a job does not matter. A job can run for hours on a 5-minute lease as long
+as its heartbeats get through.
 
 ## Stale Job Recovery
 
-During `initialize()`, Monque finds processing jobs with expired locks, resets them to
-pending, and clears their claim and heartbeat fields. Registered workers can then claim
-them again once processing starts.
+Every scheduler looks for expired leases when it initializes and after each heartbeat. It
+returns the jobs to pending and clears their claim. After a crash, this takes up to one lease
+plus one heartbeat interval.
 
 ```mermaid
 sequenceDiagram
-    participant W as Worker
+    participant W as Scheduler A
     participant DB as MongoDB
-    participant S as Starting scheduler
-    W->>DB: Claim job
-    loop While processing
-        W->>DB: Update lastHeartbeat
+    participant S as Scheduler B
+    W->>DB: Claim job for 5 minutes
+    loop Every 30 seconds
+        W->>DB: Renew the lease
     end
-    Note over W: Worker crashes
-    S->>DB: Find jobs with expired lockedAt
-    S->>DB: Reset eligible jobs to pending
-    Note over S: Registered workers can claim recovered jobs
+    Note over W: Process crashes
+    Note over DB: Lease expires
+    S->>DB: Return expired jobs to pending
+    S->>DB: Claim job
 ```
 
-Without leases, recovery happens only during initialization. With leases, it also happens
-while a scheduler remains running. Recovered jobs may repeat side effects from an
-interrupted run, so workers must be
+MongoDB's clock decides when a lease expires. A late heartbeat cannot revive an expired
+lease, and a late handler cannot record its result.
+
+A recovered job may repeat side effects from the interrupted run, so workers must be
 [idempotent](/monque/core-concepts/jobs/#idempotent-operations).
 
-Set `recoverStaleJobs: false` only when your application provides its own recovery process.
-Without recovery, jobs left processing after a crash can remain there indefinitely.
+## Upgrade from 1.x
+
+In 1.x, leases were optional. Jobs that a 1.x scheduler claimed without `leaseDuration` have
+no lease. A 2.0 scheduler returns them to pending 30 minutes after the claim.
+
+Schedulers from 1.15 onwards respect leases, so you can upgrade instances one by one.
+If your jobs run longer than 30 minutes, or you set a longer `lockTimeout`, set
+`leaseDuration` on all 1.x schedulers and let their running jobs finish first.
 
 ## Monitor Heartbeats
 
@@ -91,7 +71,7 @@ Read the current persisted job:
 ```typescript
 const job = await monque.getJob(jobId);
 if (job) {
-  console.log(job.status, job.claimedBy, job.lockedAt, job.lastHeartbeat);
+  console.log(job.status, job.claimedBy, job.lastHeartbeat, job.leaseExpiresAt);
 }
 ```
 
@@ -112,19 +92,18 @@ Register these listeners before `initialize()` to observe startup recovery.
 ## Shutdown
 
 Call `await monque.stop()` before closing the MongoDB client. If a handler exceeds
-`shutdownTimeout`, its job can remain processing until its claim expires and is recovered.
-Renewable leases continue receiving heartbeats while handlers drain, then stop when shutdown
-completes or times out. A timeout does not forcibly stop the handler's application code. See
+`shutdownTimeout`, its job stays in processing until the lease expires and another scheduler
+recovers it. Heartbeats continue while handlers drain and stop when shutdown completes or
+times out. A timeout does not forcibly stop the handler's application code. See
 [Graceful shutdown](/monque/getting-started/quick-start/#handle-graceful-shutdown).
 
 ## Troubleshooting
 
-| Symptom                                        | Check                                                                                                                               |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| A running job is recovered by another instance | For absolute locks, increase `lockTimeout`. For leases, check renewal errors and increase the heartbeat headroom.                   |
-| Heartbeats stop advancing                      | Check worker process availability, database errors, and event-loop blocking.                                                        |
-| Crashed jobs remain processing                 | Check `recoverStaleJobs` and the claim deadline. Without leases enabled on a surviving scheduler, recovery requires initialization. |
-| Many jobs are recovered on each deployment     | Check shutdown handling, handler duration, crash logs, and `shutdownTimeout`.                                                       |
+| Symptom                                        | Check                                                                           |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- |
+| A running job is recovered by another instance | Look for heartbeat errors and event-loop blocking, or increase `leaseDuration`. |
+| Heartbeats stop advancing                      | Check worker process availability, database errors, and event-loop blocking.    |
+| Crashed jobs remain processing                 | Check that a scheduler is running and `leaseExpiresAt` is in the past.          |
+| Many jobs are recovered on each deployment     | Check shutdown handling, handler duration, crash logs, and `shutdownTimeout`.   |
 
-Break up CPU-heavy work or move it off the event loop so heartbeats can run. Leases can
-expire if renewal is blocked; heartbeats never extend a legacy absolute `lockTimeout`.
+Break up CPU-heavy work or move it off the event loop so heartbeats can run.

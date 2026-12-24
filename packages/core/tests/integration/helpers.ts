@@ -1,3 +1,5 @@
+import type { Collection, ObjectId } from "mongodb";
+
 /** Require a database result or observed event before checking its fields. */
 export const requireValue = <T>(value: T | null | undefined): T => {
   if (value === null || value === undefined) {
@@ -28,4 +30,9 @@ export const forEachSequential = async <T>(
   };
 
   await visitNext();
+};
+
+/** Make a claim expire now, as if its owner stopped renewing it. */
+export const expireLease = async (collection: Collection, _id: ObjectId): Promise<void> => {
+  await collection.updateOne({ _id }, { $set: { leaseExpiresAt: new Date(0) } });
 };

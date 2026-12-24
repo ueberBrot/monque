@@ -129,7 +129,7 @@ Read-only mode denies both. Query `/api/v1/capabilities?name=send-email` to chec
 permissions for one worker. Pauses are lost when the scheduler process exits.
 
 Queue Views include effective local worker retry settings, pause state, and schema
-presence. Jobs with renewable leases include their `leaseExpiresAt` deadline.
+presence. Processing jobs include their `leaseExpiresAt` deadline.
 
 ## Request cost and permissions
 

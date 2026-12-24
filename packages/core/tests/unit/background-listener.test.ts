@@ -70,7 +70,7 @@ describe("background listener rejection delivery", () => {
         watch: () => stream,
         deleteMany: vi.fn<Collection["deleteMany"]>().mockRejectedValue(sourceError),
         updateMany: nativeAsyncMock<Collection["updateMany"]>((filter) => {
-          const heartbeat = !("priority" in filter);
+          const heartbeat = "claimId" in filter;
 
           if (heartbeat) {
             heartbeats += 1;
@@ -94,8 +94,7 @@ describe("background listener rejection delivery", () => {
 
       const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
         skipIndexCreation: true,
-        recoverStaleJobs: false,
-        heartbeatInterval: 5,
+        leaseDuration: 50,
         pollInterval: 100_000,
         safetyPollInterval: 100_000,
         workerConcurrency: 1,

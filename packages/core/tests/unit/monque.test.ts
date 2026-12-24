@@ -22,7 +22,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { MonqueEventMap } from "@/events";
 import type { BulkOperationResult, JobHandler } from "@/jobs";
 import { Monque } from "@/scheduler/monque.js";
-import type { MonqueOptions } from "@/scheduler/types.js";
 import {
   ConnectionError,
   InvalidCronError,
@@ -32,12 +31,9 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
-import {
-  anyMatcher,
-  objectContainingMatcher,
-  arrayContainingMatcher,
-} from "@tests/setup/matchers.js";
+import { objectContainingMatcher, arrayContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
+import { renewals } from "@tests/setup/renewals.js";
 
 const readMonotonicNanos = (): bigint => BigInt(Math.round(performance.now() * 1_000_000));
 
@@ -679,7 +675,6 @@ describe(Monque, () => {
         }),
       );
       monque = new Monque(fromPartial<Db>(mockDb), {
-        recoverStaleJobs: false,
         workerConcurrency: 5,
       });
     });
@@ -829,10 +824,8 @@ describe(Monque, () => {
             await Promise.resolve(filter["status"] === "pending" ? (claims.shift() ?? null) : null),
         );
         monque = new Monque(fromPartial<Db>(mockDb), {
-          recoverStaleJobs: false,
           workerConcurrency: 1,
-          heartbeatInterval: 1000,
-          leaseDuration: 3000,
+          leaseDuration: 10_000,
           shutdownTimeout: 3000,
         });
 
@@ -846,7 +839,6 @@ describe(Monque, () => {
         const errors = vi.fn<(payload: MonqueEventMap["job:error"]) => void>();
         monque.on("job:error", errors);
         await monque.initialize();
-        mockCollection.updateMany.mockClear();
         monque.start();
         await vi.advanceTimersByTimeAsync(0);
         let stopped = false;
@@ -861,8 +853,8 @@ describe(Monque, () => {
           await vi.advanceTimersByTimeAsync(2000);
           expect({
             stopped,
-            renewals: mockCollection.updateMany.mock.calls.length,
-            filter: mockCollection.updateMany.mock.lastCall?.[0],
+            renewals: renewals(mockCollection.updateMany).length,
+            filter: renewals(mockCollection.updateMany).at(-1)?.[0],
           }).toMatchObject({
             stopped: false,
             renewals: 2,
@@ -888,23 +880,27 @@ describe(Monque, () => {
               ],
             ],
           });
-          const renewals = mockCollection.updateMany.mock.calls.length;
+          const renewalsBeforeRestart = renewals(mockCollection.updateMany).length;
           await vi.advanceTimersByTimeAsync(2000);
           const postStopRead = await monque.getJob(new ObjectId());
           monque.start();
           await vi.advanceTimersByTimeAsync(0);
           expect({
             postStopRead,
-            renewals: mockCollection.updateMany.mock.calls.length,
+            renewals: renewals(mockCollection.updateMany).length,
             executions: handler.mock.calls.length,
-          }).toStrictEqual({ renewals, postStopRead: null, executions: 1 });
+          }).toStrictEqual({ renewals: renewalsBeforeRestart, postStopRead: null, executions: 1 });
           closing.resolve();
           await vi.advanceTimersByTimeAsync(1000);
           expect({
             healthy: monque.isHealthy(),
             replacementCloses: replacement.close.mock.calls.length,
-            renewals: mockCollection.updateMany.mock.calls.length,
-          }).toStrictEqual({ healthy: true, replacementCloses: 0, renewals: renewals + 1 });
+            renewals: renewals(mockCollection.updateMany).length,
+          }).toStrictEqual({
+            healthy: true,
+            replacementCloses: 0,
+            renewals: renewalsBeforeRestart + 1,
+          });
           completion.resolve();
           await vi.advanceTimersByTimeAsync(200);
           expect({
@@ -953,8 +949,7 @@ describe(Monque, () => {
           .mockReturnValue(fromPartial<ChangeStream>(stream)),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
-        recoverStaleJobs: false,
-        heartbeatInterval: 1000,
+        leaseDuration: 10_000,
         jobRetention: { completed: 0, interval: 1000 },
       });
       await monque.initialize();
@@ -985,8 +980,7 @@ describe(Monque, () => {
           .mockReturnValue(fromPartial<ChangeStream>(replacement)),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
-        recoverStaleJobs: false,
-        heartbeatInterval: 1000,
+        leaseDuration: 10_000,
         jobRetention: { completed: 0, interval: 1000 },
       });
       await monque.initialize();
@@ -1028,8 +1022,7 @@ describe(Monque, () => {
           .mockReturnValue(fromPartial<ChangeStream>(stream)),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
-        recoverStaleJobs: false,
-        heartbeatInterval: 1000,
+        leaseDuration: 10_000,
         jobRetention: { completed: 0, interval: 1000 },
       });
       await monque.initialize();
@@ -1061,8 +1054,6 @@ describe(Monque, () => {
       });
       monque.register("work", async () => {});
       await monque.initialize();
-      // Count only renewals, not the recovery during initialization.
-      vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await vi.advanceTimersByTimeAsync(0);
       const stopping: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1107,8 +1098,6 @@ describe(Monque, () => {
       const onStreamError = vi.fn<(payload: MonqueEventMap["changestream:error"]) => void>();
       monque.on("changestream:error", onStreamError);
       await monque.initialize();
-      // Count only renewals, not the recovery during initialization.
-      vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       const stopping = monque.stop();
       stream.emit("error", new Error("The old cursor is closing"));
@@ -1123,60 +1112,45 @@ describe(Monque, () => {
       });
     });
 
-    it.each([undefined, 3000])(
-      "keeps restarted timers and stream delivery when the previous stream finishes closing (lease: %s)",
-      async (leaseDuration) => {
-        const options: MonqueOptions = {
-          heartbeatInterval: 1000,
-        };
-
-        if (leaseDuration !== undefined) {
-          options.leaseDuration = leaseDuration;
-        }
-
-        monque = new Monque(fromPartial<Db>(mockDb), options);
-        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-        const oldStream = createStream(closing.promise);
-        const newStream = createStream();
-        Object.assign(mockCollection, {
-          options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-          watch: vi
-            .fn<MockFunction<Collection["watch"]>>()
-            .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-            .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
-        });
-        monque.register("work", async () => {});
-        await monque.initialize();
-        // Count only renewals, not the recovery during initialization.
-        vi.mocked(mockCollection.updateMany).mockClear();
-        monque.start();
-        await vi.advanceTimersByTimeAsync(0);
-        const stopping = monque.stop();
-        monque.start();
-        closing.resolve();
-        await stopping;
-        await vi.advanceTimersByTimeAsync(0);
-        expect(monque.isHealthy()).toBe(true);
-        expect.soft(vi.getTimerCount()).toBe(2);
-        newStream.emit("change", {
-          operationType: "insert",
-          fullDocument: { name: "work", status: "pending", nextRunAt: new Date() },
-        });
-        await vi.advanceTimersByTimeAsync(100);
-        expect.soft(mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
-        await monque.stop();
-        expect.soft(oldStream.close).toHaveBeenCalledOnce();
-        expect.soft(newStream.close).toHaveBeenCalledOnce();
-        expect(vi.getTimerCount()).toBe(0);
-      },
-    );
+    it("keeps restarted timers and stream delivery when the previous stream finishes closing", async () => {
+      monque = new Monque(fromPartial<Db>(mockDb), { leaseDuration: 10_000 });
+      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
+      const oldStream = createStream(closing.promise);
+      const newStream = createStream();
+      Object.assign(mockCollection, {
+        options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
+        watch: vi
+          .fn<MockFunction<Collection["watch"]>>()
+          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
+          .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
+      });
+      monque.register("work", async () => {});
+      await monque.initialize();
+      monque.start();
+      await vi.advanceTimersByTimeAsync(0);
+      const stopping = monque.stop();
+      monque.start();
+      closing.resolve();
+      await stopping;
+      await vi.advanceTimersByTimeAsync(0);
+      expect(monque.isHealthy()).toBe(true);
+      expect.soft(vi.getTimerCount()).toBe(2);
+      newStream.emit("change", {
+        operationType: "insert",
+        fullDocument: { name: "work", status: "pending", nextRunAt: new Date() },
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      expect.soft(mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
+      await monque.stop();
+      expect.soft(oldStream.close).toHaveBeenCalledOnce();
+      expect.soft(newStream.close).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    });
 
     it("drains only the jobs active when stop was called and keeps restarted leases alive", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
         workerConcurrency: 2,
-        heartbeatInterval: 1000,
-        leaseDuration: 3000,
-        recoverStaleJobs: false,
+        leaseDuration: 10_000,
         shutdownTimeout: 10_000,
       });
       const closing: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1208,8 +1182,6 @@ describe(Monque, () => {
         }
       });
       await monque.initialize();
-      // Count only renewals, not the recovery during initialization.
-      vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await oldStarted.promise;
       await vi.advanceTimersByTimeAsync(0);
@@ -1222,7 +1194,7 @@ describe(Monque, () => {
       monque.start();
       await newStarted.promise;
       await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(mockCollection.updateMany).toHaveBeenCalledOnce();
+      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(1);
       oldHandler.resolve();
       await vi.advanceTimersByTimeAsync(0);
       closing.resolve();
@@ -1230,16 +1202,13 @@ describe(Monque, () => {
       expect.soft(stopped).toBe(true);
       expect(monque.isHealthy()).toBe(true);
       await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(mockCollection.updateMany).toHaveBeenCalledTimes(2);
+      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(2);
       expect
-        .soft(mockCollection.updateMany)
-        .toHaveBeenLastCalledWith(
-          objectContainingMatcher({ claimId: { $in: ["new-claim"] } }),
-          anyMatcher(Array),
-        );
+        .soft(renewals(mockCollection.updateMany).at(-1)?.[0])
+        .toMatchObject({ claimId: { $in: ["new-claim"] } });
       const nextStopping = monque.stop();
       await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(mockCollection.updateMany).toHaveBeenCalledTimes(3);
+      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(3);
       newHandler.resolve();
       await vi.advanceTimersByTimeAsync(10_000);
       await Promise.all([stopping, nextStopping]);
@@ -1250,9 +1219,7 @@ describe(Monque, () => {
     it("keeps lease renewal for a restarted run that has already begun draining", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
         workerConcurrency: 1,
-        heartbeatInterval: 1000,
-        leaseDuration: 3000,
-        recoverStaleJobs: false,
+        leaseDuration: 10_000,
         shutdownTimeout: 10_000,
       });
       const closing: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1265,8 +1232,6 @@ describe(Monque, () => {
           .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
       });
       await monque.initialize();
-      // Count only renewals, not the recovery during initialization.
-      vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       let firstStopped = false;
 
@@ -1301,7 +1266,7 @@ describe(Monque, () => {
         secondStopped: true,
         monqueIsHealthy: true,
       });
-      expect.soft(mockCollection.updateMany).toHaveBeenCalledOnce();
+      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(1);
       handler.resolve();
       await vi.advanceTimersByTimeAsync(10_000);
       await Promise.all([firstStopping, secondStopping]);
@@ -1319,9 +1284,7 @@ describe(Monque, () => {
     it("reports only original incomplete jobs when shutdown times out after a restart", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
         workerConcurrency: 2,
-        heartbeatInterval: 1000,
-        leaseDuration: 3000,
-        recoverStaleJobs: false,
+        leaseDuration: 10_000,
         shutdownTimeout: 2000,
       });
       const closing: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1359,8 +1322,6 @@ describe(Monque, () => {
         }
       });
       await monque.initialize();
-      // Count only renewals, not the recovery during initialization.
-      vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await oldStarted.promise;
       await vi.advanceTimersByTimeAsync(0);
@@ -1375,13 +1336,13 @@ describe(Monque, () => {
         shutdownErrors0IncompleteJobs: shutdownErrors[0]?.incompleteJobs,
         monqueIsHealthy: Object.is(monque.isHealthy(), true),
         newStreamCloseMockCallsLength: newStream.close.mock.calls.length,
-        mockCollectionUpdateManyMockCallsLength: mockCollection.updateMany.mock.calls.length,
+        renewals: renewals(mockCollection.updateMany).length,
       }).toStrictEqual({
         shutdownErrorsLength: 1,
         shutdownErrors0IncompleteJobs: [oldJob],
         monqueIsHealthy: true,
         newStreamCloseMockCallsLength: 0,
-        mockCollectionUpdateManyMockCallsLength: 3,
+        renewals: 3,
       });
       const nextStopping = monque.stop();
       oldHandler.resolve();
@@ -1401,89 +1362,75 @@ describe(Monque, () => {
       });
     });
 
-    it.each([undefined, 3000])(
-      "resolves overlapping stops when their shared active handler finishes (lease: %s)",
-      async (leaseDuration) => {
-        const options: MonqueOptions = {
-          workerConcurrency: 1,
-          heartbeatInterval: 1000,
-          recoverStaleJobs: false,
-          shutdownTimeout: 10_000,
-        };
+    it("resolves overlapping stops when their shared active handler finishes", async () => {
+      monque = new Monque(fromPartial<Db>(mockDb), {
+        workerConcurrency: 1,
+        leaseDuration: 10_000,
+        shutdownTimeout: 10_000,
+      });
+      const firstClosing: PromiseWithResolvers<void> = Promise.withResolvers();
+      const secondClosing: PromiseWithResolvers<void> = Promise.withResolvers();
+      const firstStream = createStream(firstClosing.promise);
+      const secondStream = createStream(secondClosing.promise);
+      Object.assign(mockCollection, {
+        watch: vi
+          .fn<MockFunction<Collection["watch"]>>()
+          .mockReturnValueOnce(fromPartial<ChangeStream>(firstStream))
+          .mockReturnValueOnce(fromPartial<ChangeStream>(secondStream)),
+      });
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      const handler: PromiseWithResolvers<void> = Promise.withResolvers();
+      vi.mocked(mockCollection.findOneAndUpdate).mockResolvedValueOnce(
+        JobFactoryHelpers.processing({ name: "work", claimId: "shared-claim" }),
+      );
+      monque.register("work", async () => {
+        started.resolve();
+        await handler.promise;
+      });
+      await monque.initialize();
+      monque.start();
+      await started.promise;
+      let firstStopped = false;
+      let secondStopped = false;
 
-        if (leaseDuration !== undefined) {
-          options.leaseDuration = leaseDuration;
-        }
+      const firstStopping = stopThen(monque, () => {
+        firstStopped = true;
+      });
 
-        monque = new Monque(fromPartial<Db>(mockDb), options);
-        const firstClosing: PromiseWithResolvers<void> = Promise.withResolvers();
-        const secondClosing: PromiseWithResolvers<void> = Promise.withResolvers();
-        const firstStream = createStream(firstClosing.promise);
-        const secondStream = createStream(secondClosing.promise);
-        Object.assign(mockCollection, {
-          watch: vi
-            .fn<MockFunction<Collection["watch"]>>()
-            .mockReturnValueOnce(fromPartial<ChangeStream>(firstStream))
-            .mockReturnValueOnce(fromPartial<ChangeStream>(secondStream)),
-        });
-        const started: PromiseWithResolvers<void> = Promise.withResolvers();
-        const handler: PromiseWithResolvers<void> = Promise.withResolvers();
-        vi.mocked(mockCollection.findOneAndUpdate).mockResolvedValueOnce(
-          JobFactoryHelpers.processing({ name: "work", claimId: "shared-claim" }),
-        );
-        monque.register("work", async () => {
-          started.resolve();
-          await handler.promise;
-        });
-        await monque.initialize();
-        // Count only renewals, not the recovery during initialization.
-        vi.mocked(mockCollection.updateMany).mockClear();
-        monque.start();
-        await started.promise;
-        let firstStopped = false;
-        let secondStopped = false;
+      monque.start();
 
-        const firstStopping = stopThen(monque, () => {
-          firstStopped = true;
-        });
+      const secondStopping = stopThen(monque, () => {
+        secondStopped = true;
+      });
 
-        monque.start();
-
-        const secondStopping = stopThen(monque, () => {
-          secondStopped = true;
-        });
-
-        firstClosing.resolve();
-        secondClosing.resolve();
-        await vi.advanceTimersByTimeAsync(1000);
-        expect({
-          firstStopped: Object.is(firstStopped, false),
-          secondStopped: Object.is(secondStopped, false),
-        }).toStrictEqual({
-          firstStopped: true,
-          secondStopped: true,
-        });
-        expect
-          .soft(mockCollection.updateMany)
-          .toHaveBeenCalledTimes(leaseDuration === undefined ? 0 : 1);
-        handler.resolve();
-        await vi.advanceTimersByTimeAsync(0);
-        expect.soft(firstStopped).toBe(true);
-        expect.soft(secondStopped).toBe(true);
-        expect.soft(vi.getTimerCount()).toBe(0);
-        await vi.advanceTimersByTimeAsync(10_000);
-        await Promise.all([firstStopping, secondStopping]);
-        expect({
-          firstStreamCloseMockCallsLength: firstStream.close.mock.calls.length,
-          secondStreamCloseMockCallsLength: secondStream.close.mock.calls.length,
-          getTimerCount: Object.is(vi.getTimerCount(), 0),
-        }).toStrictEqual({
-          firstStreamCloseMockCallsLength: 1,
-          secondStreamCloseMockCallsLength: 1,
-          getTimerCount: true,
-        });
-      },
-    );
+      firstClosing.resolve();
+      secondClosing.resolve();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect({
+        firstStopped: Object.is(firstStopped, false),
+        secondStopped: Object.is(secondStopped, false),
+      }).toStrictEqual({
+        firstStopped: true,
+        secondStopped: true,
+      });
+      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(1);
+      handler.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft(firstStopped).toBe(true);
+      expect.soft(secondStopped).toBe(true);
+      expect.soft(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await Promise.all([firstStopping, secondStopping]);
+      expect({
+        firstStreamCloseMockCallsLength: firstStream.close.mock.calls.length,
+        secondStreamCloseMockCallsLength: secondStream.close.mock.calls.length,
+        getTimerCount: Object.is(vi.getTimerCount(), 0),
+      }).toStrictEqual({
+        firstStreamCloseMockCallsLength: 1,
+        secondStreamCloseMockCallsLength: 1,
+        getTimerCount: true,
+      });
+    });
   });
   describe("worker registration", () => {
     it("applies registration and pause changes immediately while initialization is pending", async () => {

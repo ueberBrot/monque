@@ -39,24 +39,20 @@ export const validateRetryOptions = (options: RetryOptions): void => {
 
 const MAX_TIMER_DELAY = 2_147_483_647;
 const positiveTimerDelay = numberRange(1, MAX_TIMER_DELAY);
+
+/** Ten heartbeats of at least one millisecond each. */
+const leaseDurationRange = numberRange(10, MAX_TIMER_DELAY);
 const nonNegativeTimerDelay = numberRange(0, MAX_TIMER_DELAY);
 
 export const validateOptions = (options: ResolvedMonqueOptions): void => {
   validateNumberOption("pollInterval", options.pollInterval, positiveTimerDelay);
   validateNumberOption("safetyPollInterval", options.safetyPollInterval, positiveTimerDelay);
-  validateNumberOption("heartbeatInterval", options.heartbeatInterval, positiveTimerDelay);
   validateNumberOption("shutdownTimeout", options.shutdownTimeout, nonNegativeTimerDelay);
   validateIntegerOption("workerConcurrency", options.workerConcurrency);
   validateIntegerOption("instanceConcurrency", options.instanceConcurrency);
   validateRetryOptions(options);
   validateIntegerOption("maxPayloadSize", options.maxPayloadSize);
-  validateNumberOption("lockTimeout", options.lockTimeout);
-  validateNumberOption("leaseDuration", options.leaseDuration, positiveTimerDelay);
-
-  if (options.leaseDuration !== undefined && options.leaseDuration <= options.heartbeatInterval) {
-    throw new MonqueError("leaseDuration must exceed heartbeatInterval");
-  }
-
+  validateNumberOption("leaseDuration", options.leaseDuration, leaseDurationRange);
   validateNumberOption("statsCacheTtlMs", options.statsCacheTtlMs);
   validateNumberOption("jobRetention.completed", options.jobRetention?.completed);
   validateNumberOption("jobRetention.failed", options.jobRetention?.failed);

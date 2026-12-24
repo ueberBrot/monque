@@ -17,7 +17,7 @@ describe("runtime options", () => {
     },
   );
 
-  it.each(["baseRetryInterval", "maxBackoffDelay", "lockTimeout", "statsCacheTtlMs"] as const)(
+  it.each(["baseRetryInterval", "maxBackoffDelay", "statsCacheTtlMs"] as const)(
     "validates %s while preserving fractional milliseconds",
     (name) => {
       for (const value of [Number.NaN, Infinity, -1]) {
@@ -28,7 +28,7 @@ describe("runtime options", () => {
     },
   );
 
-  it.each(["pollInterval", "safetyPollInterval", "heartbeatInterval"] as const)(
+  it.each(["pollInterval", "safetyPollInterval"] as const)(
     "rejects invalid %s timers instead of running a tight loop",
     (name) => {
       for (const value of [0, -1, 0.5, Number.NaN, Infinity, 2_147_483_648]) {
@@ -69,25 +69,22 @@ describe("runtime options", () => {
           maxRetries: 0,
           baseRetryInterval: 0,
           maxBackoffDelay: 0,
-          lockTimeout: 0,
           shutdownTimeout: 0,
           maxPayloadSize: 0,
           statsCacheTtlMs: 0,
           pollInterval: 1,
-          heartbeatInterval: 2_147_483_647,
+          leaseDuration: 2_147_483_647,
           jobRetention: { completed: 0, failed: 0, cancelled: 0, interval: 1 },
         }),
     ).not.toThrow();
   });
 
-  it("requires enough lease time for a heartbeat and a valid deadline", () => {
-    for (const leaseDuration of [0, -1, Number.NaN, Infinity, 20, 2_147_483_648]) {
-      expect(() => new Monque(db, { heartbeatInterval: 20, leaseDuration })).toThrow(
-        "leaseDuration",
-      );
+  it("requires a lease that fits ten heartbeats and a timer", () => {
+    for (const leaseDuration of [0, -1, Number.NaN, Infinity, 9, 2_147_483_648]) {
+      expect(() => new Monque(db, { leaseDuration })).toThrow("leaseDuration");
     }
 
-    expect(() => new Monque(db, { heartbeatInterval: 20, leaseDuration: 1000 })).not.toThrow();
+    expect(() => new Monque(db, { leaseDuration: 10 })).not.toThrow();
   });
 
   it("validates registration before changing the registered worker", () => {

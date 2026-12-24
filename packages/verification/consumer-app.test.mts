@@ -171,7 +171,7 @@ describe("isolated package consumption", () => {
         snapshot = { jobs: snapshotJobs, indexes: snapshotIndexes };
       }
 
-      monque = new Monque(db, { recoverStaleJobs: false });
+      monque = new Monque(db);
       await monque.initialize();
 
       if (upgrade) {
@@ -213,7 +213,6 @@ describe("isolated package consumption", () => {
         const managed = new Monque(db, {
           collectionName: "managed_jobs",
           skipIndexCreation: true,
-          recoverStaleJobs: false,
         });
 
         await db

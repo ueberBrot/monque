@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
@@ -10,7 +11,7 @@ import {
   waitFor,
 } from "@test-utils/test-utils";
 
-import { forEachSequential } from "./helpers";
+import { forEachSequential, requireValue } from "./helpers";
 
 describe("renewable leases", () => {
   let db: Db;
@@ -29,8 +30,7 @@ describe("renewable leases", () => {
   it("recovers abandoned work without restarting a surviving scheduler", async () => {
     const options = {
       collectionName: uniqueCollectionName("continuous-recovery"),
-      leaseDuration: 500,
-      heartbeatInterval: 20,
+      leaseDuration: 1000,
       shutdownTimeout: 1,
       pollInterval: 20,
       safetyPollInterval: 20,
@@ -74,92 +74,41 @@ describe("renewable leases", () => {
     }
   });
 
-  it.each([false, true])(
-    "does not revive an expired lease or accept its late result (failure: %s)",
-    async (fail) => {
-      const collectionName = uniqueCollectionName("expired-lease");
-
-      const owner = new Monque(db, {
-        collectionName,
-        leaseDuration: 30_000,
-        heartbeatInterval: 20,
-        shutdownTimeout: 1,
-        recoverStaleJobs: false,
-        pollInterval: 20,
-        safetyPollInterval: 20,
-      });
-
-      instances.push(owner);
-      await owner.initialize();
-      const started: PromiseWithResolvers<void> = Promise.withResolvers();
-      const probeStarted: PromiseWithResolvers<void> = Promise.withResolvers();
-      const release: PromiseWithResolvers<void> = Promise.withResolvers();
-      owner.register("work", async () => {
-        started.resolve();
-        await release.promise;
-
-        if (fail) {
-          throw new Error("Expired handler failed");
-        }
-      });
-      owner.register("probe", async () => {
-        probeStarted.resolve();
-        await release.promise;
-      });
-      const job = await owner.enqueue("work", {});
-      owner.start();
-
-      try {
-        await started.promise;
-        await owner.stop();
-        // Establish expiry atomically; a heartbeat started before stop() may still be in flight.
-        const deadline = new Date(0);
-        await db
-          .collection(collectionName)
-          .updateOne({ _id: job._id }, { $set: { leaseExpiresAt: deadline } });
-        owner.start();
-        const probe = await owner.enqueue("probe", {});
-        await probeStarted.promise;
-        const awaitedResult3 = await owner.getJob(probe._id);
-        const previous = awaitedResult3?.lastHeartbeat;
-        await waitFor(async () => {
-          const awaitedResult4 = await owner.getJob(probe._id);
-          const current = awaitedResult4?.lastHeartbeat;
-
-          return current instanceof Date && previous instanceof Date && current > previous;
+  it("runs a job that outlives its lease only once", async () => {
+    const options = { collectionName: uniqueCollectionName("long-job"), leaseDuration: 5000 };
+    const executions: Date[] = [];
+    const schedulers = [new Monque(db, options), new Monque(db, options)];
+    instances.push(...schedulers);
+    await Promise.all(
+      schedulers.map(async (scheduler) => {
+        await scheduler.initialize();
+        scheduler.register("work", async () => {
+          executions.push(new Date());
+          await setTimeout(6000);
         });
-        const awaitedResult5 = await owner.getJob(job._id);
-        expect(awaitedResult5?.leaseExpiresAt).toStrictEqual(deadline);
-        release.resolve();
-        await waitFor(async () => {
-          const awaitedResult6 = await owner.getQueueViewSummaries();
+        scheduler.start();
+      }),
+    );
+    const [scheduler] = schedulers;
+    const job = await requireValue(scheduler).enqueue("work", {});
+    await waitFor(
+      async () => {
+        const current = await scheduler?.getJob(job._id);
 
-          return awaitedResult6.every((view) => view.worker?.activeCount === 0);
-        });
-        await expect(owner.getJob(job._id)).resolves.toMatchObject({
-          status: JobStatus.PROCESSING,
-          failCount: 0,
-        });
-      } finally {
-        release.resolve();
-        await owner.stop();
-      }
-    },
-  );
+        return current?.status === JobStatus.COMPLETED;
+      },
+      { timeout: 20_000 },
+    );
+    expect(executions).toHaveLength(1);
+  });
 
   it.each([false, true])(
     "keeps a healthy job claimed when another scheduler initializes (draining: %s)",
     async (draining) => {
       const collectionName = uniqueCollectionName("leases");
 
-      const worker = new Monque(db, {
-        collectionName,
-        leaseDuration: 30_000,
-        heartbeatInterval: 20,
-        lockTimeout: 10,
-      });
-
-      const observer = new Monque(db, { collectionName, lockTimeout: 10 });
+      const worker = new Monque(db, { collectionName, leaseDuration: 5000 });
+      const observer = new Monque(db, { collectionName });
       instances.push(worker, observer);
       await worker.initialize();
       const started: PromiseWithResolvers<void> = Promise.withResolvers();

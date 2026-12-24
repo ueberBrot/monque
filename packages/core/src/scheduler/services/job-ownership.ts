@@ -24,13 +24,10 @@ import type { ResolvedMonqueOptions } from "./types.js";
 const persist = <A>(operation: () => Promise<A>): Effect.Effect<A, JobPersistenceError> =>
   Effect.tryPromise({ try: operation, catch: (cause) => new JobPersistenceError({ cause }) });
 
-const protectActiveLease = (filter: Filter<Document>, enabled: boolean): Filter<Document> => {
-  if (enabled) {
-    filter["$expr"] = { $gt: ["$leaseExpiresAt", "$$NOW"] };
-  }
+/** How long a claim from a 1.x scheduler without `leaseDuration` can stay in processing. */
+const UNLEASED_CLAIM_TIMEOUT = 1_800_000;
 
-  return filter;
-};
+const HAS_ACTIVE_LEASE = { $expr: { $gt: ["$leaseExpiresAt", "$$NOW"] } };
 
 export const CLAIM_CLEANUP_FIELDS = {
   lockedAt: "",
@@ -64,12 +61,7 @@ export class JobOwnership extends Context.Service<
 
 type OwnershipOptions = Pick<
   ResolvedMonqueOptions,
-  | "leaseDuration"
-  | "heartbeatInterval"
-  | "lockTimeout"
-  | "maxRetries"
-  | "baseRetryInterval"
-  | "maxBackoffDelay"
+  "leaseDuration" | "heartbeatInterval" | "maxRetries" | "baseRetryInterval" | "maxBackoffDelay"
 >;
 
 /** Borrows the collection; acquires no connection, session or background resources. */
@@ -82,16 +74,13 @@ export const makeNativeJobOwnership = (
   /**
    * MongoDB precondition for mutating a job owned by this scheduler.
    */
-  const ownedJobFilter = (job: PersistedJob): Filter<Document> =>
-    protectActiveLease(
-      {
-        _id: job._id,
-        status: JobStatus.PROCESSING,
-        claimedBy: instanceId,
-        claimId: job.claimId ?? null,
-      },
-      job.leaseExpiresAt !== undefined,
-    );
+  const ownedJobFilter = (job: PersistedJob): Filter<Document> => ({
+    _id: job._id,
+    status: JobStatus.PROCESSING,
+    claimedBy: instanceId,
+    claimId: job.claimId ?? null,
+    ...HAS_ACTIVE_LEASE,
+  });
 
   const retryDate = Effect.fnUntraced(function* calculateRetryDate(
     failCount: number,
@@ -120,17 +109,6 @@ export const makeNativeJobOwnership = (
         name: string,
       ): Effect.fn.Return<PersistedJob | null, JobPersistenceError> {
         const now = yield* DateTime.nowAsDate;
-        const { leaseDuration } = defaults;
-
-        const claim = {
-          status: JobStatus.PROCESSING,
-          claimedBy: instanceId,
-          claimId: randomUUID(),
-          lockedAt: now,
-          lastHeartbeat: now,
-          heartbeatInterval: defaults.heartbeatInterval,
-          updatedAt: now,
-        };
 
         const result = yield* persist(
           async () =>
@@ -140,20 +118,20 @@ export const makeNativeJobOwnership = (
                 status: JobStatus.PENDING,
                 nextRunAt: { $lte: now },
               },
-              leaseDuration === undefined
-                ? { $set: claim, $unset: { leaseExpiresAt: "" } }
-                : [
-                    {
-                      $set: {
-                        ...claim,
-                        claimedBy: { $literal: instanceId },
-                        lockedAt: "$$NOW",
-                        lastHeartbeat: "$$NOW",
-                        updatedAt: "$$NOW",
-                        leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
-                      },
-                    },
-                  ],
+              [
+                {
+                  $set: {
+                    status: JobStatus.PROCESSING,
+                    claimedBy: { $literal: instanceId },
+                    claimId: randomUUID(),
+                    lockedAt: "$$NOW",
+                    lastHeartbeat: "$$NOW",
+                    heartbeatInterval: defaults.heartbeatInterval,
+                    updatedAt: "$$NOW",
+                    leaseExpiresAt: { $add: ["$$NOW", defaults.leaseDuration] },
+                  },
+                },
+              ],
               {
                 sort: { priority: -1, nextRunAt: 1, _id: 1 },
                 returnDocument: "after",
@@ -293,40 +271,29 @@ export const makeNativeJobOwnership = (
         return;
       }
 
-      const now = yield* DateTime.nowAsDate;
-      const { leaseDuration } = defaults;
       yield* persist(
         async () =>
           await collection.updateMany(
-            protectActiveLease(
+            {
+              claimedBy: instanceId,
+              claimId: { $in: claimIds },
+              status: JobStatus.PROCESSING,
+              ...HAS_ACTIVE_LEASE,
+            },
+            [
               {
-                claimedBy: instanceId,
-                claimId: { $in: claimIds },
-                status: JobStatus.PROCESSING,
+                $set: {
+                  lastHeartbeat: "$$NOW",
+                  updatedAt: "$$NOW",
+                  leaseExpiresAt: { $add: ["$$NOW", defaults.leaseDuration] },
+                },
               },
-              leaseDuration !== undefined,
-            ),
-            leaseDuration === undefined
-              ? {
-                  $set: {
-                    lastHeartbeat: now,
-                    updatedAt: now,
-                  },
-                }
-              : [
-                  {
-                    $set: {
-                      lastHeartbeat: "$$NOW",
-                      updatedAt: "$$NOW",
-                      leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
-                    },
-                  },
-                ],
+            ],
           ),
       );
     }),
     /**
-     * Recover processing jobs whose ownership lock has expired.
+     * Recover processing jobs whose claim has expired.
      */
     recoverStaleJobs: Effect.gen(function* recoverStaleClaims(): Effect.fn.Return<
       number,
@@ -335,7 +302,7 @@ export const makeNativeJobOwnership = (
       const now = yield* DateTime.now;
 
       const staleThreshold = DateTime.toDateUtc(
-        DateTime.subtractDuration(now, defaults.lockTimeout),
+        DateTime.subtractDuration(now, UNLEASED_CLAIM_TIMEOUT),
       );
 
       const result = yield* persist(
@@ -370,18 +337,17 @@ export const makeNativeJobOwnership = (
       string | null,
       JobPersistenceError
     > {
-      const now = yield* DateTime.now;
-
-      const aliveThreshold = DateTime.toDateUtc(
-        DateTime.subtractDuration(now, defaults.heartbeatInterval * 2),
-      );
-
       const activeJob = yield* persist(
         async () =>
           await collection.findOne({
             claimedBy: instanceId,
             status: JobStatus.PROCESSING,
-            lastHeartbeat: { $gte: aliveThreshold },
+            $expr: {
+              $gte: [
+                "$lastHeartbeat",
+                { $subtract: ["$$NOW", { $multiply: ["$heartbeatInterval", 2] }] },
+              ],
+            },
           }),
       );
 

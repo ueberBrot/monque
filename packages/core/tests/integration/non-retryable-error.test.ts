@@ -10,6 +10,8 @@ import {
   waitFor,
 } from "@test-utils/test-utils";
 
+import { expireLease } from "./helpers";
+
 describe("non-retryable handler errors", () => {
   let db: Db;
   const instances: Monque[] = [];
@@ -171,7 +173,7 @@ describe("non-retryable handler errors", () => {
 
   it("does not overwrite a recovered job when its former owner fails later", async () => {
     const collectionName = uniqueCollectionName("ownership");
-    const first = new Monque(db, { collectionName, lockTimeout: 50, workerConcurrency: 1 });
+    const first = new Monque(db, { collectionName, workerConcurrency: 1 });
     instances.push(first);
     await first.initialize();
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -190,13 +192,8 @@ describe("non-retryable handler errors", () => {
 
     try {
       await started.promise;
-      await waitFor(async () => {
-        const awaitedResult5 = await first.getJob(job._id);
-        const lockedAt = awaitedResult5?.lockedAt;
-
-        return lockedAt !== null && lockedAt !== undefined && Date.now() - lockedAt.getTime() > 50;
-      });
-      const second = new Monque(db, { collectionName, lockTimeout: 50, workerConcurrency: 1 });
+      await expireLease(db.collection(collectionName), job._id);
+      const second = new Monque(db, { collectionName, workerConcurrency: 1 });
       instances.push(second);
       await second.initialize();
       second.register("owned", () => {});

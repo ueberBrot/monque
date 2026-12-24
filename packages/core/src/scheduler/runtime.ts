@@ -57,18 +57,16 @@ const makeProcessingLayer = ({
     Effect.gen(function* acquireProcessing() {
       const ownership = yield* JobOwnership;
 
-      if (options.recoverStaleJobs) {
-        const count = yield* ownership.recoverStaleJobs.pipe(
-          Effect.mapError((failure) => failure.cause),
-        );
+      const count = yield* ownership.recoverStaleJobs.pipe(
+        Effect.mapError((failure) => failure.cause),
+      );
 
-        if (count > 0) {
-          const nextRunAt = yield* DateTime.nowAsDate;
-          yield* attempt(() => {
-            emit("stale:recovered", { count });
-            notifyPendingJob(undefined, nextRunAt);
-          });
-        }
+      if (count > 0) {
+        const nextRunAt = yield* DateTime.nowAsDate;
+        yield* attempt(() => {
+          emit("stale:recovered", { count });
+          notifyPendingJob(undefined, nextRunAt);
+        });
       }
 
       const activeName = yield* ownership.findActiveInstanceJob.pipe(
@@ -168,7 +166,7 @@ const makeProcessingLayer = ({
         query.clearStatsCache();
 
         if (capturedMaintenance) {
-          yield* capturedMaintenance.beginDrain(options.leaseDuration !== undefined);
+          yield* capturedMaintenance.beginDrain;
         }
 
         yield* Effect.raceFirst(

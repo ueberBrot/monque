@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Monque } from "@/scheduler/monque.js";
 import { ConnectionError } from "@/shared";
-import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
+import { anyMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
@@ -83,56 +83,6 @@ describe("Instance Collision Detection", () => {
     await expect(monque.initialize()).resolves.toBeUndefined();
   });
 
-  it("queries with correct filter shape including heartbeat threshold", async () => {
-    const heartbeatInterval = 5000;
-    const instanceId = "check-query-id";
-
-    const monque = new Monque(fromPartial<Db>(mockDb), {
-      schedulerInstanceId: instanceId,
-      heartbeatInterval,
-    });
-
-    findOneSpy.mockResolvedValue(null);
-    await monque.initialize();
-    // Verify findOne was called with the collision detection query
-    expect(findOneSpy).toHaveBeenCalledWith(
-      objectContainingMatcher({
-        claimedBy: instanceId,
-        status: "processing",
-        lastHeartbeat: objectContainingMatcher({
-          $gte: anyMatcher(Date),
-        }),
-      }),
-    );
-
-    // Verify the threshold is approximately 2× heartbeatInterval ago
-    const callArgs = fromAny<[{ lastHeartbeat: { $gte: Date } }], unknown>(
-      findOneSpy.mock.calls[0],
-    );
-
-    const [query] = callArgs;
-    const { lastHeartbeat } = query;
-    const threshold = lastHeartbeat.$gte;
-    const expectedThreshold = Date.now() - heartbeatInterval * 2;
-    // Allow 1 second tolerance for test execution time
-    expect(threshold.getTime()).toBeGreaterThan(expectedThreshold - 1000);
-    expect(threshold.getTime()).toBeLessThanOrEqual(expectedThreshold + 1000);
-  });
-
-  it("does not throw when heartbeat is stale (crash recovery scenario)", async () => {
-    const instanceId = "crashed-instance";
-
-    const monque = new Monque(fromPartial<Db>(mockDb), {
-      schedulerInstanceId: instanceId,
-      heartbeatInterval: 1000,
-    });
-
-    // findOne returns null because MongoDB $gte filter excludes stale heartbeats
-    // (stale heartbeats are older than 2× heartbeatInterval)
-    findOneSpy.mockResolvedValue(null);
-    await expect(monque.initialize()).resolves.toBeUndefined();
-  });
-
   it("skips collision check when collection is not initialized", async () => {
     // Create a Monque where collection setup throws before collision check
     const failingDb = fromPartial<NativeMock<Db>>({
@@ -153,7 +103,6 @@ describe("Instance Collision Detection", () => {
 
     const monque = new Monque(fromPartial<Db>(mockDb), {
       schedulerInstanceId: instanceId,
-      recoverStaleJobs: true,
     });
 
     const callOrder: string[] = [];

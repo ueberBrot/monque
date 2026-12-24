@@ -41,18 +41,19 @@ _Avoid_: dashboard server, management adapter
 It claims jobs, sends heartbeats, and releases ownership when work completes.
 
 **Claim** — atomic transition from pending to processing. A claim writes `claimedBy`,
-a unique `claimId`, `lockedAt`, `lastHeartbeat`, and `heartbeatInterval`.
+a unique `claimId`, `lockedAt`, `lastHeartbeat`, `heartbeatInterval`, and `leaseExpiresAt`.
+
+**Lease** — the time a claim stays valid without a heartbeat. It ends at `leaseExpiresAt`.
 
 **Owned Job** — processing job whose `claimedBy` matches the current scheduler instance
 and whose `claimId` matches the execution's claim. Completion and failure require that claim.
 
-**Stale Job** — processing job whose claim deadline has expired: `leaseExpiresAt` for a
-renewable claim, or `lockedAt + lockTimeout` for an absolute lock. Recovery resets it to
-pending and clears claim fields.
+**Stale Job** — processing job whose lease has expired. A claim from a 1.x scheduler without
+a lease expires 30 minutes after `lockedAt`. Recovery resets the job to pending and clears
+claim fields.
 
 **Heartbeat** — liveness signal written to `lastHeartbeat` while a job is processing.
-It supports monitoring and instance collision checks. With renewable leases enabled it also
-extends the claim deadline; it does not extend an absolute lock.
+It renews the lease and supports monitoring and instance collision checks.
 
 **Pending Notification** — local signal that a pending job exists at `nextRunAt`.
 Change streams, retries, reschedules, recurring completion, and intake use this to reduce

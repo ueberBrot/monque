@@ -95,11 +95,9 @@ the collection to get this protection; older versions do not check claim IDs.
 
 ## Failure Handling
 
-A crashed worker can leave a job in processing. With `recoverStaleJobs: true`, a subsequent
-initialization recovers jobs whose `lockedAt` is older than `lockTimeout`. Heartbeat updates
-do not extend that timeout by default. Choose a timeout longer than the longest valid handler run,
-or enable `leaseDuration` for renewable claims and recovery while schedulers remain running.
-See [Heartbeat Mechanism](/monque/advanced/heartbeat/) for recovery settings.
+Each claim is a lease that heartbeats renew while the handler runs. After a crash the lease
+expires, and another scheduler returns the job to pending. See
+[Heartbeat Mechanism](/monque/advanced/heartbeat/) for the lease duration.
 
 Call `await monque.stop()` during shutdown, before closing the MongoDB client. It stops
 claiming more jobs and waits for running handlers up to `shutdownTimeout`.
