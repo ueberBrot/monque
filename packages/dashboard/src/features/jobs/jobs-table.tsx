@@ -89,7 +89,7 @@ const JobNameCell = ({ row }: JobCellProps) => {
           <span className="font-mono" title={row.original.id}>
             …{row.original.id.slice(-8)}
           </span>
-          <span>Priority {row.original.priority ?? 0}</span>
+          <span>Priority {row.original.priority}</span>
           <span title="Created">
             · <RelativeTimestamp value={row.original.createdAt} />
           </span>
@@ -177,7 +177,13 @@ const JobActionsCell = ({ row }: JobCellProps) => {
       />
       <DropdownMenuContent className="w-64" align="end">
         {JOB_ACTION_ORDER.map((action) => {
-          const { disabled, reason } = getJobActionAvailability(job, capabilities, action);
+          const { disabled, reason } = getJobActionAvailability(
+            [job],
+            capabilities,
+            action,
+            "single",
+          );
+
           const { actionLabel: label } = getJobActionLabels(action, "single");
           const reasonId = `${job.id}-${action}-reason`;
 
@@ -187,16 +193,14 @@ const JobActionsCell = ({ row }: JobCellProps) => {
               className={action === "delete" ? "text-destructive" : undefined}
               disabled={busy || disabled}
               aria-label={label}
-              aria-describedby={
-                reason === undefined || reason === null || reason === "" ? undefined : reasonId
-              }
+              aria-describedby={reason === null ? undefined : reasonId}
               onClick={() => {
                 onAction(action, job);
               }}
             >
               <div>
                 <span>{label}</span>
-                {reason === undefined || reason === null || reason === "" ? null : (
+                {reason === null ? null : (
                   <p id={reasonId} className="mt-1 whitespace-normal text-xs text-muted-foreground">
                     {reason}
                   </p>
@@ -242,7 +246,7 @@ const createJobsColumns = (): ColumnDef<typeof features, JobDto>[] => [
   {
     accessorKey: "priority",
     header: "Priority",
-    cell: ({ row }) => <span className="font-mono tabular-nums">{row.original.priority ?? 0}</span>,
+    cell: ({ row }) => <span className="font-mono tabular-nums">{row.original.priority}</span>,
   },
   ...SORTABLE_DATE_COLUMNS.map((column): ColumnDef<typeof features, JobDto> => ({
     accessorKey: column.accessorKey,

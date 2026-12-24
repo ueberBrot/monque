@@ -6,12 +6,10 @@ const JobActionHelp = ({
 }: {
   readonly actions: readonly {
     readonly label: string;
-    readonly reason: string | null | undefined;
+    readonly reason: string | null;
   }[];
 }) => {
-  const unavailable = actions.filter(
-    ({ reason }) => reason !== undefined && reason !== null && reason !== "",
-  );
+  const unavailable = actions.filter(({ reason }) => reason !== null);
 
   if (!unavailable.length) {
     return null;

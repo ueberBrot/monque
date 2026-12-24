@@ -23,10 +23,9 @@ const useJobsActionMutation = ({
 }) =>
   useMutation({
     ...jobActionMutationOptions(managementApi, queryClient),
-    onSuccess: ({ action, count, failed, firstError }, input) => {
-      const errorFeedback = getActionErrorFeedback(firstError);
-
-      if (failed.length) {
+    onSuccess: ({ count, failed, firstError }, { action, jobIds }) => {
+      if (failed.length > 0) {
+        const errorFeedback = getActionErrorFeedback(firstError);
         setFeedback({
           ...errorFeedback,
           description: `${count} succeeded, ${failed.length} failed. ${errorFeedback.description}`,
@@ -39,7 +38,7 @@ const useJobsActionMutation = ({
 
       setRowSelection((selection) => {
         const failedIds = new Set(failed);
-        const succeededIds = new Set(input.jobIds.filter((id) => !failedIds.has(id)));
+        const succeededIds = new Set(jobIds.filter((id) => !failedIds.has(id)));
 
         return Object.fromEntries(
           Object.entries(selection).filter(([id]) => !succeededIds.has(id)),

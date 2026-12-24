@@ -3,8 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
-import type { JobActionDialogState } from "@/features/jobs/job-action-dialog";
-import type { RunJobActionsInput } from "@/features/jobs/job-actions";
+import type { JobActionDialogState, RunJobActionsInput } from "@/features/jobs/job-actions";
 import { fromDateTimeLocalValue } from "@/lib/dates";
 
 import { forEachSequential } from "../setup/sequential.js";

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 
 import { JobActionHelp } from "./job-action-help.js";
 import {
-  getBulkJobActionAvailability,
+  getJobActionAvailability,
   getJobActionLabels,
   JOB_ACTION_DEFINITIONS,
   JOB_ACTION_ORDER,
@@ -30,7 +30,7 @@ const JobsBulkActions = ({
     action,
     label: JOB_ACTION_DEFINITIONS[action].label,
     actionLabel: getJobActionLabels(action, "bulk").actionLabel,
-    ...getBulkJobActionAvailability(selectedJobs, capabilities, action),
+    ...getJobActionAvailability(selectedJobs, capabilities, action, "bulk"),
   }));
 
   return (

@@ -16,10 +16,10 @@ import { QueryFreshness, RefreshButton } from "@/components/query-freshness";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
-import type { JobActionDialogState } from "@/features/jobs/job-action-dialog";
 import { JobActionFeedbackPanel } from "@/features/jobs/job-action-feedback-panel";
 import { prepareSingleJobAction } from "@/features/jobs/job-actions";
 import type {
+  JobActionDialogState,
   JobActionFeedback,
   JobActionKey,
   RunJobActionsInput,
@@ -373,7 +373,7 @@ const JobsListRoute = () => {
   const handleSortChange = (nextSortBy: JobListSortByDto): void => {
     updateSearch((currentSearch) => ({
       ...currentSearch,
-      ...getNextSort(currentSearch.sortBy, currentSearch.sortDirection, nextSortBy),
+      ...getNextSort(currentSearch, nextSortBy),
     }));
   };
 
@@ -410,7 +410,7 @@ const JobsListRoute = () => {
     setDialogState({
       action,
       jobIds: selectedJobs.map((job) => job.id),
-      nextRunAt: action === "reschedule" ? toDateTimeLocalValue(selectedJobs[0]?.nextRunAt) : "",
+      nextRunAt: toDateTimeLocalValue(selectedJobs[0]?.nextRunAt),
       scope: "bulk",
     });
   };

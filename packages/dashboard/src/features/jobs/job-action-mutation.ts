@@ -9,8 +9,7 @@ import type { RunJobActionsInput } from "./job-actions.js";
 
 export const jobActionMutationOptions = (api: DashboardManagementApi, queryClient: QueryClient) =>
   mutationOptions({
-    mutationFn: async (input: RunJobActionsInput) =>
-      await Promise.resolve(runJobActions(api, input)),
+    mutationFn: async (input: RunJobActionsInput) => await runJobActions(api, input),
     onSettled: async (result, error, input) => {
       for (const job of result?.jobs ?? []) {
         queryClient.setQueryData(api.orpc.job.queryKey({ input: { params: { id: job.id } } }), job);
@@ -34,7 +33,7 @@ export const jobActionMutationOptions = (api: DashboardManagementApi, queryClien
 
       await Promise.all(
         keys.map(async (queryKey) => {
-          await Promise.resolve(queryClient.invalidateQueries({ queryKey }));
+          await queryClient.invalidateQueries({ queryKey });
         }),
       );
     },

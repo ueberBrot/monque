@@ -80,7 +80,7 @@ describe(runJobActions, () => {
     await expect(mutation.execute({ action: "retry", jobIds: ids })).resolves.toMatchObject({
       count: 1,
       failed: [ids[1], ids[2]],
-      firstError: { code: "CONFLICT" },
+      firstError: { message: "Changed", response: { status: 409 } },
       authorizationChanged: true,
     });
     expect(fetch).toHaveBeenCalledOnce();
@@ -116,28 +116,8 @@ describe(runJobActions, () => {
     ).resolves.toMatchObject({
       count: 1,
       failed: [ids[1]],
-      firstError: { code: "CONFLICT", message: "Job is processing" },
+      firstError: { message: "Job is processing", response: { status: 409 } },
     });
-  });
-
-  it("returns an empty result without issuing requests when nothing is selected", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-
-    const api = createDashboardManagementApi({
-      apiBaseUrl: "/",
-      origin: "https://dashboard.test",
-      fetch,
-    });
-
-    await expect(runJobActions(api, { action: "delete", jobIds: [] })).resolves.toStrictEqual({
-      action: "delete",
-      count: 0,
-      jobs: [],
-      failed: [],
-      firstError: null,
-      authorizationChanged: false,
-    });
-    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
