@@ -1,9 +1,10 @@
+import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { Collection } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, inject, it, vi } from "vite-plus/test";
 
 import { ConnectionError, JobStatus, Monque } from "@/index";
-import type { Job } from "@/index";
 import {
   uniqueCollectionName,
   waitFor,
@@ -11,7 +12,7 @@ import {
   useSchedulers,
 } from "@test-utils/test-utils";
 
-import { recoverClaim, requireValue } from "./helpers";
+import { requireValue } from "./helpers";
 
 const getCollectionMethods = () => {
   // oxlint-disable-next-line typescript/unbound-method -- Every caller applies them to a collection.
@@ -92,52 +93,43 @@ describe("renewable leases", () => {
     }
   });
 
-  it("runs each job once when handlers block the event loop longer than the lease", async () => {
-    const { monque } = await suite.create({
-      collectionName: uniqueCollectionName("blocked"),
-      leaseDuration: 200,
-      statsCacheTtlMs: 0,
-      workerConcurrency: 5,
-    });
-
+  it("runs each job once if another process recovers one while a handler blocks the event loop", async () => {
+    const { monque, collection } = await suite.create({ leaseDuration: 1000 });
+    const state = new Int32Array(new SharedArrayBuffer(8));
     const runs: number[] = [];
-    monque.register<number>("work", (job) => {
-      runs.push(job.data);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    monque.register<number>("work", ({ data }) => {
+      runs.push(data);
+
+      // The first job has a claim round of its own. The other two are claimed at the same time.
+      if (runs.length === 2) {
+        Atomics.store(state, 0, data);
+        Atomics.wait(state, 1, 0, 10_000);
+      }
     });
-    const orders = [0, 1, 2, 3, 4];
-    await monque.enqueueMany(orders.map((data) => ({ name: "work", data })));
+    await monque.enqueueMany([1, 2, 3].map((data) => ({ data, name: "work" })));
+
+    const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {
+      workerData: {
+        state,
+        uri: inject("coreMongoUri"),
+        db: collection.dbName,
+        collection: collection.collectionName,
+      },
+    });
+
+    await once(thread, "online");
+    // The driver cannot open connections while the event loop is blocked. Slow reads open them now.
+    await Promise.all(
+      Array.from({ length: 5 }, async () => await collection.findOne({ $where: "sleep(100)" })),
+    );
     monque.start();
-    await waitFor(async () => {
-      const { completed } = await monque.getQueueStats();
-
-      return completed === orders.length;
-    });
-    expect(runs.toSorted((left, right) => left - right)).toStrictEqual(orders);
-  });
-
-  it("does not start a job that was recovered before the claim response arrived", async () => {
-    const { monque } = await suite.create({ leaseDuration: 200, pollInterval: 20 });
-    const claimIds: string[] = [];
-    monque.register("work", ({ claimId }) => {
-      claimIds.push(requireValue(claimId));
-    });
-    const { _id } = await monque.enqueue("work", {});
-    const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
-    const { promise: recovered, resolve } = Promise.withResolvers<string>();
-    claim.mockImplementationOnce(async function delayedClaim(this: Collection, ...args) {
-      claim.mockRestore();
-      const job = requireValue(await this.findOneAndUpdate(...args));
-      await recoverClaim(suite.db.collection<Job>(this.collectionName), _id);
-      await setTimeout(150);
-      resolve(String(job["claimId"]));
-
-      return job;
-    });
-    monque.start();
-    await waitForStatus(monque, _id, JobStatus.COMPLETED);
-    expect(claimIds).toHaveLength(1);
-    await expect(recovered).resolves.not.toBe(claimIds[0]);
+    await waitFor(
+      async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 3,
+      { timeout: 20_000 },
+    );
+    await thread.terminate();
+    expect(Atomics.load(state, 1)).toBe(1);
+    expect(runs.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3]);
   });
 
   it("recovers its own claim when the response is lost", async () => {
