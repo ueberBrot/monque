@@ -42,4 +42,21 @@ describe(WakeupDeadlines, () => {
     expect(deadlines.takeDue(LIMIT)).toStrictEqual(new Set(["email"]));
     expect(deadlines.next).toBeUndefined();
   });
+
+  it("does not count the names of a deadline that it does not keep", () => {
+    const deadlines = new WakeupDeadlines();
+
+    for (let time = 1; time <= LIMIT; time += 1) {
+      deadlines.add(time, undefined);
+    }
+
+    for (let index = 0; index < LIMIT; index += 1) {
+      deadlines.add(LIMIT + 1, `worker-${index}`);
+    }
+
+    expect(deadlines.takeDue(LIMIT)).toBeUndefined();
+    expect(deadlines.next).toBeUndefined();
+    deadlines.add(LIMIT + 2, "email");
+    expect(deadlines.takeDue(LIMIT + 2)).toStrictEqual(new Set(["email"]));
+  });
 });

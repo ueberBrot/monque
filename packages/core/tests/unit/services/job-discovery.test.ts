@@ -34,6 +34,16 @@ describe(JobDiscovery, () => {
     expect(ctx.emitHistory).toStrictEqual([]);
   });
 
+  it("reads the collation once and from the primary", async () => {
+    ctx.mockCollection.options.mockResolvedValue({ collation: { locale: "en" } });
+    const names = new Set(["email"]);
+    await discovery.discoverDue(names, undefined, controller.signal);
+    await discovery.discoverDue(names, undefined, controller.signal);
+    expect(ctx.mockCollection.options).toHaveBeenCalledExactlyOnceWith({
+      readPreference: "primary",
+    });
+  });
+
   it("ignores jobs that arrive after the abort", async () => {
     ctx.mockCollection.aggregate.mockReturnValueOnce(
       fromPartial<JobCursor>({
