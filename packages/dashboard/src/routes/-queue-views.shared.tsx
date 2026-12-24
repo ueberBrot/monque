@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatJobCount } from "@/features/jobs/job-actions";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
@@ -128,7 +129,7 @@ const QueueViewDetailLoadingState = (): ReactElement => (
 const QueueViewsEmptyState = (): ReactElement => (
   <QueueViewsStatePanel
     title="Queue Views"
-    description="No Queue Views are available yet. Persisted jobs and registered workers will appear here."
+    description="There are no jobs and no workers yet. A Queue View appears here for each job name."
   />
 );
 
@@ -154,7 +155,7 @@ const QueueViewsErrorState = ({
 
 const getWorkerSummary = (view: QueueViewSummaryDto): string => {
   if (!view.hasRegisteredWorker) {
-    return "Historical only · No registered worker";
+    return "No registered worker";
   }
 
   const paused = view.worker?.paused === true ? "Paused · " : "";
@@ -174,7 +175,7 @@ const QueueViewsOverview = ({
       <div>
         <h1 className="text-2xl font-semibold">Queue Views</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Jobs grouped by name. Open a view to investigate.
+          Jobs grouped by name. Open a name to see its jobs.
         </p>
       </div>
       <div className="grid gap-2 sm:justify-items-end">
@@ -225,9 +226,6 @@ const QueueViewsOverview = ({
         </Link>
       ))}
     </div>
-    <p className="text-xs text-muted-foreground">
-      Includes registered workers and historical jobs.
-    </p>
   </section>
 );
 
@@ -302,7 +300,7 @@ const QueueViewDetailHeader = ({
         </p>
       </div>
       <div className="grid gap-1 text-right text-sm text-muted-foreground">
-        <span>Persisted jobs: {queueView?.hasPersistedJobs === true ? "Yes" : "No"}</span>
+        <span>Stored jobs: {queueView?.hasPersistedJobs === true ? "Yes" : "No"}</span>
         {queueView?.hasRegisteredWorker === true ? null : <span>No registered worker</span>}
       </div>
     </div>
@@ -421,7 +419,7 @@ const QueueViewJobsTable = ({
     </div>
     {jobsPage.jobs.length === 0 ? (
       <div className="rounded-lg border border-dashed border-border px-4 py-8 text-sm text-muted-foreground">
-        No persisted jobs match this Queue View right now.
+        This Queue View has no jobs.
       </div>
     ) : (
       <div className="min-w-0 overflow-x-auto">
@@ -450,7 +448,7 @@ const QueueViewJobsTable = ({
     )}
     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
       <p className="text-sm text-muted-foreground">
-        {jobsPage.jobs.length} job{jobsPage.jobs.length === 1 ? "" : "s"} on this page
+        {formatJobCount(jobsPage.jobs.length)} on this page
       </p>
       <div className="flex gap-2">
         {jobsPage.hasNextPage && jobsPage.cursor !== null ? (

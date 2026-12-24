@@ -53,7 +53,7 @@ test("host login rejects bad credentials, protects assets, and logout invalidate
   const awaitedResult8 = await context.request.post(`${app.origin}/auth/logout`);
   expect(awaitedResult8.status()).toBe(204);
   await expect(page.getByRole("heading", { name: "Sign in required" })).toBeVisible();
-  await expect(secondTab.getByRole("heading", { name: "Authentication required" })).toBeVisible();
+  await expect(secondTab.getByRole("heading", { name: "Sign in required" })).toBeVisible();
   await forEachSequential([cookie.value, `${cookie.value}-tampered`], async (value) => {
     await context.addCookies([{ ...cookie, value }]);
     const awaitedResult2 = await context.request.get(assetUrl);
@@ -173,7 +173,7 @@ test("viewer login denies every mutation and revoked read permission produces ac
   }
 
   session.role = "blocked";
-  await expect(page.getByRole("heading", { name: "Job detail is forbidden" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   const awaitedResult18 = await context.request.get(`${app.origin}/private/api/v1/jobs`);
   expect(awaitedResult18.status()).toBe(403);
 });

@@ -33,7 +33,7 @@ describe("Health route", () => {
   });
 
   it.each([
-    ["unauthorized", "Authentication required", "Sign in to see this scenario."],
+    ["unauthorized", "Sign in required", "Sign in to see this scenario."],
     ["forbidden", "Access denied", "You do not have access to this scenario."],
     ["api-error", "Dashboard data unavailable", "The Management API fails in this scenario."],
   ] as const)("explains the error of the scenario %s", async (scenarioId, title, message) => {

@@ -44,16 +44,9 @@ describe(resolveDashboardApiErrorState, () => {
   );
 
   it.each([
-    ["health", "UNAUTHORIZED", "unauthorized", "Authentication required"],
-    ["queue-views", "UNAUTHORIZED", "unauthorized", "Authentication required"],
-    ["jobs", "UNAUTHORIZED", "unauthorized", "Sign in required"],
-    ["job", "UNAUTHORIZED", "unauthorized", "Sign in required"],
+    ["health", "UNAUTHORIZED", "unauthorized", "Sign in required"],
     ["health", "FORBIDDEN", "forbidden", "Access denied"],
-    ["queue-views", "FORBIDDEN", "forbidden", "Access denied"],
-    ["jobs", "FORBIDDEN", "forbidden", "Access denied"],
-    ["job", "FORBIDDEN", "forbidden", "Job detail is forbidden"],
     ["health", "NOT_FOUND", "error", "Loading failed"],
-    ["queue-views", "NOT_FOUND", "error", "Loading failed"],
     ["jobs", "NOT_FOUND", "error", "Loading failed"],
     ["job", "NOT_FOUND", "not-found", "Job not found"],
     ["job", "INTERNAL_SERVER_ERROR", "error", "Loading failed"],

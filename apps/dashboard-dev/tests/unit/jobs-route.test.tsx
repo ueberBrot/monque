@@ -658,7 +658,7 @@ describe("Jobs route", () => {
     fireEvent.click(
       getFirstElement(await screen.findAllByRole("checkbox", { name: /^Select job row /u })),
     );
-    await screen.findByText("1 rows selected on this page");
+    await screen.findByText("1 job selected on this page");
     await router.navigate({
       to: "/jobs",
       search: parseJobsRouteSearch({ name: "send-email", limit: 10 }),
@@ -667,7 +667,7 @@ describe("Jobs route", () => {
       expect(
         screen.getByRole("link", { name: "Previous page" }).getAttribute("aria-disabled"),
       ).toBe("true");
-      expect(screen.getByText("No rows selected")).toBeInstanceOf(HTMLElement);
+      expect(screen.getByText("No jobs selected")).toBeInstanceOf(HTMLElement);
     });
     await act(async () => {
       await Promise.resolve();

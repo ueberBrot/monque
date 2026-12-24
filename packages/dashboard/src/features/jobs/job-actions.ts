@@ -241,12 +241,15 @@ const getJobActionAvailability = (
   return { disabled: true, reason: bulk ? definition.bulkReason : definition.reason };
 };
 
+const formatJobCount = (count: number, adjective = ""): string =>
+  `${count} ${adjective}${count === 1 ? "job" : "jobs"}`;
+
 const getActionSuccessFeedback = (
   action: JobActionKey,
   count = 1,
 ): Pick<JobActionFeedback, "title" | "description"> => {
   const single = count === 1;
-  const jobs = single ? "1 job" : `${count} jobs`;
+  const jobs = formatJobCount(count);
 
   return {
     cancel: {
@@ -275,7 +278,7 @@ const getActionSuccessFeedback = (
 const DEFAULT_ERROR_FEEDBACK: JobActionFeedback = {
   tone: "danger",
   title: "Action failed",
-  description: "The Management API could not complete this action. Refresh and try again.",
+  description: "The action could not be completed. Refresh the page and try again.",
 };
 
 const ERROR_FEEDBACK_BY_STATUS = new Map<number | undefined, JobActionFeedback>([
@@ -300,7 +303,7 @@ const ERROR_FEEDBACK_BY_STATUS = new Map<number | undefined, JobActionFeedback>(
     {
       tone: "warning",
       title: "Action unavailable",
-      description: "Your current Management session cannot run this action.",
+      description: "You do not have permission for this action.",
     },
   ],
 ]);
@@ -315,6 +318,7 @@ const getActionErrorFeedback = (
 };
 
 export {
+  formatJobCount,
   getActionErrorFeedback,
   getActionSuccessFeedback,
   getJobActionAvailability,

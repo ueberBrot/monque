@@ -47,10 +47,7 @@ describe("Queue Views routes", () => {
     await expect(screen.findByRole("heading", { name: "Queue Views" })).resolves.toBeInstanceOf(
       HTMLElement,
     );
-    await expect(
-      screen.findByText("Jobs grouped by name. Open a view to investigate."),
-    ).resolves.toBeInstanceOf(HTMLElement);
-    expect(screen.getByText("dispatch-webhook")).toBeInstanceOf(HTMLElement);
+    await screen.findByText("dispatch-webhook");
     expect(screen.getByText("send-email")).toBeInstanceOf(HTMLElement);
   });
 
@@ -117,7 +114,7 @@ describe("Queue Views routes", () => {
         return await Promise.resolve(Response.json({ error: "Sign in" }, { status: 401 }));
       },
     });
-    await screen.findByRole("heading", { name: "Authentication required" });
+    await screen.findByRole("heading", { name: "Sign in required" });
     await pause(180);
     expect(requests).toBe(1);
   });

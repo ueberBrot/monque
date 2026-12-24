@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { useAppForm } from "@/forms";
 import { fromDateTimeLocalValue } from "@/lib/dates";
 
-import { getJobActionLabels } from "./job-actions.js";
+import { formatJobCount, getJobActionLabels } from "./job-actions.js";
 import type { JobActionDialogState, RunJobActionsInput } from "./job-actions.js";
 
 interface JobActionDialogProps {
@@ -41,7 +41,8 @@ const parsePriority = (value: string): ParsePriorityResult => {
 };
 
 const getDialogDescription = (state: JobActionDialogState, priority?: number): string => {
-  const scopeText = state.scope === "single" ? "this job" : `${state.jobIds.length} selected jobs`;
+  const scopeText =
+    state.scope === "single" ? "this job" : formatJobCount(state.jobIds.length, "selected ");
 
   switch (state.action) {
     case "cancel": {

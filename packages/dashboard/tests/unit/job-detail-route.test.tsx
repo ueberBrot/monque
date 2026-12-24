@@ -184,7 +184,7 @@ describe("Job detail route", () => {
 
   it.each([
     ["UNAUTHORIZED", 401, "Sign in required"],
-    ["FORBIDDEN", 403, "Job detail is forbidden"],
+    ["FORBIDDEN", 403, "Access denied"],
     ["NOT_FOUND", 404, "Job not found"],
   ] satisfies readonly (readonly [string, number, string])[])(
     "hides the cached job and its confirmation when a refresh fails with %s",

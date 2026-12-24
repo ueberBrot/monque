@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
 import { JobActionFeedbackPanel } from "@/features/jobs/job-action-feedback-panel";
-import { prepareSingleJobAction } from "@/features/jobs/job-actions";
+import { formatJobCount, prepareSingleJobAction } from "@/features/jobs/job-actions";
 import type {
   JobActionDialogState,
   JobActionFeedback,
@@ -253,7 +253,7 @@ const JobsResultsToolbar = ({
 }) => (
   <div className="flex items-center justify-between border-b border-border px-4 py-2 text-xs text-muted-foreground">
     <span>
-      {count} jobs on this page · Times in {getOperatorTimeZoneLabel()}
+      {formatJobCount(count)} on this page · Times in {getOperatorTimeZoneLabel()}
     </span>
     <Button variant="ghost" size="sm" onClick={onClearFilters}>
       Clear filters
@@ -282,7 +282,9 @@ const JobsPagination = ({
 }) => (
   <div className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
     <div className="text-xs text-muted-foreground">
-      {selectedRowCount > 0 ? `${selectedRowCount} rows selected on this page` : "No rows selected"}
+      {selectedRowCount > 0
+        ? `${formatJobCount(selectedRowCount)} selected on this page`
+        : "No jobs selected"}
     </div>
     <div className="flex items-center gap-2">
       <ButtonLink
@@ -469,7 +471,7 @@ const JobsListRoute = () => {
 
         {jobs.length === 0 ? (
           <DashboardState
-            description="No jobs matched the current cursor and filters. Clear the filters or refresh the view."
+            description="No jobs match these filters. Clear the filters or refresh the page."
             title="No jobs found"
           />
         ) : (

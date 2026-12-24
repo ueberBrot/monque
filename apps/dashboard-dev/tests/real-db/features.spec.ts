@@ -11,7 +11,7 @@ test("queue overview and detail counts match mixed persisted states and live mut
   const jobs = await app.seedScenario("mixed");
   await page.goto(`${app.base}/dashboard/queue-views`);
   await expect(page.getByRole("link", { name: /^archived-queue/u })).toContainText(
-    "Historical only",
+    "No registered worker",
   );
   await page.getByRole("link", { name: /^email/u }).click();
   await expect(page.getByText("Worker registered", { exact: true })).toBeVisible();

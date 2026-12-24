@@ -51,8 +51,7 @@ const resolveDashboardApiErrorState = (
   if (status === 401) {
     return {
       code: "unauthorized",
-      title:
-        resource === "job" || resource === "jobs" ? "Sign in required" : "Authentication required",
+      title: "Sign in required",
       description: message ?? "Sign in through the host application, then retry.",
       tone: "warning",
     };
@@ -61,8 +60,8 @@ const resolveDashboardApiErrorState = (
   if (status === 403) {
     return {
       code: "forbidden",
-      title: resource === "job" ? "Job detail is forbidden" : "Access denied",
-      description: message ?? "Your current session cannot view this Management surface.",
+      title: "Access denied",
+      description: message ?? "You do not have permission to see this page.",
       tone: resource === "jobs" ? "warning" : "danger",
     };
   }
@@ -71,7 +70,7 @@ const resolveDashboardApiErrorState = (
     return {
       code: "not-found",
       title: "Job not found",
-      description: message ?? "The Job may have been deleted or the copied URL is stale.",
+      description: message ?? "The job was deleted, or the address is wrong.",
       tone: "default",
     };
   }
@@ -86,8 +85,7 @@ const resolveDashboardApiErrorState = (
   return {
     code: "error",
     title: failureTitle ?? titles[resource],
-    description:
-      message ?? "Dashboard data could not be loaded. Check your connection, then retry.",
+    description: message ?? "The data could not be loaded. Check your connection, then retry.",
     tone: "danger",
   };
 };
