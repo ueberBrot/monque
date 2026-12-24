@@ -7,7 +7,7 @@ description: Run a scheduler in an Effect scope and write workers as Effects.
 release.
 
 ```sh
-bun add @monque/effect @monque/core effect@4.2.1 mongodb
+bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
 ```
 
 ## Register and start Workers
@@ -86,7 +86,10 @@ If an error comes from a library, `cause` contains it. For example, `InvalidCron
 the cron parser.
 
 A Worker that fails is [retried](/monque/core-concepts/retry/). If it fails with a `NonRetryableError`, the
-Job fails at once.
+Job fails at once. To call a function that returns a Promise, use `Effect.promise` or give
+`Effect.tryPromise` a `catch` function that returns the original error. Without `catch`, the
+`NonRetryableError` becomes an `UnknownError` and the Job is retried. Both pass an `AbortSignal` to your
+function. Use it to end the work when the scheduler shuts down.
 
 ## Events
 

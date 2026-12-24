@@ -6,7 +6,7 @@ The hooks are Effects and can use the services of each request.
 ## Installation
 
 ```sh
-bun add @monque/management-effect @monque/management @monque/effect @monque/core mongodb effect@4.2.1
+bun add @monque/management-effect @monque/management @monque/effect @monque/core mongodb@7 effect@4.2.1
 ```
 
 Use Effect 4.2.1 or a later 4.2.x release. Install the

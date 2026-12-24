@@ -26,9 +26,9 @@ const expectPackedAdapter = (archive: string, version: string) => {
 };
 
 describe("release packing", () => {
-  it.each([false, true])(
-    "packs unchanged dependencies with a pending adapter release: %s",
-    async (pending) => {
+  it.each(["pending", "versioned", "versioned as a prerelease"])(
+    "packs unchanged dependencies when the adapter release is %s",
+    async (state) => {
       const directory = await mkdtemp(path.join(tmpdir(), "monque-pack-release-"));
       const root = path.join(directory, "workspace");
       const output = path.join(directory, "output");
@@ -119,14 +119,23 @@ describe("release packing", () => {
           { cwd: root, stdio: "pipe" },
         );
 
-        if (pending) {
+        const version = state === "versioned as a prerelease" ? "1.0.1-next.0" : "1.0.1";
+        const changeset = '---\n"@fixture/adapter": patch\n---\n\nUpdate adapter.\n';
+
+        if (state === "versioned as a prerelease") {
+          await mkdir(path.join(root, ".changeset/pre"));
+          await writeFile(path.join(root, ".changeset/pre/adapter.md"), changeset);
           await writeFile(
-            path.join(root, ".changeset/adapter.md"),
-            '---\n"@fixture/adapter": patch\n---\n\nUpdate adapter.\n',
+            path.join(root, ".changeset/pre.json"),
+            JSON.stringify({ mode: "pre", tag: "next" }),
           );
+        }
+
+        if (state === "pending") {
+          await writeFile(path.join(root, ".changeset/adapter.md"), changeset);
         } else {
           execFileSync("/usr/bin/git", ["checkout", "-b", "release"], { cwd: root, stdio: "pipe" });
-          adapter.version = "1.0.1";
+          adapter.version = version;
           await writeFile(
             path.join(root, "packages/adapter/package.json"),
             JSON.stringify(adapter),
@@ -136,7 +145,7 @@ describe("release packing", () => {
         const archives = await packRelease(root, ["adapter"], output);
         const archive = z.string().parse(archives[adapter.name]);
 
-        expectPackedAdapter(archive, "1.0.1");
+        expectPackedAdapter(archive, version);
 
         const plan = path.join(directory, "publish-plan.json");
         const release = { kind: "publish", name: adapter.name, version: adapter.version };

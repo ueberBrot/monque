@@ -41,7 +41,7 @@ Dashboard. All packages have the same version.
 Install the core package and the MongoDB driver:
 
 ```bash
-bun add @monque/core mongodb
+bun add @monque/core mongodb@7
 ```
 
 ```typescript

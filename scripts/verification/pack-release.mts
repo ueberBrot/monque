@@ -1,39 +1,26 @@
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
 const manifestFile = "package.json";
 
-const isChangesetFile = (entry: string) => {
-  const file = path.basename(entry);
-
-  return (
-    file.endsWith(".md") &&
-    !file.startsWith(".") &&
-    !/^(?:README|AGENTS|CLAUDE|GEMINI)\.md$/iu.test(file)
-  );
-};
-
 const readReleasePlan = async (root: string, directory: string) => {
   const planPath = path.join(directory, "release-plan.json");
-  const changesets = await readdir(path.join(root, ".changeset"), { recursive: true });
 
-  const hasChangesets = changesets.some(isChangesetFile);
+  // Without this flag, Changesets rejects a release branch that has used all its changesets.
+  execFileSync(
+    "vp",
+    ["exec", "changeset", "status", "--allow-no-changes", `--output=${planPath}`],
+    { cwd: root, stdio: "pipe" },
+  );
 
-  // Changesets status rejects a version-only release branch after consuming its changesets.
-  if (hasChangesets) {
-    execFileSync("vp", ["exec", "changeset", "status", `--output=${planPath}`], {
-      cwd: root,
-      stdio: "pipe",
-    });
-  }
+  const releases = z.array(z.object({ name: z.string(), newVersion: z.string() }));
 
-  return z
-    .object({
-      releases: z.array(z.object({ name: z.string(), newVersion: z.string() })),
-    })
-    .parse(hasChangesets ? JSON.parse(await readFile(planPath, "utf-8")) : { releases: [] });
+  return existsSync(planPath)
+    ? z.object({ releases }).parse(JSON.parse(await readFile(planPath, "utf-8")))
+    : { releases: [] };
 };
 
 const readCatalogs = async (root: string) => {

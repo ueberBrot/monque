@@ -7,7 +7,7 @@ and can reuse your application's connection.
 ## Installation
 
 ```bash
-bun add @monque/core mongodb
+bun add @monque/core mongodb@7
 ```
 
 Core requires Node.js 22.12 or later and MongoDB 4.4 or later.
@@ -131,8 +131,9 @@ If you manage indexes yourself, keep both the priority claim index and the deadl
 A scheduler holds a lease on each job it runs and renews it while the handler works. After a
 crash, another scheduler runs the job once the lease expires, by default after 5 minutes. Set
 `leaseDuration` to change that time. See
-[leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/) for tuning and
-the upgrade from 1.x.
+[leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/) for tuning, and
+[the upgrade guide](https://ueberBrot.github.io/monque/getting-started/upgrade-to-2/) if you come
+from 1.x.
 
 ## Queries, actions, and events
 
