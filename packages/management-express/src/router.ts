@@ -76,29 +76,22 @@ export const createManagementExpressRouter = function createManagementExpressRou
   const surface = createManagementSurface(managementOptions);
   mountOpenApiRoute(router, openApi);
 
-  // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 supports Promise-returning handlers.
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
-      const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
+    const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
+    const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
 
-      const result = await handler.handle(createRequest(req), {
-        prefix: rpc ? "/rpc" : undefined,
-        context: context === undefined ? {} : { managementContext: await context({ req, res }) },
-      });
+    const result = await handler.handle(createRequest(req), {
+      prefix: rpc ? "/rpc" : undefined,
+      context: context === undefined ? {} : { managementContext: await context({ req, res }) },
+    });
 
-      if (!result.matched) {
-        next();
+    if (!result.matched) {
+      next();
 
-        return;
-      }
-
-      await sendResponse(res, result.response);
-    } catch (error) {
-      /* oxlint-disable node/callback-return -- The terminal Express error callback ends the handler. */
-      next(error);
-      /* oxlint-enable node/callback-return */
+      return;
     }
+
+    await sendResponse(res, result.response);
   });
 
   return router;

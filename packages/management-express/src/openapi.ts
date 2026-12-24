@@ -1,5 +1,5 @@
 import { generateManagementOpenApiDocument } from "@monque/management";
-import type { NextFunction, Request, Response, Router } from "express";
+import type { Request, Response, Router } from "express";
 
 import type { ManagementExpressOpenApiOptions } from "./types.js";
 
@@ -28,26 +28,16 @@ export const mountOpenApiRoute = function mountOpenApiRoute(
     serverUrl: options?.serverUrl ?? (({ req }) => normalizeServerUrl(req.baseUrl)),
   };
 
-  router.get(
-    openApiOptions.path,
-    // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 supports Promise-returning handlers.
-    async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-      try {
-        // The management package caches the canonical document; clone before adding mount metadata.
-        const document = structuredClone(await generateManagementOpenApiDocument());
+  router.get(openApiOptions.path, async (req: Request, res: Response): Promise<void> => {
+    // The management package caches the canonical document; clone before adding mount metadata.
+    const document = structuredClone(await generateManagementOpenApiDocument());
 
-        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Dispatch the documented string-or-resolver adapter option.
-        const serverUrl = await (typeof openApiOptions.serverUrl === "string"
-          ? openApiOptions.serverUrl
-          : openApiOptions.serverUrl({ req, res }));
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The option is a typed string or resolver, not unparsed input.
+    const serverUrl = await (typeof openApiOptions.serverUrl === "string"
+      ? openApiOptions.serverUrl
+      : openApiOptions.serverUrl({ req, res }));
 
-        document.servers = [{ url: normalizeServerUrl(serverUrl) }];
-        res.json(document);
-      } catch (error) {
-        /* oxlint-disable node/callback-return -- The terminal Express error callback ends the handler. */
-        next(error);
-        /* oxlint-enable node/callback-return */
-      }
-    },
-  );
+    document.servers = [{ url: normalizeServerUrl(serverUrl) }];
+    res.json(document);
+  });
 };
