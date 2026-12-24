@@ -67,10 +67,7 @@ export class SchedulerMaintenance {
           await this.heartbeat();
 
           if (!draining) {
-            // A slow recovery must not hold up the next renewal.
-            this.dispatch(async () => {
-              await this.recover();
-            });
+            await this.recover();
           }
         });
       },

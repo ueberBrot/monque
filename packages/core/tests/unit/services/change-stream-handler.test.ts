@@ -142,6 +142,31 @@ describe(ChangeStreamHandler, () => {
   });
 
   describe("setup", () => {
+    it("opens one cursor when closing the previous one starts another setup", () => {
+      stream.close.mockImplementationOnce(async () => {
+        handler.setup();
+        await Promise.resolve();
+      });
+      handler.setup();
+      handler.setup();
+      expect(streams).toHaveLength(2);
+      expect(streams[1]?.close).not.toHaveBeenCalled();
+    });
+
+    it("reconnects when a cursor reports an error as soon as it starts", () => {
+      vi.useFakeTimers();
+      const error = new Error("Not a replica set");
+      stream.on("newListener", (event) => {
+        if (event === "change") {
+          stream.emit("error", error);
+        }
+      });
+      handler.setup();
+      expect(ctx.emitHistory).toStrictEqual([{ event: "changestream:error", payload: { error } }]);
+      vi.advanceTimersByTime(1000);
+      expect(streams).toHaveLength(2);
+    });
+
     it("does not retain a listener registered during synchronous cursor replacement", async () => {
       let replaced = false;
       stream.on("newListener", (event) => {
@@ -166,12 +191,15 @@ describe(ChangeStreamHandler, () => {
       handler.setup();
       await Promise.resolve();
       expect(stream.close).toHaveBeenCalledOnce();
-      expect(stream.listenerCount("change")).toBe(0);
-      expect(stream.listenerCount("resumeTokenChanged")).toBe(0);
+      expect({
+        change: stream.listenerCount("change"),
+        token: stream.listenerCount("resumeTokenChanged"),
+      }).toStrictEqual({ change: 0, token: 0 });
       ctx.emitHistory.length = 0;
       staleChange?.({ operationType: "insert", fullDocument: { status: JobStatus.PENDING } });
       staleError?.(new Error("Obsolete cursor"));
       expect(ctx.emitHistory).toStrictEqual([]);
+      expect(pendingNotifications.notifyRunnableJob).not.toHaveBeenCalled();
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
@@ -220,6 +248,7 @@ describe(ChangeStreamHandler, () => {
         expect(pendingNotifications.notifyRunnableJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
         );
+        expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
         expect({
           streamCloseMockCallsLength: stream.close.mock.calls.length,
           replacementCloseMockCallsLength: replacement.close.mock.calls.length,
@@ -279,8 +308,10 @@ describe(ChangeStreamHandler, () => {
         notifications: 0,
         streamCloseMockCallsLength: 1,
       });
+      expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(false);
       await handler.close();
       expect(stream.close).toHaveBeenCalledOnce();
+      expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual(["changestream:fallback"]);
     });
 
     it("should not setup if scheduler is not running", () => {
@@ -748,6 +779,7 @@ describe(ChangeStreamHandler, () => {
         }
 
         expect(replacement.close).not.toHaveBeenCalled();
+        expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
         replacement.emit("change", {
           operationType: "insert",
           fullDocument: { status: JobStatus.PENDING, name: "replacement" },
@@ -858,9 +890,20 @@ describe(ChangeStreamHandler, () => {
       }
     });
 
+    it("does not report a closed stream while it waits for a reconnect", async () => {
+      vi.useFakeTimers();
+      handler.setup();
+      stream.emit("error", new Error("Disconnected"));
+      await handler.close();
+      expect(ctx.emitHistory).not.toContainEqual(
+        objectContainingMatcher({ event: "changestream:closed" }),
+      );
+    });
+
     it("should close change stream and emit closed event", async () => {
       handler.setup();
       await handler.close();
+      expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(false);
       expect(vi.mocked(stream.close).mock.calls.length).toBeGreaterThan(0);
       expect(ctx.emitHistory).toContainEqual(
         objectContainingMatcher({ event: "changestream:closed" }),

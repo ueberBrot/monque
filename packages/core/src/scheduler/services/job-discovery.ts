@@ -31,7 +31,7 @@ export class JobDiscovery {
   constructor(ctx: DiscoveryContext) {
     this.ctx = ctx;
   }
-  /** The names to claim jobs for. An aborted read finds none. */
+  /** The names that can have a due job, also unknown ones. An aborted read finds none. */
   async discoverDue(
     names: ReadonlySet<string>,
     targetNames: ReadonlySet<string> | undefined,
@@ -43,7 +43,7 @@ export class JobDiscovery {
     }
 
     if (targetNames) {
-      return new Set([...names].filter((name) => targetNames.has(name)));
+      return targetNames;
     }
 
     try {

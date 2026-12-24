@@ -427,6 +427,37 @@ describe(PendingNotificationRouter, () => {
     },
   );
 
+  it("does not postpone the next full poll when a stream connects", async () => {
+    router.start();
+    await vi.advanceTimersByTimeAsync(500);
+    router.setChangeStreamActive(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(onPoll).toHaveBeenCalledTimes(2);
+  });
+
+  it("polls soon after a disconnect, even if the wall clock moved forward", async () => {
+    let offset = 0;
+    router = createRouter(undefined, { ...systemClock, now: () => systemClock.now() + offset });
+    router.setChangeStreamActive(true);
+    router.start();
+    await vi.advanceTimersByTimeAsync(0);
+    offset = 3_600_000;
+    router.setChangeStreamActive(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onPoll).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves no timer when a wakeup poll closes the router", () => {
+    router = createRouter(async () => {
+      router.close();
+      await Promise.resolve();
+    });
+    router.notifyPendingJob("email", new Date(Date.now() + 1000));
+    router.notifyPendingJob("sms", new Date(Date.now() + 5000));
+    vi.advanceTimersByTime(1200);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("aborts the polls of a closed run, but not those of the next run", () => {
     const signals: AbortSignal[] = [];
     router = createRouter(async (_names, signal) => {

@@ -24,7 +24,7 @@ export class WakeupDeadlines {
       return;
     }
 
-    if (name === undefined || name === "" || this.nameCount === MAX_NAMES) {
+    if (name === undefined || this.nameCount === MAX_NAMES) {
       this.nameCount -= deadline.names.size;
       deadline.names = null;
     } else {

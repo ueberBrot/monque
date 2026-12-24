@@ -249,6 +249,19 @@ describe("scheduler maintenance", () => {
       expect(vi.mocked(ctx.mockCollection.deleteMany).mock.calls.length).toBeGreaterThan(0);
     });
 
+    it("runs cleanup every hour by default", async () => {
+      ctx.options.jobRetention = { completed: 60_000 };
+      vi.mocked(ctx.mockCollection.deleteMany).mockResolvedValue({
+        acknowledged: true,
+        deletedCount: 0,
+      });
+      run = manager.start();
+      await vi.advanceTimersByTimeAsync(3_599_999);
+      expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(2);
+    });
+
     it("should skip cleanup when no jobRetention is configured", async () => {
       // Default ctx has no jobRetention — spy must be in place before
       // startTimers so any immediate cleanup call would be observed.

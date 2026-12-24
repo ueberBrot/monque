@@ -157,16 +157,13 @@ export class ChangeStreamHandler {
         }
       };
 
-      // `watch()` sends nothing yet, so only a token or a change proves that the server answers.
+      // `watch()` sends nothing yet. The driver reports a token with each answer of the server.
       const onToken = () => {
-        if (this.isCurrent(lifetime, current)) {
-          lifetime.attempts = 0;
-        }
+        lifetime.attempts = 0;
       };
 
       const onChange = (change: ChangeStreamDocument) => {
         if (this.isCurrent(lifetime, current)) {
-          lifetime.attempts = 0;
           this.handleEvent(change);
         }
       };
@@ -203,12 +200,6 @@ export class ChangeStreamHandler {
 
       cursor = current;
 
-      if (!this.isCurrent(lifetime)) {
-        void this.track(cursor.close());
-
-        return;
-      }
-
       lifetime.cursor = cursor;
 
       // The change listener starts the stream, so the error listener comes first.
@@ -229,10 +220,7 @@ export class ChangeStreamHandler {
 
       cursor.connected = true;
       this.pendingNotifications.setChangeStreamActive(true);
-
-      if (this.isCurrent(lifetime, cursor)) {
-        this.ctx.emit("changestream:connected", undefined);
-      }
+      this.ctx.emit("changestream:connected", undefined);
     } catch (error) {
       if (this.isCurrent(lifetime, cursor)) {
         lifetime.cursor = null;
@@ -287,10 +275,6 @@ export class ChangeStreamHandler {
     this.pendingNotifications.setChangeStreamActive(false);
     void this.track(cursor.close());
 
-    if (!this.isCurrent(lifetime) || !this.ctx.isRunning()) {
-      return;
-    }
-
     if (lifetime.attempts > MAX_RECONNECT_ATTEMPTS) {
       this.ctx.emit("changestream:fallback", {
         reason: `Exhausted ${MAX_RECONNECT_ATTEMPTS} reconnection attempts: ${error.message}`,
@@ -302,7 +286,7 @@ export class ChangeStreamHandler {
     lifetime.cancelReconnect = setTimer(
       this.ctx.clock,
       () => {
-        if (this.isCurrent(lifetime) && this.ctx.isRunning()) {
+        if (this.ctx.isRunning()) {
           this.open(lifetime);
         }
       },

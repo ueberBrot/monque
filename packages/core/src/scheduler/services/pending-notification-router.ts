@@ -38,7 +38,6 @@ interface NotificationRun {
   /** Names of the current batch window. Undefined if it needs a poll for all names. */
   batchNames: Set<string> | undefined;
   readonly deadlines: WakeupDeadlines;
-  wakeupAt: number;
   started: boolean;
   fullPollDueAt: number;
 }
@@ -91,7 +90,7 @@ export class PendingNotificationRouter {
 
     const run = this.currentRun();
 
-    if (jobName === undefined || jobName === "") {
+    if (jobName === undefined) {
       run.batchNames = undefined;
     } else {
       run.batchNames?.add(jobName);
@@ -137,7 +136,6 @@ export class PendingNotificationRouter {
       timers: new Map(),
       batchNames: new Set(),
       deadlines: new WakeupDeadlines(),
-      wakeupAt: Infinity,
       started: false,
       fullPollDueAt: Infinity,
     };
@@ -167,7 +165,7 @@ export class PendingNotificationRouter {
   private scheduleWakeup(run: NotificationRun, jobName: string | undefined, time: number): void {
     run.deadlines.add(time, jobName);
 
-    if (time < run.wakeupAt) {
+    if (run.deadlines.next === time) {
       this.armWakeup(run);
     }
   }
@@ -178,19 +176,16 @@ export class PendingNotificationRouter {
       return;
     }
 
-    run.wakeupAt = next;
-    const delay = Math.max(next - this.ctx.clock.now() + POLL_GRACE_PERIOD, BATCH_WINDOW);
-    this.setRunTimer(run, "wakeup", delay, () => {
-      run.wakeupAt = Infinity;
+    this.setRunTimer(run, "wakeup", next - this.ctx.clock.now() + POLL_GRACE_PERIOD, () => {
       this.startPoll(run, run.deadlines.takeDue(this.ctx.clock.now()));
 
-      if (run === this.run && run.wakeupAt === Infinity) {
+      if (run === this.run) {
         this.armWakeup(run);
       }
     });
   }
   private scheduleFullPoll(run: NotificationRun): void {
-    if (!run.started || !this.ctx.isRunning()) {
+    if (!run.started) {
       return;
     }
 
@@ -218,18 +213,10 @@ export class PendingNotificationRouter {
     targetNames: ReadonlySet<string> | undefined,
     onEnd?: () => void,
   ): void {
-    const poll = this.poll(run, targetNames).finally(onEnd);
+    const poll = this.ctx.dispatch(targetNames, run.controller.signal).finally(onEnd);
     this.polls.add(poll);
     void poll.finally(() => {
       this.polls.delete(poll);
     });
-  }
-  private async poll(
-    { controller }: NotificationRun,
-    targetNames: ReadonlySet<string> | undefined,
-  ): Promise<void> {
-    if (this.ctx.isRunning()) {
-      await this.ctx.dispatch(targetNames, controller.signal);
-    }
   }
 }
