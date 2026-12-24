@@ -204,7 +204,7 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 - [x] **Setup:** The Layer's `setup` callback receives the service itself, not the plain instance. `monque.effects.register` becomes `scheduler.register`.
 - [x] **Result:** Native Effect tests pass after changing only imports, `Monque.scoped`, `monque.effects` and `monque.on`.
 - [x] **Live:** Run `examples/effect-host` against MongoDB, enqueue a job, open the Dashboard, and send `SIGTERM` during a running worker. Pass: the worker's finalizer runs before the database closes.
-- [ ] **Perf:** CPU per job for an Effect worker, compared with trunk. Fail: more than 20% above the trunk median.
+- [x] **Perf:** 1.05 ms CPU per job for an Effect worker (0.90 to 1.40). Trunk measured 1.05 ms (0.83 to 1.43) in the same session.
 - [ ] **Review:** The maintainer approves the package name, its exports and the `events` stream.
 
 The prototype proved everything in the table except the `events` stream. The adapter registers a worker like this:
