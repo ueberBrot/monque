@@ -35,8 +35,8 @@ export const closeMongoDb = async (): Promise<void> => {
   clientPromise = undefined;
 
   if (pending) {
-    const awaitedResult1 = await pending;
-    await awaitedResult1.close();
+    const client = await pending;
+    await client.close();
   }
 };
 

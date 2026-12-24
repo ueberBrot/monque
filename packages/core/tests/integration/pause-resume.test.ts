@@ -1,37 +1,23 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus, Monque } from "@/index";
 import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  waitForStatus,
+  useSchedulers,
 } from "@test-utils/test-utils";
 
 describe("local pause and resume", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("pause-resume");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("pause-resume");
   it("keeps an individually paused worker pending while other workers run, then resumes it", async () => {
-    const monque = new Monque(db, {
+    const monque = new Monque(suite.db, {
       collectionName: uniqueCollectionName("worker-pause"),
       pollInterval: 60_000,
       safetyPollInterval: 60_000,
     });
 
-    instances.push(monque);
+    suite.track(monque);
     monque.pause("paused");
     monque.pause("paused");
     await monque.initialize();
@@ -40,33 +26,22 @@ describe("local pause and resume", () => {
     const paused = await monque.enqueue("paused", {});
     const other = await monque.enqueue("other", {});
     monque.start();
-    await waitFor(async () => {
-      const awaitedResult1 = await monque.getJob(other._id);
-
-      return awaitedResult1?.status === JobStatus.COMPLETED;
-    });
-    const awaitedResult2 = await monque.getJob(paused._id);
-    expect(awaitedResult2?.status).toBe(JobStatus.PENDING);
+    await waitForStatus(monque, other._id, JobStatus.COMPLETED);
+    await expect(monque.getJob(paused._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
     monque.resume("paused");
     monque.resume("paused");
-    await waitFor(async () => {
-      const awaitedResult3 = await monque.getJob(paused._id);
-
-      return awaitedResult3?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(monque, paused._id, JobStatus.COMPLETED);
     expect(monque.isPaused("paused")).toBe(false);
   });
 
   it("renews and finishes active work during a global pause while new work waits", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("global-pause"),
       leaseDuration: 5000,
       pollInterval: 20,
       safetyPollInterval: 20,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
     monque.register("active", async () => {
@@ -81,31 +56,21 @@ describe("local pause and resume", () => {
       await started.promise;
       monque.pause();
       const next = await monque.enqueue("next", {});
-      const awaitedResult4 = await monque.getJob(active._id);
-      const original = awaitedResult4?.leaseExpiresAt;
+      const claimed = await monque.getJob(active._id);
+      const original = claimed?.leaseExpiresAt;
       await waitFor(async () => {
-        const awaitedResult5 = await monque.getJob(active._id);
-        const renewed = awaitedResult5?.leaseExpiresAt;
+        const current = await monque.getJob(active._id);
+        const renewed = current?.leaseExpiresAt;
 
         return renewed instanceof Date && original instanceof Date && renewed > original;
       });
       expect(monque.isHealthy()).toBe(true);
-      const awaitedResult6 = await monque.getJob(next._id);
-      expect(awaitedResult6?.status).toBe(JobStatus.PENDING);
+      await expect(monque.getJob(next._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
       release.resolve();
-      await waitFor(async () => {
-        const awaitedResult7 = await monque.getJob(active._id);
-
-        return awaitedResult7?.status === JobStatus.COMPLETED;
-      });
-      const awaitedResult8 = await monque.getJob(next._id);
-      expect(awaitedResult8?.status).toBe(JobStatus.PENDING);
+      await waitForStatus(monque, active._id, JobStatus.COMPLETED);
+      await expect(monque.getJob(next._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
       monque.resume();
-      await waitFor(async () => {
-        const awaitedResult9 = await monque.getJob(next._id);
-
-        return awaitedResult9?.status === JobStatus.COMPLETED;
-      });
+      await waitForStatus(monque, next._id, JobStatus.COMPLETED);
     } finally {
       release.resolve();
     }
@@ -118,9 +83,9 @@ describe("local pause and resume", () => {
       safetyPollInterval: 20,
     };
 
-    const local = new Monque(db, options);
-    const other = new Monque(db, options);
-    instances.push(local, other);
+    const local = new Monque(suite.db, options);
+    const other = new Monque(suite.db, options);
+    suite.track(local, other);
     await local.initialize();
     await other.initialize();
     const handled: string[] = [];
@@ -151,11 +116,7 @@ describe("local pause and resume", () => {
     const job = await local.enqueue("work", {});
     local.start();
     other.start();
-    await waitFor(async () => {
-      const awaitedResult10 = await other.getJob(job._id);
-
-      return awaitedResult10?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(other, job._id, JobStatus.COMPLETED);
     expect(handled).toStrictEqual(["other"]);
   });
 });

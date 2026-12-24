@@ -1,185 +1,49 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
-/**
- * Integration tests for concurrency and race conditions.
- *
- * These tests verify:
- * - SC-006: Multiple scheduler instances can process jobs concurrently without duplicate processing
- * - High volume job processing with multiple workers
- *
- * @see {@link ../../src/scheduler/monque.ts}
- */
 import * as fc from "fast-check";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { Job } from "@/jobs";
-import { Monque } from "@/scheduler";
-import { TEST_CONSTANTS } from "@test-utils/constants.js";
-import {
-  cleanupTestDb,
-  clearCollection,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils.js";
+import { uniqueCollectionName, useSchedulers, waitFor } from "@test-utils/test-utils";
 
-import { forEachSequential } from "./helpers";
+describe("concurrency", () => {
+  const suite = useSchedulers("concurrency");
 
-describe("Concurrency & Scalability", () => {
-  let db: Db;
-  let collectionName: string;
-  const monqueInstances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("concurrency");
-  });
+  it("runs each of 100 jobs once on three schedulers", async () => {
+    const collectionName = uniqueCollectionName("jobs");
+    const options = { collectionName, pollInterval: 50, safetyPollInterval: 50 };
+    const first = await suite.create(options);
+    const schedulers = [first, await suite.create(options), await suite.create(options)];
+    const runs: number[] = [];
+    const ids = Array.from({ length: 100 }, (_, id) => id);
 
-  afterEach(async () => {
-    await stopMonqueInstances(monqueInstances);
-
-    if (collectionName) {
-      await clearCollection(db, collectionName);
-    }
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
-  it("should process 100 jobs with 3 scheduler instances without duplicates", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-    const jobCount = 100;
-    const instanceCount = 3;
-    // Create multiple Monque instances sharing the same collection
-    await forEachSequential(
-      Array.from({ length: Math.ceil(instanceCount / 1) }, (_, index) => index * 1),
-      async (_i) => {
-        const monque = new Monque(db, {
-          collectionName,
-          // Fast polling for test
-          pollInterval: 50,
-          safetyPollInterval: 50,
-          workerConcurrency: 5,
-        });
-
-        monqueInstances.push(monque);
-        await monque.initialize();
-      },
-    );
-    // Track processed jobs
-    const processedJobs = new Set<number>();
-    const duplicateJobs = new Set<number>();
-    const processingErrors: Error[] = [];
-
-    // Define handler that tracks execution
-    const handler = async (
-      job: Job<{
-        id: number;
-      }>,
-    ) => {
-      const { id } = job.data;
-
-      if (processedJobs.has(id)) {
-        duplicateJobs.add(id);
-      }
-
-      processedJobs.add(id);
-      // Simulate some work
-      await pauseFor(10);
-    };
-
-    // Register worker on all instances
-    for (const monque of monqueInstances) {
-      monque.register(TEST_CONSTANTS.JOB_NAME, handler);
-      monque.on("job:error", (payload) => {
-        processingErrors.push(payload.error);
+    for (const { monque } of schedulers) {
+      monque.register<{ id: number }>("parallel", async (job) => {
+        runs.push(job.data.id);
+        await pauseFor(10);
       });
     }
 
-    // Enqueue jobs using the first instance
-    const [firstInstance] = monqueInstances;
+    await first.monque.enqueueMany(ids.map((id) => ({ name: "parallel", data: { id } })));
 
-    if (!firstInstance) {
-      throw new Error("No Monque instance available");
+    for (const { monque } of schedulers) {
+      monque.start();
     }
 
-    const enqueuePromises = [];
-
-    for (let i = 0; i < jobCount; i += 1) {
-      enqueuePromises.push(firstInstance.enqueue(TEST_CONSTANTS.JOB_NAME, { id: i }));
-    }
-
-    await Promise.all(enqueuePromises);
-
-    // Start all instances
-    for (const m of monqueInstances) {
-      m.start();
-    }
-
-    // Wait for all jobs to be processed
-    await waitFor(() => processedJobs.size === jobCount, {
-      timeout: 30_000,
-    });
-    // Verify results
-    expect({
-      processedJobsSize: processedJobs.size,
-      duplicateJobsSize: duplicateJobs.size,
-      processingErrors: processingErrors.length,
-    }).toStrictEqual({
-      processedJobsSize: jobCount,
-      duplicateJobsSize: 0,
-      processingErrors: 0,
-    });
-    // Verify in DB that all are completed
     await waitFor(
-      async () => {
-        const count = await db
-          .collection(collectionName)
-          .countDocuments({ status: JobStatus.COMPLETED });
-
-        return count === jobCount;
-      },
-      { timeout: 10_000 },
+      async () =>
+        (await first.collection.countDocuments({ status: JobStatus.COMPLETED })) === ids.length,
+      { timeout: 30_000 },
     );
 
-    const count = await db
-      .collection(collectionName)
-      .countDocuments({ status: JobStatus.COMPLETED });
-
-    expect(count).toBe(jobCount);
-  });
-});
-
-describe("Instance-level Concurrency (instanceConcurrency)", () => {
-  let db: Db;
-  let collectionName: string;
-  const monqueInstances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("max-concurrency");
-  });
-
-  afterEach(async () => {
-    await stopMonqueInstances(monqueInstances);
-
-    if (collectionName) {
-      await clearCollection(db, collectionName);
-    }
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
+    expect(runs.toSorted((left, right) => left - right)).toStrictEqual(ids);
   });
 
   const drainWithLimits = async (instanceConcurrency: number, workerConcurrency: number) => {
-    const scheduler = new Monque(db, {
-      collectionName: uniqueCollectionName("concurrency"),
+    const { monque: scheduler } = await suite.create({
       pollInterval: 20,
       instanceConcurrency,
       workerConcurrency,
     });
-
-    await scheduler.initialize();
 
     let active = 0;
     let peakWorker = 0;
@@ -242,97 +106,4 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
       },
     );
   }, 60_000);
-
-  it("should process all jobs with instanceConcurrency even when limit is lower than worker concurrency", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-    let completedJobs = 0;
-
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 50,
-      safetyPollInterval: 50,
-      instanceConcurrency: 2,
-      workerConcurrency: 5,
-    });
-
-    monqueInstances.push(monque);
-    await monque.initialize();
-
-    const handler = async (_job: Job) => {
-      await pauseFor(50);
-      completedJobs += 1;
-    };
-
-    monque.register("test-job", handler);
-    // Enqueue 6 jobs
-    await forEachSequential(
-      Array.from({ length: Math.ceil(6 / 1) }, (_, index) => index * 1),
-      async (i) => {
-        await monque.enqueue("test-job", { id: i });
-      },
-    );
-    monque.start();
-    // Wait for all jobs to complete
-    await waitFor(() => completedJobs >= 6, { timeout: 10_000 });
-    expect(completedJobs).toBe(6);
-    // Verify all completed in DB
-    await waitFor(
-      async () => {
-        const count = await db
-          .collection(collectionName)
-          .countDocuments({ status: JobStatus.COMPLETED });
-
-        return count === 6;
-      },
-      { timeout: 10_000 },
-    );
-
-    const count = await db
-      .collection(collectionName)
-      .countDocuments({ status: JobStatus.COMPLETED });
-
-    expect(count).toBe(6);
-  });
-
-  it("should work normally without instanceConcurrency set", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-    let activeJobs = 0;
-    let maxActiveJobs = 0;
-    let completedJobs = 0;
-
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 50,
-      safetyPollInterval: 50,
-      // No instanceConcurrency set
-      workerConcurrency: 5,
-    });
-
-    monqueInstances.push(monque);
-    await monque.initialize();
-
-    const handler = async (_job: Job) => {
-      activeJobs += 1;
-      maxActiveJobs = Math.max(maxActiveJobs, activeJobs);
-      await pauseFor(50);
-      activeJobs -= 1;
-      completedJobs += 1;
-    };
-
-    monque.register("test-job", handler);
-    // Enqueue 10 jobs
-    await forEachSequential(
-      Array.from({ length: Math.ceil(10 / 1) }, (_, index) => index * 1),
-      async (i) => {
-        await monque.enqueue("test-job", { id: i });
-      },
-    );
-    monque.start();
-    await waitFor(() => completedJobs >= 10, { timeout: 10_000 });
-    // Without instanceConcurrency, should be able to run up to workerConcurrency (5)
-    expect(maxActiveJobs).toBeLessThanOrEqual(5);
-    // Should have some concurrency
-    expect(maxActiveJobs).toBeGreaterThan(1);
-    expect(completedJobs).toBe(10);
-  });
 });

@@ -4,6 +4,7 @@ import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { Monque, MonqueError, NonRetryableError } from "@/index";
+import { JobStatus } from "@/jobs";
 import { openTelemetry } from "@/opentelemetry.js";
 import { makeTelemetryHost } from "@test-utils/telemetry";
 import {
@@ -11,7 +12,7 @@ import {
   getTestDb,
   stopMonqueInstances,
   uniqueCollectionName,
-  waitFor,
+  waitForStatus,
 } from "@test-utils/test-utils";
 
 describe("OpenTelemetry", () => {
@@ -56,11 +57,7 @@ describe("OpenTelemetry", () => {
     });
     const { _id } = await first.enqueue("work", { secret: "excluded" });
     first.start();
-    await waitFor(async () => {
-      const job = await first.getJob(_id);
-
-      return job?.status === "failed";
-    });
+    await waitForStatus(first, _id, JobStatus.FAILED);
     await first.dispose();
     await second.enqueue("other", {});
 

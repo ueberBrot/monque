@@ -7,7 +7,13 @@ import { z } from "zod";
 
 import { JobStateError, Monque } from "@/index";
 import type { Job } from "@/index";
-import { stopMonqueInstances, uniqueCollectionName, waitFor } from "@test-utils/test-utils";
+import { JobStatus } from "@/jobs";
+import {
+  stopMonqueInstances,
+  uniqueCollectionName,
+  waitFor,
+  waitForStatus,
+} from "@test-utils/test-utils";
 
 describe("priority edits racing with another Scheduler Instance", () => {
   let db: Db;
@@ -118,14 +124,9 @@ describe("priority edits racing with another Scheduler Instance", () => {
       release.resolve();
     }
 
-    await waitFor(async () => {
-      const awaitedResult1 = await editor.getJob(routine._id);
-
-      return awaitedResult1?.status === "completed";
-    });
+    await waitForStatus(editor, routine._id, JobStatus.COMPLETED);
     expect(received.map((job) => job.data)).toStrictEqual(["promoted", "routine"]);
-    const awaitedResult2 = await editor.getJob(promoted._id);
-    expect(awaitedResult2?.priority).toBe(5);
+    await expect(editor.getJob(promoted._id)).resolves.toMatchObject({ priority: 5 });
   });
 
   it("rejects an in-flight edit when another instance claims before its write", async () => {
@@ -188,12 +189,7 @@ describe("priority edits racing with another Scheduler Instance", () => {
       await edit;
     }
 
-    await waitFor(async () => {
-      const awaitedResult3 = await editor.getJob(job._id);
-
-      return awaitedResult3?.status === "completed";
-    });
-    const awaitedResult4 = await editor.getJob(job._id);
-    expect(awaitedResult4?.priority).toBe(3);
+    await waitForStatus(editor, job._id, JobStatus.COMPLETED);
+    await expect(editor.getJob(job._id)).resolves.toMatchObject({ priority: 3 });
   });
 });

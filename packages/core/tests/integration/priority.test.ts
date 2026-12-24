@@ -1,35 +1,18 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import * as fc from "fast-check";
 import { Collection, ObjectId } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStateError, Monque } from "@/index";
-import {
-  cleanupTestDb,
-  getTestDb,
-  listJobs,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils";
+import { listJobs, uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils";
 import { getMongoClient } from "@tests/setup/mongodb";
 
 import { requireValue, forEachSequential } from "./helpers";
 
 describe("Job priorities", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("priority");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
+  const suite = useSchedulers("priority");
+  afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
   });
 
   it("claims ready jobs in priority order with a single worker slot", async () => {
@@ -40,7 +23,7 @@ describe("Job priorities", () => {
 
     await fc.assert(
       fc.property(priorityLists, async (priorities) => {
-        const monque = new Monque(db, {
+        const monque = new Monque(suite.db, {
           collectionName: uniqueCollectionName("priority_order"),
           workerConcurrency: 1,
           pollInterval: 20,
@@ -75,9 +58,7 @@ describe("Job priorities", () => {
   }, 60_000);
 
   it("exposes explicit and default priorities through single intake and public reads", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("priority") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("priority") });
     await forEachSequential(
       [7, 0, -3, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, undefined],
       async (priority) => {
@@ -86,12 +67,11 @@ describe("Job priorities", () => {
         expect(job.priority).toBe(priority ?? 0);
         expect(job.nextRunAt.getTime()).toBeGreaterThanOrEqual(before);
         expect(job.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now());
-        const awaitedResult1 = await monque.getJob(job._id);
-        expect(awaitedResult1?.priority).toBe(priority ?? 0);
+        await expect(monque.getJob(job._id)).resolves.toMatchObject({ priority: priority ?? 0 });
       },
     );
-    const awaitedResult2 = await monque.getJobSummariesWithCursor();
-    expect(awaitedResult2.jobs.map((job) => job.priority)).toStrictEqual([
+    const page = await monque.getJobSummariesWithCursor();
+    expect(page.jobs.map((job) => job.priority)).toStrictEqual([
       7,
       0,
       -3,
@@ -102,9 +82,10 @@ describe("Job priorities", () => {
   });
 
   it("rejects invalid runtime priorities before creating any Jobs", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("invalid-priority") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({
+      collectionName: uniqueCollectionName("invalid-priority"),
+    });
+
     await forEachSequential(
       ["1", null, true, {}, 0.5, Number.NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1],
       async (priority) => {
@@ -117,22 +98,12 @@ describe("Job priorities", () => {
   });
 
   it("claims due Jobs by priority and Jobs without a stored priority last", async () => {
-    const collectionName = uniqueCollectionName("priority-order");
-
-    const monque = new Monque(db, {
-      collectionName,
-      workerConcurrency: 1,
-    });
-
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create({ workerConcurrency: 1 });
     await monque.enqueue("work", "negative", { priority: -3, runAt: new Date(0) });
     await monque.enqueue("work", "default");
     await monque.enqueue("work", "urgent", { priority: 7 });
     const unprioritized = await monque.enqueue("work", "unprioritized", { runAt: new Date(0) });
-    await db
-      .collection(collectionName)
-      .updateOne({ _id: unprioritized._id }, { $unset: { priority: "" } });
+    await collection.updateOne({ _id: unprioritized._id }, { $unset: { priority: "" } });
     const started: unknown[] = [];
     monque.on("job:start", ({ data, priority }) => {
       started.push({ data, priority });
@@ -149,10 +120,7 @@ describe("Job priorities", () => {
   });
 
   it("persists default priority on recurring and batch Jobs and leaves duplicates unchanged", async () => {
-    const collectionName = uniqueCollectionName("default-priority");
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create();
     const runAt = new Date(Date.now() + 60_000);
 
     const original = await monque.enqueue(
@@ -166,17 +134,18 @@ describe("Job priorities", () => {
     ).resolves.toStrictEqual(original);
     const scheduled = await monque.schedule("0 * * * *", "recurring", {});
     expect(scheduled.priority).toBe(0);
-    const awaitedResult3 = await db.collection(collectionName).findOne({ _id: scheduled._id });
-    expect(awaitedResult3?.["priority"]).toBe(0);
+    await expect(collection.findOne({ _id: scheduled._id })).resolves.toMatchObject({
+      priority: 0,
+    });
     await monque.enqueueMany([{ name: "batch", data: {} }]);
-    const awaitedResult4 = await listJobs(monque, { name: "batch" });
-    expect(awaitedResult4[0]?.priority).toBe(0);
+    const jobs = await listJobs(monque, { name: "batch" });
+    expect(jobs[0]?.priority).toBe(0);
   });
 
   it("breaks equal-priority ties by due time then identifier, independently of insertion order", async () => {
     const collectionName = uniqueCollectionName("ties");
     const now = new Date();
-    await db.collection(collectionName).insertMany(
+    await suite.db.collection(collectionName).insertMany(
       [3, 2, 1].map((id) => ({
         _id: new ObjectId(id.toString().padStart(24, "0")),
         name: "work",
@@ -189,9 +158,7 @@ describe("Job priorities", () => {
         updatedAt: now,
       })),
     );
-    const monque = new Monque(db, { collectionName, workerConcurrency: 1 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName, workerConcurrency: 1 });
     const received: unknown[] = [];
     monque.register("work", (job) => {
       received.push(job.data);
@@ -211,16 +178,16 @@ describe("Job priorities", () => {
       }
 
       const collectionName = uniqueCollectionName("due-priority");
-      const producer = new Monque(db, { collectionName });
+      const producer = new Monque(suite.db, { collectionName });
 
-      const consumer = new Monque(db, {
+      const consumer = new Monque(suite.db, {
         collectionName,
         workerConcurrency: 1,
         pollInterval: polling ? 20 : 60_000,
         safetyPollInterval: 60_000,
       });
 
-      instances.push(producer, consumer);
+      suite.track(producer, consumer);
       await producer.initialize();
       await consumer.initialize();
       const received: unknown[] = [];
@@ -247,10 +214,8 @@ describe("Job priorities", () => {
 
   it("keeps priority scoped to a Job Name under shared capacity and collection collation", async () => {
     const collectionName = uniqueCollectionName("fair-priority");
-    await db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
-    const monque = new Monque(db, { collectionName, instanceConcurrency: 1 });
-    instances.push(monque);
-    await monque.initialize();
+    await suite.db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
+    const { monque } = await suite.create({ collectionName, instanceConcurrency: 1 });
     const received: unknown[] = [];
 
     for (const name of ["email", "other"]) {
@@ -271,10 +236,10 @@ describe("Job priorities", () => {
     const collectionName = uniqueCollectionName("owners-priority");
 
     const consumers = ["priority-owner-1", "priority-owner-2"].map(
-      (schedulerInstanceId) => new Monque(db, { collectionName, schedulerInstanceId }),
+      (schedulerInstanceId) => new Monque(suite.db, { collectionName, schedulerInstanceId }),
     );
 
-    instances.push(...consumers);
+    suite.track(...consumers);
     await Promise.all(
       consumers.map(async (consumer) => {
         await consumer.initialize();
@@ -292,11 +257,8 @@ describe("Job priorities", () => {
       });
     }
 
-    await forEachSequential(
-      Array.from({ length: Math.ceil(20 / 1) }, (_, index) => index * 1),
-      async (index) => {
-        await requireValue(consumers[0]).enqueue("work", {}, { priority: index - 10 });
-      },
+    await requireValue(consumers[0]).enqueueMany(
+      Array.from({ length: 20 }, (_, index) => ({ name: "work", data: {}, priority: index - 10 })),
     );
 
     for (const consumer of consumers) {
@@ -314,9 +276,10 @@ describe("Job priorities", () => {
   });
 
   it("keeps caller-owned transaction commit and rollback behavior for prioritized single writes", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("priority-transaction") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({
+      collectionName: uniqueCollectionName("priority-transaction"),
+    });
+
     const client = await getMongoClient();
     await client.withSession(async (session) => {
       await session.withTransaction(async () => {
@@ -326,15 +289,16 @@ describe("Job priorities", () => {
       });
       expect(session.hasEnded).toBe(false);
     });
-    const awaitedResult5 = await listJobs(monque);
-    expect(awaitedResult5.map((job) => job.priority)).toStrictEqual([-4, 9]);
+    await expect(listJobs(monque)).resolves.toMatchObject([{ priority: -4 }, { priority: 9 }]);
     await client.withSession(async (session) => {
       session.startTransaction();
       await monque.now("work", "aborted", { priority: 100, session });
       await session.abortTransaction();
       expect(session.hasEnded).toBe(false);
     });
-    const awaitedResult6 = await listJobs(monque);
-    expect(awaitedResult6.map((job) => job.data)).toStrictEqual(["enqueued", "immediate"]);
+    await expect(listJobs(monque)).resolves.toMatchObject([
+      { data: "enqueued" },
+      { data: "immediate" },
+    ]);
   });
 });

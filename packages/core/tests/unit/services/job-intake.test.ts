@@ -1,9 +1,11 @@
 import { createRequire } from "node:module";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
+import * as fc from "fast-check";
 import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import type {
   BulkWriteResult,
   BulkWriteOperationError,
+  Document,
   WriteError as NativeWriteError,
   ClientSession,
   WriteConcernError,
@@ -11,16 +13,11 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
+import type { PersistedJob } from "@/jobs";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
-import {
-  ConnectionError,
-  InvalidCronError,
-  InvalidJobIdentifierError,
-  PayloadTooLargeError,
-} from "@/shared";
+import { ConnectionError, InvalidCronError, InvalidJobIdentifierError } from "@/shared";
 import { createMockContext, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
-import { stringMatchingMatcher } from "@tests/setup/matchers.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
 interface BulkResultFixture {
@@ -71,6 +68,40 @@ const bulkFailure = (writeConcernFailed = false) =>
     }),
   );
 
+/** The error of a batch whose first job failed with this message, and whose second one was stored. */
+const nativeConflict = (message: string, metadata: Document) => {
+  const writeError = new WriteError({
+    code: 11_000,
+    index: 0,
+    errmsg: message,
+    errInfo: metadata,
+    op: {},
+  });
+
+  const result = new NativeBulkWriteResult(
+    {
+      ok: 1,
+      nInserted: 0,
+      nUpserted: 1,
+      nMatched: 0,
+      nModified: 0,
+      nRemoved: 0,
+      upserted: [{ index: 1, _id: new ObjectId() }],
+      insertedIds: [],
+      writeErrors: [writeError],
+      writeConcernErrors: [],
+    },
+    false,
+  );
+
+  const native = new MongoBulkWriteError(
+    { message, code: 11_000, writeErrors: [writeError] },
+    result,
+  );
+
+  return { native, result, writeError };
+};
+
 describe(JobIntake, () => {
   let ctx: ReturnType<typeof createMockContext>;
   let intake: JobIntake;
@@ -89,7 +120,7 @@ describe(JobIntake, () => {
     });
 
     const session = fromPartial<ClientSession>({ inTransaction: () => true });
-    vi.spyOn(ctx.mockCollection, "insertOne").mockRejectedValueOnce(native);
+    ctx.mockCollection.insertOne.mockRejectedValueOnce(native);
     await expect(intake.enqueue("work", {}, { session })).rejects.toBe(native);
     expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
   });
@@ -108,7 +139,7 @@ describe(JobIntake, () => {
     });
 
     const error = new MongoBulkWriteError({ message: "Later batch failed", code }, result);
-    vi.spyOn(ctx.mockCollection, "bulkWrite").mockRejectedValueOnce(error);
+    ctx.mockCollection.bulkWrite.mockRejectedValueOnce(error);
     await expect(
       intake.enqueueMany(
         Array.from({ length: count }, (_, index) => ({
@@ -118,13 +149,8 @@ describe(JobIntake, () => {
         })),
       ),
     ).rejects.toMatchObject({ cause: error });
-    expect({
-      mockCollectionFindMockCallsLength: ctx.mockCollection.find.mock.calls.length,
-      notifyPendingJobMockCallsLength: ctx.notifyPendingJob.mock.calls.length,
-    }).toStrictEqual({
-      mockCollectionFindMockCallsLength: 0,
-      notifyPendingJobMockCallsLength: 1,
-    });
+    expect(ctx.mockCollection.find).not.toHaveBeenCalled();
+    expect(ctx.notifyPendingJob).toHaveBeenCalledOnce();
   });
   it.each([
     {
@@ -148,38 +174,10 @@ describe(JobIntake, () => {
   ])(
     "retains a native bulk rejection for $label despite a later matching active key",
     async ({ metadata, message }) => {
-      const writeError = new WriteError({
-        code: 11_000,
-        index: 0,
-        errmsg: message,
-        errInfo: metadata,
-        op: {},
-      });
-
-      const result = new NativeBulkWriteResult(
-        {
-          ok: 1,
-          nInserted: 0,
-          nUpserted: 1,
-          nMatched: 0,
-          nModified: 0,
-          nRemoved: 0,
-          upserted: [{ index: 1, _id: new ObjectId() }],
-          insertedIds: [],
-          writeErrors: [writeError],
-          writeConcernErrors: [],
-        },
-        false,
-      );
-
-      const native = new MongoBulkWriteError(
-        { message: writeError.errmsg ?? "Duplicate", code: 11_000, writeErrors: [writeError] },
-        result,
-      );
-
+      const { native, result, writeError } = nativeConflict(message, metadata);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
       ctx.mockCollection.find.mockReturnValue(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+        fromPartial({
           toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
         }),
       );
@@ -226,38 +224,10 @@ describe(JobIntake, () => {
   ])(
     "reconciles a bulk conflict attributed to the active Unique Key by $label",
     async ({ metadata, message }) => {
-      const writeError = new WriteError({
-        code: 11_000,
-        index: 0,
-        errmsg: message,
-        errInfo: metadata,
-        op: {},
-      });
-
-      const result = new NativeBulkWriteResult(
-        {
-          ok: 1,
-          nInserted: 0,
-          nUpserted: 1,
-          nMatched: 0,
-          nModified: 0,
-          nRemoved: 0,
-          upserted: [{ index: 1, _id: new ObjectId() }],
-          insertedIds: [],
-          writeErrors: [writeError],
-          writeConcernErrors: [],
-        },
-        false,
-      );
-
-      const native = new MongoBulkWriteError(
-        { message, code: 11_000, writeErrors: [writeError] },
-        result,
-      );
-
+      const { native } = nativeConflict(message, metadata);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
       ctx.mockCollection.find.mockReturnValue(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+        fromPartial({
           toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
         }),
       );
@@ -274,7 +244,7 @@ describe(JobIntake, () => {
     const session = fromPartial<ClientSession>({ inTransaction: () => false });
     ctx.mockCollection.bulkWrite.mockRejectedValueOnce(bulkFailure());
     ctx.mockCollection.find.mockReturnValue(
-      fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+      fromPartial({
         toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
       }),
     );
@@ -297,7 +267,7 @@ describe(JobIntake, () => {
       const failure = bulkFailure(writeConcernFailed);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
       ctx.mockCollection.find.mockReturnValue(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+        fromPartial({
           toArray: async () =>
             await Promise.resolve(active ? [{ name: "work", uniqueKey: "shared" }] : []),
         }),
@@ -310,8 +280,8 @@ describe(JobIntake, () => {
     "returns the competing %s job after an active-key upsert race",
     async (status) => {
       const existing = JobFactory.build({ name: "work", uniqueKey: "shared", status });
-      vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(uniqueConflict());
-      vi.spyOn(ctx.mockCollection, "findOne").mockResolvedValueOnce(existing);
+      ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(uniqueConflict());
+      ctx.mockCollection.findOne.mockResolvedValueOnce(existing);
       const job = await intake.enqueue("work", { replacement: true }, { uniqueKey: "shared" });
       expect(job).toStrictEqual(existing);
       expect(ctx.mockCollection.findOne).toHaveBeenCalledWith(
@@ -351,7 +321,7 @@ describe(JobIntake, () => {
       keyPattern: { "data.id": 1 },
     });
 
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(error);
+    ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(error);
     await expect(intake.enqueue("work", {}, { uniqueKey: "shared" })).rejects.toMatchObject({
       cause: error,
     });
@@ -360,402 +330,189 @@ describe(JobIntake, () => {
   it("preserves the collision when the competing job is no longer active", async () => {
     const error = uniqueConflict();
 
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(error);
-    vi.spyOn(ctx.mockCollection, "findOne").mockResolvedValueOnce(null);
+    ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(error);
+    ctx.mockCollection.findOne.mockResolvedValueOnce(null);
     await expect(
       intake.schedule("* * * * *", "work", {}, { uniqueKey: "shared" }),
     ).rejects.toMatchObject({ cause: error });
   });
-  it("rejects invalid job names before hitting MongoDB", async () => {
-    await expect(intake.enqueue("invalid job name", { value: 42 })).rejects.toBeInstanceOf(
+  it.each([
+    { name: "bad name", options: {} },
+    { name: "work", options: { uniqueKey: "   " } },
+  ])("checks the job before the cron expression: %j", async ({ name, options }) => {
+    await expect(intake.schedule("not-a-cron", name, {}, options)).rejects.toBeInstanceOf(
       InvalidJobIdentifierError,
     );
-    expect({
-      mockCollectionInsertOneMockCallsLength: ctx.mockCollection.insertOne.mock.calls.length,
-      mockCollectionFindOneAndUpdateMockCallsLength:
-        ctx.mockCollection.findOneAndUpdate.mock.calls.length,
-    }).toStrictEqual({
-      mockCollectionInsertOneMockCallsLength: 0,
-      mockCollectionFindOneAndUpdateMockCallsLength: 0,
-    });
-  });
-  it("rejects invalid unique keys before hitting MongoDB", async () => {
-    await expect(
-      intake.enqueue("valid-job", { value: 42 }, { uniqueKey: "   " }),
-    ).rejects.toBeInstanceOf(InvalidJobIdentifierError);
-    expect({
-      mockCollectionInsertOneMockCallsLength: ctx.mockCollection.insertOne.mock.calls.length,
-      mockCollectionFindOneAndUpdateMockCallsLength:
-        ctx.mockCollection.findOneAndUpdate.mock.calls.length,
-    }).toStrictEqual({
-      mockCollectionInsertOneMockCallsLength: 0,
-      mockCollectionFindOneAndUpdateMockCallsLength: 0,
-    });
-  });
-  it("enqueues a pending job and notifies the scheduler", async () => {
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const job = await intake.enqueue("send-email", { to: "user@example.com" });
-    expect(job).toMatchObject({
-      _id: insertedId,
-      name: "send-email",
-      data: { to: "user@example.com" },
-      status: JobStatus.PENDING,
-      failCount: 0,
-    });
-    expect(job.createdAt).toBeInstanceOf(Date);
-    expect(job.updatedAt).toBeInstanceOf(Date);
-    expect(job.nextRunAt).toBeInstanceOf(Date);
-    expect(ctx.notifyPendingJob).toHaveBeenCalledWith("send-email", job.nextRunAt);
-  });
-  it("uses runAt option for delayed execution", async () => {
-    const insertedId = new ObjectId();
-    const runAt = new Date(Date.now() + 3_600_000);
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const job = await intake.enqueue("delayed-job", { x: 1 }, { runAt });
-    const [insertCall] = ctx.mockCollection.insertOne.mock.calls;
-
-    const insertedDoc = fromAny<{ nextRunAt: Date; uniqueKey?: string }, unknown>(insertCall?.[0]);
-
-    expect({
-      insertedDocNextRunAt: insertedDoc.nextRunAt,
-      jobNextRunAt: job.nextRunAt,
-    }).toStrictEqual({
-      insertedDocNextRunAt: runAt,
-      jobNextRunAt: runAt,
-    });
-  });
-  it("omits uniqueKey when not provided", async () => {
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    await intake.enqueue("job", { x: 1 });
-    const [insertCall] = ctx.mockCollection.insertOne.mock.calls;
-
-    const insertedDoc = fromAny<{ nextRunAt: Date; uniqueKey?: string }, unknown>(insertCall?.[0]);
-
-    expect(insertedDoc.uniqueKey).toBeUndefined();
-  });
-  it("returns the existing pending job for duplicate unique intake", async () => {
-    const existingJob = JobFactory.build({
-      name: "sync-user",
-      uniqueKey: "user-123",
-      data: { userId: "user-123" },
-    });
-
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(existingJob);
-
-    const job = await intake.enqueue("sync-user", { userId: "ignored" }, { uniqueKey: "user-123" });
-
-    expect({
-      job_id: job._id,
-      jobData: job.data,
-    }).toStrictEqual({
-      job_id: existingJob._id,
-      jobData: existingJob.data,
-    });
-    expect(ctx.notifyPendingJob).toHaveBeenCalledWith("sync-user", existingJob.nextRunAt);
-  });
-  it("returns the existing processing job for duplicate unique intake", async () => {
-    const existingJob = JobFactory.build({
-      name: "sync-user",
-      uniqueKey: "user-123",
-      data: { userId: "user-123" },
-      status: JobStatus.PROCESSING,
-    });
-
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(existingJob);
-
-    const job = await intake.enqueue("sync-user", { userId: "ignored" }, { uniqueKey: "user-123" });
-
-    expect({
-      job_id: job._id,
-      jobData: job.data,
-      notifyPendingJobMockCallsLength: ctx.notifyPendingJob.mock.calls.length,
-    }).toStrictEqual({
-      job_id: existingJob._id,
-      jobData: existingJob.data,
-      notifyPendingJobMockCallsLength: 0,
-    });
-  });
-  it("throws ConnectionError when enqueue insert fails", async () => {
-    vi.spyOn(ctx.mockCollection, "insertOne").mockRejectedValueOnce(
-      new Error("Database connection lost"),
-    );
-    await expect(intake.enqueue("failing-job", {})).rejects.toMatchObject({
-      name: "ConnectionError",
-      message: "Failed to enqueue job: Database connection lost",
-    });
-  });
-  it("throws ConnectionError when unique enqueue returns no document", async () => {
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(null);
-    await expect(intake.enqueue("unique-job", {}, { uniqueKey: "key" })).rejects.toBeInstanceOf(
-      ConnectionError,
-    );
-  });
-  it("enqueues an immediate job", async () => {
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const { clock } = createManualClock(1000);
-    const job = await new JobIntake({ ...ctx, clock }).now("immediate-job", { urgent: true });
-    expect(job).toMatchObject({
-      _id: insertedId,
-      createdAt: new Date(1000),
-      nextRunAt: new Date(1000),
-    });
-  });
-  it("rejects invalid scheduled job names before parsing cron", async () => {
-    await expect(intake.schedule("not-a-cron", "bad name", {})).rejects.toBeInstanceOf(
-      InvalidJobIdentifierError,
-    );
-    expect(ctx.mockCollection.insertOne).not.toHaveBeenCalled();
-  });
-  it("schedules a pending recurring job", async () => {
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const job = await intake.schedule("0 * * * *", "hourly-report", { report: "sales" });
-    expect(job).toMatchObject({
-      _id: insertedId,
-      name: "hourly-report",
-      data: { report: "sales" },
-      status: JobStatus.PENDING,
-      repeatInterval: "0 * * * *",
-      failCount: 0,
-    });
-    expect(job.nextRunAt).toBeInstanceOf(Date);
-    expect(ctx.notifyPendingJob).toHaveBeenCalledWith("hourly-report", job.nextRunAt);
-  });
-  it("throws InvalidCronError for invalid cron expression", async () => {
-    await expect(intake.schedule("invalid cron", "bad-job", {})).rejects.toBeInstanceOf(
+    await expect(intake.schedule("not-a-cron", "work", {})).rejects.toBeInstanceOf(
       InvalidCronError,
     );
   });
-  it("returns the existing pending recurring job for duplicate unique schedule intake", async () => {
-    const existingJob = JobFactory.build({
-      name: "daily-report",
-      uniqueKey: "sales-report",
-      repeatInterval: "0 0 * * *",
-      data: { report: "sales" },
-    });
+  describe("a stored job", () => {
+    const start = new Date("2026-01-01T00:30:00.000Z");
+    const runAt = new Date("2026-02-01T00:00:00.000Z");
+    const nextHour = new Date("2026-01-01T01:00:00.000Z");
 
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(existingJob);
+    it.each<{
+      operation: string;
+      store: () => Promise<PersistedJob>;
+      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval" | "timezone">;
+    }>([
+      {
+        operation: "enqueue",
+        store: async () => await intake.enqueue("work", { x: 1 }),
+        stored: { nextRunAt: start },
+      },
+      {
+        operation: "enqueue with runAt",
+        store: async () => await intake.enqueue("work", { x: 1 }, { runAt }),
+        stored: { nextRunAt: runAt },
+      },
+      {
+        operation: "now",
+        store: async () => await intake.now("work", { x: 1 }),
+        stored: { nextRunAt: start },
+      },
+      {
+        operation: "schedule",
+        store: async () =>
+          await intake.schedule("0 * * * *", "work", { x: 1 }, { timezone: "UTC" }),
+        stored: { nextRunAt: nextHour, repeatInterval: "0 * * * *", timezone: "UTC" },
+      },
+      {
+        operation: "schedule with a name for the interval",
+        store: async () => await intake.schedule("@hourly", "work", { x: 1 }),
+        stored: { nextRunAt: nextHour, repeatInterval: "@hourly" },
+      },
+    ])("of $operation is the job that the caller gets", async ({ store, stored }) => {
+      const insertedId = new ObjectId();
+      ctx.mockCollection.insertOne.mockResolvedValueOnce({ insertedId, acknowledged: true });
+      intake = new JobIntake({ ...ctx, clock: createManualClock(start.getTime()).clock });
+      const job = await store();
 
-    const job = await intake.schedule(
-      "0 0 * * *",
-      "daily-report",
-      { report: "ignored" },
-      { uniqueKey: "sales-report" },
-    );
+      const document = {
+        name: "work",
+        data: { x: 1 },
+        priority: 0,
+        status: JobStatus.PENDING,
+        failCount: 0,
+        createdAt: start,
+        updatedAt: start,
+        ...stored,
+      };
 
-    expect({
-      job_id: job._id,
-      jobData: job.data,
-      jobRepeatInterval: job.repeatInterval,
-    }).toStrictEqual({
-      job_id: existingJob._id,
-      jobData: existingJob.data,
-      jobRepeatInterval: "0 0 * * *",
-    });
-    expect(ctx.notifyPendingJob).toHaveBeenCalledWith("daily-report", existingJob.nextRunAt);
-  });
-  it("returns the existing processing recurring job for duplicate unique schedule intake", async () => {
-    const existingJob = JobFactory.build({
-      name: "daily-report",
-      uniqueKey: "sales-report",
-      repeatInterval: "0 0 * * *",
-      data: { report: "sales" },
-      status: JobStatus.PROCESSING,
-    });
-
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(existingJob);
-
-    const job = await intake.schedule(
-      "0 0 * * *",
-      "daily-report",
-      { report: "ignored" },
-      { uniqueKey: "sales-report" },
-    );
-
-    expect({
-      job_id: job._id,
-      jobData: job.data,
-      jobRepeatInterval: job.repeatInterval,
-      notifyPendingJobMockCallsLength: ctx.notifyPendingJob.mock.calls.length,
-    }).toStrictEqual({
-      job_id: existingJob._id,
-      jobData: existingJob.data,
-      jobRepeatInterval: "0 0 * * *",
-      notifyPendingJobMockCallsLength: 0,
-    });
-  });
-  it("supports predefined cron expressions like @daily", async () => {
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const job = await intake.schedule("@daily", "daily-job", {});
-    expect(job.repeatInterval).toBe("@daily");
-  });
-  it("throws ConnectionError when unique schedule returns no document", async () => {
-    vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValue(null);
-    await expect(
-      intake.schedule("0 * * * *", "unique-schedule", {}, { uniqueKey: "key" }),
-    ).rejects.toBeInstanceOf(ConnectionError);
-    await expect(
-      intake.schedule("0 * * * *", "unique-schedule", {}, { uniqueKey: "key" }),
-    ).rejects.toMatchObject({
-      message: stringMatchingMatcher(/findOneAndUpdate returned no document/u),
+      expect(ctx.mockCollection.insertOne.mock.calls[0]?.[0]).toStrictEqual(document);
+      expect(job).toStrictEqual({ ...document, _id: insertedId });
+      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("work", stored.nextRunAt);
     });
   });
-  it("throws ConnectionError when schedule insert fails", async () => {
-    vi.spyOn(ctx.mockCollection, "insertOne").mockRejectedValueOnce(
-      new Error("Database write failed"),
-    );
-    await expect(intake.schedule("0 * * * *", "failing-schedule", {})).rejects.toMatchObject({
-      name: "ConnectionError",
-      message: "Failed to schedule job: Database write failed",
-    });
-  });
-});
-
-vi.mock(import("mongodb"), async (importOriginal) => {
-  const actual = await importOriginal();
-  const realCalculateObjectSize = actual.BSON.calculateObjectSize;
-
-  return {
-    ...actual,
-    BSON: {
-      ...actual.BSON,
-      calculateObjectSize: vi.fn<typeof actual.BSON.calculateObjectSize>(
-        (...args: Parameters<typeof actual.BSON.calculateObjectSize>) =>
-          realCalculateObjectSize(...args),
-      ),
+  describe.each([
+    {
+      operation: "enqueue",
+      store: async (uniqueKey?: string) =>
+        await intake.enqueue("work", { x: 2 }, uniqueKey === undefined ? {} : { uniqueKey }),
     },
-  };
+    {
+      operation: "schedule",
+      store: async (uniqueKey?: string) =>
+        await intake.schedule(
+          "0 * * * *",
+          "work",
+          { x: 2 },
+          uniqueKey === undefined ? {} : { uniqueKey },
+        ),
+    },
+  ])("$operation", ({ operation, store }) => {
+    it.each([
+      { status: JobStatus.PENDING, wakeups: 1 },
+      { status: JobStatus.PROCESSING, wakeups: 0 },
+    ])("returns the $status job that holds the unique key", async ({ status, wakeups }) => {
+      const existing = JobFactory.build({ status, name: "work", uniqueKey: "key", data: { x: 1 } });
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(existing);
+      await expect(store("key")).resolves.toStrictEqual(existing);
+      expect(ctx.notifyPendingJob.mock.calls).toStrictEqual(
+        Array.from({ length: wakeups }, () => ["work", existing.nextRunAt]),
+      );
+    });
+
+    it("rejects with a ConnectionError if the write fails", async () => {
+      const cause = new Error("Database connection lost");
+      ctx.mockCollection.insertOne.mockRejectedValueOnce(cause);
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
+      await expect(store()).rejects.toStrictEqual(
+        new ConnectionError(`Failed to ${operation} job: Database connection lost`, { cause }),
+      );
+      await expect(store("key")).rejects.toStrictEqual(
+        new ConnectionError(`Failed to ${operation} job: findOneAndUpdate returned no document`),
+      );
+    });
+  });
 });
 
-describe("payload size validation", () => {
-  afterEach(() => {
-    vi.mocked(BSON.calculateObjectSize).mockClear();
-  });
+interface Payload {
+  text?: string;
+  toBSON?: () => never;
+}
 
-  it("rejects payload exceeding maxPayloadSize on enqueue", async () => {
-    const ctx = createMockContext();
-    ctx.options.maxPayloadSize = 100;
-    const intake = new JobIntake(ctx);
-    const largeData = { content: "x".repeat(200) };
-    const error = await rejectionOf(intake.enqueue("test-job", largeData));
-    expect(error).toBeInstanceOf(PayloadTooLargeError);
-    expect(fromAny<PayloadTooLargeError, unknown>(error).actualSize).toBeGreaterThan(100);
-    expect(fromAny<PayloadTooLargeError, unknown>(error).maxSize).toBe(100);
-  });
+const operations = [
+  async (intake: JobIntake, data: Payload) => await intake.enqueue("work", data),
+  async (intake: JobIntake, data: Payload) => await intake.now("work", data),
+  async (intake: JobIntake, data: Payload) => await intake.schedule("0 * * * *", "work", data),
+  async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ name: "work", data }]),
+];
 
-  it("allows payload within maxPayloadSize on enqueue", async () => {
-    const ctx = createMockContext();
-    ctx.options.maxPayloadSize = 10_000;
-    const intake = new JobIntake(ctx);
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const result = await intake.enqueue("test-job", { small: "data" });
-    expect(result._id).toStrictEqual(insertedId);
-  });
+const intakeWithLimit = (maxPayloadSize?: number) => {
+  const ctx = createMockContext();
+  const stored = new Error("Reached the database");
+  ctx.options.maxPayloadSize = maxPayloadSize;
+  ctx.mockCollection.insertOne.mockRejectedValue(stored);
+  ctx.mockCollection.bulkWrite.mockRejectedValue(stored);
 
-  it("allows payload exactly equal to maxPayloadSize on enqueue", async () => {
-    const ctx = createMockContext();
-    const intake = new JobIntake(ctx);
-    const testData = { key: "value" };
-    const exactSize = BSON.calculateObjectSize({ data: testData });
-    ctx.options.maxPayloadSize = exactSize;
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const result = await intake.enqueue("test-job", testData);
-    expect(result._id).toStrictEqual(insertedId);
-  });
+  return new JobIntake(ctx);
+};
 
-  it("skips validation when maxPayloadSize is undefined", async () => {
-    const ctx = createMockContext();
-    expect(ctx.options.maxPayloadSize).toBeUndefined();
-    const intake = new JobIntake(ctx);
-    const insertedId = new ObjectId();
-    vi.spyOn(ctx.mockCollection, "insertOne").mockResolvedValueOnce({
-      insertedId,
-      acknowledged: true,
-    });
-    const largeData = { content: "x".repeat(10_000) };
-    const result = await intake.enqueue("test-job", largeData);
-    expect(result._id).toStrictEqual(insertedId);
-  });
+describe("payload size", () => {
+  it("stores a payload only up to the limit in bytes", async () => {
+    await fc.assert(
+      fc.property(
+        fc.constantFrom(...operations),
+        fc.string({ unit: "binary", maxLength: 200 }),
+        async (store, text) => {
+          const actualSize = BSON.serialize({ data: { text } }).length;
 
-  it("rejects payload exceeding maxPayloadSize on schedule", async () => {
-    const ctx = createMockContext();
-    ctx.options.maxPayloadSize = 100;
-    const intake = new JobIntake(ctx);
-    const largeData = { content: "x".repeat(200) };
-    await expect(intake.schedule("0 * * * *", "test-job", largeData)).rejects.toBeInstanceOf(
-      PayloadTooLargeError,
+          for (const limit of [undefined, actualSize, actualSize + 1]) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Three calls in a fixed order.
+            await expect(store(intakeWithLimit(limit), { text })).rejects.toThrow(
+              "Reached the database",
+            );
+          }
+
+          await expect(store(intakeWithLimit(actualSize - 1), { text })).rejects.toMatchObject({
+            actualSize,
+            name: "PayloadTooLargeError",
+            maxSize: actualSize - 1,
+          });
+        },
+      ),
     );
   });
 
-  it("wraps BSON calculation errors in PayloadTooLargeError", async () => {
-    const ctx = createMockContext();
-    ctx.options.maxPayloadSize = 1000;
-    const intake = new JobIntake(ctx);
-    const bsonError = new Error("Cannot serialize circular structure");
-    vi.mocked(BSON.calculateObjectSize).mockImplementationOnce(() => {
-      throw bsonError;
-    });
-    const error = await rejectionOf(intake.enqueue("test-job", { x: 1 }));
-    expect(error).toBeInstanceOf(PayloadTooLargeError);
-    expect({
-      fromAnyPayloadTooLargeErrorUnknownErrorActualSize: fromAny<PayloadTooLargeError, unknown>(
-        error,
-      ).actualSize,
-      fromAnyPayloadTooLargeErrorUnknownErrorMaxSize: fromAny<PayloadTooLargeError, unknown>(error)
-        .maxSize,
-    }).toStrictEqual({
-      fromAnyPayloadTooLargeErrorUnknownErrorActualSize: -1,
-      fromAnyPayloadTooLargeErrorUnknownErrorMaxSize: 1000,
-    });
-    expect(fromAny<PayloadTooLargeError, unknown>(error).message).toMatch(
-      /Failed to calculate job payload size/u,
-    );
-    expect(fromAny<PayloadTooLargeError, unknown>(error).cause).toBe(bsonError);
-  });
+  it.each([
+    { thrown: new Error("Not serializable"), cause: new Error("Not serializable") },
+    { thrown: "no error", cause: new Error("no error") },
+  ])("rejects a payload whose serialization throws $thrown", async ({ thrown, cause }) => {
+    const data = {
+      toBSON: () => {
+        // oxlint-disable-next-line typescript/only-throw-error -- An application can throw any value from toBSON().
+        throw thrown;
+      },
+    };
 
-  it("wraps non-Error BSON throws in a normalized cause", async () => {
-    const ctx = createMockContext();
-    ctx.options.maxPayloadSize = 1000;
-    const intake = new JobIntake(ctx);
-    vi.mocked(BSON.calculateObjectSize).mockImplementationOnce(() => {
-      // oxlint-disable-next-line eslint/no-throw-literal, typescript/only-throw-error -- Exercise native JavaScript non-Error throws at the BSON boundary.
-      throw "unexpected string thrown";
+    await expect(intakeWithLimit(1000).enqueue("work", data)).rejects.toMatchObject({
+      cause,
+      name: "PayloadTooLargeError",
+      message: `Failed to calculate job payload size: ${cause.message}`,
+      actualSize: -1,
+      maxSize: 1000,
     });
-    const error = await rejectionOf(intake.enqueue("test-job", { x: 1 }));
-    expect(error).toBeInstanceOf(PayloadTooLargeError);
-    expect(fromAny<PayloadTooLargeError, unknown>(error).cause).toBeInstanceOf(Error);
-    expect(
-      fromAny<Error, unknown>(fromAny<PayloadTooLargeError, unknown>(error).cause).message,
-    ).toBe("unexpected string thrown");
   });
 });

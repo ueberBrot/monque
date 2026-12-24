@@ -1,90 +1,30 @@
-/**
- * Test utilities for MongoDB integration tests.
- *
- * Provides helper functions for isolated test databases and cleanup.
- *
- * @example
- * ```typescript
- * import { getTestDb, cleanupTestDb } from './setup/test-utils';
- *
- * describe('MyTest', () => {
- *   let db: Db;
- *
- *   beforeAll(async () => {
- *     db = await getTestDb('my-test-suite');
- *   });
- *
- *   afterAll(async () => {
- *     await cleanupTestDb(db);
- *   });
- * });
- * ```
- */
 import { randomUUID } from "node:crypto";
-import type { Collection, Db, Document, ObjectId } from "mongodb";
+import type { Db, ObjectId } from "mongodb";
+import { afterAll, afterEach, beforeAll } from "vite-plus/test";
 
-import type { Job, JobCursorFilter, PersistedJob } from "@/jobs";
-import type { Monque } from "@/scheduler";
+import type { Job, JobCursorFilter, JobStatusType, PersistedJob } from "@/jobs";
+import { Monque } from "@/scheduler";
+import type { MonqueOptions } from "@/scheduler";
 import { getMongoClient } from "@tests/setup/mongodb.js";
 
-/**
- * Gets an isolated test database.
- * Every call allocates a fresh database, including repeated or parallel suite runs.
- *
- * @param testName - A unique identifier for the test suite (used as database name suffix)
- * @returns A MongoDB Db instance for isolated testing
- */
+/** A new database for this suite, also if other suites use the same name. */
 export const getTestDb = async (testName: string): Promise<Db> => {
   const client = await getMongoClient();
-  // Sanitize test name for use as database name
-  const sanitizedName = testName.replaceAll(/[^a-zA-Z0-9_-]/gu, "_");
 
-  return client.db(`monque_${sanitizedName.slice(0, 20)}_${randomUUID().replaceAll("-", "")}`);
+  return client.db(`monque_${testName.slice(0, 20)}_${randomUUID().replaceAll("-", "")}`);
 };
 
-/**
- * Drops the test database to clean up after test suite.
- * Call this in afterAll() to ensure test isolation.
- *
- * @param db - The database instance to drop
- */
 export const cleanupTestDb = async (db: Db): Promise<void> => {
   await db.dropDatabase();
 };
 
-/**
- * Clears all documents from a specific collection without dropping it.
- * Useful for cleaning up between tests within the same suite.
- *
- * @param db - The database instance
- * @param collectionName - Name of the collection to clear
- */
-export const clearCollection = async (db: Db, collectionName: string): Promise<void> => {
-  await db.collection(collectionName).deleteMany({});
-};
-
-/**
- * Creates a unique collection name for test isolation.
- * Useful when running parallel tests that share a database.
- *
- * @param baseName - Base collection name
- * @returns Unique collection name with random suffix
- */
 export const uniqueCollectionName = (baseName: string): string => {
   const suffix = Math.random().toString(36).slice(2, 8);
 
   return `${baseName}_${suffix}`;
 };
 
-/**
- * Waits for a condition to be true with timeout.
- * Useful for testing async operations like job processing.
- *
- * @param condition - Async function that returns true when condition is met
- * @param options - Configuration for polling and timeout
- * @returns Promise that resolves when condition is true
- * @throws {Error} If timeout is exceeded
- */
+/** Polls until the condition is true, and throws after the timeout. */
 export const waitFor = async (
   condition: () => boolean | PromiseLike<boolean>,
   options: {
@@ -107,66 +47,69 @@ export const waitFor = async (
     await pause.promise;
   }
 
-  const elapsed = Date.now() - startTime;
-  throw new Error(
-    `waitFor condition not met within ${timeout}ms (elapsed: ${elapsed}ms). ` +
-      `Consider increasing timeout or checking test conditions.`,
-  );
+  throw new Error(`The condition was not met within ${timeout} ms`);
 };
 
-/**
- * Stops multiple Monque instances in parallel.
- * Useful for cleaning up in afterEach/afterAll.
- *
- * @param instances - Array of Monque instances or objects with a stop method
- */
+/** Stops all schedulers, and empties the array. */
 export const stopMonqueInstances = async (
-  instances: {
-    stop: () => Promise<void>;
-  }[],
+  instances: { stop: () => Promise<void> }[],
 ): Promise<void> => {
   await Promise.all(
-    instances.map(async (i) => {
-      await i.stop();
+    instances.map(async (instance) => {
+      await instance.stop();
     }),
   );
-  // Clear the array in place
   instances.length = 0;
 };
 
 /**
- * Updates a job's nextRunAt to now for immediate execution in tests.
- * Useful for triggering scheduled jobs immediately without waiting for their scheduled time.
- *
- * @param collection - The MongoDB collection containing the job
- * @param jobId - The ObjectId of the job to trigger
+ * Create schedulers in a database of this suite. They stop after each test, and the database is
+ * dropped after the last one.
  */
-export const triggerJobImmediately = async (
-  collection: Pick<Collection<Job>, "updateOne">,
-  jobId: ObjectId,
-): Promise<void> => {
-  await collection.updateOne({ _id: jobId }, { $set: { nextRunAt: new Date() } });
-};
+export const useSchedulers = (suite: string) => {
+  const instances: Monque[] = [];
+  let database: Db | undefined;
 
-/**
- * Finds a job by a custom query and returns it typed as Job.
- * This helper eliminates the need for unsafe double-casting (as unknown as Job)
- * when querying jobs directly from the collection in tests.
- *
- * @param collection - The MongoDB collection containing jobs
- * @param query - MongoDB query to find the job
- * @returns The job if found, null otherwise
- *
- * @example
- * ```typescript
- * const job = await findJobByQuery<{ id: number }>(collection, { 'data.id': 1 });
- * expect(job?.status).toBe(JobStatus.PENDING);
- * ```
- */
-export const findJobByQuery = async <T = unknown>(
-  collection: Pick<Collection, "findOne">,
-  query: Document,
-): Promise<Job<T> | null> => await collection.findOne<Job<T>>(query);
+  const db = (): Db => {
+    if (!database) {
+      throw new Error("The database is ready when the hooks of the suite have run");
+    }
+
+    return database;
+  };
+
+  beforeAll(async () => {
+    database = await getTestDb(suite);
+  });
+  afterEach(async () => {
+    await stopMonqueInstances(instances);
+  });
+  afterAll(async () => {
+    await cleanupTestDb(db());
+  });
+
+  const track = (...monques: Monque[]): void => {
+    instances.push(...monques);
+  };
+
+  /** Initialize a scheduler, by default on a new collection. */
+  const create = async (options: MonqueOptions = {}) => {
+    const { collectionName = uniqueCollectionName("jobs") } = options;
+    const monque = new Monque(db(), { ...options, collectionName });
+    track(monque);
+    await monque.initialize();
+
+    return { monque, collection: db().collection<Job>(collectionName) };
+  };
+
+  return {
+    create,
+    track,
+    get db() {
+      return db();
+    },
+  };
+};
 
 /** Reads all matching jobs of a scheduler, oldest ID first. */
 export const listJobs = async <T = unknown>(
@@ -176,4 +119,21 @@ export const listJobs = async <T = unknown>(
   const { jobs } = await monque.getJobsWithCursor<T>({ filter, limit: 1000 });
 
   return jobs;
+};
+
+/** The date that is so many minutes from now, or before now if the number is negative. */
+export const minutesFromNow = (minutes: number): Date => new Date(Date.now() + minutes * 60_000);
+
+/** Polls until a job has a status. */
+export const waitForStatus = async (
+  monque: Monque,
+  id: ObjectId,
+  status: JobStatusType,
+  options?: Parameters<typeof waitFor>[1],
+): Promise<void> => {
+  await waitFor(async () => {
+    const job = await monque.getJob(id);
+
+    return job?.status === status;
+  }, options);
 };

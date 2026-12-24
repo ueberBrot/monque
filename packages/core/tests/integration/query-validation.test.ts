@@ -76,14 +76,13 @@ describe("Public query input validation", () => {
 
   it("rejects an empty name without broadening deletion to other Job Names", async () => {
     await expect(monque.deleteJobs({ name: "" })).rejects.toThrow(InvalidJobQueryError);
-    const awaitedResult1 = await listJobs(monque);
-    expect(awaitedResult1.map((job) => job.name).toSorted()).toStrictEqual(["alpha", "beta"]);
+    const jobs = await listJobs(monque);
+    expect(jobs.map((job) => job.name).toSorted()).toStrictEqual(["alpha", "beta"]);
     await expect(monque.deleteJobs({ name: "alpha" })).resolves.toStrictEqual({
       count: 1,
       errors: [],
     });
-    const awaitedResult2 = await listJobs(monque);
-    expect(awaitedResult2.map((job) => job.name)).toStrictEqual(["beta"]);
+    await expect(listJobs(monque)).resolves.toMatchObject([{ name: "beta" }]);
   });
 
   it.each(queryOperations)(
@@ -112,8 +111,8 @@ describe("Public query input validation", () => {
     await expect(monque.cancelJobs(filter)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.retryJobs(filter)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.deleteJobs(filter)).rejects.toThrow(InvalidJobQueryError);
-    const awaitedResult4 = await listJobs(monque);
-    expect(awaitedResult4.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
+    const jobs = await listJobs(monque);
+    expect(jobs.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
   });
 
   it("preserves exact names, status arrays, and date bounds", async () => {
@@ -155,10 +154,10 @@ describe("Public query input validation", () => {
     await Promise.all(Array.from({ length: 103 }, async () => await monque.enqueue("alpha", {})));
     const defaultCursorPage = await monque.getJobsWithCursor();
     expect(defaultCursorPage.jobs).toHaveLength(50);
-    const awaitedResult6 = await monque.getJobsWithCursor({ limit: 1000 });
-    expect(awaitedResult6.jobs).toHaveLength(105);
-    const awaitedResult7 = await monque.getJobSummariesWithCursor({ limit: 1000 });
-    expect(awaitedResult7.jobs).toHaveLength(105);
+    const fullPage = await monque.getJobsWithCursor({ limit: 1000 });
+    expect(fullPage.jobs).toHaveLength(105);
+    const summaryPage = await monque.getJobSummariesWithCursor({ limit: 1000 });
+    expect(summaryPage.jobs).toHaveLength(105);
   });
 
   describe.each([null, false, 0, "", []])("malformed filter %j", (input) => {
@@ -176,10 +175,8 @@ describe("Public query input validation", () => {
     const input = fromAny<ObjectId, unknown>(JSON.parse('{"$ne":null}'));
     await expect(monque.getJob(input)).resolves.toBeNull();
     const job = await monque.enqueue("gamma", {});
-    const awaitedResult8 = await monque.getJob(job._id);
-    expect(awaitedResult8?._id).toStrictEqual(job._id);
-    const awaitedResult9 = await monque.getJob(job._id.toHexString());
-    expect(awaitedResult9?._id).toStrictEqual(job._id);
+    await expect(monque.getJob(job._id)).resolves.toStrictEqual(job);
+    await expect(monque.getJob(job._id.toHexString())).resolves.toStrictEqual(job);
   });
 
   describe.each(["", null, 0, [], /alpha/u])("invalid cached-statistics name %j", (input) => {

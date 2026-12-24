@@ -3,14 +3,12 @@ import type { Collection } from "mongodb";
 import { vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
-import type { PersistedJob } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { makeOperationObserver } from "@/scheduler/services/operation-telemetry.js";
 import type { NotifyPendingJob } from "@/scheduler/services/pending-notification-router.js";
 import type { ResolvedMonqueOptions } from "@/scheduler/services/types.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
-import type { WorkerRegistration } from "@/workers";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 
 const createMockCollection = () => ({
@@ -78,26 +76,6 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
   const options = overrides.options ?? { ...DEFAULT_TEST_OPTIONS };
   const admission = overrides.admission ?? new WorkerAdmission(options);
 
-  const registerWorker = (name: string, worker: WorkerRegistration) => {
-    const { activeJobs } = worker;
-    admission.register(name, worker.handler, {
-      concurrency: worker.concurrency,
-      ...worker.retryOptions,
-      ...(worker.schema && { schema: worker.schema }),
-      replace: true,
-    });
-
-    for (const job of activeJobs) {
-      admission.beginExecution(name, job);
-    }
-
-    // Existing fixture references observe the owner's current execution records.
-    Object.defineProperty(worker, "activeJobs", {
-      get: () => admission.workers.get(name)?.activeJobs ?? new Set(),
-      configurable: true,
-    });
-  };
-
   const storage = {
     options,
     collection: fromPartial<Collection>(mockCollection),
@@ -111,12 +89,7 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     ownership: new JobOwnership(storage),
     instanceId: "test-instance-id",
     admission,
-    registerWorker,
     workerSummaries: (name?: string) => admission.workerSummaries(name),
-    get workers() {
-      return admission.workers;
-    },
-
     ...overrides,
     isRunning: vi.fn<MockFunction<FixtureDependencies["isRunning"]>>(
       overrides.isRunning ?? (() => true),
@@ -139,31 +112,3 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
 
   return Object.assign(ctx, { mockCollection, emitHistory });
 };
-
-/**
- * Create a mock WorkerRegistration for testing.
- *
- * @example
- * ```typescript
- * // Default: resolving handler, concurrency 1, no active jobs
- * const worker = createWorker();
- *
- * // Custom handler and concurrency
- * const worker = createWorker({ handler: vi.fn().mockRejectedValue(new Error('fail')), concurrency: 5 });
- *
- * // Pre-populate active jobs
- * const worker = createWorker({ activeJobs: new Set([job]) });
- * ```
- */
-export const createWorker = (overrides: Partial<WorkerRegistration> = {}): WorkerRegistration => ({
-  handler:
-    overrides.handler ??
-    vi.fn<MockFunction<WorkerRegistration["handler"]>>().mockResolvedValue(undefined),
-  concurrency: overrides.concurrency ?? 1,
-  ...(overrides.schema && { schema: overrides.schema }),
-  retryOptions: overrides.retryOptions ?? {
-    maxRetries: DEFAULT_TEST_OPTIONS.maxRetries,
-    baseRetryInterval: DEFAULT_TEST_OPTIONS.baseRetryInterval,
-  },
-  activeJobs: overrides.activeJobs ?? new Set<PersistedJob>(),
-});

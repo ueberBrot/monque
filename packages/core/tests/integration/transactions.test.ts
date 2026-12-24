@@ -57,13 +57,13 @@ describe("transactional intake", () => {
           { session, uniqueKey: "order-1", priority: 8 },
         );
 
-        const awaitedResult1 = await monque.enqueue(
+        const enqueued = await monque.enqueue(
           "work",
           { id: 99 },
           { session, uniqueKey: "order-1", priority: 99 },
         );
 
-        expect(awaitedResult1._id).toStrictEqual(first._id);
+        expect(enqueued._id).toStrictEqual(first._id);
         await expect(
           monque.enqueueMany(
             [
@@ -105,8 +105,8 @@ describe("transactional intake", () => {
       ]),
     );
     await expect(db.collection("orders").countDocuments()).resolves.toBe(1);
-    const awaitedResult2 = await listJobs(monque, { name: "annual" });
-    expect(awaitedResult2[0]).toMatchObject({
+    const jobs = await listJobs(monque, { name: "annual" });
+    expect(jobs[0]).toMatchObject({
       priority: 12,
       timezone: "UTC",
     });

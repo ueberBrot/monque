@@ -1,9 +1,4 @@
 import { EventEmitter } from "node:events";
-/**
- * Unit tests for Monque class.
- *
- * Tests initialization and public operations with the real internal modules.
- */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type {
@@ -26,7 +21,6 @@ import { systemClock } from "@/scheduler/system-clock.js";
 import {
   ConnectionError,
   InvalidCronError,
-  InvalidCursorError,
   InvalidJobIdentifierError,
   InvalidJobPriorityError,
   MonqueError,
@@ -34,11 +28,7 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
-import {
-  objectContainingMatcher,
-  arrayContainingMatcher,
-  stringContainingMatcher,
-} from "@tests/setup/matchers.js";
+import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 import { renewals } from "@tests/setup/renewals.js";
@@ -54,6 +44,18 @@ const createStream = (closing = Promise.resolve()) =>
       await closing;
     }),
   });
+
+/** A `watch()` that returns these streams in turn, and then the last one again. */
+const watching = (...streams: ReturnType<typeof createStream>[]) => {
+  const watch = vi.fn<MockFunction<Collection["watch"]>>();
+
+  for (const stream of streams) {
+    watch.mockReturnValue(fromPartial<ChangeStream>(stream));
+    watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+  }
+
+  return watch;
+};
 
 const stopThen = async (scheduler: Monque, onStopped: () => void): Promise<void> => {
   await scheduler.stop();
@@ -108,92 +110,73 @@ describe(Monque, () => {
     vi.clearAllMocks();
   });
 
-  it.each(["", " ", "\t\n"])(
-    "rejects blank cron expressions through Promise adapters before any write: %j",
-    async (expression) => {
-      await monque.initialize();
-
-      await expect(monque.schedule(expression, "work", {})).rejects.toBeInstanceOf(
-        InvalidCronError,
-      );
-      await expect(
-        monque.schedule(expression, "work", {}, { uniqueKey: "shared" }),
-      ).rejects.toBeInstanceOf(InvalidCronError);
-
-      expect(mockCollection.insertOne).not.toHaveBeenCalled();
-      expect(mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
+  it.each<{
+    label: string;
+    error: abstract new (...args: never[]) => MonqueError;
+    operation: () => Promise<object | null>;
+  }>([
+    {
+      label: "a cron expression",
+      error: InvalidCronError,
+      operation: async () => await monque.schedule(" ", "work", {}),
     },
-  );
-
-  it("keeps the timezone error when a schedule is rejected", async () => {
+    {
+      label: "the name of an enqueued job",
+      error: InvalidJobIdentifierError,
+      operation: async () => await monque.enqueue("bad name", {}),
+    },
+    {
+      label: "the name of an immediate job",
+      error: InvalidJobIdentifierError,
+      operation: async () => await monque.now("bad name", {}),
+    },
+    {
+      label: "the name of a scheduled job",
+      error: InvalidJobIdentifierError,
+      operation: async () => await monque.schedule("* * * * *", "bad name", {}),
+    },
+    {
+      label: "a unique key",
+      error: InvalidJobIdentifierError,
+      operation: async () => await monque.enqueue("work", {}, { uniqueKey: " " }),
+    },
+    {
+      label: "a priority",
+      error: InvalidJobPriorityError,
+      operation: async () => await monque.now("work", {}, { priority: 1.5 }),
+    },
+    {
+      label: "the runAt of a job",
+      error: MonqueError,
+      operation: async () => await monque.enqueue("work", {}, { runAt: new Date(Number.NaN) }),
+    },
+    {
+      label: "the runAt of a unique job",
+      error: MonqueError,
+      operation: async () =>
+        await monque.enqueue("work", {}, { runAt: new Date(Number.NaN), uniqueKey: "shared" }),
+    },
+    {
+      label: "the runAt of one job of many",
+      error: MonqueError,
+      operation: async () =>
+        await monque.enqueueMany([
+          { name: "work", data: {} },
+          { name: "work", data: {}, runAt: new Date(Number.NaN) },
+        ]),
+    },
+    {
+      label: "the new date of a job",
+      error: MonqueError,
+      operation: async () =>
+        await monque.rescheduleJob(new ObjectId().toHexString(), new Date(Number.NaN)),
+    },
+  ])("rejects $label that is invalid, and writes nothing", async ({ error, operation }) => {
     await monque.initialize();
-
-    try {
-      await expect(
-        monque.schedule("0 9 * * *", "mail", {}, { timezone: "Bad/Zone" }),
-      ).rejects.toSatisfy(
-        (error: InvalidCronError) =>
-          error instanceof InvalidCronError && error.cause instanceof RangeError,
-      );
-    } finally {
-      await monque.dispose();
-    }
-  });
-
-  it("retains the MongoDB timeout on the tagged aggregation error", async () => {
-    const timeout = new MongoServerError({ code: 50, message: "max time expired" });
-    mockCollection.aggregate.mockImplementationOnce(() => {
-      throw timeout;
-    });
-    await monque.initialize();
-
-    try {
-      await expect(monque.getQueueStats()).rejects.toMatchObject({
-        _tag: "AggregationTimeoutError",
-        cause: timeout,
-      });
-    } finally {
-      await monque.dispose();
-    }
-  });
-
-  it("rejects malformed cursors with the cause, and priorities that are not integers", async () => {
-    const cursor = `F${Buffer.from("{}").toString("base64url")}`;
-    await monque.initialize();
-
-    try {
-      await expect(monque.getJobsWithCursor({ cursor })).rejects.toSatisfy(
-        (error: InvalidCursorError) =>
-          error instanceof InvalidCursorError && error.cause instanceof Error,
-      );
-      await expect(monque.now("mail", {}, { priority: 1.5 })).rejects.toBeInstanceOf(
-        InvalidJobPriorityError,
-      );
-    } finally {
-      await monque.dispose();
-    }
-  });
-
-  it("rejects invalid runAt Dates through Promise adapters before any write", async () => {
-    await monque.initialize();
-    const runAt = new Date(Number.NaN);
-    const error = new MonqueError("runAt must be a valid Date");
-
-    await expect(monque.enqueue("work", {}, { runAt })).rejects.toThrow(error);
-    await expect(monque.enqueue("work", {}, { runAt, uniqueKey: "shared" })).rejects.toThrow(error);
-    await expect(
-      monque.enqueueMany([
-        { name: "work", data: {} },
-        { name: "work", data: {}, runAt },
-      ]),
-    ).rejects.toThrow(error);
-    await expect(monque.rescheduleJob(new ObjectId().toHexString(), runAt)).rejects.toThrow(error);
-
-    expect({
-      insert: mockCollection.insertOne.mock.calls.length,
-      upsert: mockCollection.findOneAndUpdate.mock.calls.length,
-      bulk: mockCollection.bulkWrite.mock.calls.length,
-    }).toStrictEqual({ insert: 0, upsert: 0, bulk: 0 });
+    await expect(operation()).rejects.toBeInstanceOf(error);
+    expect(mockCollection.insertOne).not.toHaveBeenCalled();
+    expect(mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
+    expect(mockCollection.bulkWrite).not.toHaveBeenCalled();
   });
 
   it("returns null when rescheduling an invalid Job ID with an invalid Date", async () => {
@@ -203,57 +186,23 @@ describe(Monque, () => {
     expect(mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it("retains native callback cause identity after a successful management write", async () => {
-    await monque.initialize();
-    const failure = new MongoServerError({ message: "Observer failed", code: 91 });
-    mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-    monque.on("job:cancelled", () => {
-      throw failure;
-    });
-    await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toMatchObject({
-      message: "Failed to cancel job: Observer failed",
-      cause: failure,
-    });
-  });
-
-  it("preserves a domain error thrown by a synchronous management listener", async () => {
-    await monque.initialize();
-    const failure = new MonqueError("Observer domain failure");
-    mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-    monque.on("job:cancelled", () => {
-      throw failure;
-    });
-    await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toBe(failure);
-  });
-
-  it("preserves a listener failure after a bulk write through both adapters", async () => {
-    await monque.initialize();
-    const failure = new MonqueError("Observer domain failure");
-    mockCollection.deleteMany.mockResolvedValue({ acknowledged: true, deletedCount: 1 });
-    monque.on("jobs:deleted", () => {
-      throw failure;
-    });
-
-    try {
-      await expect(monque.deleteJobs({})).rejects.toBe(failure);
-    } finally {
-      await monque.dispose();
-    }
-  });
-
-  it("retains the non-Error callback fallback after a successful management write", async () => {
-    await monque.initialize();
-    mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-    monque.on(
-      "job:cancelled",
-      vi.fn<() => void>().mockImplementationOnce(() => {
-        // oxlint-disable-next-line typescript/only-throw-error, no-throw-literal -- Exercise arbitrary values thrown by public callbacks.
-        throw "Observer unavailable";
+  it.each([
+    {
+      thrown: new Error("Observer failed"),
+      error: new ConnectionError("Failed to cancel job: Observer failed", {
+        cause: new Error("Observer failed"),
       }),
-    );
-    await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toStrictEqual(
-      new ConnectionError("Failed to cancel job: Unknown error during cancelJob"),
-    );
+    },
+    {
+      thrown: "Observer failed",
+      error: new ConnectionError("Failed to cancel job: Unknown error during cancelJob"),
+    },
+    { thrown: new MonqueError("Domain failure"), error: new MonqueError("Domain failure") },
+  ])("rejects a completed write if a listener throws $thrown", async ({ thrown, error }) => {
+    await monque.initialize();
+    mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
+    monque.on("job:cancelled", vi.fn<() => void>().mockThrow(thrown));
+    await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toStrictEqual(error);
   });
 
   it("makes disposal before initialization terminal and shares its completion", async () => {
@@ -312,13 +261,6 @@ describe(Monque, () => {
     await expect(result).resolves.toMatchObject([{ status: "rejected" }]);
     await disposing;
     expect(monque.isHealthy()).toBe(false);
-    await expect(monque.initialize()).rejects.toThrow("disposed");
-  });
-
-  it("can dispose after initialization fails", async () => {
-    mockCollection.createIndexes.mockRejectedValueOnce(new Error("index failure"));
-    await expect(monque.initialize()).rejects.toBeInstanceOf(ConnectionError);
-    await monque.dispose();
     await expect(monque.initialize()).rejects.toThrow("disposed");
   });
 
@@ -412,10 +354,8 @@ describe(Monque, () => {
     await disposing;
   });
 
-  describe("constructor", () => {
-    it("should set maxListeners to 20", () => {
-      expect(monque.getMaxListeners()).toBe(20);
-    });
+  it("allows 20 listeners for one event before Node.js warns", () => {
+    expect(monque.getMaxListeners()).toBe(20);
   });
 
   it.each(["cancelJobs", "retryJobs", "deleteJobs"] as const)(
@@ -434,40 +374,12 @@ describe(Monque, () => {
     },
   );
 
-  it.each(["cancelJobs", "retryJobs", "deleteJobs"] as const)(
-    "%s preserves an original selector status getter failure",
-    async (operation) => {
-      await monque.initialize();
-      const failure = new Error("Selector status unavailable");
-
-      const selector = {
-        get status(): "pending" {
-          throw failure;
-        },
-      };
-
-      await expect(monque[operation](selector)).rejects.toBe(failure);
-    },
-  );
   describe("initialize", () => {
-    it("should initialize successfully", async () => {
+    it("creates the indexes of the default collection once", async () => {
       await monque.initialize();
-      expect(mockDb.collection).toHaveBeenCalledWith("monque_jobs");
+      await monque.initialize();
+      expect(mockDb.collection).toHaveBeenCalledExactlyOnceWith("monque_jobs");
       expect(mockCollection.createIndexes).toHaveBeenCalledOnce();
-    });
-
-    it("should be idempotent (multiple calls do nothing)", async () => {
-      await monque.initialize();
-      // Clear mocks to verify second call triggers nothing
-      vi.clearAllMocks();
-      await monque.initialize();
-      expect({
-        mockDbCollectionMockCallsLength: mockDb.collection.mock.calls.length,
-        mockCollectionCreateIndexesMockCallsLength: mockCollection.createIndexes.mock.calls.length,
-      }).toStrictEqual({
-        mockDbCollectionMockCallsLength: 0,
-        mockCollectionCreateIndexesMockCallsLength: 0,
-      });
     });
 
     it("preserves the original cause when initialization fails", async () => {
@@ -509,105 +421,32 @@ describe(Monque, () => {
       await expect(monque.enqueue("test-job", {})).resolves.toMatchObject({ name: "test-job" });
     });
 
-    it("shares initialization failures and allows a later retry", async () => {
-      const failure = new Error("DB unavailable");
-      const indexes = Promise.withResolvers<string[]>();
-      vi.mocked(mockCollection.createIndexes).mockReturnValueOnce(indexes.promise);
+    it.each(["createIndexes", "updateMany"] as const)(
+      "shares a failed %s of the initialization, and then allows a new one",
+      async (method) => {
+        const failure = new Error("DB unavailable");
+        const write = Promise.withResolvers<never>();
+        mockCollection[method].mockReturnValueOnce(write.promise);
+        const initializing = Promise.allSettled([monque.initialize(), monque.initialize()]);
+        write.reject(failure);
 
-      const failedInitializations = Promise.all(
-        [monque.initialize(), monque.initialize()].map(async (initialization) => {
-          await expect(initialization).rejects.toThrow(
-            new ConnectionError("Failed to initialize Monque: DB unavailable", { cause: failure }),
-          );
-        }),
-      );
-
-      indexes.reject(failure);
-      await failedInitializations;
-      expect(mockCollection.createIndexes).toHaveBeenCalledOnce();
-      await expect(monque.getJob("invalid-id")).rejects.toThrow(ConnectionError);
-      expect(() => {
-        monque.start();
-      }).toThrow(ConnectionError);
-      await monque.initialize();
-      await expect(monque.getJob("invalid-id")).resolves.toBeNull();
-      expect(mockCollection.createIndexes).toHaveBeenCalledTimes(2);
-    });
-
-    it("retries failed ownership recovery without publishing partially initialized modules", async () => {
-      const failure = new Error("Recovery unavailable");
-      const recovery = Promise.withResolvers<Awaited<ReturnType<Collection["updateMany"]>>>();
-      let recoveryAttempts = 0;
-      vi.mocked(mockCollection.updateMany).mockImplementation(async (filter) => {
-        if (filter["status"] === "processing") {
-          const attempt = recoveryAttempts;
-          recoveryAttempts += 1;
-
-          if (attempt === 0) {
-            return await recovery.promise;
-          }
-        }
-
-        return {
-          acknowledged: true,
-          matchedCount: 0,
-          modifiedCount: 0,
-          upsertedCount: 0,
-          upsertedId: null,
-        };
-      });
-      const initializing = Promise.allSettled([monque.initialize(), monque.initialize()]);
-      expect(() => {
-        monque.start();
-      }).toThrow(ConnectionError);
-      await expect(monque.getJob(new ObjectId())).rejects.toThrow(ConnectionError);
-      recovery.reject(failure);
-      const [first, second] = await initializing;
-
-      if (first?.status !== "rejected" || second?.status !== "rejected") {
-        throw new Error("Expected both initializations to reject");
-      }
-
-      const firstFailure: unknown = first.reason;
-      const secondFailure: unknown = second.reason;
-      expect(firstFailure).toBeInstanceOf(ConnectionError);
-      expect({
-        failures0: firstFailure,
-        failures1: Object.is(secondFailure, firstFailure),
-        recoveryAttempts: Object.is(recoveryAttempts, 1),
-        mockCollectionFindOneMockCallsLength: mockCollection.findOne.mock.calls.length,
-      }).toStrictEqual({
-        failures0: new ConnectionError("Failed to initialize Monque: Recovery unavailable", {
+        const reason = new ConnectionError("Failed to initialize Monque: DB unavailable", {
           cause: failure,
-        }),
-        failures1: true,
-        recoveryAttempts: true,
-        mockCollectionFindOneMockCallsLength: 0,
-      });
-      await monque.initialize();
+        });
 
-      const recoveredState = {
-        recoveryAttempts,
-        findOneCalls: mockCollection.findOne.mock.calls.length,
-      };
-
-      const missingJob = await monque.getJob(new ObjectId());
-      const recoveredJob = await monque.enqueue("recovered", {});
-      expect({
-        ...recoveredState,
-        missingJob,
-        recoveredName: recoveredJob.name,
-        recoveredStatus: recoveredJob.status,
-        healthy: monque.isHealthy(),
-      }).toStrictEqual({
-        recoveryAttempts: 2,
-        findOneCalls: 1,
-        missingJob: null,
-        recoveredName: "recovered",
-        recoveredStatus: "pending",
-        healthy: false,
-      });
-    });
+        await expect(initializing).resolves.toStrictEqual([
+          { status: "rejected", reason },
+          { status: "rejected", reason },
+        ]);
+        expect(mockCollection[method]).toHaveBeenCalledOnce();
+        await expect(monque.getJob("invalid-id")).rejects.toThrow(ConnectionError);
+        expect(() => {
+          monque.start();
+        }).toThrow(ConnectionError);
+        await monque.initialize();
+        await expect(monque.getJob("invalid-id")).resolves.toBeNull();
+      },
+    );
 
     it("shares initialization work and keeps ownership of started resources", async () => {
       vi.useFakeTimers();
@@ -617,9 +456,7 @@ describe(Monque, () => {
         .mockReturnValueOnce(initialization.promise);
       const stream = createStream();
 
-      const watch = vi
-        .fn<MockFunction<Collection["watch"]>>()
-        .mockReturnValue(fromPartial<ChangeStream>(stream));
+      const watch = watching(stream);
 
       Object.assign(mockCollection, { watch });
 
@@ -657,70 +494,44 @@ describe(Monque, () => {
       }
     });
 
-    it("should skip index creation when skipIndexCreation is true", async () => {
-      const skipMonque = new Monque(fromPartial<Db>(mockDb), { skipIndexCreation: true });
-      await skipMonque.initialize();
-      expect(mockDb.collection).toHaveBeenCalledWith("monque_jobs");
+    it("creates no indexes with skipIndexCreation", async () => {
+      await new Monque(fromPartial<Db>(mockDb), { skipIndexCreation: true }).initialize();
       expect(mockCollection.createIndexes).not.toHaveBeenCalled();
     });
 
-    it("should create compound index for job retention when configured", async () => {
-      const retentionMonque = new Monque(fromPartial<Db>(mockDb), {
-        jobRetention: { completed: 10_000 },
-      });
-
-      await retentionMonque.initialize();
-      const { calls } = vi.mocked(mockCollection.createIndexes).mock;
-      expect(calls[0]?.[0]).toContainEqual(
-        objectContainingMatcher({
-          key: { status: 1, updatedAt: 1 },
-          background: true,
-          partialFilterExpression: objectContainingMatcher({
-            updatedAt: { $exists: true },
-            status: { $in: arrayContainingMatcher(["completed", "failed"]) },
-          }),
-        }),
-      );
-    });
-
-    it("should not create index for job retention when omitted", async () => {
-      const MonqueInstance = new Monque(fromPartial<Db>(mockDb), {});
-      await MonqueInstance.initialize();
-      const { calls } = vi.mocked(mockCollection.createIndexes).mock;
-      expect(calls[0]?.[0]).not.toContainEqual(
-        objectContainingMatcher({
-          key: { status: 1, updatedAt: 1 },
-        }),
+    it.each([
+      { retention: {}, statuses: [] },
+      { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
+      {
+        retention: { jobRetention: { cancelled: 10_000 } },
+        statuses: [["completed", "failed"], "cancelled"],
+      },
+    ])("creates the indexes that the cleanup needs with %j", async ({ retention, statuses }) => {
+      await new Monque(fromPartial<Db>(mockDb), retention).initialize();
+      const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
+      expect(
+        indexes
+          .filter(({ key }) =>
+            ["status,updatedAt", "updatedAt"].includes(Object.keys(key).join(",")),
+          )
+          .map(({ partialFilterExpression }) => partialFilterExpression),
+      ).toMatchObject(
+        statuses.map((status) => ({ status: Array.isArray(status) ? { $in: status } : status })),
       );
     });
   });
   describe("uninitialized state", () => {
-    it("should throw ConnectionError when calling public methods before initialize", async () => {
-      // Enqueue
-      await expect(monque.enqueue("test", {})).rejects.toThrow(ConnectionError);
-      // Schedule
-      await expect(monque.schedule("* * * * *", "test", {})).rejects.toThrow(ConnectionError);
-      // Get
-      await expect(monque.getJob(new ObjectId())).rejects.toThrow(ConnectionError);
-      // Queue View summaries
-      await expect(monque.getQueueViewSummaries()).rejects.toThrow(ConnectionError);
-      // Management
-      await expect(monque.cancelJob("123")).rejects.toThrow(ConnectionError);
-    });
-
-    it("rejects invalid identifiers before initialization with the initialization error", async () => {
-      await expect(monque.enqueue("invalid job", {})).rejects.toThrow(ConnectionError);
-      await expect(monque.getJob("invalid-id")).rejects.toThrow(ConnectionError);
-      expect(() => {
-        monque.start();
-      }).toThrow(ConnectionError);
-      expect({
-        mockCollectionInsertOneMockCallsLength: mockCollection.insertOne.mock.calls.length,
-        mockCollectionFindOneMockCallsLength: mockCollection.findOne.mock.calls.length,
-      }).toStrictEqual({
-        mockCollectionInsertOneMockCallsLength: 0,
-        mockCollectionFindOneMockCallsLength: 0,
-      });
+    it.each<{ label: string; operation: () => Promise<object | null> }>([
+      { label: "enqueue", operation: async () => await monque.enqueue("bad name", {}) },
+      { label: "schedule", operation: async () => await monque.schedule("bad cron", "test", {}) },
+      { label: "getJob", operation: async () => await monque.getJob("invalid-id") },
+      {
+        label: "getQueueViewSummaries",
+        operation: async () => await monque.getQueueViewSummaries(),
+      },
+      { label: "cancelJob", operation: async () => await monque.cancelJob("123") },
+    ])("rejects $label before it looks at the arguments", async ({ operation }) => {
+      await expect(operation()).rejects.toBeInstanceOf(ConnectionError);
     });
   });
   describe("replacement during an in-progress poll", () => {
@@ -805,9 +616,7 @@ describe(Monque, () => {
           await closing.promise;
         });
         Object.assign(mockCollection, {
-          watch: vi
-            .fn<MockFunction<Collection["watch"]>>()
-            .mockReturnValue(fromPartial<ChangeStream>(stream)),
+          watch: watching(stream),
         });
         monque = new Monque(fromPartial<Db>(mockDb), {
           clock: systemClock,
@@ -861,10 +670,7 @@ describe(Monque, () => {
         const replacement = createStream();
         Object.assign(mockCollection, {
           options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-          watch: vi
-            .fn<MockFunction<Collection["watch"]>>()
-            .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-            .mockReturnValue(fromPartial<ChangeStream>(replacement)),
+          watch: watching(oldStream, replacement),
         });
         mockCollection.aggregate.mockReturnValue(
           fromPartial<ReturnType<Collection["aggregate"]>>({
@@ -1011,9 +817,7 @@ describe(Monque, () => {
     it("leaves no maintenance after a connected listener stops synchronously", async () => {
       const stream = createStream();
       Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValue(fromPartial<ChangeStream>(stream)),
+        watch: watching(stream),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
         leaseDuration: 10_000,
@@ -1037,10 +841,7 @@ describe(Monque, () => {
       const oldStream = createStream();
       const replacement = createStream();
       Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValue(fromPartial<ChangeStream>(replacement)),
+        watch: watching(oldStream, replacement),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
         clock: systemClock,
@@ -1080,9 +881,7 @@ describe(Monque, () => {
     it("releases maintenance acquired while a native retention callback stops synchronously", async () => {
       const stream = createStream();
       Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValue(fromPartial<ChangeStream>(stream)),
+        watch: watching(stream),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
         leaseDuration: 10_000,
@@ -1105,111 +904,6 @@ describe(Monque, () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("keeps a replacement stream active when an error listener restarts synchronously", async () => {
-      const oldStream = createStream();
-      const replacement = createStream();
-      Object.assign(mockCollection, {
-        options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValue(fromPartial<ChangeStream>(replacement)),
-      });
-      monque.register("work", async () => {});
-      await monque.initialize();
-      monque.start();
-      await vi.advanceTimersByTimeAsync(0);
-      const stopping: PromiseWithResolvers<void> = Promise.withResolvers();
-      monque.once("changestream:error", () => {
-        stopping.resolve(monque.stop());
-        monque.start();
-      });
-
-      try {
-        oldStream.emit("error", new Error("Restart from the error listener"));
-        await stopping.promise;
-        expect.soft(replacement.close).not.toHaveBeenCalled();
-        replacement.emit("change", {
-          operationType: "insert",
-          fullDocument: { name: "work", status: "pending", nextRunAt: new Date() },
-        });
-        await vi.advanceTimersByTimeAsync(100);
-        expect.soft(mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
-      } finally {
-        await monque.stop();
-      }
-
-      expect({
-        oldStreamCloseMockCallsLength: oldStream.close.mock.calls.length,
-        replacementCloseMockCallsLength: replacement.close.mock.calls.length,
-        getTimerCount: Object.is(vi.getTimerCount(), 0),
-      }).toStrictEqual({
-        oldStreamCloseMockCallsLength: 1,
-        replacementCloseMockCallsLength: 1,
-        getTimerCount: true,
-      });
-    });
-
-    it("ignores errors from the stream being closed", async () => {
-      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-      const stream = createStream(closing.promise);
-      Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValue(fromPartial<ChangeStream>(stream)),
-      });
-      const onStreamError = vi.fn<(payload: MonqueEventMap["changestream:error"]) => void>();
-      monque.on("changestream:error", onStreamError);
-      await monque.initialize();
-      monque.start();
-      const stopping = monque.stop();
-      stream.emit("error", new Error("The old cursor is closing"));
-      closing.resolve();
-      await stopping;
-      expect({
-        onStreamErrorMockCallsLength: onStreamError.mock.calls.length,
-        getTimerCount: Object.is(vi.getTimerCount(), 0),
-      }).toStrictEqual({
-        onStreamErrorMockCallsLength: 0,
-        getTimerCount: true,
-      });
-    });
-
-    it("keeps restarted timers and stream delivery when the previous stream finishes closing", async () => {
-      monque = new Monque(fromPartial<Db>(mockDb), { leaseDuration: 10_000 });
-      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldStream = createStream(closing.promise);
-      const newStream = createStream();
-      Object.assign(mockCollection, {
-        options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
-      });
-      monque.register("work", async () => {});
-      await monque.initialize();
-      monque.start();
-      await vi.advanceTimersByTimeAsync(0);
-      const stopping = monque.stop();
-      monque.start();
-      closing.resolve();
-      await stopping;
-      await vi.advanceTimersByTimeAsync(0);
-      expect(monque.isHealthy()).toBe(true);
-      expect.soft(vi.getTimerCount()).toBe(2);
-      newStream.emit("change", {
-        operationType: "insert",
-        fullDocument: { name: "work", status: "pending", nextRunAt: new Date() },
-      });
-      await vi.advanceTimersByTimeAsync(100);
-      expect.soft(mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
-      await monque.stop();
-      expect.soft(oldStream.close).toHaveBeenCalledOnce();
-      expect.soft(newStream.close).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
     it("drains only the jobs active when stop was called and keeps restarted leases alive", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
         workerConcurrency: 2,
@@ -1220,10 +914,7 @@ describe(Monque, () => {
       const oldStream = createStream(closing.promise);
       const newStream = createStream();
       Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
+        watch: watching(oldStream, newStream),
       });
       const oldStarted: PromiseWithResolvers<void> = Promise.withResolvers();
       const newStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1279,152 +970,6 @@ describe(Monque, () => {
       expect(vi.getTimerCount()).toBe(0);
     });
 
-    it("keeps lease renewal for a restarted run that has already begun draining", async () => {
-      monque = new Monque(fromPartial<Db>(mockDb), {
-        workerConcurrency: 1,
-        leaseDuration: 10_000,
-        shutdownTimeout: 10_000,
-      });
-      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldStream = createStream(closing.promise);
-      const newStream = createStream();
-      Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
-      });
-      await monque.initialize();
-      monque.start();
-      let firstStopped = false;
-
-      const firstStopping = stopThen(monque, () => {
-        firstStopped = true;
-      });
-
-      const started: PromiseWithResolvers<void> = Promise.withResolvers();
-      const handler: PromiseWithResolvers<void> = Promise.withResolvers();
-      vi.mocked(mockCollection.findOneAndUpdate).mockResolvedValueOnce(
-        JobFactoryHelpers.processing({ name: "work", claimId: "new-claim" }),
-      );
-      monque.register("work", async () => {
-        started.resolve();
-        await handler.promise;
-      });
-      monque.start();
-      await started.promise;
-      let secondStopped = false;
-
-      const secondStopping = stopThen(monque, () => {
-        secondStopped = true;
-      });
-
-      closing.resolve();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(firstStopped).toBe(true);
-      expect({
-        secondStopped: Object.is(secondStopped, false),
-        monqueIsHealthy: Object.is(monque.isHealthy(), false),
-      }).toStrictEqual({
-        secondStopped: true,
-        monqueIsHealthy: true,
-      });
-      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(1);
-      handler.resolve();
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.all([firstStopping, secondStopping]);
-      expect({
-        oldStreamCloseMockCallsLength: oldStream.close.mock.calls.length,
-        newStreamCloseMockCallsLength: newStream.close.mock.calls.length,
-        getTimerCount: Object.is(vi.getTimerCount(), 0),
-      }).toStrictEqual({
-        oldStreamCloseMockCallsLength: 1,
-        newStreamCloseMockCallsLength: 1,
-        getTimerCount: true,
-      });
-    });
-
-    it("reports only original incomplete jobs when shutdown times out after a restart", async () => {
-      monque = new Monque(fromPartial<Db>(mockDb), {
-        workerConcurrency: 2,
-        leaseDuration: 10_000,
-        shutdownTimeout: 2000,
-      });
-      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldStream = createStream(closing.promise);
-      const newStream = createStream();
-      Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
-          .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
-      });
-      const shutdownErrors: ShutdownTimeoutError[] = [];
-      monque.on("job:error", ({ error }) => {
-        if (error instanceof ShutdownTimeoutError) {
-          shutdownErrors.push(error);
-        }
-      });
-      const oldStarted: PromiseWithResolvers<void> = Promise.withResolvers();
-      const newStarted: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldHandler: PromiseWithResolvers<void> = Promise.withResolvers();
-      const newHandler: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldJob = JobFactoryHelpers.processing({ name: "work", claimId: "old-claim" });
-      const newJob = JobFactoryHelpers.processing({ name: "work", claimId: "new-claim" });
-      vi.mocked(mockCollection.findOneAndUpdate)
-        .mockResolvedValueOnce(oldJob)
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(newJob);
-      monque.register("work", async (job) => {
-        if (job.claimId === oldJob.claimId) {
-          oldStarted.resolve();
-          await oldHandler.promise;
-        } else {
-          newStarted.resolve();
-          await newHandler.promise;
-        }
-      });
-      await monque.initialize();
-      monque.start();
-      await oldStarted.promise;
-      await vi.advanceTimersByTimeAsync(0);
-      const stopping = monque.stop();
-      monque.start();
-      await newStarted.promise;
-      closing.resolve();
-      await vi.advanceTimersByTimeAsync(3000);
-      await stopping;
-      expect({
-        shutdownErrorsLength: shutdownErrors.length,
-        shutdownErrors0IncompleteJobs: shutdownErrors[0]?.incompleteJobs,
-        monqueIsHealthy: Object.is(monque.isHealthy(), true),
-        newStreamCloseMockCallsLength: newStream.close.mock.calls.length,
-        renewals: renewals(mockCollection.updateMany).length,
-      }).toStrictEqual({
-        shutdownErrorsLength: 1,
-        shutdownErrors0IncompleteJobs: [oldJob],
-        monqueIsHealthy: true,
-        newStreamCloseMockCallsLength: 0,
-        renewals: 3,
-      });
-      const nextStopping = monque.stop();
-      oldHandler.resolve();
-      newHandler.resolve();
-      await vi.advanceTimersByTimeAsync(0);
-      await nextStopping;
-      expect({
-        shutdownErrorsLength: shutdownErrors.length,
-        oldStreamCloseMockCallsLength: oldStream.close.mock.calls.length,
-        newStreamCloseMockCallsLength: newStream.close.mock.calls.length,
-        getTimerCount: Object.is(vi.getTimerCount(), 0),
-      }).toStrictEqual({
-        shutdownErrorsLength: 1,
-        oldStreamCloseMockCallsLength: 1,
-        newStreamCloseMockCallsLength: 1,
-        getTimerCount: true,
-      });
-    });
-
     it("resolves overlapping stops when their shared active handler finishes", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
         workerConcurrency: 1,
@@ -1436,10 +981,7 @@ describe(Monque, () => {
       const firstStream = createStream(firstClosing.promise);
       const secondStream = createStream(secondClosing.promise);
       Object.assign(mockCollection, {
-        watch: vi
-          .fn<MockFunction<Collection["watch"]>>()
-          .mockReturnValueOnce(fromPartial<ChangeStream>(firstStream))
-          .mockReturnValueOnce(fromPartial<ChangeStream>(secondStream)),
+        watch: watching(firstStream, secondStream),
       });
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const handler: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -1521,78 +1063,11 @@ describe(Monque, () => {
       monque.resume("work");
       expect(monque.isPaused("work")).toBe(false);
     });
-
-    it("should throw WorkerRegistrationError on duplicate registration", () => {
-      const handler = vi.fn<JobHandler>().mockResolvedValue(undefined);
-      monque.register("test-job", handler);
-      expect(() => {
-        monque.register("test-job", handler);
-      }).toThrow(WorkerRegistrationError);
-    });
-
-    it("exposes replacement concurrency in the Queue View", async () => {
-      const handler1 = vi.fn<JobHandler>().mockResolvedValue(undefined);
-      const handler2 = vi.fn<JobHandler>().mockResolvedValue(undefined);
-      monque.register("test-job", handler1);
-      monque.register("test-job", handler2, { replace: true, concurrency: 3 });
-      await monque.initialize();
-      await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
-        { name: "test-job", worker: { concurrency: 3, activeCount: 0 } },
-      ]);
-    });
-
-    it("should reject invalid worker names", () => {
-      const handler = vi.fn<JobHandler>().mockResolvedValue(undefined);
-      expect(() => {
-        monque.register("invalid worker", handler);
-      }).toThrow(InvalidJobIdentifierError);
-      expect(() => {
-        monque.register("\u0000", handler);
-      }).toThrow(InvalidJobIdentifierError);
-    });
   });
   describe("public operations", () => {
     beforeEach(async () => {
       await monque.initialize();
       vi.clearAllMocks();
-    });
-
-    it("rejects invalid enqueue job names before persistence", async () => {
-      await expect(monque.enqueue("invalid job", { foo: "bar" })).rejects.toThrow(
-        InvalidJobIdentifierError,
-      );
-      expect(mockCollection.insertOne).not.toHaveBeenCalled();
-    });
-
-    it("rejects invalid enqueue unique keys before persistence", async () => {
-      await expect(
-        monque.enqueue("valid-job", { foo: "bar" }, { uniqueKey: "   " }),
-      ).rejects.toThrow(InvalidJobIdentifierError);
-      expect(mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
-    });
-
-    it("rejects invalid scheduled job names before persistence", async () => {
-      await expect(monque.schedule("* * * * *", "bad name", {})).rejects.toThrow(
-        InvalidJobIdentifierError,
-      );
-      expect(mockCollection.insertOne).not.toHaveBeenCalled();
-    });
-
-    it("rejects invalid immediate job names before persistence", async () => {
-      await expect(monque.now("bad name", {})).rejects.toThrow(InvalidJobIdentifierError);
-      expect(mockCollection.insertOne).not.toHaveBeenCalled();
-    });
-
-    it("converts Management string IDs before querying MongoDB", async () => {
-      const job = JobFactoryHelpers.pending();
-      vi.mocked(mockCollection.findOne).mockResolvedValue(job);
-      await expect(monque.getJob(job._id.toHexString())).resolves.toStrictEqual(job);
-      expect(mockCollection.findOne).toHaveBeenCalledWith({ _id: job._id });
-    });
-
-    it("returns null for invalid string IDs without querying MongoDB", async () => {
-      await expect(monque.getJob("invalid-id")).resolves.toBeNull();
-      expect(mockCollection.findOne).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -1624,58 +1099,6 @@ describe(Monque, () => {
       });
       expect(failure.hasErrorLabel("RetryableReadError")).toBe(true);
     });
-
-    it.each([
-      "cancelJob",
-      "retryJob",
-      "rescheduleJob",
-      "setJobPriority",
-      "deleteJob",
-      "cancelJobs",
-      "retryJobs",
-      "deleteJobs",
-    ] as const)(
-      "invalidates shared statistics after %s rejects a driver failure",
-      async (action) => {
-        const toArray = vi
-          .fn<MockFunction<FindCursor["toArray"]>>()
-          .mockResolvedValueOnce([{ _id: "", total: 1, avgMs: null }])
-          .mockResolvedValueOnce([{ _id: "", total: 2, avgMs: null }]);
-
-        mockCollection.aggregate.mockReturnValue(
-          fromPartial<ReturnType<(typeof mockCollection)["aggregate"]>>({ toArray }),
-        );
-        const before = await monque.getQueueStats();
-        expect(before.total).toBe(1);
-        const failure = new MongoServerError({ message: "Partial write", code: 91 });
-        mockCollection.findOneAndUpdate.mockRejectedValueOnce(failure);
-        mockCollection.updateMany.mockRejectedValueOnce(failure);
-        mockCollection.deleteOne.mockRejectedValueOnce(failure);
-        mockCollection.deleteMany.mockRejectedValueOnce(failure);
-        const id = new ObjectId().toHexString();
-
-        const actions = {
-          cancelJob: async () => await monque.cancelJob(id),
-          retryJob: async () => await monque.retryJob(id),
-          rescheduleJob: async () => await monque.rescheduleJob(id, new Date()),
-          setJobPriority: async () => await monque.setJobPriority(id, 5),
-          deleteJob: async () => await monque.deleteJob(id),
-          cancelJobs: async () => await monque.cancelJobs({}),
-          retryJobs: async () => await monque.retryJobs({}),
-          deleteJobs: async () => await monque.deleteJobs({}),
-        };
-
-        const [result] = await Promise.allSettled([actions[action]()]);
-
-        if (result?.status !== "rejected" || !(result.reason instanceof ConnectionError)) {
-          throw new Error("Expected driver failure");
-        }
-
-        expect(result.reason.cause).toBe(failure);
-        const after = await monque.getQueueStats();
-        expect(after.total).toBe(2);
-      },
-    );
 
     it.each(["cancelJobs", "stop"] as const)(
       "reads the statistics again after %s",

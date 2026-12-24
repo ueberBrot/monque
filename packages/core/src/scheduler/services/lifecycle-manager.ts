@@ -104,8 +104,13 @@ export class SchedulerMaintenance {
 
     return run;
   }
+  /** Stop, and wait for the writes that already started. */
+  async dispose(): Promise<void> {
+    this.current?.stop();
+    await Promise.allSettled(this.operations);
+  }
   /** Delete the jobs whose retention is over. Does nothing while an earlier cleanup still runs. */
-  async cleanupJobs(): Promise<void> {
+  private async cleanupJobs(): Promise<void> {
     const { clock, collection, options } = this.ctx;
 
     if (!options.jobRetention || this.cleaning) {
@@ -128,11 +133,6 @@ export class SchedulerMaintenance {
       this.cleaning = false;
     });
     await Promise.all(deletions);
-  }
-  /** Stop, and wait for the writes that already started. */
-  async dispose(): Promise<void> {
-    this.current?.stop();
-    await Promise.allSettled(this.operations);
   }
   /** Returns false if too many heartbeats still wait for a response. */
   private async heartbeat(): Promise<boolean> {

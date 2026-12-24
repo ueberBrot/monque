@@ -1,39 +1,26 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { MongoBulkWriteError, ObjectId } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ConnectionError, InvalidJobPriorityError, JobStatus, Monque } from "@/index";
+import { ConnectionError, InvalidJobPriorityError, JobStatus } from "@/index";
 import {
-  cleanupTestDb,
-  getTestDb,
   listJobs,
-  stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  waitForStatus,
+  useSchedulers,
 } from "@test-utils/test-utils";
 
 import { requireValue, forEachSequential } from "./helpers";
 
 describe("priority across Job intake and lifecycle", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("priority-lifecycle");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
+  const suite = useSchedulers("priority-lifecycle");
+  afterEach(() => {
     vi.useRealTimers();
   });
 
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
   it("persists recurring priority and rejects invalid values before any write", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("recurring") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("recurring") });
     await forEachSequential(
       ["1", null, true, {}, 0.5, Number.NaN, Infinity, -Infinity, Number.MAX_SAFE_INTEGER + 1],
       async (priority) => {
@@ -64,13 +51,11 @@ describe("priority across Job intake and lifecycle", () => {
   });
 
   it("validates the whole batch before writing and claims mixed priorities in order", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("batch"),
       workerConcurrency: 1,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     await forEachSequential(
       ["1", null, true, {}, 0.5, Number.NaN, Infinity, -Infinity, Number.MIN_SAFE_INTEGER - 1],
       async (priority) => {
@@ -117,9 +102,7 @@ describe("priority across Job intake and lifecycle", () => {
   });
 
   it("retains the active Job's payload, schedule and priority for single, batch and recurring duplicates", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("duplicates") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("duplicates") });
 
     const original = await monque.schedule(
       "0 9 * * *",
@@ -158,11 +141,12 @@ describe("priority across Job intake and lifecycle", () => {
   });
 
   it("preserves priorities and partial database error results for an unordered batch", async () => {
-    const collectionName = uniqueCollectionName("partial");
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
-    await db.command({ collMod: collectionName, validator: { "data.reject": { $ne: true } } });
+    const collectionName = uniqueCollectionName("jobs");
+    const { monque } = await suite.create({ collectionName });
+    await suite.db.command({
+      collMod: collectionName,
+      validator: { "data.reject": { $ne: true } },
+    });
     let failure: unknown;
 
     try {
@@ -190,13 +174,11 @@ describe("priority across Job intake and lifecycle", () => {
   });
 
   it("retains recurring priority through automatic retry and the next run across DST", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("recurring-runs"),
       pollInterval: 20,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-28T00:00:00Z"));
 
@@ -254,21 +236,19 @@ describe("priority across Job intake and lifecycle", () => {
       failures: [15],
       completions: [15, 15],
     });
-    const awaitedResult1 = await monque.getJobSummariesWithCursor();
-    expect(awaitedResult1.jobs[0]).toMatchObject({
+    const page = await monque.getJobSummariesWithCursor();
+    expect(page.jobs[0]).toMatchObject({
       priority: 15,
       nextRunAt: new Date("2026-03-30T07:00:00Z"),
     });
   });
 
   it("retains priority through manual single and bulk retry, rescheduling and completion", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("manual"),
       maxRetries: 0,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const job = await monque.now("work", {}, { priority: -6 });
     let attempts = 0;
     monque.register("work", () => {
@@ -277,11 +257,7 @@ describe("priority across Job intake and lifecycle", () => {
       }
     });
     monque.start();
-    await waitFor(async () => {
-      const awaitedResult2 = await monque.getJob(job._id);
-
-      return awaitedResult2?.status === JobStatus.FAILED;
-    });
+    await waitForStatus(monque, job._id, JobStatus.FAILED);
     monque.pause();
     await expect(monque.retryJob(job._id.toHexString())).resolves.toMatchObject({
       priority: -6,
@@ -299,11 +275,7 @@ describe("priority across Job intake and lifecycle", () => {
       failCount: 0,
     });
     monque.resume();
-    await waitFor(async () => {
-      const awaitedResult3 = await monque.getJob(job._id);
-
-      return awaitedResult3?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(monque, job._id, JobStatus.COMPLETED);
     const completed = await monque.getJob(job._id);
     expect(completed).toMatchObject({ priority: -6, status: "completed", failCount: 0 });
     expect({
@@ -316,7 +288,7 @@ describe("priority across Job intake and lifecycle", () => {
     const collectionName = uniqueCollectionName("stale");
     const id = new ObjectId();
     const timestamp = new Date(Date.now() - 31 * 60_000);
-    await db.collection(collectionName).insertOne({
+    await suite.db.collection(collectionName).insertOne({
       _id: id,
       name: "work",
       data: {},
@@ -331,9 +303,7 @@ describe("priority across Job intake and lifecycle", () => {
       claimId: "stale-claim",
       lastHeartbeat: timestamp,
     });
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName });
     const recovered = await monque.getJob(id);
     expect(recovered).toMatchObject({ priority: 23, status: "pending", failCount: 2 });
     expect(recovered).not.toHaveProperty("claimedBy");
@@ -343,13 +313,8 @@ describe("priority across Job intake and lifecycle", () => {
       handledPriority = job.priority;
     });
     monque.start();
-    await waitFor(async () => {
-      const awaitedResult4 = await monque.getJob(id);
-
-      return awaitedResult4?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(monque, id, JobStatus.COMPLETED);
     expect(handledPriority).toBe(23);
-    const awaitedResult5 = await monque.getJob(id);
-    expect(awaitedResult5?.priority).toBe(23);
+    await expect(monque.getJob(id)).resolves.toMatchObject({ priority: 23 });
   });
 });

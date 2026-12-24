@@ -1,29 +1,13 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Monque } from "@/scheduler";
 import { InvalidCronError } from "@/shared";
-import {
-  cleanupTestDb,
-  getTestDb,
-  listJobs,
-  stopMonqueInstances,
-  uniqueCollectionName,
-} from "@test-utils/test-utils";
+import { listJobs, uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 
 describe("recurring schedule timezones", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("schedule-timezone");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
+  const suite = useSchedulers("schedule-timezone");
+  afterEach(() => {
     vi.useRealTimers();
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
   });
 
   it.each([
@@ -54,9 +38,7 @@ describe("recurring schedule timezones", () => {
   ])(
     "persists the timezone and next occurrence for %s",
     async (_case, cron, timezone, now, expected) => {
-      const monque = new Monque(db, { collectionName: uniqueCollectionName("timezone") });
-      instances.push(monque);
-      await monque.initialize();
+      const { monque } = await suite.create({ collectionName: uniqueCollectionName("timezone") });
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(now));
       const job = await monque.schedule(cron, "daily-report", {}, { timezone });
@@ -93,9 +75,9 @@ describe("recurring schedule timezones", () => {
     "uses the saved timezone after another instance completes a run across %s",
     async (_case, cron, now, runAt, expected) => {
       const collectionName = uniqueCollectionName("timezone");
-      const producer = new Monque(db, { collectionName });
-      const worker = new Monque(db, { collectionName, pollInterval: 20 });
-      instances.push(producer, worker);
+      const producer = new Monque(suite.db, { collectionName });
+      const worker = new Monque(suite.db, { collectionName, pollInterval: 20 });
+      suite.track(producer, worker);
       await producer.initialize();
       await worker.initialize();
       vi.useFakeTimers({ toFake: ["Date"] });
@@ -132,9 +114,7 @@ describe("recurring schedule timezones", () => {
   it.each(["", "Not/AZone", "local", "+01:00", "-05:00"])(
     "rejects invalid timezone %j before creating a job",
     async (timezone) => {
-      const monque = new Monque(db, { collectionName: uniqueCollectionName("timezone") });
-      instances.push(monque);
-      await monque.initialize();
+      const { monque } = await suite.create({ collectionName: uniqueCollectionName("timezone") });
       await expect(monque.schedule("0 9 * * *", "daily-report", {}, { timezone })).rejects.toThrow(
         new InvalidCronError(
           "0 9 * * *",
@@ -146,13 +126,11 @@ describe("recurring schedule timezones", () => {
   );
 
   it("preserves server-local scheduling for stored jobs without a timezone", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("timezone"),
       pollInterval: 20,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 0, 15));
     const job = await monque.schedule("0 9 * * *", "daily-report", {});
@@ -173,9 +151,7 @@ describe("recurring schedule timezones", () => {
   });
 
   it("keeps the original schedule and timezone when the unique key is reused", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("timezone") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("timezone") });
 
     const original = await monque.schedule(
       "0 9 * * *",
@@ -202,13 +178,11 @@ describe("recurring schedule timezones", () => {
   });
 
   it("preserves the timezone through a failed attempt and resumes cron timing after retry", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("timezone"),
       pollInterval: 20,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-28T00:00:00Z"));
 

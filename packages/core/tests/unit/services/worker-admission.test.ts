@@ -87,6 +87,9 @@ describe("worker admission", () => {
 
     for (const use of [
       () => {
+        admission.register("bad name", () => {});
+      },
+      () => {
         admission.pause("bad name");
       },
       () => {

@@ -20,10 +20,6 @@ export const objectContainingMatcher = (
   ...args: Parameters<typeof expect.objectContaining>
 ): NativeMatcher => nativeMatcher(expect.objectContaining(...args));
 
-export const arrayContainingMatcher = (
-  ...args: Parameters<typeof expect.arrayContaining>
-): NativeMatcher => nativeMatcher(expect.arrayContaining(...args));
-
 export const stringContainingMatcher = (
   ...args: Parameters<typeof expect.stringContaining>
 ): NativeMatcher => nativeMatcher(expect.stringContaining(...args));

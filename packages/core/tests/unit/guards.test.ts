@@ -1,7 +1,7 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import * as fc from "fast-check";
-import type { ObjectId } from "mongodb";
-import { beforeEach, assert, describe, expect, it } from "vite-plus/test";
+import { ObjectId } from "mongodb";
+import { assert, describe, expect, it } from "vite-plus/test";
 
 import {
   isCancelledJob,
@@ -19,75 +19,31 @@ import { JobFactory } from "@tests/factories";
 import { objectId } from "@tests/factories/arbitrary.js";
 
 describe("job guards", () => {
-  let baseJob: Job;
-  beforeEach(() => {
-    baseJob = JobFactory.build();
+  it.each([
+    { job: { _id: new ObjectId() }, persisted: true },
+    { job: {}, persisted: false },
+    { job: { _id: undefined }, persisted: false },
+    { job: { _id: null }, persisted: false },
+  ])("a job with the ID of $job is persisted: $persisted", ({ job, persisted }) => {
+    expect(isPersistedJob(fromAny<Job, unknown>(job))).toBe(persisted);
   });
-  describe(isPersistedJob, () => {
-    it("should return true for job with _id", () => {
-      const persistedJob = JobFactory.build();
-      expect(isPersistedJob(persistedJob)).toBe(true);
-    });
 
-    it("should return false for job without _id", () => {
-      const jobWithoutId = { ...baseJob };
-      delete jobWithoutId._id;
-      expect(isPersistedJob(jobWithoutId)).toBe(false);
-    });
-
-    it("should return false when _id is undefined", () => {
-      const job = { ...baseJob };
-      Object.defineProperty(job, "_id", { value: undefined });
-      expect(isPersistedJob(job)).toBe(false);
-    });
-
-    it("should return false when _id is null", () => {
-      const jobWithNullId = {
-        ...baseJob,
-        _id: fromAny<ObjectId, unknown>(null),
-      };
-
-      expect(isPersistedJob(jobWithNullId)).toBe(false);
-    });
+  it.each([
+    { job: { repeatInterval: "0 * * * *" }, recurring: true },
+    { job: { repeatInterval: "" }, recurring: true },
+    { job: {}, recurring: false },
+    { job: { repeatInterval: null }, recurring: false },
+  ])("$job is recurring: $recurring", ({ job, recurring }) => {
+    expect(isRecurringJob(fromAny<Job, unknown>(job))).toBe(recurring);
   });
-  describe(isValidJobStatus, () => {
-    it.each(["pending", "processing", "completed", "failed", "cancelled"])(
-      "accepts %s",
-      (status) => {
-        expect(isValidJobStatus(status)).toBe(true);
-      },
+
+  it("knows the five statuses and nothing else", () => {
+    const values = ["pending", "processing", "completed", "failed", "cancelled", "PENDING", "", 1];
+    expect([...values, null, undefined, {}, ["pending"]].filter(isValidJobStatus)).toStrictEqual(
+      values.slice(0, 5),
     );
-
-    it("should return false for invalid string", () => {
-      expect({
-        isValidJobStatusInvalid: isValidJobStatus("invalid"),
-        isValidJobStatusPENDING: isValidJobStatus("PENDING"),
-        isValidJobStatus: isValidJobStatus(""),
-      }).toStrictEqual({
-        isValidJobStatusInvalid: false,
-        isValidJobStatusPENDING: false,
-        isValidJobStatus: false,
-      });
-    });
-
-    it("should return false for non-string types", () => {
-      expect({
-        isValidJobStatus123: isValidJobStatus(123),
-        isValidJobStatusNull: isValidJobStatus(null),
-        isValidJobStatusUndefined: isValidJobStatus(undefined),
-        isValidJobStatus: isValidJobStatus({}),
-        isValidJobStatus2: isValidJobStatus([]),
-        isValidJobStatusTrue: isValidJobStatus(true),
-      }).toStrictEqual({
-        isValidJobStatus123: false,
-        isValidJobStatusNull: false,
-        isValidJobStatusUndefined: false,
-        isValidJobStatus: false,
-        isValidJobStatus2: false,
-        isValidJobStatusTrue: false,
-      });
-    });
   });
+
   it("only the guard for the current status matches, regardless of payload and ID", async () => {
     const guards = {
       pending: isPendingJob,
@@ -109,27 +65,5 @@ describe("job guards", () => {
         }
       }),
     );
-  });
-  describe(isRecurringJob, () => {
-    it("should return true when repeatInterval is defined", () => {
-      const job = JobFactory.build({ repeatInterval: "0 * * * *" });
-      expect(isRecurringJob(job)).toBe(true);
-    });
-
-    it("should return false when repeatInterval is undefined", () => {
-      const job = JobFactory.build();
-      expect(isRecurringJob(job)).toBe(false);
-    });
-
-    it("should return false when repeatInterval is null", () => {
-      const job = JobFactory.build({ repeatInterval: fromAny<string, unknown>(null) });
-      expect(isRecurringJob(job)).toBe(false);
-    });
-
-    it("should return true for empty string repeatInterval", () => {
-      // Even empty string means it's defined as recurring (though invalid cron)
-      const job = JobFactory.build({ repeatInterval: "" });
-      expect(isRecurringJob(job)).toBe(true);
-    });
   });
 });

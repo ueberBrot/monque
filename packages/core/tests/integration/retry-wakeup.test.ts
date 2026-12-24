@@ -1,36 +1,16 @@
 import { EventEmitter } from "node:events";
 import { fromAny } from "@total-typescript/shoehorn";
 import { Collection } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
-import { Monque } from "@/scheduler";
-import {
-  cleanupTestDb,
-  clearCollection,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils.js";
+import { waitFor, useSchedulers } from "@test-utils/test-utils.js";
 
 describe("local retry wakeups", () => {
-  let db: Db;
-  let collectionName: string;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("retry-wakeup");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
+  const suite = useSchedulers("retry-wakeup");
+  afterEach(() => {
     vi.restoreAllMocks();
-    await clearCollection(db, collectionName);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
   });
 
   it.each([JobStatus.COMPLETED, JobStatus.FAILED])(
@@ -46,10 +26,8 @@ describe("local retry wakeups", () => {
           }),
         ),
       );
-      collectionName = uniqueCollectionName("retry_wakeup");
 
-      const monque = new Monque(db, {
-        collectionName,
+      const { monque, collection } = await suite.create({
         pollInterval: 30_000,
         safetyPollInterval: 30_000,
         maxRetries: 2,
@@ -57,8 +35,6 @@ describe("local retry wakeups", () => {
         workerConcurrency: 1,
       });
 
-      instances.push(monque);
-      await monque.initialize();
       const starts: number[] = [];
 
       const failures: {
@@ -84,7 +60,7 @@ describe("local retry wakeups", () => {
       monque.start();
       await waitFor(
         async () => {
-          const persisted = await db.collection<Job>(collectionName).findOne({ _id: job._id });
+          const persisted = await collection.findOne({ _id: job._id });
 
           return persisted?.status === terminalStatus;
         },
@@ -107,7 +83,7 @@ describe("local retry wakeups", () => {
       }
 
       expect(starts[1]).toBeGreaterThanOrEqual(retry.nextRunAt.getTime());
-      const persisted = await db.collection<Job>(collectionName).findOne({ _id: job._id });
+      const persisted = await collection.findOne({ _id: job._id });
       expect({
         persistedFailCount: persisted?.failCount,
         persistedClaimedBy: persisted?.claimedBy,

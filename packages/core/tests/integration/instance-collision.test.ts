@@ -1,81 +1,54 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { ConnectionError } from "@/shared";
-import { TEST_CONSTANTS } from "@test-utils/constants.js";
-import {
-  cleanupTestDb,
-  clearCollection,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils.js";
+import { uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils.js";
 import { createMockContext } from "@tests/factories";
 import { JobFactoryHelpers } from "@tests/factories/job.factory.js";
 
 describe("Instance Collision Detection", () => {
-  let db: Db;
+  const suite = useSchedulers("instance-collision");
   let collectionName: string;
-  const monqueInstances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("instance-collision");
-  });
-
-  afterEach(async () => {
-    await stopMonqueInstances(monqueInstances);
-
-    if (collectionName) {
-      await clearCollection(db, collectionName);
-    }
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
 
   it("throws when second instance initializes with same schedulerInstanceId while first is active", async () => {
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
 
     try {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+      collectionName = uniqueCollectionName("monque_jobs");
       const sharedId = "shared-collision-id";
 
-      const monque1 = new Monque(db, {
+      const { monque: monque1 } = await suite.create({
         collectionName,
         schedulerInstanceId: sharedId,
         pollInterval: 100,
       });
 
-      monqueInstances.push(monque1);
-      await monque1.initialize();
       // Register a long-running worker and start processing
       let jobStarted = false;
-      monque1.register(TEST_CONSTANTS.JOB_NAME, async () => {
+      monque1.register("test-job", async () => {
         jobStarted = true;
         // Hold the job long enough for the test
         await release.promise;
       });
-      await monque1.enqueue(TEST_CONSTANTS.JOB_NAME, { value: "collision-test" });
+      await monque1.enqueue("test-job", { value: "collision-test" });
       monque1.start();
       // Wait for the job to start processing and heartbeat to be written
       await waitFor(() => jobStarted, { timeout: 5000 });
 
       // Create second instance with same ID — should fail
-      const monque2 = new Monque(db, {
+      const monque2 = new Monque(suite.db, {
         collectionName,
         schedulerInstanceId: sharedId,
         pollInterval: 100,
       });
 
-      monqueInstances.push(monque2);
+      suite.track(monque2);
       await expect(monque2.initialize()).rejects.toThrow(ConnectionError);
       await expect(
         // Need fresh instance since initialize() may have partially set state
-        new Monque(db, {
+        new Monque(suite.db, {
           collectionName,
           schedulerInstanceId: sharedId,
           pollInterval: 100,
@@ -87,45 +60,43 @@ describe("Instance Collision Detection", () => {
   });
 
   it("allows second instance after first stops (no false positive)", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+    collectionName = uniqueCollectionName("monque_jobs");
     const sharedId = "stop-then-start-id";
 
-    const monque1 = new Monque(db, {
+    const { monque: monque1 } = await suite.create({
       collectionName,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
     });
 
-    monqueInstances.push(monque1);
-    await monque1.initialize();
     // Register worker, process a job, then stop
     let completed = false;
     monque1.on("job:complete", () => {
       completed = true;
     });
-    monque1.register(TEST_CONSTANTS.JOB_NAME, () => {});
-    await monque1.enqueue(TEST_CONSTANTS.JOB_NAME, { value: "will-complete" });
+    monque1.register("test-job", () => {});
+    await monque1.enqueue("test-job", { value: "will-complete" });
     monque1.start();
     await waitFor(() => completed, { timeout: 5000 });
     await monque1.stop();
 
     // Second instance with same ID should succeed (job is completed, not processing)
-    const monque2 = new Monque(db, {
+    const monque2 = new Monque(suite.db, {
       collectionName,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
     });
 
-    monqueInstances.push(monque2);
+    suite.track(monque2);
     await expect(monque2.initialize()).resolves.toBeUndefined();
   });
 
   it("allows second instance after crash recovery (stale heartbeat)", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+    collectionName = uniqueCollectionName("monque_jobs");
     const sharedId = "crashed-instance-id";
     // Insert a fake processing document with an old heartbeat directly into the collection
     // This simulates a crashed instance that left a processing job behind
-    const collection = db.collection<Job>(collectionName);
+    const collection = suite.db.collection<Job>(collectionName);
     const staleTime = new Date(Date.now() - 31 * 60_000);
 
     const staleJob = JobFactoryHelpers.processing({
@@ -144,13 +115,13 @@ describe("Instance Collision Detection", () => {
 
     // Stale recovery runs first (resets the old doc to pending),
     // then collision check finds no active processing jobs → success
-    const monque2 = new Monque(db, {
+    const monque2 = new Monque(suite.db, {
       collectionName,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
     });
 
-    monqueInstances.push(monque2);
+    suite.track(monque2);
     await expect(monque2.initialize()).resolves.toBeUndefined();
     // Verify the stale job was recovered to pending
     const doc = await collection.findOne({ name: "stale-crash-job" });
@@ -170,10 +141,10 @@ describe("Instance Collision Detection", () => {
   ])(
     "uses the heartbeat interval of the claim (heartbeat $age s old, $claim)",
     async ({ age, claim, active }) => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+      collectionName = uniqueCollectionName("monque_jobs");
       const heartbeat = new Date(Date.now() - age * 1000);
 
-      await db.collection<Job>(collectionName).insertOne(
+      await suite.db.collection<Job>(collectionName).insertOne(
         JobFactoryHelpers.processing({
           claimedBy: "long-lease-id",
           lockedAt: heartbeat,
@@ -183,13 +154,13 @@ describe("Instance Collision Detection", () => {
         }),
       );
 
-      const monque = new Monque(db, {
+      const monque = new Monque(suite.db, {
         collectionName,
         schedulerInstanceId: "long-lease-id",
         leaseDuration: 5000,
       });
 
-      monqueInstances.push(monque);
+      suite.track(monque);
       const [result] = await Promise.allSettled([monque.initialize()]);
       expect(result.status).toBe(active ? "rejected" : "fulfilled");
     },
@@ -203,10 +174,10 @@ describe("Instance Collision Detection", () => {
   ])(
     "compares an $lease heartbeat of the $heartbeat clock when the clocks differ",
     async ({ lease, heartbeat, active }) => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+      collectionName = uniqueCollectionName("monque_jobs");
       const applicationTime = Date.UTC(2099, 0, 1);
       const lastHeartbeat = heartbeat === "server" ? new Date() : new Date(applicationTime);
-      await db.collection<Job>(collectionName).insertOne(
+      await suite.db.collection<Job>(collectionName).insertOne(
         JobFactoryHelpers.processing({
           name: "claimed",
           claimedBy: "skewed-id",
@@ -219,7 +190,7 @@ describe("Instance Collision Detection", () => {
 
       const ownership = new JobOwnership({
         ...ctx,
-        collection: db.collection(collectionName),
+        collection: suite.db.collection(collectionName),
         clock: { now: () => applicationTime },
         options: { ...ctx.options, schedulerInstanceId: "skewed-id" },
       });

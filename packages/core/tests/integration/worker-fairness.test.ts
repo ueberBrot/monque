@@ -84,9 +84,9 @@ describe("worker fairness", () => {
 
         if (targeted) {
           await waitFor(async () => {
-            const awaitedResult1 = await monque.getQueueViewSummaries();
+            const views = await monque.getQueueViewSummaries();
 
-            return awaitedResult1.every((view) => view.worker?.activeCount === 0);
+            return views.every((view) => view.worker?.activeCount === 0);
           });
           await monque.enqueue("busy", {});
         }

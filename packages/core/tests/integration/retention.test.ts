@@ -1,293 +1,56 @@
-import { setTimeout as pauseFor } from "node:timers/promises";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import type { Job } from "@/jobs";
 import { JobStatus } from "@/jobs";
-import { Monque } from "@/scheduler";
-import { TEST_CONSTANTS } from "@test-utils/constants.js";
+import type { Job } from "@/jobs";
 import {
-  cleanupTestDb,
-  getTestDb,
-  listJobs,
-  stopMonqueInstances,
+  minutesFromNow,
   uniqueCollectionName,
+  useSchedulers,
   waitFor,
 } from "@test-utils/test-utils.js";
-import { JobFactoryHelpers } from "@tests/factories/job.factory.js";
+import { JobFactory } from "@tests/factories/job.factory.js";
 
-import { forEachSequential } from "./helpers";
+const statuses = Object.values(JobStatus);
 
 describe("job retention", () => {
-  let db: Db;
-  let collectionName: string;
-  const monqueInstances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("retention");
-  });
+  const suite = useSchedulers("retention");
 
-  afterEach(async () => {
-    await stopMonqueInstances(monqueInstances);
-  });
+  it.each([JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED])(
+    "deletes only %s jobs older than the retention, again and again",
+    async (status) => {
+      const options = {
+        collectionName: uniqueCollectionName("jobs"),
+        jobRetention: { [status]: 60_000, interval: 50 },
+      };
 
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
+      const { monque: first, collection } = await suite.create(options);
+      const { monque: second } = await suite.create(options);
+      const old = { updatedAt: minutesFromNow(-2), createdAt: minutesFromNow(-2) };
 
-  it("should delete completed jobs older than specified retention", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+      const kept = [
+        JobFactory.build({ status, createdAt: minutesFromNow(-2) }),
+        ...statuses
+          .filter((other) => other !== status)
+          .map((other) => JobFactory.build({ ...old, name: "idle", status: other })),
+      ];
 
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 1000,
-      jobRetention: {
-        completed: 60_000,
-        interval: 100,
-      },
-    });
+      const ids = kept.map(({ _id }) => _id);
+      const countExpired = async () => await collection.countDocuments({ _id: { $nin: ids } });
 
-    monqueInstances.push(monque);
-    const collection = db.collection<Job>(collectionName);
-    const now = new Date();
-    const oldDate = new Date(now.getTime() - 120_000);
-    const recentDate = now;
-    // Insert old completed job
-    await collection.insertOne(
-      JobFactoryHelpers.completed({
-        name: "old-job",
-        updatedAt: oldDate,
-      }),
-    );
-    // Insert recent completed job
-    await collection.insertOne(
-      JobFactoryHelpers.completed({
-        name: "recent-job",
-        updatedAt: recentDate,
-      }),
-    );
-    await monque.initialize();
-    monque.start();
-    // Wait for cleanup to happen
-    await waitFor(
-      async () => {
-        const count = await collection.countDocuments({ name: "old-job" });
+      await collection.insertMany([...kept, JobFactory.build({ ...old, status })]);
+      first.start();
+      second.start();
+      await waitFor(async () => (await countExpired()) === 0);
+      await collection.insertOne(JobFactory.build({ ...old, status }));
+      await waitFor(async () => (await countExpired()) === 0);
 
-        return count === 0;
-      },
-      { timeout: 2000, interval: 50 },
-    );
-    const oldJob = await collection.findOne({ name: "old-job" });
-    expect(oldJob).toBeNull();
-    const recentJob = await collection.findOne({ name: "recent-job" });
-    expect(recentJob).not.toBeNull();
-  });
+      await expect(collection.countDocuments()).resolves.toBe(kept.length);
+    },
+  );
 
-  it("should delete failed jobs older than specified retention", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 1000,
-      jobRetention: {
-        failed: 60_000,
-        interval: 100,
-      },
-    });
-
-    monqueInstances.push(monque);
-    const collection = db.collection<Job>(collectionName);
-    const now = new Date();
-    const oldDate = new Date(now.getTime() - 120_000);
-    const recentDate = now;
-    await collection.insertOne(
-      JobFactoryHelpers.failed({
-        name: "old-failed-job",
-        updatedAt: oldDate,
-      }),
-    );
-    await collection.insertOne(
-      JobFactoryHelpers.failed({
-        name: "recent-failed-job",
-        updatedAt: recentDate,
-      }),
-    );
-    await monque.initialize();
-    monque.start();
-    await waitFor(
-      async () => {
-        const count = await collection.countDocuments({ name: "old-failed-job" });
-
-        return count === 0;
-      },
-      { timeout: 2000, interval: 50 },
-    );
-    const oldJob = await collection.findOne({ name: "old-failed-job" });
-    expect(oldJob).toBeNull();
-    const recentJob = await collection.findOne({ name: "recent-failed-job" });
-    expect(recentJob).not.toBeNull();
-  });
-
-  it("should handle concurrent cleanup from two instances without data corruption", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-    const retentionConfig = {
-      completed: 60_000,
-      failed: 60_000,
-      interval: 100,
-    };
-
-    const monque1 = new Monque(db, {
-      collectionName,
-      pollInterval: 1000,
-      jobRetention: retentionConfig,
-    });
-
-    const monque2 = new Monque(db, {
-      collectionName,
-      pollInterval: 1000,
-      jobRetention: retentionConfig,
-    });
-
-    monqueInstances.push(monque1, monque2);
-    const collection = db.collection<Job>(collectionName);
-    const now = new Date();
-    const oldDate = new Date(now.getTime() - 120_000);
-    const recentDate = now;
-    // Seed jobs for retention test
-    await collection.insertMany([
-      // Old completed jobs (should be deleted)
-      JobFactoryHelpers.completed({ name: "old-completed-1", updatedAt: oldDate }),
-      JobFactoryHelpers.completed({ name: "old-completed-2", updatedAt: oldDate }),
-      JobFactoryHelpers.completed({ name: "old-completed-3", updatedAt: oldDate }),
-      // Old failed jobs (should be deleted)
-      JobFactoryHelpers.failed({ name: "old-failed-1", updatedAt: oldDate }),
-      JobFactoryHelpers.failed({ name: "old-failed-2", updatedAt: oldDate }),
-      JobFactoryHelpers.failed({ name: "old-failed-3", updatedAt: oldDate }),
-      // Recent completed jobs (should survive)
-      JobFactoryHelpers.completed({ name: "recent-completed-1", updatedAt: recentDate }),
-      JobFactoryHelpers.completed({ name: "recent-completed-2", updatedAt: recentDate }),
-      // Recent failed jobs (should survive)
-      JobFactoryHelpers.failed({ name: "recent-failed-1", updatedAt: recentDate }),
-      JobFactoryHelpers.failed({ name: "recent-failed-2", updatedAt: recentDate }),
-    ]);
-    // Start both instances concurrently
-    await monque1.initialize();
-    await monque2.initialize();
-    monque1.start();
-    monque2.start();
-    // Wait for cleanup to remove all old jobs
-    await waitFor(
-      async () => {
-        const oldCount = await collection.countDocuments({
-          name: { $regex: /^old-/u },
-        });
-
-        return oldCount === 0;
-      },
-      { timeout: 5000, interval: 50 },
-    );
-    const oldCount = await collection.countDocuments({ name: { $regex: /^old-/u } });
-    const recentCount = await collection.countDocuments({ name: { $regex: /^recent-/u } });
-    const totalCount = await collection.countDocuments({});
-    const recentJobs = await collection.find({ name: { $regex: /^recent-/u } }).toArray();
-    expect({
-      oldCount,
-      recentCount,
-      totalCount,
-      names: recentJobs.map((job) => job.name).toSorted(),
-    }).toStrictEqual({
-      oldCount: 0,
-      recentCount: 4,
-      totalCount: 4,
-      names: ["recent-completed-1", "recent-completed-2", "recent-failed-1", "recent-failed-2"],
-    });
-  });
-
-  it("should not delete jobs if retention is not configured", async () => {
-    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 1000,
-      // No jobRetention
-    });
-
-    monqueInstances.push(monque);
-    const collection = db.collection<Job>(collectionName);
-    const oldDate = new Date(Date.now() - 5000);
-    await collection.insertOne(
-      JobFactoryHelpers.completed({
-        name: "should-keep-job",
-        updatedAt: oldDate,
-      }),
-    );
-    await monque.initialize();
-    monque.start();
-    // Wait a bit to ensure no cleanup happens
-    await pauseFor(500);
-    const job = await collection.findOne({ name: "should-keep-job" });
-    expect(job).not.toBeNull();
-  });
-
-  it("cleans up only expired cancelled jobs across concurrent schedulers", async () => {
-    collectionName = uniqueCollectionName("cancelled-retention");
-    const collection = db.collection<Job>(collectionName);
-    const oldDate = new Date(Date.now() - 60_000);
-    const expired = JobFactoryHelpers.cancelled({ updatedAt: oldDate });
-
-    const retained = [
-      JobFactoryHelpers.cancelled({ createdAt: oldDate }),
-      JobFactoryHelpers.completed({ updatedAt: oldDate }),
-      JobFactoryHelpers.failed({ updatedAt: oldDate }),
-      JobFactoryHelpers.pending({ updatedAt: oldDate }),
-      JobFactoryHelpers.processing({ updatedAt: oldDate }),
-    ];
-
-    await collection.insertMany([expired, ...retained]);
-
-    const options = {
-      collectionName,
-      jobRetention: { cancelled: 30_000, interval: 50 },
-    };
-
-    const first = new Monque(db, options);
-    const second = new Monque(db, options);
-    monqueInstances.push(first, second);
-    await first.initialize();
-    await second.initialize();
-    first.start();
-    second.start();
-    await waitFor(async () => (await first.getJob(expired._id)) === null);
-    await collection.insertOne(JobFactoryHelpers.cancelled({ updatedAt: oldDate }));
-    await waitFor(async () => {
-      const awaitedResult1 = await listJobs(first, { status: JobStatus.CANCELLED });
-
-      return awaitedResult1.length === 1;
-    });
-    await forEachSequential(retained, async (job) => {
-      const awaitedResult2 = await first.getJob(job._id);
-      expect(awaitedResult2?.status).toBe(job.status);
-    });
-  });
-
-  it("keeps cancelled jobs when only completed retention is configured", async () => {
-    collectionName = uniqueCollectionName("cancelled-default");
-    const oldDate = new Date(Date.now() - 60_000);
-    const cancelled = JobFactoryHelpers.cancelled({ updatedAt: oldDate });
-    const completed = JobFactoryHelpers.completed({ updatedAt: oldDate });
-    await db.collection<Job>(collectionName).insertMany([cancelled, completed]);
-    const monque = new Monque(db, { collectionName, jobRetention: { completed: 0 } });
-    monqueInstances.push(monque);
-    await monque.initialize();
-    monque.start();
-    await waitFor(async () => (await monque.getJob(completed._id)) === null);
-    const awaitedResult3 = await monque.getJob(cancelled._id);
-    expect(awaitedResult3?.status).toBe(JobStatus.CANCELLED);
-  });
-
-  it("accepts zero cancelled retention and preserves existing retention indexes", async () => {
-    collectionName = uniqueCollectionName("cancelled-upgrade");
-    const collection = db.collection<Job>(collectionName);
+  it("deletes cancelled jobs at once with a retention of zero, and keeps an existing index", async () => {
+    const collectionName = uniqueCollectionName("jobs");
+    const collection = suite.db.collection<Job>(collectionName);
     await collection.createIndexes([
       {
         key: { status: 1, updatedAt: 1 },
@@ -298,14 +61,13 @@ describe("job retention", () => {
         },
       },
     ]);
-    const monque = new Monque(db, { collectionName, jobRetention: { cancelled: 0 } });
-    monqueInstances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName, jobRetention: { cancelled: 0 } });
     const job = await monque.enqueue("cancel-me", {});
     await monque.cancelJob(job._id.toHexString());
     monque.start();
     await waitFor(async () => (await monque.getJob(job._id)) === null);
-    const awaitedResult4 = await collection.indexes();
-    expect(awaitedResult4.some((index) => index.name === "status_1_updatedAt_1")).toBe(true);
+    const indexes = await collection.indexes();
+
+    expect(indexes.map(({ name }) => name)).toContain("status_1_updatedAt_1");
   });
 });

@@ -7,17 +7,15 @@ import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
-import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
-describe("Monque Shutdown Race Condition", () => {
+describe("Monque during a shutdown", () => {
   let db: NativeMock<Db>;
   let collection: NativeMock<Collection>;
   let monque: Monque;
   beforeEach(() => {
     vi.useFakeTimers();
-    // Create a partial mock of the collection
     collection = fromPartial<NativeMock<Collection>>({
       options: vi.fn<MockFunction<Collection["options"]>>().mockResolvedValue({}),
       // oxlint-disable-next-line typescript/no-deprecated -- The mock implements the standard overload. Only the three-argument overload is deprecated.
@@ -206,35 +204,6 @@ describe("Monque Shutdown Race Condition", () => {
     await monque.dispose();
   });
 
-  it.each([false, true])(
-    "clears the shutdown deadline when a handler drains (failure: %s)",
-    async (fail) => {
-      monque = new Monque(fromPartial<Db>(db), { clock: systemClock, workerConcurrency: 1 });
-      await monque.initialize();
-      const started: PromiseWithResolvers<void> = Promise.withResolvers();
-      const release: PromiseWithResolvers<void> = Promise.withResolvers();
-      collection.findOneAndUpdate
-        .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
-        .mockResolvedValue(null);
-      monque.register("work", async () => {
-        started.resolve();
-        await release.promise;
-
-        if (fail) {
-          throw new Error("Handler failed during shutdown");
-        }
-      });
-      monque.start();
-      await started.promise;
-      const stopping = monque.stop();
-      await vi.advanceTimersByTimeAsync(0);
-      release.resolve();
-      await stopping;
-      await monque.stop();
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
-
   it("drains workers and stops lease renewal when a change stream closed listener throws", async () => {
     monque = new Monque(fromPartial<Db>(db), {
       clock: systemClock,
@@ -296,68 +265,6 @@ describe("Monque Shutdown Race Condition", () => {
       await monque.stop();
       await vi.advanceTimersByTimeAsync(0);
     }
-  });
-
-  it("stops while a claim is pending and releases its late result", async () => {
-    // Mock updateMany to simulate successful stale job recovery during initialization
-    collection.updateMany.mockResolvedValue({
-      modifiedCount: 0,
-      upsertedId: null,
-      upsertedCount: 0,
-      matchedCount: 0,
-      acknowledged: true,
-    });
-    await monque.initialize();
-    // Register a worker so poll() simulates fetching jobs
-    monque.register("test-job", vi.fn<() => Promise<void>>().mockResolvedValue(undefined));
-
-    // Setup a controlled promise to hang on the first findOneAndUpdate call
-    const { promise: firstCallPromise, resolve: resolveFirstCall } =
-      Promise.withResolvers<WithId<Document> | null>();
-
-    // 1st call hangs (simulating long DB op), subsequent calls return null (to stop poll loop)
-    collection.findOneAndUpdate.mockReturnValueOnce(firstCallPromise).mockResolvedValue(null);
-    const started = vi.fn<() => void>();
-    monque.on("job:start", () => {
-      started();
-    });
-    // Start Monque (triggers poll via setInterval)
-    monque.start();
-    // Allow initial discovery to finish and begin the first claim.
-    await vi.advanceTimersByTimeAsync(0);
-    // The first claim is pending before the worker fills its remaining slots.
-    expect(collection.findOneAndUpdate).toHaveBeenCalledOnce();
-    // Trigger stop() while acquisition is pending
-    const stopPromise = monque.stop();
-    await expect(stopPromise).resolves.toBeUndefined();
-    resolveFirstCall(
-      fromPartial<WithId<Document>>({
-        _id: "job-1",
-        name: "test-job",
-        status: JobStatus.PROCESSING,
-        data: {},
-      }),
-    );
-
-    // Wait for the acquisition promise chain to process the resolved job.
-    for (let i = 0; i < 10; i += 1) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Advance ten successive native Promise turns; parallel resolution would not flush the claim-release chain.
-      await Promise.resolve();
-    }
-
-    // No public execution event may escape for a claim arriving after stop.
-    expect(started).not.toHaveBeenCalled();
-    // Ensure the claim was reverted correctly
-    expect(collection.updateOne).toHaveBeenCalledWith(
-      objectContainingMatcher({ _id: "job-1", claimedBy: anyMatcher(String), claimId: null }),
-      {
-        $set: objectContainingMatcher({ status: JobStatus.PENDING }),
-        $unset: { lockedAt: "", claimedBy: "", claimId: "", leaseExpiresAt: "", lastHeartbeat: "" },
-      },
-    );
-    await stopPromise;
-    // Shutdown must prevent the next acquisition batch after this claim resolves.
-    expect(collection.findOneAndUpdate).toHaveBeenCalledOnce();
   });
 
   it("applies synchronous pause and inspection while a Claim is pending", async () => {

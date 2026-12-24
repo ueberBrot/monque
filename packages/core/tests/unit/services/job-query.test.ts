@@ -76,8 +76,11 @@ describe(JobQueryService, () => {
     it.each([{ code: 50 }, { writeConcernError: { code: 50 } }])(
       "reports a timeout of the server: %j",
       async (details) => {
-        returnStats(Promise.reject(Object.assign(new Error("max time expired"), details)));
-        await expect(queries[operation]()).rejects.toBeInstanceOf(AggregationTimeoutError);
+        const cause = Object.assign(new Error("max time expired"), details);
+        returnStats(Promise.reject(cause));
+        await expect(queries[operation]()).rejects.toStrictEqual(
+          new AggregationTimeoutError(undefined, { cause }),
+        );
       },
     );
 

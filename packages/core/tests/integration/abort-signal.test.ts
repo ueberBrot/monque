@@ -1,18 +1,12 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { Collection } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { JobStatus, Monque } from "@/index";
+import { JobStatus } from "@/index";
 import type { PersistedJob } from "@/index";
-import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-} from "@test-utils/test-utils";
+import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 import { createManualClock } from "@tests/setup/clock.js";
 
 import { requireValue } from "./helpers";
@@ -25,30 +19,17 @@ const untilAborted = async (signal: AbortSignal): Promise<void> => {
 };
 
 describe("abort signal", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("abort-signal");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
+  const suite = useSchedulers("abort-signal");
 
   const createScheduler = async () => {
     const collectionName = uniqueCollectionName("abort");
     const time = createManualClock(Date.now());
 
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName,
       clock: time.clock,
       shutdownTimeout: SHUTDOWN_TIMEOUT,
     });
-
-    instances.push(monque);
-    await monque.initialize();
 
     /** Let the current drain reach its deadline. */
     const passShutdownTimeout = async () => {
@@ -66,7 +47,11 @@ describe("abort signal", () => {
       await timedOut.promise;
     };
 
-    return { monque, passShutdownTimeout, collection: db.collection<PersistedJob>(collectionName) };
+    return {
+      monque,
+      passShutdownTimeout,
+      collection: suite.db.collection<PersistedJob>(collectionName),
+    };
   };
 
   it("aborts every running handler when dispose() reaches the shutdown timeout", async () => {

@@ -98,6 +98,7 @@ describe(CursorListing, () => {
       "F!!!InvalidBase64!!!",
       `F${Buffer.from("507f1f77bcf86cd799439011", "hex").toString("base64url")}`,
       `F${Buffer.from("{", "utf-8").toString("base64url")}`,
+      `F${Buffer.from("{}", "utf-8").toString("base64url")}`,
     ])("rejects malformed cursor %s before reading Jobs", async (cursor) => {
       await expect(listing.getJobsWithCursor({ cursor })).rejects.toBeInstanceOf(
         InvalidCursorError,
@@ -181,6 +182,7 @@ describe(CursorListing, () => {
       await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
         name: "InvalidCursorError",
         message: "Invalid cursor payload",
+        cause: new TypeError("The payload must contain a job ID and a sort"),
       });
       expect(ctx.mockCollection.find).not.toHaveBeenCalled();
     });
@@ -281,73 +283,35 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       },
     );
-  });
-  describe("getJobsWithCursor", () => {
-    it("should return page with jobs and cursor info", async () => {
-      const jobs = JobFactory.buildList(2);
+    it.each([
+      { found: 10, hasNextPage: false },
+      { found: 11, hasNextPage: true },
+    ])("shows ten jobs when it finds $found (next page: $hasNextPage)", async (expected) => {
+      const jobs = JobFactory.buildList(expected.found);
       returnJobs(jobs);
-      const page = await listing.getJobsWithCursor({ limit: 10 });
-      expect({
-        pageJobsLength: page.jobs.length,
-        pageHasNextPage: page.hasNextPage,
-        pageHasPreviousPage: page.hasPreviousPage,
-      }).toStrictEqual({
-        pageJobsLength: 2,
-        pageHasNextPage: false,
-        pageHasPreviousPage: false,
-      });
-    });
-    it("should throw InvalidCursorError for malformed cursor", async () => {
-      await expect(
-        listing.getJobsWithCursor({ cursor: "invalid-base64-cursor" }),
-      ).rejects.toBeInstanceOf(InvalidCursorError);
-    });
-    it("should detect hasNextPage when more results exist", async () => {
-      // Return 11 jobs when limit is 10 (fetches limit + 1 to detect next page)
-      const jobs = JobFactory.buildList(11);
-      returnJobs(jobs);
-      const page = await listing.getJobsWithCursor({ limit: 10 });
-      // Should trim to limit
-      expect({
-        pageJobsLength: page.jobs.length,
-        pageHasNextPage: page.hasNextPage,
-      }).toStrictEqual({
-        pageJobsLength: 10,
-        pageHasNextPage: true,
-      });
-    });
-    it("should sort by whitelisted field with identifier tie-breaker", async () => {
-      const jobs = JobFactory.buildList(2, {
-        updatedAt: new Date("2026-02-01T00:00:00.000Z"),
-      });
 
-      returnJobs(jobs);
-      await listing.getJobsWithCursor({
-        limit: 10,
-        sort: {
-          by: JobCursorSortField.UPDATED_AT,
-          direction: JobCursorSortDirection.DESC,
-        },
-        filter: {
-          updatedAtFrom: new Date("2026-01-01T00:00:00.000Z"),
-        },
+      await expect(listing.getJobsWithCursor({ limit: 10 })).resolves.toMatchObject({
+        jobs: jobs.slice(0, 10),
+        hasNextPage: expected.hasNextPage,
+        hasPreviousPage: false,
       });
+    });
+    it("sorts by a date and then by ID", async () => {
+      returnJobs([]);
+      const updatedAtFrom = new Date("2026-01-01T00:00:00.000Z");
+      await listing.getJobsWithCursor({ limit: 10, sort: BY_UPDATE, filter: { updatedAtFrom } });
+
       expect(ctx.mockCollection.find).toHaveBeenCalledWith(
-        {
-          updatedAt: {
-            $gte: new Date("2026-01-01T00:00:00.000Z"),
-          },
-        },
+        { updatedAt: { $gte: updatedAtFrom } },
         readOptions({ updatedAt: -1, _id: -1 }, 10),
       );
     });
-    it("should throw ConnectionError when database operation fails", async () => {
-      returnJobs([]).toArray.mockRejectedValueOnce(new Error("Database error"));
-      await expect(listing.getJobsWithCursor()).rejects.toBeInstanceOf(ConnectionError);
-    });
-    it("should wrap non-Error thrown values in ConnectionError", async () => {
-      returnJobs([]).toArray.mockRejectedValueOnce("Network failure");
-      await expect(listing.getJobsWithCursor()).rejects.toBeInstanceOf(ConnectionError);
-    });
+    it.each([new Error("Database error"), "Network failure"])(
+      "rejects with a ConnectionError when the read fails with %s",
+      async (failure) => {
+        returnJobs([]).toArray.mockRejectedValueOnce(failure);
+        await expect(listing.getJobsWithCursor()).rejects.toBeInstanceOf(ConnectionError);
+      },
+    );
   });
 });
