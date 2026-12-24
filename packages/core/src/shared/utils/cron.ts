@@ -3,7 +3,7 @@ import type { CronExpressionOptions } from "cron-parser";
 
 import { InvalidCronError } from "../errors/invalid-cron-error.js";
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native cron parsing can throw any value; retain the established fallback message for non-Errors.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- JavaScript can throw any value.
 const handleCronParseError = (expression: string, error: unknown): never => {
   const errorMessage = error instanceof Error ? error.message : "Unknown parsing error";
   throw new InvalidCronError(

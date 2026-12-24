@@ -53,8 +53,8 @@ export class WorkerAdmission {
       );
     }
 
-    // SAFETY: Each heterogeneous registration retains its handler and schema together.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preserve the public generic handler API while storing registrations together.
+    // SAFETY: The schema or the caller vouches for the payload type of this handler.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The map holds workers for any payload type.
     const registration = {
       handler,
       concurrency,

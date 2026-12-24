@@ -35,19 +35,13 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
   replace?: boolean;
 }
 
-/**
- * Internal worker registration with handler and options.
- * Tracks the handler, concurrency limit, and currently active jobs.
- */
+/** A registered worker and the jobs that it runs. */
 export interface WorkerRegistration<T = unknown> {
-  /** The job handler function */
   readonly handler: JobHandler<T>;
-  /** Maximum concurrent jobs for this worker */
   readonly concurrency: number;
-  /** Retry settings captured when this worker was registered */
+  /** Worker options, or else the scheduler options from the time of the registration. */
   readonly retryOptions: RetryOptions &
     Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
-  /** Optional payload validator for this worker's executions */
   readonly schema?: StandardSchemaV1<unknown, T>;
   /** The jobs that run now. A replacement worker takes over the same set. */
   readonly activeJobs: Set<PersistedJob<T>>;

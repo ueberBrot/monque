@@ -223,9 +223,6 @@ export class Monque extends EventEmitter {
       }),
     };
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Initialized services
-  // ─────────────────────────────────────────────────────────────────────────────
   #assertLive(): void {
     if (this.#disposed) {
       throw new ConnectionError("Monque is disposed. Create a new instance.");
@@ -253,9 +250,6 @@ export class Monque extends EventEmitter {
   private async createIndexes(collection: Collection): Promise<void> {
     await collection.createIndexes(jobIndexes(this.options.jobRetention));
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Public API - Job Scheduling (delegates to JobIntake)
-  // ─────────────────────────────────────────────────────────────────────────────
   /**
    * Enqueue a job for processing.
    *
@@ -302,8 +296,6 @@ export class Monque extends EventEmitter {
    * });
    * // Subsequent enqueues with same uniqueKey return existing pending/processing job
    * ```
-   *
-   * @see {@link JobIntake.enqueue}
    */
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
     return await this.#run(async ({ intake }) => await intake.enqueue(name, data, options));
@@ -348,8 +340,6 @@ export class Monque extends EventEmitter {
    * await monque.now('process-order', { orderId: order.id });
    * return order; // Return immediately, processing happens async
    * ```
-   *
-   * @see {@link JobIntake.now}
    */
   async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
     return await this.#run(async ({ intake }) => await intake.now(name, data, options));
@@ -401,8 +391,6 @@ export class Monque extends EventEmitter {
    *   recipients: ['analytics@example.com']
    * });
    * ```
-   *
-   * @see {@link JobIntake.schedule}
    */
   async schedule<T>(
     cron: string,
@@ -579,9 +567,6 @@ export class Monque extends EventEmitter {
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.#run(async ({ manager }) => await manager.deleteJobs(filter));
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Public API - Job Queries (delegates to JobQueryService)
-  // ─────────────────────────────────────────────────────────────────────────────
   /**
    * Get a single job by its MongoDB ObjectId or hexadecimal ID string.
    *
@@ -612,7 +597,6 @@ export class Monque extends EventEmitter {
    *   res.json(job);
    * });
    * ```
-   *
    */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
     return await this.#run(async ({ queries }) => await queries.getJob<T>(id));
@@ -645,8 +629,6 @@ export class Monque extends EventEmitter {
    *   });
    * }
    * ```
-   *
-   * @see {@link JobQueryService.getJobsWithCursor}
    */
   async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
     return await this.#run(async ({ listing }) => await listing.getJobsWithCursor<T>(options));
@@ -680,8 +662,6 @@ export class Monque extends EventEmitter {
    * const emailStats = await monque.getQueueStats({ name: 'send-email' });
    * console.log(`${emailStats.total} email jobs in queue`);
    * ```
-   *
-   * @see {@link JobQueryService.getQueueStats}
    */
   async getQueueStats(filter?: Pick<JobSelector, "name">): Promise<QueueStats> {
     return await this.#run(async ({ queries }) => await queries.getQueueStats(filter));
@@ -704,17 +684,12 @@ export class Monque extends EventEmitter {
    *   console.log(summary.name, summary.stats.total, summary.worker?.activeCount ?? 0);
    * }
    * ```
-   *
-   * @see {@link JobQueryService.getQueueViewSummaries}
    */
   async getQueueViewSummaries(
     filter?: Pick<JobSelector, "name">,
   ): Promise<readonly QueueViewSummary[]> {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Public API - Worker Registration
-  // ─────────────────────────────────────────────────────────────────────────────
   /**
    * Register a worker to process jobs of a specific type.
    *
@@ -785,9 +760,6 @@ export class Monque extends EventEmitter {
     this.#assertLive();
     this.#admission.register(name, handler, options);
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Public API - Lifecycle
-  // ─────────────────────────────────────────────────────────────────────────────
   /** Pause new executions locally, optionally for one job name. Running jobs continue. */
   pause(name?: string): void {
     this.#assertLive();
@@ -1005,12 +977,6 @@ export class Monque extends EventEmitter {
   isHealthy(): boolean {
     return this.#initialized?.processing.running === true;
   }
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Private Helpers
-  // ─────────────────────────────────────────────────────────────────────────────
-  /**
-   * Type-safe event emitter methods
-   */
   override emit<K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]): boolean {
     return super.emit(event, payload);
   }

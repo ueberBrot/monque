@@ -4,16 +4,14 @@ import { isValidJobStatus } from "@/jobs";
 import type { JobCursorFilter, JobSelector, JobStatusType } from "@/jobs";
 import { InvalidJobQueryError } from "@/shared";
 
-type CursorQueryFilter = JobSelector | JobCursorFilter;
-
 const isRecord = (value: unknown): value is { readonly name?: unknown } =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const isNonEmptyName = (name: unknown): name is string =>
   typeof name === "string" && name.length > 0;
 
-/** Validate an exact Job Name scope before query construction or cache lookup. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This I/O parser validates untrusted filter input while preserving its existing query error contract.
+/** An empty name must fail, because without a name the filter matches the jobs of every name. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Callers without types can pass any value, and a wrong filter must fail instead of matching every job.
 export const parseJobNameFilter = (filter: unknown): string | undefined => {
   if (!isRecord(filter)) {
     throw new InvalidJobQueryError("Job filter must be an object");
@@ -28,104 +26,53 @@ export const parseJobNameFilter = (filter: unknown): string | undefined => {
   return name;
 };
 
-const validateQueryDate: (value: unknown, field: string) => asserts value is Date | undefined = (
-  value,
-  field,
-) => {
-  if (value !== undefined && (!(value instanceof Date) || !Number.isFinite(value.getTime()))) {
-    throw new InvalidJobQueryError(`${field} must be a valid Date`);
+const statusCondition = (status: JobStatusType | JobStatusType[]) => {
+  if (Array.isArray(status)) {
+    const statuses = [...status];
+
+    if (!statuses.every(isValidJobStatus)) {
+      throw new InvalidJobQueryError("Job status filter contains an invalid status");
+    }
+
+    return { $in: statuses };
   }
+
+  if (!isValidJobStatus(status)) {
+    throw new InvalidJobQueryError("Job status filter must be a valid status or status array");
+  }
+
+  return status;
 };
 
-type DateRangeField = "createdAt" | "updatedAt" | "nextRunAt";
+type DateRange = Record<string, Date>;
 
-interface DateRangeQuery {
-  $gt?: Date;
-  $gte?: Date;
-  $lt?: Date;
-  $lte?: Date;
+interface DateLimit {
+  readonly operator: string;
+  readonly option: string;
+  readonly date: Date | undefined;
 }
 
-interface SelectorQuery {
+const dateRange = (limits: readonly DateLimit[]): DateRange => {
+  for (const { option, date } of limits) {
+    if (date !== undefined && !(date instanceof Date && Number.isFinite(date.getTime()))) {
+      throw new InvalidJobQueryError(`${option} must be a valid Date`);
+    }
+  }
+
+  return Object.fromEntries(
+    limits.flatMap(({ operator, date }) => (date ? [[operator, date]] : [])),
+  );
+};
+
+const DATE_FIELDS = ["createdAt", "updatedAt", "nextRunAt"] as const;
+
+interface SelectorQuery extends Partial<Record<(typeof DATE_FIELDS)[number], DateRange>> {
   name?: string;
-  status?: JobStatusType | { $in: JobStatusType[] };
-  createdAt?: DateRangeQuery;
-  updatedAt?: DateRangeQuery;
-  nextRunAt?: DateRangeQuery;
+  status?: ReturnType<typeof statusCondition>;
 }
 
-const getDateRange = (query: SelectorQuery, field: DateRangeField): DateRangeQuery =>
-  query[field] ?? {};
-
-const applySelectorCreatedAtRange = (query: SelectorQuery, filter: CursorQueryFilter): void => {
-  if (!("olderThan" in filter || "newerThan" in filter)) {
-    return;
-  }
-
-  validateQueryDate(filter.olderThan, "olderThan");
-  validateQueryDate(filter.newerThan, "newerThan");
-  const range = getDateRange(query, "createdAt");
-
-  if (filter.olderThan) {
-    range.$lt = filter.olderThan;
-  }
-
-  if (filter.newerThan) {
-    range.$gt = filter.newerThan;
-  }
-
-  query.createdAt = range;
-};
-
-const applyDateRange = (
-  query: SelectorQuery,
-  field: DateRangeField,
-  from?: Date,
-  to?: Date,
-): void => {
-  validateQueryDate(from, `${field}From`);
-  validateQueryDate(to, `${field}To`);
-
-  if (!from && !to) {
-    return;
-  }
-
-  const range = getDateRange(query, field);
-
-  if (from) {
-    range.$gte = from;
-  }
-
-  if (to) {
-    range.$lte = to;
-  }
-
-  query[field] = range;
-};
-
-const applyCursorDateRanges = (query: SelectorQuery, filter: CursorQueryFilter): void => {
-  if ("createdAtFrom" in filter || "createdAtTo" in filter) {
-    applyDateRange(query, "createdAt", filter.createdAtFrom, filter.createdAtTo);
-  }
-
-  if ("updatedAtFrom" in filter || "updatedAtTo" in filter) {
-    applyDateRange(query, "updatedAt", filter.updatedAtFrom, filter.updatedAtTo);
-  }
-
-  if ("nextRunAtFrom" in filter || "nextRunAtTo" in filter) {
-    applyDateRange(query, "nextRunAt", filter.nextRunAtFrom, filter.nextRunAtTo);
-  }
-};
-
-/**
- * Build a MongoDB query filter from a selector or cursor filter.
- *
- * Handles array values for status (using `$in`) and date range filtering.
- *
- * @param filter - The user-provided job selector or cursor filter
- * @returns A standard MongoDB filter object
- */
-export const buildSelectorQuery = (filter: CursorQueryFilter): Filter<Document> => {
+/** Build the MongoDB filter for a selector or for the filter of a listing. */
+export const buildSelectorQuery = (filter: JobSelector & JobCursorFilter): Filter<Document> => {
   const query: SelectorQuery = {};
   const name = parseJobNameFilter(filter);
 
@@ -133,28 +80,28 @@ export const buildSelectorQuery = (filter: CursorQueryFilter): Filter<Document> 
     query.name = name;
   }
 
-  const { status } = filter;
-
-  if (status !== undefined) {
-    if (Array.isArray(status)) {
-      const statuses = [...status];
-
-      if (!statuses.every(isValidJobStatus)) {
-        throw new InvalidJobQueryError("Job status filter contains an invalid status");
-      }
-
-      query.status = { $in: statuses };
-    } else {
-      if (!isValidJobStatus(status)) {
-        throw new InvalidJobQueryError("Job status filter must be a valid status or status array");
-      }
-
-      query.status = status;
-    }
+  if (filter.status !== undefined) {
+    query.status = statusCondition(filter.status);
   }
 
-  applySelectorCreatedAtRange(query, filter);
-  applyCursorDateRanges(query, filter);
+  // A range without a date matches no job, so `{ olderThan: undefined }` cannot select them all.
+  if ("olderThan" in filter || "newerThan" in filter) {
+    query.createdAt = dateRange([
+      { operator: "$lt", option: "olderThan", date: filter.olderThan },
+      { operator: "$gt", option: "newerThan", date: filter.newerThan },
+    ]);
+  }
+
+  for (const field of DATE_FIELDS) {
+    const range = dateRange([
+      { operator: "$gte", option: `${field}From`, date: filter[`${field}From`] },
+      { operator: "$lte", option: `${field}To`, date: filter[`${field}To`] },
+    ]);
+
+    if (Object.keys(range).length > 0) {
+      query[field] = { ...query[field], ...range };
+    }
+  }
 
   return query;
 };

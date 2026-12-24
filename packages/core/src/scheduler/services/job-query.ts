@@ -48,24 +48,16 @@ const hasStatus = (status: JobStatusType) => ({ $eq: ["$status", status] });
 
 const countStatus = (status: JobStatusType) => ({ $sum: { $cond: [hasStatus(status), 1, 0] } });
 
-type MongoErrorWithTimeoutCode = Error & {
-  code?: unknown;
-  writeConcernError?: {
-    code?: unknown;
-  };
-};
+const MAX_TIME_MS_EXPIRED = 50;
 
-const MONGO_MAX_TIME_MS_EXPIRED_CODE = 50;
+const isTimeout = (value: unknown): value is { readonly code: typeof MAX_TIME_MS_EXPIRED } =>
+  typeof value === "object" &&
+  value !== null &&
+  "code" in value &&
+  value.code === MAX_TIME_MS_EXPIRED;
 
-const isMongoMaxTimeMSExpiredError = (error: Error): boolean => {
-  // SAFETY: Optional timeout metadata is inspected without trusting any field value.
-  const mongoError = error as MongoErrorWithTimeoutCode;
-
-  return (
-    mongoError.code === MONGO_MAX_TIME_MS_EXPIRED_CODE ||
-    mongoError.writeConcernError?.code === MONGO_MAX_TIME_MS_EXPIRED_CODE
-  );
-};
+const isAggregationTimeout = (error: Error): boolean =>
+  [error, "writeConcernError" in error ? error.writeConcernError : undefined].some(isTimeout);
 
 /** Reads single jobs, statistics and Queue Views. */
 export class JobQueryService {
@@ -187,7 +179,7 @@ export class JobQueryService {
     } catch (error) {
       const cause = toError(error);
 
-      throw isMongoMaxTimeMSExpiredError(cause)
+      throw isAggregationTimeout(cause)
         ? new AggregationTimeoutError(undefined, { cause })
         : new ConnectionError(`Failed to get ${subject}: ${cause.message}`, { cause });
     }

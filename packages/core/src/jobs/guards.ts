@@ -35,7 +35,7 @@ import { JobStatus } from "./types.js";
  * ```
  */
 export const isPersistedJob = <T>(job: Job<T>): job is PersistedJob<T> =>
-  "_id" in job && job._id !== undefined && job._id !== null;
+  job._id !== undefined && job._id !== null;
 
 /**
  * Type guard to check if a value is a valid job status.
