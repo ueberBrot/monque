@@ -1,189 +1,126 @@
 ---
 title: OpenTelemetry
-description: Export Monque spans and operation metrics through application-owned OpenTelemetry providers.
+description: Export Monque spans and operation metrics through the OpenTelemetry providers of your application.
 ---
 
-Core 1.22 supports OpenTelemetry SDK 2 and 3. Choose the versions for your SDK.
+`@monque/core/opentelemetry` needs `@opentelemetry/api` 1.9 or later. It works with
+OpenTelemetry SDK 2 and 3. With `@monque/effect`, follow
+[Effect applications](#effect-applications) instead.
 
-| OpenTelemetry SDK | `@effect/opentelemetry` | `@opentelemetry/api` | `@opentelemetry/resources` and `@opentelemetry/sdk-metrics` |
-| ----------------- | ----------------------- | -------------------- | ----------------------------------------------------------- |
-| 2                 | `~4.1.2`                | `1.9.0`              | `^2.0.0`                                                    |
-| 3                 | `~4.2.1`                | `~1.10.0`            | `^3.0.0`                                                    |
-
-If you use SDK 2, keep your trace provider and use `~4.1.2` for
-`@effect/opentelemetry`. The range `^4.1.2` also allows 4.2.x, which requires SDK 3.
-
-The examples below use SDK 3. On Node.js, use 22.19 or later for
-`@effect/opentelemetry` 4.2.1.
+## Setup
 
 ```sh
-bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api@~1.10.0 @opentelemetry/resources@^3.0.0 @opentelemetry/sdk-metrics@^3.0.0
+bun add @opentelemetry/api @opentelemetry/sdk-node
 ```
 
-If you switch from SDK 2 to SDK 3, replace `@opentelemetry/sdk-trace-base`
-with `@opentelemetry/sdk-trace`. Use `TracerProvider` instead of
-`BasicTracerProvider`. Pass `{ exporter }` to `SimpleSpanProcessor` or
-`BatchSpanProcessor`.
-
-## Promise application setup
-
-This example uses an in-memory exporter. Your application can supply its usual provider,
-processors and exporters instead. Configure resource metadata, sampling, credentials and
-export destinations in that provider.
-
-```sh
-bun add @opentelemetry/sdk-trace@^3.0.0 @opentelemetry/context-async-hooks@^3.0.0
-```
+Start the SDK of your application, then pass `openTelemetry()` to the scheduler:
 
 ```ts
 import { Monque } from "@monque/core";
 import { openTelemetry } from "@monque/core/opentelemetry";
-import { context, trace } from "@opentelemetry/api";
-import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import {
-  TracerProvider,
-  InMemorySpanExporter,
-  SimpleSpanProcessor,
-} from "@opentelemetry/sdk-trace";
+import { trace } from "@opentelemetry/api";
+import { NodeSDK } from "@opentelemetry/sdk-node";
 import { MongoClient } from "mongodb";
 
-const manager = new AsyncLocalStorageContextManager().enable();
-context.setGlobalContextManager(manager);
-const exporter = new InMemorySpanExporter();
-const provider = new TracerProvider({
-  spanProcessors: [new SimpleSpanProcessor({ exporter })],
-});
-// Hosts using global auto-instrumentation should also register this provider
-// through their existing SDK setup. Monque never registers globals itself.
-trace.setGlobalTracerProvider(provider);
+const sdk = new NodeSDK({ serviceName: "mail" });
+sdk.start();
+
 const client = await MongoClient.connect("mongodb://localhost:27017");
-const monque = new Monque(client.db("app"), {
-  instrumentation: openTelemetry(provider),
-});
+const monque = new Monque(client.db("app"), { instrumentation: openTelemetry() });
 await monque.initialize();
+
 monque.register("email", async (job) => {
-  // The current span is monque.worker, within this execution attempt.
-  // Downstream OpenTelemetry instrumentation inherits its context across awaits.
-  console.log(job.name, trace.getActiveSpan()?.spanContext().traceId);
+  // This span is a child of monque.worker.
+  await trace.getTracer("mail").startActiveSpan("send email", async (span) => {
+    console.log(job.name);
+    span.end();
+  });
 });
 monque.start();
 
-const request = provider.getTracer("app").startSpan("request");
-await context.with(trace.setSpan(context.active(), request), async () => {
-  await monque.enqueue("email", { to: "user@example.com" });
-});
-request.end();
-
-// At final application shutdown:
+// When the application shuts down:
 await monque.dispose();
-await provider.forceFlush();
-console.log(exporter.getFinishedSpans());
 await client.close();
-await provider.shutdown();
-context.disable();
-manager.disable();
+await sdk.shutdown();
 ```
 
-If the host already installs a context manager, keep that manager. The host owns the
-provider and its shutdown. Disposing Monque closes its runtime and waits for owned work;
-it leaves the provider and other Scheduler Instances usable. Monque adds no global
-registrations or provider shutdown hooks.
+`NodeSDK` exports with OTLP to `OTEL_EXPORTER_OTLP_ENDPOINT`, by default
+`http://localhost:4318`.
 
-## Span behavior
+`openTelemetry()` uses the global providers that the SDK registers. To use others, pass
+`openTelemetry({ tracerProvider, meterProvider })`. The span hierarchy needs a context
+manager. `NodeSDK` installs one. Without it, call `context.setGlobalContextManager()` yourself.
 
-Monque exports spans for intake, dispatch, Claims, execution attempts, validation,
-Workers, result writes and recovery. Span names use a fixed operation vocabulary.
-Each span records elapsed time and an `outcome` attribute: `success`, `failure` or
-`interrupted`. Worker failures remain failed attempts even when retry handling succeeds.
-The official integration records failure status and exception details, and marks
-interruption with `effect.fiber.interrupted`. A Worker that rejects with an `AbortError` has
-the outcome `interrupted`, keeps its exception details, and is still a failed attempt.
+Monque never registers or shuts down a provider. Shut down the SDK after `dispose()`, or you
+lose the telemetry of the shutdown.
 
-An operation call inherits the active application span. Worker spans are nested within
-execution attempts, and their context is active inside ordinary Promise handlers.
-Tracing does **not** persist enqueue context in Jobs or restore producer context in another
-process. No trace fields are added to Job schemas.
+## Effect applications
 
-Default telemetry excludes Job payloads and Job Names. Exception messages and stacks can
-contain application data; choose appropriate host processors and exporter policies.
-Observer failures do not change Job results, Claim fencing, Promise failures or synchronous
-event callbacks. Synchronous controls keep their existing contracts and do not await export.
+`@monque/effect` has no telemetry option. It uses the `Tracer` and the metric registry of the
+Effect that makes the scheduler. To export them, provide a Layer such as `NodeSdk` from
+`@effect/opentelemetry`, which needs SDK 3:
 
-The integration configuration also exposes an Effect tracer for applications composing
-Effect layers. Native scheduler composition remains the responsibility of Monque's Effect
-integration; applications should not import private scheduler services.
-
-## Operation metrics
-
-Add the metric producer to one reader in your application.
+```sh
+bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api @opentelemetry/sdk-trace @opentelemetry/sdk-metrics @opentelemetry/sdk-logs @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-metrics-otlp-http
+```
 
 ```ts
-import { resourceFromAttributes } from "@opentelemetry/resources";
-import {
-  AggregationTemporality,
-  InMemoryMetricExporter,
-  MeterProvider,
-  PeriodicExportingMetricReader,
-} from "@opentelemetry/sdk-metrics";
+import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
+import { MonqueEffect } from "@monque/effect";
+import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
+import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
+import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
+import { BatchSpanProcessor } from "@opentelemetry/sdk-trace";
+import * as Layer from "effect/Layer";
+import type { Db } from "mongodb";
 
-const resource = resourceFromAttributes({ "service.name": "my-app" });
-const instrumentation = openTelemetry(provider, { metrics: { resource } });
-const metricExporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
-const reader = new PeriodicExportingMetricReader({
-  exporter: metricExporter,
-  exportIntervalMillis: 10_000,
-  metricProducers: [instrumentation.metricProducer],
-});
-const meters = new MeterProvider({ resource, readers: [reader] });
-const scheduler = new Monque(client.db("app"), { instrumentation });
-await scheduler.initialize();
-await scheduler.enqueue("email", { to: "user@example.com" });
+const telemetry = NodeSdk.layer(() => ({
+  resource: { serviceName: "mail" },
+  spanProcessor: new BatchSpanProcessor({ exporter: new OTLPTraceExporter() }),
+  metricReader: new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() }),
+}));
 
-// At final shutdown, stop processing and collect before unregistering.
-await scheduler.stop();
-await meters.forceFlush();
-await scheduler.dispose();
-await meters.shutdown(); // Host-owned; call only after all users finish.
+export const monqueLayer = (db: Db) => MonqueEffect.layer(db).pipe(Layer.provideMerge(telemetry));
 ```
 
-In production, use your application's exporter. Set the same resource on the
-`MeterProvider` because the reader uses that resource for all producers.
+A call such as `scheduler.enqueue` is a child of the span around it. Spans inside a worker are
+children of `monque.worker`.
 
-Effect 4.2.1 uses `OtelMetrics.makeProducer` to export cumulative values, even if
-the reader requests changes since the previous collection. To calculate a rate,
-divide the change in the counter by the elapsed time.
+## Spans
 
-| Instrument                  | Unit           | Meaning                                                                           |
-| --------------------------- | -------------- | --------------------------------------------------------------------------------- |
-| `monque.operations`         | `1`            | Monotonic count of finished operations, grouped by operation and outcome          |
-| `monque.operation.duration` | `milliseconds` | Histogram of elapsed operation time, with count, sum and cumulative bucket counts |
+Span names are `monque.` plus one of the operations below. Each span has the attribute
+`outcome`: `success`, `failure` or `interrupted`.
 
-The finite `operation` values are `intake.enqueue`, `intake.batch`, `intake.schedule`,
-`dispatch`, `claim.acquire`, `claim.release`, `execution`, `validation`, `worker`,
-`result.complete`, `result.fail` and `recovery`. Outcomes are `success`, `failure` and
-`interrupted`. A failed Worker attempt remains a failure even when retry handling succeeds.
-Nested operations each measure their own work; adding counts or durations across operations
-does not produce a Job count or total elapsed time. Timers also carry the fixed
-`time_unit=milliseconds` attribute. Job IDs, Job Names, payloads and tenants are excluded.
+| Operation                                           | Parent                        |
+| --------------------------------------------------- | ----------------------------- |
+| `intake.enqueue`, `intake.batch`, `intake.schedule` | the active span of the caller |
+| `dispatch`, `recovery`                              | none, they start a trace      |
+| `claim.acquire`, `claim.release`                    | `dispatch`                    |
+| `execution`                                         | `dispatch`                    |
+| `validation`, `worker`, `result.complete`           | `execution`                   |
+| `result.fail`                                       | `dispatch`                    |
 
-`worker` measures one handler invocation. `execution` covers one attempt's validation,
-handler and successful result handling. Failure recovery is measured separately by
-`result.fail`. Neither measures total Job lifetime across waiting and retries.
-The existing Management `avgProcessingDurationMs` field keeps its current meaning:
-for completed Jobs, the average of `updatedAt - createdAt`, rounded to milliseconds.
-It includes waiting and retries and is not a Worker execution timer.
+A worker that throws an `AbortError` has the outcome `interrupted`, but its job is retried like
+after any other error. A failed worker keeps the outcome `failure` when Monque schedules a retry.
 
-Each initialized Scheduler Instance owns one registry and one producer registration.
-Reuse the same instrumentation across instances; their streams are separated by the
-instrumentation-scope name `@monque/core/<schedulerInstanceId>`.
-Use distinct IDs for live instances. Preserve scope identity when exporting or aggregating;
-backends that discard scope names must use separate instrumentation/readers per instance.
-Register `metricProducer` once per reader and avoid exporting the same registry through
-another Effect metrics Layer to the same destination.
+Monque does not store the trace of the caller in the job, so the trace of an `enqueue` does not
+continue in the worker. To connect them, store the trace context in the job data yourself.
 
-Construction alone exports nothing. Restartable stop retains registration and measurements.
-Disposal removes only that instance's registration; later collections omit its cumulative
-history, while a collection already in flight may finish. Flush before disposal if you need
-the last snapshot. Host readers, providers, exporters and other instances remain usable.
-Collection failures are reported to the reader and do not run in scheduler operations.
-Ordinary core consumers still need no OpenTelemetry SDK.
+Spans contain no job names or payloads. Exception messages and stacks can contain
+application data.
+
+A failing exporter or tracer never changes a job or its result.
+
+## Metrics
+
+| Instrument                  | Type      | Meaning                                 |
+| --------------------------- | --------- | --------------------------------------- |
+| `monque.operations`         | counter   | finished operations                     |
+| `monque.operation.duration` | histogram | duration of operations, in milliseconds |
+
+Both have the attributes `operation` and `outcome`, with the values above.
+All schedulers that report to one meter provider add to the same counters.
+
+Use `worker` for the number and duration of handler calls. `execution` adds validation and
+storing the result. Both count attempts, so a job that is retried counts more than once. The sum
+over all operations has no meaning, because operations contain each other.

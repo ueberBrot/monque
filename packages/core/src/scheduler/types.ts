@@ -1,16 +1,47 @@
-import type * as Effect from "effect/Effect";
-import type * as Metric from "effect/Metric";
-import type * as Scope from "effect/Scope";
-import type * as Tracer from "effect/Tracer";
+/** The operations that a scheduler reports. */
+export type MonqueOperation =
+  | "intake.enqueue"
+  | "intake.batch"
+  | "intake.schedule"
+  | "dispatch"
+  | "claim.acquire"
+  | "claim.release"
+  | "execution"
+  | "validation"
+  | "worker"
+  | "result.complete"
+  | "result.fail"
+  | "recovery";
 
-/** Telemetry configuration supplied by an explicitly enabled integration. */
+/** How an operation ended. */
+export interface MonqueOperationResult {
+  /** An aborted worker counts as `interrupted`. */
+  readonly outcome: "success" | "failure" | "interrupted";
+  /** What the operation threw, if anything. */
+  readonly error?: unknown;
+  readonly durationMs: number;
+}
+
+/** One observed operation. */
+export interface MonqueObservation {
+  /** Call `body` once, in the async context that the operation must see, and return its result. */
+  run: <T>(body: () => T) => T;
+  /** Called once, after the operation. */
+  end: (result: MonqueOperationResult) => void;
+}
+
+/**
+ * A telemetry integration. What it throws is ignored, and it cannot skip or repeat an operation.
+ */
 export interface MonqueInstrumentation {
-  readonly metrics?: (
-    registry: Metric.MetricRegistry,
-    instanceId: string,
-  ) => Effect.Effect<void, never, Scope.Scope>;
-  readonly tracer: Tracer.Tracer;
-  readonly parentSpan: () => Tracer.AnySpan | undefined;
+  /**
+   * Called in the async context of the caller or of the surrounding operation. An operation in
+   * the `background` has no caller, so it starts a trace of its own.
+   */
+  start: (
+    operation: MonqueOperation,
+    options: { readonly background: boolean },
+  ) => MonqueObservation;
 }
 
 /** The time source of a scheduler. All values are milliseconds. */
@@ -50,7 +81,7 @@ export interface MonqueOptions {
    * @default Math.random
    */
   random?: () => number;
-  /** Optional tracing and metrics. Import openTelemetry from @monque/core/opentelemetry to enable it. */
+  /** Tracing and metrics, for example `openTelemetry()` from `@monque/core/opentelemetry`. */
   instrumentation?: MonqueInstrumentation;
   /**
    * Name of the MongoDB collection for storing jobs.

@@ -21,6 +21,7 @@ import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
 import { JobPersistenceError } from "./job-persistence-error.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
+import type { OperationTelemetry } from "./operation-telemetry.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 import type { WorkerAdmission } from "./worker-admission.js";
 
@@ -82,7 +83,7 @@ export class JobProcessor {
   private readonly ownership: JobOwnership["Service"];
   private readonly admission: WorkerAdmission["Service"];
   private readonly executionScope: Scope.Scope;
-  private readonly telemetry: ReturnType<typeof makeOperationTelemetry>;
+  private readonly telemetry: OperationTelemetry;
   constructor(
     ctx: ExecutionDependencies,
     ownership: JobOwnership["Service"],

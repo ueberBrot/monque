@@ -1,103 +1,95 @@
-import { makeProducer } from "@effect/opentelemetry/OtelMetrics";
-import { make, makeExternalSpan, OtelTracer } from "@effect/opentelemetry/OtelTracer";
-import { Resource as EffectResource } from "@effect/opentelemetry/Resource";
-import { trace } from "@opentelemetry/api";
-import type { TracerProvider } from "@opentelemetry/api";
-import { resourceFromAttributes } from "@opentelemetry/resources";
-import type { Resource } from "@opentelemetry/resources";
-import type { MetricProducer } from "@opentelemetry/sdk-metrics";
-import * as Effect from "effect/Effect";
-import * as Metric from "effect/Metric";
+import { context, metrics, ROOT_CONTEXT, SpanStatusCode, trace } from "@opentelemetry/api";
+import type { MeterProvider, Span, TracerProvider } from "@opentelemetry/api";
 
-import type { MonqueInstrumentation } from "./scheduler/types.js";
+import { toError } from "@/shared";
+
+import type {
+  MonqueInstrumentation,
+  MonqueOperation,
+  MonqueOperationResult,
+} from "./scheduler/types.js";
 
 export interface OpenTelemetryOptions {
-  readonly metrics?: { readonly resource: Resource };
+  /** @default the global tracer provider */
+  tracerProvider?: TracerProvider;
+  /** @default the global meter provider */
+  meterProvider?: MeterProvider;
 }
 
-/** Use a host-owned provider. This never registers globals or shuts down the provider. */
-export const openTelemetry = (
-  provider: TracerProvider,
-  options?: OpenTelemetryOptions,
-): MonqueInstrumentation & { readonly metricProducer: MetricProducer } => {
-  const producers = new Map<MetricProducer, string>();
-  const resource = options?.metrics?.resource ?? resourceFromAttributes({});
+const SCOPE = "@monque/core";
 
-  const metricProducer: MetricProducer = {
-    async collect(collectOptions) {
-      const results = await Promise.all(
-        [...producers].map(async ([producer, instanceId]) => {
-          try {
-            const result = await producer.collect(collectOptions);
+/** Milliseconds. Workers can run for minutes, and SDK defaults end at 10 seconds. */
+const DURATION_BUCKETS = [
+  1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000, 30_000, 60_000, 300_000, 900_000,
+];
 
-            return {
-              ...result,
-              resourceMetrics: {
-                ...result.resourceMetrics,
-                scopeMetrics: result.resourceMetrics.scopeMetrics.map((scope) => ({
-                  ...scope,
-                  scope: {
-                    ...scope.scope,
-                    // Readers replace producer resources, so instance identity belongs to the scope.
-                    name: `@monque/core/${instanceId}`,
-                  },
-                })),
-              },
-            };
-          } catch (error) {
-            return {
-              resourceMetrics: { resource, scopeMetrics: [] },
-              errors: [error],
-            };
-          }
-        }),
-      );
+const makeInstruments = (provider: MeterProvider) => {
+  const meter = provider.getMeter(SCOPE);
+
+  return {
+    operations: meter.createCounter("monque.operations", {
+      description: "Finished scheduler operations",
+      unit: "1",
+    }),
+    duration: meter.createHistogram("monque.operation.duration", {
+      description: "Duration of scheduler operations",
+      unit: "ms",
+      advice: { explicitBucketBoundaries: DURATION_BUCKETS },
+    }),
+  };
+};
+
+const endSpan = (span: Span, { outcome, error }: MonqueOperationResult) => {
+  try {
+    span.setAttribute("outcome", outcome);
+
+    if (error !== undefined) {
+      const exception = toError(error);
+      span.recordException(exception);
+
+      if (outcome === "failure") {
+        span.setStatus({ code: SpanStatusCode.ERROR, message: exception.message });
+      }
+    }
+  } finally {
+    span.end();
+  }
+};
+
+/**
+ * Report spans and metrics to OpenTelemetry. The application owns the providers: this registers
+ * nothing globally and shuts nothing down.
+ */
+export const openTelemetry = ({
+  tracerProvider = trace,
+  meterProvider,
+}: OpenTelemetryOptions = {}): MonqueInstrumentation => {
+  const tracer = tracerProvider.getTracer(SCOPE);
+  let instruments: ReturnType<typeof makeInstruments> | undefined;
+
+  const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
+    // The application can register its global meter provider after it creates the scheduler.
+    instruments ??= makeInstruments(meterProvider ?? metrics.getMeterProvider());
+    const attributes = { operation, outcome };
+    instruments.operations.add(1, attributes);
+    instruments.duration.record(durationMs, attributes);
+  };
+
+  return {
+    start: (operation, { background }) => {
+      const parent = background ? ROOT_CONTEXT : context.active();
+      const span = tracer.startSpan(`monque.${operation}`, {}, parent);
 
       return {
-        resourceMetrics: {
-          resource,
-          scopeMetrics: results.flatMap((result) => result.resourceMetrics.scopeMetrics),
+        run: (body) => context.with(trace.setSpan(parent, span), body),
+        end: (result) => {
+          try {
+            endSpan(span, result);
+          } finally {
+            measure(operation, result);
+          }
         },
-        errors: results.flatMap((result) => result.errors),
       };
     },
   };
-
-  const instrumentation: MonqueInstrumentation & { readonly metricProducer: MetricProducer } = {
-    metricProducer,
-    tracer: Effect.runSync(
-      make.pipe(Effect.provideService(OtelTracer, provider.getTracer("@monque/core"))),
-    ),
-    parentSpan: () => {
-      const parent = trace.getActiveSpan()?.spanContext();
-
-      return parent && trace.isSpanContextValid(parent) ? makeExternalSpan(parent) : undefined;
-    },
-  };
-
-  const metrics = options?.metrics;
-
-  if (metrics) {
-    return {
-      ...instrumentation,
-      metrics: (registry, instanceId) =>
-        Effect.acquireRelease(
-          makeProducer().pipe(
-            Effect.provideService(Metric.MetricRegistry, registry),
-            Effect.provideService(EffectResource, resource),
-            Effect.tap((producer) =>
-              Effect.sync(() => {
-                producers.set(producer, instanceId);
-              }),
-            ),
-          ),
-          (producer) =>
-            Effect.sync(() => {
-              producers.delete(producer);
-            }),
-        ).pipe(Effect.asVoid),
-    };
-  }
-
-  return instrumentation;
 };

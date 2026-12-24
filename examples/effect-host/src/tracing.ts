@@ -1,23 +1,13 @@
-import { openTelemetry } from "@monque/core/opentelemetry";
-import { resourceFromAttributes } from "@opentelemetry/resources";
-import { TracerProvider, ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+// @effect-diagnostics unstableApiUsage:off
+import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
+import { ConsoleSpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
-// Only the opt-in entry imports telemetry. The provider belongs to this application.
-export const tracing = Effect.gen(function* acquireTracing() {
-  const provider = yield* Effect.acquireRelease(
-    Effect.sync(
-      () =>
-        new TracerProvider({
-          resource: resourceFromAttributes({ "service.name": "monque-effect-host" }),
-          spanProcessors: [new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() })],
-        }),
-    ),
-    (value) =>
-      Effect.promise(async () => {
-        await value.shutdown();
-      }).pipe(Effect.tap(() => Effect.log("Released telemetry"))),
-  );
+const released = Layer.effectDiscard(Effect.addFinalizer(() => Effect.log("Released telemetry")));
 
-  return openTelemetry(provider);
-});
+/** Exports the spans of the whole host. Monque uses the same tracer. */
+export const tracing = NodeSdk.layer(() => ({
+  resource: { serviceName: "monque-effect-host" },
+  spanProcessor: new SimpleSpanProcessor({ exporter: new ConsoleSpanExporter() }),
+})).pipe(Layer.provide(released));

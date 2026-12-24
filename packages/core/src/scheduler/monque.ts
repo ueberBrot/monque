@@ -5,7 +5,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
-import type * as Tracer from "effect/Tracer";
 import type { ObjectId, Collection, Db } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";
@@ -38,7 +37,7 @@ import { JobPersistenceError } from "./services/job-persistence-error.js";
 import { JobQueries } from "./services/job-queries.js";
 import { readJob } from "./services/job-query.js";
 import { CLEANUP_STATUSES } from "./services/lifecycle-manager.js";
-import { makeTracingTelemetryLayer } from "./services/operation-telemetry.js";
+import { makeOperationTelemetry } from "./services/operation-telemetry.js";
 import type { ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmissionState } from "./services/worker-admission.js";
 import type { MonqueInstrumentation, MonqueOptions, ProcessingState } from "./types.js";
@@ -228,13 +227,7 @@ export class Monque extends EventEmitter {
             emit: (event, payload) => this.emit(event, payload),
           },
           undefined,
-          this.#instrumentation
-            ? makeTracingTelemetryLayer(
-                this.#instrumentation.tracer,
-                this.#instrumentation.metrics,
-                this.options.schedulerInstanceId,
-              )
-            : undefined,
+          makeOperationTelemetry(this.#instrumentation),
         ).pipe(Layer.provideMerge(Layer.succeedContext(this.#timeAndRandom)), Layer.orDie),
       );
 
@@ -280,18 +273,7 @@ export class Monque extends EventEmitter {
       throw new ConnectionError("Monque not initialized. Call initialize() first.");
     }
 
-    // Capture before runtime acquisition can cross an asynchronous boundary.
-    let parent: Tracer.AnySpan | undefined;
-
-    try {
-      parent = this.#instrumentation?.parentSpan();
-    } catch {
-      // A telemetry observer cannot reject an admitted operation.
-    }
-
-    const pending = this.#initialized.runtime.runPromise(
-      parent ? Effect.withParentSpan(operation, parent) : operation,
-    );
+    const pending = this.#initialized.runtime.runPromise(operation);
 
     this.#pendingPromises.add(pending);
 

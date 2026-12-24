@@ -12,7 +12,6 @@
     "@monque/management-express": "workspace:*",
     "@monque/tsed": "workspace:*",
     "@opentelemetry/api": "catalog:",
-    "@opentelemetry/resources": "catalog:",
     "@opentelemetry/sdk-metrics": "catalog:",
     "@orpc/client": "catalog:",
     "@testcontainers/mongodb": "catalog:",

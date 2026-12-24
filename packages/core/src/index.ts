@@ -45,6 +45,9 @@ export {
 export type {
   MonqueClock,
   MonqueInstrumentation,
+  MonqueObservation,
+  MonqueOperation,
+  MonqueOperationResult,
   MonqueOptions,
   ProcessingState,
 } from "@/scheduler";

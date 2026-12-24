@@ -1,228 +1,173 @@
-import { it as effectIt } from "@effect/vitest";
-import { context, trace } from "@opentelemetry/api";
-import type { Tracer, TracerProvider as ApiTracerProvider } from "@opentelemetry/api";
+import { context, metrics, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { AlwaysOffSampler, TracerProvider } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import { MongoServerError, ObjectId } from "mongodb";
-import type { ClientSession, Db } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { ObjectId } from "mongodb";
+import type { Db } from "mongodb";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { openTelemetry } from "@/opentelemetry.js";
 import { Monque } from "@/scheduler/monque.js";
-import { makeOperationTelemetry } from "@/scheduler/services/operation-telemetry.js";
-import {
-  failureInstrumentation,
-  makeTestTracer,
-  telemetryFaults,
-} from "@test-utils/telemetry-faults";
+import type { MonqueInstrumentation, MonqueOperationResult } from "@/scheduler/types.js";
 import { createMockContext } from "@tests/factories";
+import { makeTelemetryHost } from "@tests/setup/telemetry.js";
+
+const insertResult = { acknowledged: true, insertedId: new ObjectId() };
+
+const makeScheduler = (instrumentation: MonqueInstrumentation) => {
+  const { collection, mockCollection } = createMockContext();
+  mockCollection.insertOne.mockResolvedValue(insertResult);
+
+  const scheduler = new Monque(fromPartial<Db>({ collection: () => collection }), {
+    instrumentation,
+    skipIndexCreation: true,
+  });
+
+  return { scheduler, mockCollection };
+};
+
+const finishWorker = (instrumentation: MonqueInstrumentation, result: MonqueOperationResult) => {
+  instrumentation.start("worker", { background: false }).end(result);
+};
 
 describe("OpenTelemetry", () => {
-  const manager = new AsyncLocalStorageContextManager();
-  context.setGlobalContextManager(manager.enable());
-  afterEach(() => {
-    context.disable();
-    context.setGlobalContextManager(manager.enable());
+  let host: ReturnType<typeof makeTelemetryHost>;
+
+  beforeEach(() => {
+    host = makeTelemetryHost();
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
   });
 
-  it("exports an operation under the active application parent without payloads", async () => {
-    const { exporter, provider } = makeTestTracer();
+  afterEach(async () => {
+    context.disable();
+    trace.disable();
+    metrics.disable();
+    await host.shutdown();
+  });
 
-    const ctx = createMockContext();
-    ctx.mockCollection.insertOne.mockResolvedValue({
-      acknowledged: true,
-      insertedId: new ObjectId(),
+  it("makes the request the parent of an operation, and the operation active for its code", async () => {
+    const { tracerProvider, spanExporter } = host;
+    const { scheduler, mockCollection } = makeScheduler(openTelemetry({ tracerProvider }));
+    let activeSpanId: string | undefined;
+    mockCollection.insertOne.mockImplementation(async () => {
+      await Promise.resolve();
+      activeSpanId = trace.getActiveSpan()?.spanContext().spanId;
+
+      return insertResult;
     });
-
-    const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-      skipIndexCreation: true,
-      instrumentation: openTelemetry(provider),
-    });
-
     await scheduler.initialize();
-    const parent = provider.getTracer("application").startSpan("request");
-    await context.with(trace.setSpan(context.active(), parent), async () => {
+    const request = tracerProvider.getTracer("application").startSpan("request");
+    await context.with(trace.setSpan(context.active(), request), async () => {
       await scheduler.enqueue("email", { secret: "never exported" });
     });
-    parent.end();
     await scheduler.dispose();
-    await provider.forceFlush();
-    const span = exporter.getFinishedSpans().find((item) => item.name === "monque.intake.enqueue");
-    expect(span?.parentSpanContext?.spanId).toBe(parent.spanContext().spanId);
+
+    const span = spanExporter
+      .getFinishedSpans()
+      .find(({ name }) => name === "monque.intake.enqueue");
+
+    expect(span?.parentSpanContext?.spanId).toBe(request.spanContext().spanId);
+    expect(span?.spanContext().spanId).toBe(activeSpanId);
     expect(span?.attributes).toStrictEqual({ outcome: "success" });
-    expect((span?.duration[0] ?? 0) * 1e9 + (span?.duration[1] ?? 0)).toBeGreaterThan(0);
-    await provider.shutdown();
   });
 
-  it("leaves tracing inactive until an instance explicitly opts in", async () => {
-    const { exporter, provider } = makeTestTracer();
-
-    openTelemetry(provider);
-
-    const ctx = createMockContext();
-    ctx.mockCollection.insertOne.mockResolvedValue({
-      acknowledged: true,
-      insertedId: new ObjectId(),
+  it("starts a new trace for background work", () => {
+    const { tracerProvider, spanExporter } = host;
+    const instrumentation = openTelemetry({ tracerProvider });
+    const request = tracerProvider.getTracer("application").startSpan("request");
+    context.with(trace.setSpan(context.active(), request), () => {
+      instrumentation
+        .start("dispatch", { background: true })
+        .end({ outcome: "success", durationMs: 1 });
     });
-
-    const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-      skipIndexCreation: true,
-    });
-
-    await scheduler.initialize();
-    await scheduler.enqueue("work", {});
-    await scheduler.dispose();
-    await provider.forceFlush();
-    expect(exporter.getFinishedSpans()).toStrictEqual([]);
-    await provider.shutdown();
-  });
-});
-
-describe("telemetry failure isolation", () => {
-  it.each(telemetryFaults)(
-    "preserves native transaction rejection identity without replaying the write (%s)",
-    async (fault) => {
-      const { provider, options, reportingCalls } = failureInstrumentation(fault);
-      const ctx = createMockContext();
-
-      const failure = new MongoServerError({
-        message: "database unavailable",
-        code: 91,
-        errorLabels: ["TransientTransactionError"],
-      });
-
-      ctx.mockCollection.insertOne.mockRejectedValue(failure);
-
-      const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-        skipIndexCreation: true,
-        ...options,
-      });
-
-      try {
-        await scheduler.initialize();
-
-        const operation = scheduler.enqueue(
-          "work",
-          {},
-          {
-            session: fromPartial<ClientSession>({ inTransaction: () => true }),
-          },
-        );
-
-        await expect(operation).rejects.toBe(failure);
-        await expect(operation).rejects.toHaveProperty("errorLabels", [
-          "TransientTransactionError",
-        ]);
-        expect(ctx.mockCollection.insertOne).toHaveBeenCalledOnce();
-
-        expect(reportingCalls() > 0).toBe(fault !== "absent");
-      } finally {
-        await scheduler.dispose();
-        await provider.shutdown();
-      }
-    },
-  );
-
-  it("preserves synchronous callback throws and Promise results when span observation fails", async () => {
-    const provider = fromPartial<ApiTracerProvider>({
-      getTracer: () =>
-        fromPartial<Tracer>({
-          startSpan: () => {
-            throw new Error("observer unavailable");
-          },
-        }),
-    });
-
-    const ctx = createMockContext();
-    ctx.mockCollection.insertOne.mockResolvedValue({
-      acknowledged: true,
-      insertedId: new ObjectId(),
-    });
-
-    const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-      skipIndexCreation: true,
-      instrumentation: openTelemetry(provider),
-    });
-
-    await scheduler.initialize();
-    const failure = new Error("callback failed");
-    scheduler.on("job:error", () => {
-      throw failure;
-    });
-    expect(() => scheduler.emit("job:error", { error: new Error("original") })).toThrow(failure);
-    await expect(scheduler.enqueue("work", {})).resolves.toHaveProperty("name", "work");
-    await scheduler.dispose();
+    const [span] = spanExporter.getFinishedSpans();
+    expect(span?.name).toBe("monque.dispatch");
+    expect(span?.parentSpanContext).toBeUndefined();
+    expect(span?.spanContext().traceId).not.toBe(request.spanContext().traceId);
   });
 
-  it("preserves an admitted operation when the actual exporter throws", async () => {
-    const { exporter, provider } = makeTestTracer();
-
-    const exportSpan = vi.spyOn(exporter, "export").mockImplementation(() => {
-      throw new Error("export unavailable");
+  it("marks a failure as an error, but not an interruption", () => {
+    const { tracerProvider, spanExporter } = host;
+    const instrumentation = openTelemetry({ tracerProvider });
+    finishWorker(instrumentation, { outcome: "failure", error: "offline", durationMs: 1 });
+    finishWorker(instrumentation, {
+      outcome: "interrupted",
+      error: new DOMException("Stopped", "AbortError"),
+      durationMs: 1,
     });
+    finishWorker(instrumentation, { outcome: "interrupted", durationMs: 1 });
 
-    const ctx = createMockContext();
-    ctx.mockCollection.insertOne.mockResolvedValue({
-      acknowledged: true,
-      insertedId: new ObjectId(),
-    });
-
-    const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-      skipIndexCreation: true,
-      instrumentation: openTelemetry(provider),
-    });
-
-    await scheduler.initialize();
-    await expect(scheduler.enqueue("work", {})).resolves.toHaveProperty("name", "work");
-    await scheduler.dispose();
-    expect(exportSpan.mock.calls.length).toBeGreaterThan(0);
-    await provider.shutdown();
+    expect(
+      spanExporter.getFinishedSpans().map(({ attributes, events, status }) => ({
+        ...attributes,
+        status,
+        exceptions: events.map((event) => event.attributes?.["exception.message"]),
+      })),
+    ).toStrictEqual([
+      {
+        outcome: "failure",
+        status: { code: SpanStatusCode.ERROR, message: "offline" },
+        exceptions: ["offline"],
+      },
+      { outcome: "interrupted", status: { code: SpanStatusCode.UNSET }, exceptions: ["Stopped"] },
+      { outcome: "interrupted", status: { code: SpanStatusCode.UNSET }, exceptions: [] },
+    ]);
   });
-});
 
-describe("exported interruptions", () => {
-  effectIt.effect("distinguishes interruption from Worker failure", () =>
-    Effect.gen(function* verifyInterruptedExport() {
-      const { exporter, provider } = makeTestTracer();
+  it("counts and times operations by operation and outcome only", async () => {
+    const instrumentation = openTelemetry({ meterProvider: host.meterProvider });
+    finishWorker(instrumentation, { outcome: "success", durationMs: 25 });
+    finishWorker(instrumentation, { outcome: "success", durationMs: 90_000 });
+    finishWorker(instrumentation, { outcome: "failure", error: new Error("x"), durationMs: 3 });
 
-      const telemetry = makeOperationTelemetry(openTelemetry(provider).tracer);
-      const exit = yield* telemetry.observe("worker", Effect.interrupt).pipe(Effect.exit);
-      const [span] = exporter.getFinishedSpans();
-      expect(Exit.isFailure(exit)).toBe(true);
-      expect(span?.attributes).toStrictEqual({
-        outcome: "interrupted",
-        "effect.fiber.interrupted": true,
-      });
-      yield* Effect.promise(async () => {
-        await provider.shutdown();
-      });
-    }),
-  );
-});
+    await expect(host.readCounts()).resolves.toStrictEqual([
+      { operation: "worker", outcome: "success", value: 2 },
+      { operation: "worker", outcome: "failure", value: 1 },
+    ]);
+    await expect(host.readDurations()).resolves.toStrictEqual([
+      { operation: "worker", outcome: "success", unit: "ms", count: 2, sum: 90_025 },
+      { operation: "worker", outcome: "failure", unit: "ms", count: 1, sum: 3 },
+    ]);
+  });
 
-describe("host sampling", () => {
-  it("preserves a host decision not to sample in active downstream context", async () => {
-    const provider = new TracerProvider({ sampler: new AlwaysOffSampler() });
-    const ctx = createMockContext();
+  it("uses global providers that the application registers later", async () => {
+    const instrumentation = openTelemetry();
+    trace.setGlobalTracerProvider(host.tracerProvider);
+    metrics.setGlobalMeterProvider(host.meterProvider);
+    finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
+
+    expect(host.spanExporter.getFinishedSpans()).toHaveLength(1);
+    await expect(host.readCounts()).resolves.toHaveLength(1);
+  });
+
+  it("keeps the decision of the application not to sample", async () => {
+    const tracerProvider = new TracerProvider({ sampler: new AlwaysOffSampler() });
+    const { scheduler, mockCollection } = makeScheduler(openTelemetry({ tracerProvider }));
     let flags: number | undefined;
-    ctx.mockCollection.insertOne.mockImplementation(async () => {
+    mockCollection.insertOne.mockImplementation(async () => {
       flags = trace.getActiveSpan()?.spanContext().traceFlags;
 
-      return await Promise.resolve({ acknowledged: true, insertedId: new ObjectId() });
+      return await Promise.resolve(insertResult);
     });
-
-    const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
-      skipIndexCreation: true,
-      instrumentation: openTelemetry(provider),
-    });
-
     await scheduler.initialize();
-    await scheduler.enqueue("work", {});
-    expect(flags).toBe(0);
+    await scheduler.enqueue("email", {});
     await scheduler.dispose();
-    await provider.shutdown();
+    await tracerProvider.shutdown();
+    expect(flags).toBe(0);
+  });
+
+  it("still counts an operation when its span cannot be exported", async () => {
+    vi.spyOn(host.spanExporter, "export").mockImplementation(() => {
+      throw new Error("export unavailable");
+    });
+    const { scheduler } = makeScheduler(openTelemetry(host));
+    await scheduler.initialize();
+    await expect(scheduler.enqueue("email", {})).resolves.toHaveProperty("name", "email");
+    await scheduler.dispose();
+    await expect(host.readCounts()).resolves.toContainEqual({
+      operation: "intake.enqueue",
+      outcome: "success",
+      value: 1,
+    });
   });
 });

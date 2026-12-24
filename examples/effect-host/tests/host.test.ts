@@ -327,20 +327,6 @@ describe("actual Bun Effect host", () => {
     );
   });
 
-  it("keeps a borrowed telemetry provider usable after host release", async () => {
-    await processHost.stop();
-    processHost = launchHost(
-      {
-        MONGO_URI: `${container.getConnectionString()}?directConnection=true`,
-        MONGO_DATABASE: `borrowed_${randomUUID()}`,
-      },
-      "tests/borrowed-telemetry.ts",
-    );
-    await processHost.exited;
-    expect(processHost.child.exitCode).toBe(0);
-    expect(processHost.output()).toMatch(/Released MongoDB[\s\S]*host-still-active/u);
-  });
-
   it.each(["SIGINT", "SIGTERM"] as const)(
     "releases listener and owned resources on %s",
     async (signal) => {

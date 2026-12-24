@@ -115,6 +115,7 @@
         "@monque/management": "workspace:*",
         "@opentelemetry/api": "catalog:",
         "@opentelemetry/resources": "catalog:",
+        "@opentelemetry/sdk-logs": "catalog:",
         "@opentelemetry/sdk-metrics": "catalog:",
         "@opentelemetry/sdk-trace": "catalog:",
         "@orpc/client": "catalog:",
@@ -135,11 +136,9 @@
         "effect": "catalog:runtime",
       },
       "devDependencies": {
-        "@effect/opentelemetry": "catalog:",
         "@effect/vitest": "catalog:",
         "@opentelemetry/api": "catalog:",
-        "@opentelemetry/context-async-hooks": "3.2.0",
-        "@opentelemetry/resources": "catalog:",
+        "@opentelemetry/context-async-hooks": "catalog:",
         "@opentelemetry/sdk-metrics": "catalog:",
         "@opentelemetry/sdk-trace": "catalog:",
         "@testcontainers/mongodb": "catalog:",
@@ -156,17 +155,11 @@
         "zod": "catalog:",
       },
       "peerDependencies": {
-        "@effect/opentelemetry": "catalog:peers",
         "@opentelemetry/api": "catalog:peers",
-        "@opentelemetry/resources": "catalog:peers",
-        "@opentelemetry/sdk-metrics": "catalog:peers",
         "mongodb": "catalog:peers",
       },
       "optionalPeers": [
-        "@effect/opentelemetry",
         "@opentelemetry/api",
-        "@opentelemetry/resources",
-        "@opentelemetry/sdk-metrics",
       ],
     },
     "packages/dashboard": {
@@ -247,7 +240,7 @@
         "vitest": "catalog:",
       },
       "peerDependencies": {
-        "effect": "catalog:peers",
+        "effect": "catalog:runtime",
       },
     },
     "packages/dashboard-express": {
@@ -274,8 +267,14 @@
       "name": "@monque/effect",
       "version": "0.0.0",
       "devDependencies": {
+        "@effect/opentelemetry": "catalog:",
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
+        "@opentelemetry/api": "catalog:",
+        "@opentelemetry/resources": "catalog:",
+        "@opentelemetry/sdk-logs": "catalog:",
+        "@opentelemetry/sdk-metrics": "catalog:",
+        "@opentelemetry/sdk-trace": "catalog:",
         "@testcontainers/mongodb": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
         "@types/node": "catalog:",
@@ -380,6 +379,9 @@
       "version": "1.19.0",
       "devDependencies": {
         "@monque/core": "workspace:*",
+        "@opentelemetry/api": "catalog:",
+        "@opentelemetry/context-async-hooks": "catalog:",
+        "@opentelemetry/sdk-trace": "catalog:",
         "@testcontainers/mongodb": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
         "@total-typescript/ts-reset": "catalog:",
@@ -420,7 +422,6 @@
         "@monque/management-express": "workspace:*",
         "@monque/tsed": "workspace:*",
         "@opentelemetry/api": "catalog:",
-        "@opentelemetry/resources": "catalog:",
         "@opentelemetry/sdk-metrics": "catalog:",
         "@orpc/client": "catalog:",
         "@testcontainers/mongodb": "catalog:",
@@ -448,7 +449,9 @@
     "@effect/platform-node": "4.2.1",
     "@effect/vitest": "4.2.1",
     "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
     "@opentelemetry/resources": "3.2.0",
+    "@opentelemetry/sdk-logs": "3.2.0",
     "@opentelemetry/sdk-metrics": "3.2.0",
     "@opentelemetry/sdk-trace": "3.2.0",
     "@orpc/client": "2.0.0-beta.55",
@@ -495,12 +498,8 @@
       "typescript": "^6.0.3",
     },
     "peers": {
-      "@effect/opentelemetry": "^4.1.2",
       "@opentelemetry/api": ">=1.9.0 <2",
-      "@opentelemetry/resources": "^2.0.0 || ^3.0.0",
-      "@opentelemetry/sdk-metrics": "^2.0.0 || ^3.0.0",
       "@tsed/di": "^8.41.2",
-      "effect": "4.1.4 || ~4.2.1",
       "express": "^5.2.1",
       "mongodb": "^6.22.0 || ^7.8.0",
     },
@@ -1025,6 +1024,8 @@
     "@opentelemetry/core": ["@opentelemetry/core@3.2.0", "", { "dependencies": { "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-Hh6syhhRVNkgHAnFbW8Hcw/To9OfPkPhJpM6YHLloVZA9qNpnhTozadMFZf0yk6rEea05vymb4zWHnZfYEi+Qg=="],
 
     "@opentelemetry/resources": ["@opentelemetry/resources@3.2.0", "", { "dependencies": { "@opentelemetry/core": "3.2.0", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-eMWIdtAd3Yu41Tk+a4dUJT8lq9jkfNZcvDPyml2cuwKDUUNUdlHeuGwX/TnEH7dxpfagHgideFrLK2D0ly+rEg=="],
+
+    "@opentelemetry/sdk-logs": ["@opentelemetry/sdk-logs@3.2.0", "", { "dependencies": { "@opentelemetry/core": "3.2.0", "@opentelemetry/resources": "3.2.0", "@opentelemetry/semantic-conventions": "^1.29.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-bo2Z99Bpefm8m5h78kitE0LwM1wSvasZYBwteeVgLOyjIbmvrraKxOmDzd8eLa9lgEwH3n374MK/gBFeKUowdQ=="],
 
     "@opentelemetry/sdk-metrics": ["@opentelemetry/sdk-metrics@3.2.0", "", { "dependencies": { "@opentelemetry/core": "3.2.0", "@opentelemetry/resources": "3.2.0" }, "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <1.11.0" } }, "sha512-dHwuqtMX6F+4FyaZ0PFuaD6NLWQICMb5bCxc4lq5y3Ho++NkK0+Do1NjPMh/ZzsBSJf5x9Y1rOmU2JiM2Gj3dQ=="],
 

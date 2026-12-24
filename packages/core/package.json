@@ -74,11 +74,9 @@
     "effect": "catalog:runtime"
   },
   "devDependencies": {
-    "@effect/opentelemetry": "catalog:",
     "@effect/vitest": "catalog:",
     "@opentelemetry/api": "catalog:",
-    "@opentelemetry/context-async-hooks": "3.2.0",
-    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/context-async-hooks": "catalog:",
     "@opentelemetry/sdk-metrics": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
     "@testcontainers/mongodb": "catalog:",
@@ -95,23 +93,11 @@
     "zod": "catalog:"
   },
   "peerDependencies": {
-    "@effect/opentelemetry": "catalog:peers",
     "@opentelemetry/api": "catalog:peers",
-    "@opentelemetry/resources": "catalog:peers",
-    "@opentelemetry/sdk-metrics": "catalog:peers",
     "mongodb": "catalog:peers"
   },
   "peerDependenciesMeta": {
-    "@effect/opentelemetry": {
-      "optional": true
-    },
     "@opentelemetry/api": {
-      "optional": true
-    },
-    "@opentelemetry/resources": {
-      "optional": true
-    },
-    "@opentelemetry/sdk-metrics": {
       "optional": true
     }
   },

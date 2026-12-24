@@ -1,6 +1,8 @@
 // @effect-diagnostics unstableApiUsage:off
 import { BunRuntime } from "@effect/platform-bun";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import { host } from "./host.js";
 import { configuration } from "./options.js";
@@ -9,14 +11,14 @@ const program = Effect.scoped(
   Effect.gen(function* runHost() {
     const options = yield* configuration;
 
-    const instrumentation = options.tracing
-      ? yield* Effect.flatMap(
-          Effect.promise(async () => await import("./tracing.js")),
-          (module) => module.tracing,
+    // The tracer outlives the host, so it also exports the spans of the shutdown.
+    const telemetry = options.tracing
+      ? yield* Effect.promise(async () => await import("./tracing.js")).pipe(
+          Effect.flatMap((module) => Layer.build(module.tracing)),
         )
-      : undefined;
+      : Context.empty();
 
-    const app = yield* host(instrumentation ? { ...options, instrumentation } : options);
+    const app = yield* host(options).pipe(Effect.provideContext(telemetry));
     yield* Effect.log(`Dashboard: ${app.url}${options.dashboardPath}; Job: ${app.jobId}`);
 
     return yield* Effect.never;

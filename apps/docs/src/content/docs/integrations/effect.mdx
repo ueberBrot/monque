@@ -57,7 +57,9 @@ a Layer, use `MonqueEffect.make(db, options)` in a scope. See the
 [complete host example](/monque/integrations/effect-host/).
 
 The scheduler uses the `Clock` and `Random` of the Effect that acquires it, so `TestClock`
-also controls polling, retries and heartbeats in tests.
+also controls polling, retries and heartbeats in tests. It also reports spans and metrics to the
+`Tracer` and metric registry of that Effect, see
+[OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications).
 
 ## Operations and failures
 

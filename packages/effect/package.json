@@ -47,8 +47,14 @@
     "access": "public"
   },
   "devDependencies": {
+    "@effect/opentelemetry": "catalog:",
     "@effect/vitest": "catalog:",
     "@monque/core": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-logs": "catalog:",
+    "@opentelemetry/sdk-metrics": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",

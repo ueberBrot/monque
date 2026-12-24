@@ -53,6 +53,9 @@
   },
   "devDependencies": {
     "@monque/core": "workspace:*",
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/context-async-hooks": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
     "@total-typescript/ts-reset": "catalog:",
