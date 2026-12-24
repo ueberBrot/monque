@@ -271,8 +271,8 @@ export class JobManager {
         await this.retryUniqueJobs(query, update, retried);
       } catch (error) {
         if (retried.count > 0) {
-          this.ctx.emit("jobs:retried", { count: retried.count });
           this.ctx.notifyPendingJob(filter.name, now);
+          this.ctx.emit("jobs:retried", { count: retried.count });
         }
 
         throw error;
@@ -433,13 +433,18 @@ export class JobManager {
 
       const { code, result } = error;
       retried.count += result.modifiedCount;
+      const failures = result.getWriteErrors();
 
       // The code differs if the command itself failed, also when some writes had failed before.
-      if (code !== DUPLICATE_KEY || result.getWriteConcernError()) {
+      if (
+        code !== DUPLICATE_KEY ||
+        result.getWriteConcernError() ||
+        !failures.every((failure) => failure.code === DUPLICATE_KEY)
+      ) {
         throw error;
       }
 
-      return result.getWriteErrors().flatMap(({ index }) => ids[index] ?? []);
+      return failures.flatMap(({ index }) => ids[index] ?? []);
     }
   }
   /** A bulk error names no key pattern, so a write of one job tells which unique index rejects it. */

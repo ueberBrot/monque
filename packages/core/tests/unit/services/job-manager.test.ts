@@ -264,30 +264,63 @@ describe(JobManager, () => {
     await manager.retryJobs({ status: JobStatus.PENDING });
     expect(clearStatsCache).toHaveBeenCalledTimes(2);
   });
-  it("reports a bulk retry that the database rejects as a whole", async () => {
-    const jobs = JobFactory.buildList(2);
-    ctx.mockCollection.find.mockReturnValueOnce(
-      fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
-        async *[Symbol.asyncIterator]() {
-          yield* jobs;
-        },
-      }),
-    );
-    mockRetriedCount(ctx, 1);
+  describe("when a bulk retry of two jobs fails", () => {
+    const [first, second] = JobFactory.buildList(2);
 
-    const failure = new MongoBulkWriteError(
-      { message: "Write not allowed", code: 50 },
-      fromPartial({
-        modifiedCount: 0,
-        getWriteErrors: () => [],
-        getWriteConcernError: () => {},
-      }),
-    );
+    const failBulk = (code: number, writeErrors: { code: number; index: number }[]) => {
+      ctx.mockCollection.find.mockReturnValueOnce(
+        fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+          async *[Symbol.asyncIterator]() {
+            yield* [first, second];
+          },
+        }),
+      );
+      mockRetriedCount(ctx, 1);
 
-    ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
-    await expect(manager.retryJobs({ name: "mail" })).rejects.toMatchObject({ cause: failure });
-    expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("mail", anyMatcher(Date));
-    expect(ctx.emitHistory).toStrictEqual([{ event: "jobs:retried", payload: { count: 1 } }]);
+      const failure = new MongoBulkWriteError(
+        { code, message: "Write failed" },
+        fromPartial({
+          modifiedCount: 0,
+          getWriteErrors: () => writeErrors,
+          getWriteConcernError: () => {},
+        }),
+      );
+
+      ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
+
+      return failure;
+    };
+
+    it.each([
+      { label: "the database rejects the command", code: 50, writeErrors: [] },
+      {
+        label: "one write fails for another reason than its unique key",
+        code: 11_000,
+        writeErrors: [
+          { code: 11_000, index: 0 },
+          { code: 121, index: 1 },
+        ],
+      },
+    ])("rejects and announces the jobs before it if $label", async ({ code, writeErrors }) => {
+      const cause = failBulk(code, writeErrors);
+      await expect(manager.retryJobs({ name: "mail" })).rejects.toMatchObject({ cause });
+      expect(ctx.mockCollection.updateOne).not.toHaveBeenCalled();
+      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("mail", anyMatcher(Date));
+      expect(ctx.emitHistory).toStrictEqual([{ event: "jobs:retried", payload: { count: 1 } }]);
+    });
+    it("retries a job whose unique key became free in the meantime", async () => {
+      failBulk(11_000, [{ code: 11_000, index: 1 }]);
+      ctx.mockCollection.updateOne.mockResolvedValueOnce({
+        modifiedCount: 1,
+        acknowledged: true,
+        matchedCount: 1,
+        upsertedCount: 0,
+        upsertedId: null,
+      });
+      mockRetryNotificationDocs(ctx);
+      await expect(manager.retryJobs({})).resolves.toStrictEqual({ count: 2, errors: [] });
+      expect(ctx.mockCollection.updateOne.mock.calls[0]?.[0]).toMatchObject({ _id: second?._id });
+    });
   });
   it("reads jobs from the primary, because a secondary can miss a recent failure", async () => {
     mockRetryNotificationDocs(ctx);
