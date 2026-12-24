@@ -67,6 +67,17 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
   const recoveryPermit = yield* Semaphore.make(1);
   const cleanupPermit = yield* Semaphore.make(1);
   let current: MaintenanceRun | undefined;
+  /** Survives restarts, so that a restart does not postpone the next heartbeat. */
+  let lastHeartbeatAt: bigint | undefined;
+
+  const untilNextHeartbeat = Clock.monotonicTimeNanos.pipe(
+    Effect.map((now) => {
+      lastHeartbeatAt ??= now;
+      const elapsed = Number(now - lastHeartbeatAt) / 1_000_000;
+
+      return Math.max(0, options.heartbeatInterval - elapsed);
+    }),
+  );
 
   const reportFailure = <A, E>(operation: Effect.Effect<A, E>) =>
     operation.pipe(
@@ -161,6 +172,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     }).pipe(recoveryPermit.withPermitsIfAvailable(1), reportFailure);
 
     const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
+      lastHeartbeatAt = yield* Clock.monotonicTimeNanos;
       yield* ownership.renewClaims(activeClaimIds());
 
       if (recovering) {
@@ -170,7 +182,8 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     }).pipe(heartbeatPermits.withPermitsIfAvailable(1), reportFailure);
 
     yield* Effect.forkIn(
-      Effect.sleep(options.heartbeatInterval).pipe(
+      untilNextHeartbeat.pipe(
+        Effect.flatMap(Effect.sleep),
         Effect.andThen(
           // `Schedule.fixed` runs twice when a timer fires a fraction of a millisecond early.
           dispatch(heartbeat).pipe(Effect.repeat(Schedule.spaced(options.heartbeatInterval))),

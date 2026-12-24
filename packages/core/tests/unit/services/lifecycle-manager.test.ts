@@ -182,6 +182,17 @@ describe("scheduler maintenance", () => {
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(5);
     });
 
+    it("keeps its heartbeat rhythm across quick restarts", async () => {
+      for (let restart = 0; restart < 4; restart += 1) {
+        run = Effect.runSync(manager.start);
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each restart follows the previous wait.
+        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 0.75);
+        Effect.runSync(run.stop);
+      }
+
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(3);
+    });
+
     it("keeps sending heartbeats while earlier ones wait for a response, up to a limit", async () => {
       const heartbeat = Promise.withResolvers<typeof writeResult>();
       vi.mocked(ctx.mockCollection.updateMany).mockReturnValue(heartbeat.promise);

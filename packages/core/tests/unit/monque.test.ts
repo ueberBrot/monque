@@ -880,16 +880,27 @@ describe(Monque, () => {
               ],
             ],
           });
-          const renewalsBeforeRestart = renewals(mockCollection.updateMany).length;
+          const renewalsBeforeStop = renewals(mockCollection.updateMany).length;
           await vi.advanceTimersByTimeAsync(2000);
           const postStopRead = await monque.getJob(new ObjectId());
+
+          const renewalsWhileStopped =
+            renewals(mockCollection.updateMany).length - renewalsBeforeStop;
+
           monque.start();
           await vi.advanceTimersByTimeAsync(0);
           expect({
             postStopRead,
+            renewalsWhileStopped,
             renewals: renewals(mockCollection.updateMany).length,
             executions: handler.mock.calls.length,
-          }).toStrictEqual({ renewals: renewalsBeforeRestart, postStopRead: null, executions: 1 });
+          }).toStrictEqual({
+            postStopRead: null,
+            renewalsWhileStopped: 0,
+            // The heartbeat that the stop skipped is overdue.
+            renewals: renewalsBeforeStop + 1,
+            executions: 1,
+          });
           closing.resolve();
           await vi.advanceTimersByTimeAsync(1000);
           expect({
@@ -899,7 +910,7 @@ describe(Monque, () => {
           }).toStrictEqual({
             healthy: true,
             replacementCloses: 0,
-            renewals: renewalsBeforeRestart + 1,
+            renewals: renewalsBeforeStop + 2,
           });
           completion.resolve();
           await vi.advanceTimersByTimeAsync(200);
