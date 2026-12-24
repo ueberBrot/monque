@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 /* oxlint-disable anti-slop/no-known-value-widening -- Package names are collected dynamically from packed workspace archives. */
@@ -21,7 +21,7 @@ describe("isolated package consumption", () => {
 
       const archives = await packRelease(
         root,
-        ["core", "management", "management-effect"],
+        ["core", "effect", "management", "management-effect"],
         temporary,
       );
 
@@ -39,6 +39,8 @@ describe("isolated package consumption", () => {
           private: true,
           type: "module",
           devDependencies: {
+            "@total-typescript/shoehorn":
+              rootManifest.workspaces.catalog["@total-typescript/shoehorn"],
             "@types/node": rootManifest.workspaces.catalog["@types/node"],
             vitest: rootManifest.workspaces.catalog.vitest,
           },
@@ -56,10 +58,11 @@ describe("isolated package consumption", () => {
         "--no-audit",
         "--no-fund",
       ]);
-      copyFileSync(
-        path.join(import.meta.dirname, "consumer.test.mts"),
-        path.join(temporary, "consumer.test.mts"),
-      );
+
+      for (const file of ["consumer/consumer.test.mts", "setup/scheduler.ts"]) {
+        cpSync(path.join(import.meta.dirname, "..", file), path.join(temporary, file));
+      }
+
       writeFileSync(
         path.join(temporary, "tsconfig.json"),
         JSON.stringify({
@@ -72,7 +75,7 @@ describe("isolated package consumption", () => {
             noEmit: true,
             skipLibCheck: true,
           },
-          include: ["consumer.test.mts"],
+          include: ["consumer", "setup"],
         }),
       );
       run(path.join(root, "node_modules/.bin/effect-tsgo"), ["tsrs", "-p", "tsconfig.json"]);
@@ -80,7 +83,7 @@ describe("isolated package consumption", () => {
         run("node", [
           "node_modules/vitest/vitest.mjs",
           "run",
-          "consumer.test.mts",
+          "consumer/consumer.test.mts",
           "--exclude",
           "release/**",
         ]),

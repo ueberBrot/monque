@@ -91,7 +91,7 @@ export default defineConfig({
     },
   },
   pack: {
-    entry: ["src/index.ts", "src/effect.ts", "src/opentelemetry.ts"],
+    entry: ["src/index.ts", "src/opentelemetry.ts"],
     format: ["esm", "cjs"],
     dts: { generator: "tsrs" },
     clean: true,

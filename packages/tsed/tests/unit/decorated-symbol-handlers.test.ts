@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/max-classes-per-file -- Each scenario needs a fresh decorated constructor to isolate TsED metadata. */
-import type { Job as MonqueJob, JobHandler, JobHandlerContext, Monque } from "@monque/core";
+import type { JobHandler, JobHandlerContext, Monque, PersistedJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
@@ -54,7 +54,7 @@ const createModule = function createModule<TController extends object>(
   module.setMonque(fromPartial<Monque>({ register, schedule }));
 
   const execute = async function execute(
-    job: MonqueJob,
+    job: PersistedJob,
     context: JobHandlerContext,
   ): Promise<void> {
     const handler = register.mock.calls[0]?.[1];
@@ -84,7 +84,7 @@ describe("decorated job execution", () => {
       readonly jobs = received;
 
       @decorate
-      [method](job: MonqueJob, context: JobHandlerContext): void {
+      [method](job: PersistedJob, context: JobHandlerContext): void {
         this.jobs.push([job, context]);
       }
     }
@@ -92,7 +92,7 @@ describe("decorated job execution", () => {
     const { module, register, schedule, execute } = createModule(SymbolJobs, new SymbolJobs());
     const destroy = vi.spyOn(DIContext.prototype, "destroy");
     await module.registerDecoratedJobs();
-    const job = fromPartial<MonqueJob>({ data: { message: "hello" } });
+    const job = fromPartial<PersistedJob>({ data: { message: "hello" } });
     const context = { signal: new AbortController().signal };
     await execute(job, context);
 

@@ -1,8 +1,9 @@
-/* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions, sonarjs/max-union-size -- The host fixture owns its request services and lifecycle hooks. */
+/* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- The host fixture owns its request services and lifecycle hooks. */
 // @effect-diagnostics unstableApiUsage:off
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
-import { Monque } from "@monque/core/effect";
+import { MonqueEffect } from "@monque/effect";
+import type { MonqueScheduler } from "@monque/effect";
 import type { ManagementContract, NativeManagementOptions } from "@monque/management";
 import { ORPCError, createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
@@ -15,6 +16,7 @@ import * as Scope from "effect/Scope";
 import { MongoClient } from "mongodb";
 
 import { createManagementEffectHandler } from "../../src/index";
+import { makeOfflineScheduler } from "../setup/scheduler";
 
 export class Identity extends Context.Service<Identity, string>()(
   "tests/management-effect/Identity",
@@ -27,7 +29,7 @@ class Authorization extends Context.Service<
   }
 >()("tests/management-effect/Authorization") {}
 
-class Scheduler extends Context.Service<Scheduler, Monque["effects"]>()(
+class Scheduler extends Context.Service<Scheduler, MonqueScheduler>()(
   "tests/management-effect/Scheduler",
 ) {}
 
@@ -42,6 +44,20 @@ export interface HostOptions {
   onFinalized?: (identity: string) => Effect.Effect<void>;
 }
 
+const connectScheduler = Effect.fnUntraced(function* connectScheduler(uri: string) {
+  const client = yield* Effect.acquireRelease(
+    Effect.sync(() => new MongoClient(uri)),
+    (connection) =>
+      Effect.promise(async () => {
+        await connection.close();
+      }),
+  );
+
+  return yield* MonqueEffect.make(client.db(`native-${crypto.randomUUID()}`), {
+    schedulerInstanceId: "proof-686",
+  });
+});
+
 export const startHost = Effect.fnUntraced(function* startHost(options: HostOptions = {}) {
   const events: string[] = [];
   const resumedIdentities: string[] = [];
@@ -54,106 +70,93 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
     hostTrace: string;
   }[] = [];
 
-  const dbClient = new MongoClient(options.uri ?? "mongodb://127.0.0.1:27017");
-
-  const monque = new Monque(dbClient.db(`native-${crypto.randomUUID()}`), {
-    schedulerInstanceId: "proof-686",
-  });
-
   const scope = yield* Scope.fork(yield* Effect.scope, "sequential");
 
-  const app = Effect.gen(function* app() {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const identity = request.headers["x-identity"] ?? "anonymous";
-    const hostSpan = yield* Effect.currentSpan;
+  const makeApp = (scheduler: MonqueScheduler) =>
+    Effect.gen(function* app() {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const identity = request.headers["x-identity"] ?? "anonymous";
+      const hostSpan = yield* Effect.currentSpan;
 
-    const auth = Authorization.of({
-      check: Effect.gen(function* check() {
-        const who = yield* Identity;
-        yield* Effect.addFinalizer(() =>
-          Effect.gen(function* finalizeRequest() {
-            if (options.onFinalize) {
-              yield* options.onFinalize(who);
-            }
+      const auth = Authorization.of({
+        check: Effect.gen(function* check() {
+          const who = yield* Identity;
+          yield* Effect.addFinalizer(() =>
+            Effect.gen(function* finalizeRequest() {
+              if (options.onFinalize) {
+                yield* options.onFinalize(who);
+              }
 
-            events.push(`finalized:${who}`);
+              events.push(`finalized:${who}`);
 
-            if (options.onFinalized) {
-              yield* options.onFinalized(who);
-            }
-          }),
-        );
-        events.push(`entered:${who}`);
-
-        if (options.beforeAuthorize) {
-          yield* options.beforeAuthorize(who);
-        }
-
-        resumedIdentities.push(yield* Identity);
-
-        if (who === "denied") {
-          return yield* Effect.fail(
-            new ORPCError<"FORBIDDEN", undefined>("FORBIDDEN", { message: "Denied" }),
+              if (options.onFinalized) {
+                yield* options.onFinalized(who);
+              }
+            }),
           );
-        }
+          events.push(`entered:${who}`);
 
-        return yield* Effect.void;
-      }),
-    });
+          if (options.beforeAuthorize) {
+            yield* options.beforeAuthorize(who);
+          }
 
-    const context = (yield* Effect.context<Scope.Scope>()).pipe(
-      Context.add(Identity, identity),
-      Context.add(Authorization, auth),
-      Context.add(Scheduler, monque.effects),
-    );
+          resumedIdentities.push(yield* Identity);
 
-    const handler = createManagementEffectHandler({
-      ...options.management,
-      monque: options.management?.monque ?? monque.effects,
-      context: () => Effect.succeed(identity),
-      authorize:
-        options.management?.authorize ??
-        (() =>
-          Effect.gen(function* observedAuthorization() {
-            const child = yield* Effect.currentSpan;
-            traces.push({
-              identity,
-              host: hostSpan.spanId,
-              parent: child.parent._tag === "Some" ? child.parent.value.spanId : undefined,
-              trace: child.traceId,
-              hostTrace: hostSpan.traceId,
-            });
-            yield* auth.check;
+          if (who === "denied") {
+            return yield* Effect.fail(
+              new ORPCError<"FORBIDDEN", undefined>("FORBIDDEN", { message: "Denied" }),
+            );
+          }
 
-            return true;
-          }).pipe(
-            Effect.withSpan("orpc.operation"),
-            Effect.ensuring(options.onRunnerFinalize?.() ?? Effect.void),
-          )),
-    });
-
-    return yield* handler.pipe(Effect.provideContext(context));
-  }).pipe(Effect.withSpan("host.request"), Effect.interruptible);
-
-  const url = yield* Effect.gen(function* url() {
-    yield* Effect.addFinalizer(() =>
-      monque.effects.dispose.pipe(
-        Effect.orDie,
-        Effect.andThen(
-          Effect.promise(async () => {
-            await dbClient.close();
-            events.push("shared-released");
-            options.onRelease?.();
-          }),
-        ),
-      ),
-    );
-
-    if (options.uri !== undefined) {
-      yield* Effect.tryPromise(async () => {
-        await monque.initialize();
+          return yield* Effect.void;
+        }),
       });
-    }
+
+      const context = (yield* Effect.context<Scope.Scope>()).pipe(
+        Context.add(Identity, identity),
+        Context.add(Authorization, auth),
+        Context.add(Scheduler, scheduler),
+      );
+
+      const handler = createManagementEffectHandler({
+        ...options.management,
+        monque: options.management?.monque ?? scheduler,
+        context: () => Effect.succeed(identity),
+        authorize:
+          options.management?.authorize ??
+          (() =>
+            Effect.gen(function* observedAuthorization() {
+              const child = yield* Effect.currentSpan;
+              traces.push({
+                identity,
+                host: hostSpan.spanId,
+                parent: child.parent._tag === "Some" ? child.parent.value.spanId : undefined,
+                trace: child.traceId,
+                hostTrace: hostSpan.traceId,
+              });
+              yield* auth.check;
+
+              return true;
+            }).pipe(
+              Effect.withSpan("orpc.operation"),
+              Effect.ensuring(options.onRunnerFinalize?.() ?? Effect.void),
+            )),
+      });
+
+      return yield* handler.pipe(Effect.provideContext(context));
+    }).pipe(Effect.withSpan("host.request"), Effect.interruptible);
+
+  const { url, scheduler } = yield* Effect.gen(function* serveApp() {
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        events.push("shared-released");
+        options.onRelease?.();
+      }),
+    );
+
+    const connected = yield* options.uri === undefined
+      ? makeOfflineScheduler("proof-686")
+      : connectScheduler(options.uri);
 
     const server = yield* NodeHttpServer.make(() => createServer(), {
       host: "127.0.0.1",
@@ -161,13 +164,13 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
       gracefulShutdownTimeout: 100,
     });
 
-    yield* server.serve(app);
+    yield* server.serve(makeApp(connected));
 
     if (server.address._tag === "UnixPathAddress") {
       throw new Error("Expected TCP");
     }
 
-    return `http://127.0.0.1:${server.address.port}`;
+    return { scheduler: connected, url: `http://127.0.0.1:${server.address.port}` };
   }).pipe(
     Scope.provide(scope),
     Effect.onError((cause) => Scope.close(scope, Exit.failCause(cause))),
@@ -175,7 +178,7 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
 
   return {
     url,
-    monque,
+    scheduler,
     events,
     traces,
     resumedIdentities,

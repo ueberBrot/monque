@@ -16,6 +16,7 @@ describe("isolated package consumption", () => {
 
     const packageNames = [
       "core",
+      "effect",
       "management",
       "management-express",
       "dashboard",

@@ -1,8 +1,8 @@
 # Effect host example
 
 Run a native Effect Worker, Management and Dashboard with BunRuntime,
-BunHttpServer, `@monque/management-effect` and `@monque/dashboard-effect`.
-One scoped Monque instance supplies native `.effects` to Workers and Management.
+BunHttpServer, `@monque/effect`, `@monque/management-effect` and
+`@monque/dashboard-effect`. Workers and Management share one scoped scheduler.
 
 ## Run
 

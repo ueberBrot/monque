@@ -71,6 +71,7 @@
     "@effect/vitest": "catalog:",
     "@monque/core": "workspace:*",
     "@orpc/client": "catalog:",
+    "@total-typescript/shoehorn": "catalog:",
     "@total-typescript/ts-reset": "catalog:",
     "@types/node": "catalog:",
     "mongodb": "catalog:",

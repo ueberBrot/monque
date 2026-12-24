@@ -1,5 +1,5 @@
 import { Monque } from "@monque/core";
-import { MonqueEffect } from "@monque/core/effect";
+import { MonqueEffect } from "@monque/effect";
 import { createManagementExpressRouter } from "@monque/management-express";
 import type { MonqueTsedConfig } from "@monque/tsed";
 import * as Effect from "effect/Effect";

@@ -7,6 +7,7 @@
     "@effect/vitest": "catalog:",
     "@monque/core": "workspace:*",
     "@monque/dashboard-express": "workspace:*",
+    "@monque/effect": "workspace:*",
     "@monque/management": "workspace:*",
     "@monque/management-express": "workspace:*",
     "@monque/tsed": "workspace:*",

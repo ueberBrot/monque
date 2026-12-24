@@ -6,7 +6,7 @@ RPC and HTTP share the same authorization and serialization hooks.
 ## Installation
 
 ```sh
-bun add @monque/management-effect @monque/management @monque/core mongodb effect@4.2.1
+bun add @monque/management-effect @monque/management @monque/effect @monque/core mongodb effect@4.2.1
 ```
 
 Use Effect 4.2.1 or a later 4.2.x release.
@@ -21,7 +21,7 @@ import * as Effect from "effect/Effect";
 import { HttpRouter } from "effect/http";
 
 const routes = createManagementEffectRoutes({
-  monque: scheduler.effects, // host-owned Scheduler Instance
+  monque: scheduler, // from @monque/effect
   prefix: "/internal/management",
   context: () => CurrentIdentity, // host Context.Service
   authorize: ({ context, action }) =>
@@ -38,7 +38,7 @@ const routes = createManagementEffectRoutes({
 `openApi: { path: "/docs/openapi.json", serverUrl: "https://ops.example/management" }`
 changes its path and advertised server.
 
-Supply `scheduler.effects` or a `ManagementEffects` facade, services, identity, authentication,
+Supply a scheduler from [@monque/effect](../effect) or a `ManagementEffects` facade, services, identity, authentication,
 and your HTTP server. Authenticate the entire mount, including discovery.
 Per-Job-Name serializers override the default. Omitted methods report unsupported capabilities.
 Both transports share Management policy, including origin checks and the 64 KiB

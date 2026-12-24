@@ -222,7 +222,7 @@ export interface JobHandlerContext {
  * ```
  */
 export type JobHandler<T = unknown> = (
-  job: Job<T>,
+  job: PersistedJob<T>,
   context: JobHandlerContext,
 ) => Promise<void> | void;
 

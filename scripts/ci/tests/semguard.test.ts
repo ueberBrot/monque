@@ -15,6 +15,7 @@ const management = "packages/management/src";
 
 const cases = [
   ["packages/dashboard/src/forms", 'import "@monque/management-effect"', "browser-contract"],
+  ["packages/dashboard/src/forms", 'import "@monque/effect"', "browser-contract"],
   [
     "packages/dashboard/src/features/jobs",
     'import "@monque/management-express"',
@@ -40,7 +41,6 @@ const cases = [
   [routes, 'import "@monque/management/contract";', null],
   [routes, 'import "react";', null],
   [src, 'import "@/index";', "core-public-entry"],
-  [service, 'import "@/effect.js";', "core-public-entry"],
   [src, 'import "@/jobs";', null],
   [unit, 'import "@/index";', null],
   [service, 'import "node:timers";', "scheduler-clock"],

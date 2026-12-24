@@ -249,7 +249,6 @@ export class JobProcessor {
     // settle through dispatch or fenced release before interruption is observed.
     const dueNames = yield* this.discovery.discoverDue(eligibleNames, requestedNames, isCurrent);
 
-    // oxlint-disable-next-line sonarjs/too-many-break-or-continue-in-loop -- Guard clauses skip unavailable workers before claiming their slots.
     for (const name of names) {
       const worker = this.admission.workers.get(name);
 
@@ -455,22 +454,19 @@ export class JobProcessor {
           handlerJob = { ...job, data: validated };
         }
 
-        const { effectHandler } = worker;
         yield* this.telemetry.observe(
           "worker",
-          effectHandler
-            ? Effect.suspend(() => effectHandler(handlerJob)).pipe(Effect.interruptible)
-            : fromPromise(async () => {
-                // Payload validation can outlast the shutdown timeout.
-                controller.signal.throwIfAborted();
+          fromPromise(async () => {
+            // Payload validation can outlast the shutdown timeout.
+            controller.signal.throwIfAborted();
 
-                try {
-                  await worker.handler(handlerJob, { signal: controller.signal });
-                } finally {
-                  // Storing the result can outlast the shutdown timeout too.
-                  this.attempts.delete(controller);
-                }
-              }),
+            try {
+              await worker.handler(handlerJob, { signal: controller.signal });
+            } finally {
+              // Storing the result can outlast the shutdown timeout too.
+              this.attempts.delete(controller);
+            }
+          }),
         );
 
         return yield* Effect.void;

@@ -112,6 +112,7 @@
   "boundaries": {
     "zones": [
       { "name": "core", "patterns": ["packages/core/src/**"] },
+      { "name": "effect", "patterns": ["packages/effect/src/**"] },
       { "name": "tsed", "patterns": ["packages/tsed/src/**"] },
       {
         "name": "contract",
@@ -144,6 +145,7 @@
     ],
     "rules": [
       { "from": "core", "allow": [] },
+      { "from": "effect", "allow": ["core"] },
       { "from": "tsed", "allow": ["core"] },
       { "from": "contract", "allow": [] },
       { "from": "management", "allow": ["core", "contract"] },
