@@ -6,7 +6,7 @@
  */
 
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
-import type { JobHandler, MonqueOptions, ScheduleOptions, WorkerOptions } from "@monque/core";
+import type { JobHandler, MonqueOptions } from "@monque/core";
 import {
   Configuration,
   DIContext,
