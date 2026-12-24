@@ -14,6 +14,11 @@ import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
+const BY_UPDATE = {
+  by: JobCursorSortField.UPDATED_AT,
+  direction: JobCursorSortDirection.DESC,
+};
+
 const cursorOf = (
   payload: { id: string | number | null; sort?: unknown },
   prefix: "F" | "B" = "F",
@@ -169,20 +174,18 @@ describe(CursorListing, () => {
       null,
     ])("rejects malformed sort %j", async (sort) => {
       const cursor = cursorOf({ id: "507f1f77bcf86cd799439011", sort });
-      await expect(listing.getJobsWithCursor({ cursor })).rejects.toBeInstanceOf(
-        InvalidCursorError,
-      );
+      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
+        name: "InvalidCursorError",
+        message: "Invalid cursor payload",
+      });
       expect(ctx.mockCollection.find).not.toHaveBeenCalled();
     });
     it.each(["not-an-id", 42, null])("rejects malformed identifier %j", async (id) => {
-      const cursor = cursorOf({
-        id,
-        sort: { by: "updatedAt", direction: "desc", value: "2026-02-01T12:00:00.000Z" },
+      const cursor = cursorOf({ id, sort: { ...BY_UPDATE, value: "2026-02-01T12:00:00.000Z" } });
+      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
+        name: "InvalidCursorError",
+        message: "Invalid cursor payload",
       });
-
-      await expect(listing.getJobsWithCursor({ cursor })).rejects.toBeInstanceOf(
-        InvalidCursorError,
-      );
       expect(ctx.mockCollection.find).not.toHaveBeenCalled();
     });
     it("rejects a cursor used with a different sort", async () => {

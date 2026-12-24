@@ -1,5 +1,5 @@
 import { fromPartial } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
+import { MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
@@ -341,6 +341,18 @@ describe(JobManager, () => {
         errorMessage: `Failed to retry job: ${dbError.message}`,
         errorCause: true,
       });
+    });
+    it("reports a conflict in an application index that contains the unique key as a database error", async () => {
+      const conflict = new MongoServerError({
+        message: "Duplicate key",
+        code: 11_000,
+        keyPattern: { name: 1, uniqueKey: 1, region: 1 },
+      });
+
+      ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(conflict);
+      const error = await rejectionOf(manager.retryJob(new ObjectId().toString()));
+      expect(error).toBeInstanceOf(ConnectionError);
+      expect(error.cause).toBe(conflict);
     });
     it("should preserve JobStateError when thrown", async () => {
       const jobId = new ObjectId();

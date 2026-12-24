@@ -39,6 +39,12 @@ describe(JobQueryService, () => {
   };
 
   let queryService: JobQueryService;
+
+  const readStatsOf = async (index: number) => {
+    mockStatsResult({ pending: 1, total: 1 });
+    await queryService.getQueueStats({ name: `job-${index}` });
+  };
+
   beforeEach(() => {
     ctx = createMockContext();
     queryService = new JobQueryService(ctx);
@@ -456,6 +462,20 @@ describe(JobQueryService, () => {
           mockCollectionAggregateMockCallsLength: 0,
           cachedPending: 100,
         });
+      });
+      it("keeps an old entry that was read recently", async () => {
+        await Promise.all(
+          Array.from({ length: 100 }, async (_, index) => {
+            await readStatsOf(index);
+          }),
+        );
+        await readStatsOf(0);
+        await readStatsOf(100);
+        ctx.mockCollection.aggregate.mockClear();
+        await readStatsOf(0);
+        expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
+        await readStatsOf(1);
+        expect(ctx.mockCollection.aggregate).toHaveBeenCalledOnce();
       });
       it("clearStatsCache should clear all cached entries", async () => {
         mockStatsResult({ pending: 5, total: 5 });
