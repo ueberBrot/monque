@@ -14,7 +14,7 @@ import { makeScheduler } from "./scheduler.js";
 import { toMonqueClock } from "./time.js";
 
 /**
- * Core options as a plain object: getters of a class instance are not read.
+ * Core options as a plain object, not a class instance with getters.
  * The scheduler always uses the `Clock` and `Random` of the Effect that makes it.
  */
 export type MonqueEffectOptions = Omit<MonqueOptions, "clock" | "random">;
