@@ -150,7 +150,13 @@ describe("scheduler maintenance", () => {
         operations: [
           [
             objectContainingMatcher({ claimId: { $in: ["owned-claim"] } }),
-            [{ $set: objectContainingMatcher({ leaseExpiresAt: { $add: ["$$NOW", 10_000] } }) }],
+            [
+              {
+                $set: objectContainingMatcher({
+                  leaseExpiresAt: { $max: ["$leaseExpiresAt", { $add: ["$$NOW", 10_000] }] },
+                }),
+              },
+            ],
           ],
           [
             objectContainingMatcher({ $or: anyMatcher(Array) }),

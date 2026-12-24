@@ -416,7 +416,7 @@ describe("ownership with controlled Effect services", () => {
         // Docker’s MongoDB clock may differ from the host wall clock. Bound server
         // timestamps with the server itself, independently of the supplied Effect clock.
         const before = yield* readServerTime(db);
-        const claimed = yield* store.claimNext("work");
+        const claimed = yield* store.claimNext("work", "claim-1");
         const after = yield* readServerTime(db);
 
         if (claimed?.claimId === undefined || !claimed.lockedAt || !claimed.leaseExpiresAt) {
@@ -474,7 +474,7 @@ describe("ownership with controlled Effect services", () => {
           failure: null,
           afterLateWrites: recovered,
         });
-        const replacement = yield* store.claimNext("work");
+        const replacement = yield* store.claimNext("work", "claim-2");
 
         if (replacement?.claimId === undefined) {
           throw new Error("Expected a replacement Claim");
@@ -515,7 +515,7 @@ describe("ownership with controlled Effect services", () => {
       yield* Effect.gen(function* scheduledTransitions() {
         const store = yield* JobOwnership;
         yield* TestClock.setTime(Date.UTC(2026, 0, 1, 7));
-        const claimed = yield* store.claimNext("work");
+        const claimed = yield* store.claimNext("work", "claim-1");
 
         if (!claimed) {
           throw new Error("Expected a Claim");
@@ -531,7 +531,7 @@ describe("ownership with controlled Effect services", () => {
         });
         expect(retried?.claimId).toBeUndefined();
         yield* TestClock.adjust(2250);
-        const nextClaim = yield* store.claimNext("work");
+        const nextClaim = yield* store.claimNext("work", "claim-2");
 
         if (!nextClaim) {
           throw new Error("Expected the retry Claim");

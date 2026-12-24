@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -27,6 +26,8 @@ const persist = <A>(operation: () => Promise<A>): Effect.Effect<A, JobPersistenc
 /** How long a claim from a 1.x scheduler without `leaseDuration` can stay in processing. */
 const UNLEASED_CLAIM_TIMEOUT = 1_800_000;
 
+const LEASE_EXPIRY = "$leaseExpiresAt";
+
 export const CLAIM_CLEANUP_FIELDS = {
   lockedAt: "",
   claimedBy: "",
@@ -39,7 +40,10 @@ export const CLAIM_CLEANUP_FIELDS = {
 export class JobOwnership extends Context.Service<
   JobOwnership,
   {
-    readonly claimNext: (name: string) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
+    readonly claimNext: (
+      name: string,
+      claimId: string,
+    ) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
     readonly releaseOwnedClaim: (job: PersistedJob) => Effect.Effect<void, JobPersistenceError>;
     readonly completeOwned: (
       job: Job,
@@ -108,6 +112,7 @@ export const makeNativeJobOwnership = (
     claimNext: Effect.fnUntraced(
       function* claimNextJob(
         name: string,
+        claimId: string,
       ): Effect.fn.Return<PersistedJob | null, JobPersistenceError> {
         const now = yield* DateTime.nowAsDate;
 
@@ -124,7 +129,7 @@ export const makeNativeJobOwnership = (
                   $set: {
                     status: JobStatus.PROCESSING,
                     claimedBy: { $literal: instanceId },
-                    claimId: randomUUID(),
+                    claimId: { $literal: claimId },
                     lockedAt: "$$NOW",
                     lastHeartbeat: "$$NOW",
                     heartbeatInterval: defaults.heartbeatInterval,
@@ -282,10 +287,14 @@ export const makeNativeJobOwnership = (
             },
             [
               {
+                // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
+                // that finishes last must not shorten the lease.
                 $set: {
-                  lastHeartbeat: "$$NOW",
-                  updatedAt: "$$NOW",
-                  leaseExpiresAt: { $add: ["$$NOW", defaults.leaseDuration] },
+                  lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
+                  updatedAt: { $max: ["$updatedAt", "$$NOW"] },
+                  leaseExpiresAt: {
+                    $max: [LEASE_EXPIRY, { $add: ["$$NOW", defaults.leaseDuration] }],
+                  },
                 },
               },
             ],
@@ -318,7 +327,7 @@ export const makeNativeJobOwnership = (
                   { leaseExpiresAt: { $exists: false }, lockedAt: { $lt: staleThreshold } },
                   {
                     leaseExpiresAt: { $exists: true },
-                    $expr: { $lte: ["$leaseExpiresAt", "$$NOW"] },
+                    $expr: { $lte: [LEASE_EXPIRY, "$$NOW"] },
                   },
                 ],
               },
@@ -356,7 +365,7 @@ export const makeNativeJobOwnership = (
                 "$lastHeartbeat",
                 {
                   $subtract: [
-                    { $cond: [{ $ifNull: ["$leaseExpiresAt", false] }, "$$NOW", now] },
+                    { $cond: [{ $ifNull: [LEASE_EXPIRY, false] }, "$$NOW", now] },
                     {
                       $multiply: [
                         { $ifNull: ["$heartbeatInterval", defaults.heartbeatInterval] },

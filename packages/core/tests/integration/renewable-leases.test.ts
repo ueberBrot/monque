@@ -321,6 +321,55 @@ describe("renewable leases", () => {
       },
     );
 
+    it("starts a job when claims answer late and renewals arrive late", async () => {
+      const options = {
+        collectionName: uniqueCollectionName("late-both-ways"),
+        leaseDuration: 1000,
+        statsCacheTtlMs: 0,
+      };
+
+      const owner = new Monque(db, options);
+      const survivor = new Monque(db, options);
+      instances.push(owner, survivor);
+      await owner.initialize();
+      await survivor.initialize();
+      const { findOneAndUpdate, updateMany } = getCollectionMethods();
+      vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementation(
+        async function lateReply(this: Collection, ...args) {
+          const job: unknown = await findOneAndUpdate.apply(this, args);
+          await setTimeout(620);
+
+          return job;
+        },
+      );
+      vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function lateArrival(
+        this: Collection,
+        ...args
+      ) {
+        if (!("$or" in args[0])) {
+          await setTimeout(620);
+        }
+
+        return await updateMany.apply(this, args);
+      });
+      const claimIds: string[] = [];
+      owner.register("work", ({ claimId }) => {
+        claimIds.push(requireValue(claimId));
+      });
+      await owner.enqueue("work", {});
+      const recovered = vi.fn<() => void>();
+      survivor.on("stale:recovered", recovered);
+      survivor.start();
+      owner.start();
+      await waitFor(async () => {
+        const { completed } = await owner.getQueueStats();
+
+        return completed === 1;
+      });
+      expect(claimIds).toHaveLength(1);
+      expect(recovered).not.toHaveBeenCalled();
+    });
+
     it("keeps renewing a late claim while it waits for the confirmation", async () => {
       const collectionName = uniqueCollectionName("held");
       const monque = new Monque(db, { collectionName, leaseDuration: 2000 });
@@ -363,6 +412,33 @@ describe("renewable leases", () => {
       monque.start();
       await expect(started.promise).resolves.toBeUndefined();
     });
+  });
+
+  it("does not shorten a lease when an earlier renewal finishes last", async () => {
+    const collectionName = uniqueCollectionName("late-renewal");
+    const monque = new Monque(db, { collectionName, leaseDuration: 1000 });
+    instances.push(monque);
+    await monque.initialize();
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    monque.register("work", async () => {
+      started.resolve();
+      await release.promise;
+    });
+    const { _id } = await monque.enqueue("work", {});
+    monque.start();
+    await started.promise;
+    const later = new Date(Date.now() + 60_000);
+    const update = vi.spyOn(Collection.prototype, "updateMany");
+    await db
+      .collection(collectionName)
+      .updateOne({ _id }, { $set: { leaseExpiresAt: later, lastHeartbeat: later } });
+    await waitFor(async () => await Promise.resolve(update.mock.calls.length > 2));
+    await expect(monque.getJob(_id)).resolves.toMatchObject({
+      leaseExpiresAt: later,
+      lastHeartbeat: later,
+    });
+    release.resolve();
   });
 
   it("renews a new claim while an earlier heartbeat waits for its response", async () => {

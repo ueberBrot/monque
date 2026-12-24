@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -269,13 +270,17 @@ export class JobProcessor {
         let acquisitionFailed = false;
         yield* forEachEffect(
           Array.from({ length: size }),
-          () =>
-            Effect.gen({ self: this }, function* claimJob() {
+          () => {
+            const claimId = randomUUID();
+            // Heartbeats renew the claim from the moment it is sent until its handler starts.
+            const release = this.admission.holdClaim(claimId);
+
+            return Effect.gen({ self: this }, function* claimJob() {
               if (!canClaim() || this.admission.isPaused(name)) {
                 return;
               }
 
-              const [age, job] = yield* Effect.timed(this.ownership.claimNext(name));
+              const [age, job] = yield* Effect.timed(this.ownership.claimNext(name, claimId));
 
               if (!job) {
                 return;
@@ -289,12 +294,7 @@ export class JobProcessor {
               } else if (Duration.toMillis(age) < this.ctx.options.heartbeatInterval) {
                 yield* this.dispatchClaim(job, worker, name, isCurrent);
               } else {
-                // Heartbeats must renew the claim until its handler starts.
-                yield* Effect.acquireUseRelease(
-                  Effect.sync(() => this.admission.holdClaim(job)),
-                  () => this.confirmAndDispatch(job, worker, name, isCurrent),
-                  Effect.sync,
-                );
+                yield* this.confirmAndDispatch(job, worker, name, isCurrent);
               }
             }).pipe(
               Effect.mapError((failure) =>
@@ -308,7 +308,9 @@ export class JobProcessor {
                 }),
               ),
               Effect.exit,
-            ),
+              Effect.ensuring(Effect.sync(release)),
+            );
+          },
           { concurrency: "unbounded", discard: true },
         ).pipe(Effect.uninterruptible);
 

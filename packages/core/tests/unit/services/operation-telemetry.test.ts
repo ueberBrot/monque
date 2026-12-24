@@ -421,7 +421,7 @@ describe("operation telemetry", () => {
       Effect.gen(function* persistenceOutcomes() {
         const f = yield* fixture();
         f.ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
-        expect(yield* f.ownership.claimNext("private")).toBeNull();
+        expect(yield* f.ownership.claimNext("private", "claim-1")).toBeNull();
         expect(yield* f.ownership.completeOwned(JobFactoryHelpers.processing())).toBeNull();
         const original = new Error("native recovery");
         f.ctx.mockCollection.updateMany
