@@ -14,6 +14,24 @@ import {
 } from "@tests/setup/matchers.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
+/** The first read finds no jobs with a unique key, and the second reads the retried jobs. */
+const mockNotificationCursor = (
+  context: ReturnType<typeof createMockContext>,
+  cursor: AsyncIterable<unknown>,
+): void => {
+  const noUniqueJobs = {
+    async *[Symbol.asyncIterator]() {
+      yield* [];
+    },
+  };
+
+  for (const result of [noUniqueJobs, cursor]) {
+    context.mockCollection.find.mockReturnValueOnce(
+      fromPartial<ReturnType<typeof context.mockCollection.find>>(result),
+    );
+  }
+};
+
 const mockRetryNotificationDocs = (
   context: ReturnType<typeof createMockContext>,
   docs = JobFactory.buildList(1),
@@ -24,9 +42,7 @@ const mockRetryNotificationDocs = (
     },
   };
 
-  vi.spyOn(context.mockCollection, "find").mockReturnValueOnce(
-    fromPartial<ReturnType<typeof context.mockCollection.find>>(mockCursor),
-  );
+  mockNotificationCursor(context, mockCursor);
 };
 
 describe(JobManager, () => {
@@ -486,9 +502,7 @@ describe(JobManager, () => {
         },
       };
 
-      vi.spyOn(ctx.mockCollection, "find").mockReturnValueOnce(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>(mockCursor),
-      );
+      mockNotificationCursor(ctx, mockCursor);
       vi.spyOn(ctx.mockCollection, "updateMany").mockResolvedValueOnce({
         modifiedCount: 2,
         matchedCount: 2,
@@ -520,9 +534,7 @@ describe(JobManager, () => {
         },
       };
 
-      vi.spyOn(ctx.mockCollection, "find").mockReturnValueOnce(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>(cursor),
-      );
+      mockNotificationCursor(ctx, cursor);
       vi.spyOn(ctx.mockCollection, "updateMany").mockResolvedValueOnce({
         modifiedCount: 2,
         matchedCount: 2,
@@ -619,10 +631,16 @@ describe(JobManager, () => {
       expect(query).toStrictEqual({
         name: scope.name,
         status: JobStatus.FAILED,
+        uniqueKey: { $exists: false },
         createdAt: { $lt: olderThan, $gt: newerThan },
       });
       expect(ctx.mockCollection.find).toHaveBeenCalledWith(
-        { ...query, status: JobStatus.PENDING, updatedAt: anyMatcher(Date) },
+        {
+          name: scope.name,
+          status: JobStatus.PENDING,
+          createdAt: { $lt: olderThan, $gt: newerThan },
+          updatedAt: anyMatcher(Date),
+        },
         { projection: { name: 1, nextRunAt: 1 } },
       );
       expect(result).toStrictEqual({ count: 3, errors: [] });
@@ -639,6 +657,7 @@ describe(JobManager, () => {
       });
     });
     it("should return count 0 when no jobs match", async () => {
+      mockRetryNotificationDocs(ctx, []);
       vi.spyOn(ctx.mockCollection, "updateMany").mockResolvedValueOnce({
         modifiedCount: 0,
         matchedCount: 0,
@@ -661,9 +680,7 @@ describe(JobManager, () => {
         },
       };
 
-      vi.spyOn(ctx.mockCollection, "find").mockReturnValueOnce(
-        fromPartial<ReturnType<typeof ctx.mockCollection.find>>(mockCursor),
-      );
+      mockNotificationCursor(ctx, mockCursor);
       vi.spyOn(ctx.mockCollection, "updateMany").mockResolvedValueOnce({
         modifiedCount: 1,
         matchedCount: 1,

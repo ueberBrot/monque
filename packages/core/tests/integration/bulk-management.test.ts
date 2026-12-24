@@ -1,11 +1,10 @@
-import { MongoServerError } from "mongodb";
+import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
-import { ConnectionError } from "@/shared";
 import {
   cleanupTestDb,
   getTestDb,
@@ -34,44 +33,90 @@ describe("Management APIs: Bulk Operations", () => {
     await cleanupTestDb(db);
   });
 
-  it("invalidates both read caches after a server-side retry partially succeeds", async () => {
-    const collectionName = uniqueCollectionName("partial_retry");
+  it("retries one of two jobs with the same unique key, and reports the other", async () => {
+    const collectionName = uniqueCollectionName("shared_key_retry");
     monque = new Monque(db, { collectionName, statsCacheTtlMs: 60_000 });
     monqueInstances.push(monque);
     await monque.initialize();
-    const first = await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
-    await monque.cancelJob(first._id.toHexString());
-    const second = await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
-    await monque.cancelJob(second._id.toHexString());
-    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 0, cancelled: 2 });
-    await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
-      { stats: { pending: 0, cancelled: 2 } },
-    ]);
-    const events: number[] = [];
+    await monque.enqueue(queueName, {}, { uniqueKey: "other" });
+    const shared = JobFactoryHelpers.cancelled({ name: queueName, uniqueKey: "shared" });
+
+    await db
+      .collection(collectionName)
+      .insertMany([
+        shared,
+        { ...shared, _id: new ObjectId() },
+        JobFactoryHelpers.failed({ name: queueName }),
+      ]);
+    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 1, cancelled: 2 });
+    await monque.getQueueViewSummaries();
+    const counts: number[] = [];
     monque.on("jobs:retried", ({ count }) => {
-      events.push(count);
+      counts.push(count);
     });
-    const [result] = await Promise.allSettled([monque.retryJobs({ name: queueName })]);
+    const { count, errors } = await monque.retryJobs({ name: queueName });
+    const [remaining] = await listJobs(monque, { status: JobStatus.CANCELLED });
+    expect({ count, counts }).toStrictEqual({ count: 2, counts: [2] });
+    expect(errors).toStrictEqual([
+      {
+        jobId: remaining?._id.toHexString(),
+        error: "Cannot retry job: another pending or processing job has the same unique key",
+      },
+    ]);
+    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 3, cancelled: 1 });
+    await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
+      { stats: { pending: 3, cancelled: 1 } },
+    ]);
+  });
 
-    if (result?.status !== "rejected" || !(result.reason instanceof ConnectionError)) {
-      throw new Error("Expected a partial retry failure");
-    }
+  it("retries more unique jobs than one batch holds", async () => {
+    const collectionName = uniqueCollectionName("unique_batches");
+    monque = new Monque(db, { collectionName });
+    monqueInstances.push(monque);
+    await monque.initialize();
 
-    const jobs = await listJobs(monque, { name: queueName });
-    expect({
-      events,
-      native: result.reason.cause instanceof MongoServerError,
-      cause: result.reason.cause,
-      stats: await monque.getQueueStats(),
-      views: await monque.getQueueViewSummaries(),
-      statuses: jobs.map((job) => job.status).toSorted(),
-    }).toMatchObject({
-      native: true,
+    const jobs = Array.from({ length: 1002 }, (_, index) =>
+      JobFactoryHelpers.failed({ name: queueName, uniqueKey: String(index) }),
+    );
+
+    await db.collection(collectionName).insertMany(jobs);
+    await monque.enqueue(queueName, {}, { uniqueKey: "0" });
+    await monque.enqueue(queueName, {}, { uniqueKey: "1001" });
+    const { count, errors } = await monque.retryJobs({ status: JobStatus.FAILED });
+    expect(count).toBe(1000);
+    expect(new Set(errors.map(({ jobId }) => jobId))).toStrictEqual(
+      new Set([jobs[0], jobs[1001]].map((job) => job?._id.toHexString())),
+    );
+  });
+
+  it("reports a retry that a unique index of the application rejects as a database error", async () => {
+    const collectionName = uniqueCollectionName("own_index");
+    monque = new Monque(db, { collectionName });
+    monqueInstances.push(monque);
+    await monque.initialize();
+    await db.collection(collectionName).createIndexes([
+      {
+        key: { "data.email": 1 },
+        unique: true,
+        partialFilterExpression: { status: JobStatus.PENDING },
+      },
+    ]);
+    await monque.enqueue(queueName, { email: "taken" });
+
+    const failed = JobFactoryHelpers.failed({
+      name: queueName,
+      uniqueKey: "mail",
+      data: { email: "taken" },
+    });
+
+    await db.collection(collectionName).insertOne(failed);
+    await expect(monque.retryJobs({ name: queueName })).rejects.toMatchObject({
+      name: "ConnectionError",
       cause: { code: 11_000 },
-      events: [],
-      stats: { pending: 1, cancelled: 1 },
-      views: [{ stats: { pending: 1, cancelled: 1 } }],
-      statuses: ["cancelled", "pending"],
+    });
+    await expect(monque.retryJob(failed._id.toHexString())).rejects.toMatchObject({
+      name: "ConnectionError",
+      cause: { code: 11_000 },
     });
   });
 

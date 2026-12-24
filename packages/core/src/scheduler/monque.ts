@@ -699,15 +699,17 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ manager }) => await manager.cancelJobs(filter));
   }
   /**
-   * Retry multiple jobs matching the given filter via a single pipeline-style updateMany call.
+   * Retry multiple jobs matching the given filter.
    *
    * Only retries jobs in 'failed' or 'cancelled' status — the status guard is applied
    * regardless of what the filter specifies. Jobs in other states are silently skipped.
    * Uses `$rand` for per-document staggered `nextRunAt` to avoid thundering herd on retry.
+   * A job whose unique key is in use by another pending or processing job stays as it is, and
+   * the result reports it in `errors`.
    * Emits a 'jobs:retried' event with the count of successfully retried jobs.
    *
    * @param filter - Selector for which jobs to retry (name, status, date range)
-   * @returns Result with count of retried jobs (errors array always empty for bulk ops)
+   * @returns The number of retried jobs, and one error for each job that could not be retried
    *
    * @example Retry all failed jobs
    * ```typescript
