@@ -293,7 +293,11 @@ describe("renewable leases", () => {
         monque.register("work", worker);
         const { _id } = await monque.enqueue("work", {});
         monque.start();
-        await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
+        await expect(failed.promise).resolves.toStrictEqual(
+          new ConnectionError(
+            'Did not start job "work": the database answered too slowly to keep its lease, or a handler blocked the event loop',
+          ),
+        );
         // A release wakes the scheduler, which can claim the job again until it stops.
         await monque.stop();
         await waitForStatus(monque, _id, JobStatus.PENDING);

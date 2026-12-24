@@ -232,7 +232,7 @@ export class JobProcessor {
       // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
       if (renewed > 0 && duration + options.heartbeatInterval >= options.leaseDuration) {
         throw new ConnectionError(
-          `Did not start job "${job.name}": its lease was renewed too slowly`,
+          `Did not start job "${job.name}": the database answered too slowly to keep its lease, or a handler blocked the event loop`,
         );
       }
 
