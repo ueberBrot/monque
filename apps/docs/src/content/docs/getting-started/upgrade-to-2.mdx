@@ -192,15 +192,20 @@ MonqueEffect.layer(db, options, (scheduler) => scheduler.register("mail", sendMa
   monque.register("mail", async (job) => await sendMail(job));
 
   // 2.0
-  scheduler.register("mail", (job) => Effect.promise(async () => await sendMail(job)));
+  scheduler.register("mail", (job) =>
+    Effect.promise(async (signal) => await sendMail(job, signal)),
+  );
   ```
+
+  End the work when `signal` aborts. The scheduler no longer waits for it after `shutdownTimeout`, so
+  the job can otherwise run twice at the same time.
 
 - Replace `monque.on(...)` with [`scheduler.events`](/monque/integrations/effect/#events).
 - Remove the `instrumentation` option. 2.0 ignores it, and TypeScript does not always report it. The
   scheduler uses the tracer and the metrics of your Effect application. To export them, follow
   [OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications). `@effect/opentelemetry`
   needs OpenTelemetry SDK 3. It also sets the scope name, so update dashboards that select the old
-  scope `@monque/core/<scheduler ID>`.
+  scope, `@monque/core` or `@monque/core/<scheduler ID>`.
 
 ## Management
 
