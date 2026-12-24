@@ -9,8 +9,6 @@ import * as Random from "effect/Random";
 
 import type { MonqueClock, MonqueOptions } from "./types.js";
 
-const MAX_TIMER_DELAY = 2_147_483_647;
-
 const toNanos = (millis: number): bigint => {
   const whole = Math.floor(millis);
 
@@ -22,36 +20,30 @@ const toEffectClock = (clock: MonqueClock): Clock.Clock => {
   const currentTimeNanosUnsafe = () => toNanos(clock.now());
   const monotonicTimeNanosUnsafe = () => toNanos(clock.monotonicNow());
 
-  const sleepMillis = (millis: number): Effect.Effect<void> => {
+  const sleep = (duration: Duration.Duration): Effect.Effect<void> => {
+    const millis = Duration.toMillis(duration);
+
     if (millis <= 0) {
       return Effect.yieldNow;
     }
 
-    if (!Number.isFinite(millis)) {
-      return Effect.never;
-    }
-
-    const delay = Math.min(millis, MAX_TIMER_DELAY);
-
-    const timer: Effect.Effect<void> = Effect.callback((resume) => {
+    return Effect.callback((resume) => {
       const cancel = clock.setTimer(() => {
         resume(Effect.void);
-      }, delay);
+      }, millis);
 
       return Effect.sync(cancel);
     });
-
-    return millis > delay ? timer.pipe(Effect.andThen(sleepMillis(millis - delay))) : timer;
   };
 
   return {
     currentTimeMillisUnsafe,
     currentTimeNanosUnsafe,
     monotonicTimeNanosUnsafe,
+    sleep,
     currentTimeMillis: Effect.sync(currentTimeMillisUnsafe),
     currentTimeNanos: Effect.sync(currentTimeNanosUnsafe),
     monotonicTimeNanos: Effect.sync(monotonicTimeNanosUnsafe),
-    sleep: (duration) => sleepMillis(Duration.toMillis(duration)),
   };
 };
 
