@@ -332,7 +332,11 @@ describe("ownership with controlled Effect services", () => {
           });
           yield* TestClock.adjust(60_000);
           const result = yield* management.retryJobs({ name: "retry", status: JobStatus.FAILED });
-          const retried = yield* reads.getJobs({ name: "retry", status: JobStatus.PENDING });
+
+          const { jobs: retried } = yield* reads.getJobsWithCursor({
+            filter: { name: "retry", status: JobStatus.PENDING },
+          });
+
           const bulk = retried.filter((job) => !job._id.equals(first._id));
           expect({
             result,

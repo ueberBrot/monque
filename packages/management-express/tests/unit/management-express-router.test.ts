@@ -32,6 +32,9 @@ const createManagementMonque = function createManagementMonque(
         hasNextPage: false,
         hasPreviousPage: false,
       }),
+    getJobSummariesWithCursor: vi
+      .fn<ManagementMonque["getJobSummariesWithCursor"]>()
+      .mockResolvedValue({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
     getJob: vi.fn<NonNullable<ManagementMonque["getJob"]>>().mockResolvedValue(null),
     getQueueStats: vi.fn<NonNullable<ManagementMonque["getQueueStats"]>>().mockResolvedValue({
       pending: 0,

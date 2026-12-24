@@ -24,6 +24,7 @@ describe("live development proxy", () => {
           isHealthy: () => true,
           getQueueViewSummaries: unsupported,
           getJobsWithCursor: unsupported,
+          getJobSummariesWithCursor: unsupported,
           getJob: unsupported,
           getQueueStats: unsupported,
         },

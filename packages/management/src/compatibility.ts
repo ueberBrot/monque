@@ -49,13 +49,8 @@ const adaptScheduler = function adaptScheduler(
       fromPromise(async () => await monque.getQueueViewSummaries(filter)),
     getJobsWithCursor: (options?: CursorOptions) =>
       fromPromise(async () => await monque.getJobsWithCursor(options)),
-    get getJobSummariesWithCursor() {
-      const method = monque.getJobSummariesWithCursor;
-
-      return method === undefined
-        ? undefined
-        : (options?: CursorOptions) => fromPromise(async () => await method.call(monque, options));
-    },
+    getJobSummariesWithCursor: (options?: CursorOptions) =>
+      fromPromise(async () => await monque.getJobSummariesWithCursor(options)),
     getJob: (id: string) => fromPromise(async () => await monque.getJob(id)),
     getQueueStats: (filter) => fromPromise(async () => await monque.getQueueStats(filter)),
     get cancelJob() {
@@ -124,6 +119,26 @@ const adaptSerializer =
   (input: ManagementPayloadSerializationInput<TContext>) =>
     fromPromise(async () => await hook(input));
 
+const adaptSerializers = <TContext>(
+  hooks: NonNullable<ManagementOptions<TContext>["serializePayloadByJobName"]>,
+) => {
+  const serializers: NonNullable<NativeManagementOptions<TContext>["serializePayloadByJobName"]> =
+    {};
+
+  for (const name of Object.getOwnPropertyNames(hooks)) {
+    Object.defineProperty(serializers, name, {
+      configurable: true,
+      get: () => {
+        const hook = hooks[name];
+
+        return hook === undefined || hook === null ? undefined : adaptSerializer(hook);
+      },
+    });
+  }
+
+  return serializers;
+};
+
 export const createManagementOperations = function createManagementOperations<TContext>(
   options: ManagementOptions<TContext>,
 ) {
@@ -154,27 +169,7 @@ export const createManagementOperations = function createManagementOperations<TC
     get serializePayloadByJobName() {
       const hooks = options.serializePayloadByJobName;
 
-      if (hooks === undefined) {
-        // oxlint-disable-next-line unicorn/no-useless-undefined -- Getter explicitly returns an absent optional map.
-        return undefined;
-      }
-
-      const serializers: NonNullable<
-        NativeManagementOptions<TContext>["serializePayloadByJobName"]
-      > = {};
-
-      for (const name of Object.getOwnPropertyNames(hooks)) {
-        Object.defineProperty(serializers, name, {
-          configurable: true,
-          get: () => {
-            const hook = hooks[name];
-
-            return hook === undefined || hook === null ? undefined : adaptSerializer(hook);
-          },
-        });
-      }
-
-      return serializers;
+      return hooks === undefined ? undefined : adaptSerializers(hooks);
     },
   };
 

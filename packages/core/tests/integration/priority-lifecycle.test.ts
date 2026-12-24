@@ -7,6 +7,7 @@ import { ConnectionError, InvalidJobPriorityError, JobStatus, Monque } from "@/i
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
@@ -46,7 +47,7 @@ describe("priority across Job intake and lifecycle", () => {
         ).rejects.toBeInstanceOf(InvalidJobPriorityError);
       },
     );
-    await expect(monque.getJobs()).resolves.toStrictEqual([]);
+    await expect(listJobs(monque)).resolves.toStrictEqual([]);
 
     const job = await monque.schedule(
       "0 9 * * *",
@@ -79,7 +80,7 @@ describe("priority across Job intake and lifecycle", () => {
             { name: "work", data: "invalid", priority: fromAny<number, unknown>(priority) },
           ]),
         ).rejects.toBeInstanceOf(InvalidJobPriorityError);
-        await expect(monque.getJobs()).resolves.toStrictEqual([]);
+        await expect(listJobs(monque)).resolves.toStrictEqual([]);
       },
     );
     const runAt = new Date(0);
@@ -182,7 +183,7 @@ describe("priority across Job intake and lifecycle", () => {
 
     expect(failure.cause.result.upsertedCount).toBe(2);
     expect(failure.cause.writeErrors).toMatchObject([{ index: 1, code: 121 }]);
-    await expect(monque.getJobs()).resolves.toMatchObject([
+    await expect(listJobs(monque)).resolves.toMatchObject([
       { data: { label: "first" }, priority: -4 },
       { data: { label: "last" }, priority: 9 },
     ]);

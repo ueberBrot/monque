@@ -23,7 +23,8 @@
 import { randomUUID } from "node:crypto";
 import type { Collection, Db, Document, ObjectId } from "mongodb";
 
-import type { Job } from "@/jobs";
+import type { Job, JobCursorFilter, PersistedJob } from "@/jobs";
+import type { Monque } from "@/scheduler";
 import { getMongoClient } from "@tests/setup/mongodb.js";
 
 /**
@@ -166,3 +167,13 @@ export const findJobByQuery = async <T = unknown>(
   collection: Pick<Collection, "findOne">,
   query: Document,
 ): Promise<Job<T> | null> => await collection.findOne<Job<T>>(query);
+
+/** Reads all matching jobs of a scheduler, oldest ID first. */
+export const listJobs = async <T = unknown>(
+  monque: Monque,
+  filter: JobCursorFilter = {},
+): Promise<PersistedJob<T>[]> => {
+  const { jobs } = await monque.getJobsWithCursor<T>({ filter, limit: 1000 });
+
+  return jobs;
+};

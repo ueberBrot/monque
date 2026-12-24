@@ -20,7 +20,6 @@ import type {
   EnqueueJob,
   EnqueueManyResult,
   EnqueueOptions,
-  GetJobsFilter,
   JobHandler,
   JobSelector,
   JobSummaryPage,
@@ -99,11 +98,6 @@ type SchedulerRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Success<ReturnType<typeof makeSchedulerLayer>>,
   never
 >;
-
-interface LegacyConcurrencyOptions {
-  defaultConcurrency?: number | undefined;
-  maxConcurrency?: number | undefined;
-}
 
 const isRetentionUnset = (duration: number | null | undefined): duration is null | undefined =>
   duration === null || duration === undefined;
@@ -196,7 +190,6 @@ export class Monque extends EventEmitter {
     this.setMaxListeners(20);
     this.db = db;
     this.#instrumentation = options.instrumentation;
-    const legacyOptions: LegacyConcurrencyOptions = options;
     this.options = {
       collectionName: options.collectionName ?? DEFAULTS.collectionName,
       pollInterval: options.pollInterval ?? DEFAULTS.pollInterval,
@@ -204,13 +197,12 @@ export class Monque extends EventEmitter {
       maxRetries: options.maxRetries ?? DEFAULTS.maxRetries,
       baseRetryInterval: options.baseRetryInterval ?? DEFAULTS.baseRetryInterval,
       shutdownTimeout: options.shutdownTimeout ?? DEFAULTS.shutdownTimeout,
-      workerConcurrency:
-        options.workerConcurrency ?? legacyOptions.defaultConcurrency ?? DEFAULTS.workerConcurrency,
+      workerConcurrency: options.workerConcurrency ?? DEFAULTS.workerConcurrency,
       lockTimeout: options.lockTimeout ?? DEFAULTS.lockTimeout,
       ...definedProperty(options, "leaseDuration"),
       recoverStaleJobs: options.recoverStaleJobs ?? DEFAULTS.recoverStaleJobs,
       maxBackoffDelay: options.maxBackoffDelay,
-      instanceConcurrency: options.instanceConcurrency ?? legacyOptions.maxConcurrency,
+      instanceConcurrency: options.instanceConcurrency,
       schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
       heartbeatInterval: options.heartbeatInterval ?? DEFAULTS.heartbeatInterval,
       jobRetention: options.jobRetention,
@@ -220,18 +212,6 @@ export class Monque extends EventEmitter {
     };
     validateOptions(this.options);
     this.#admission = new WorkerAdmissionState(this.options);
-
-    if (legacyOptions.defaultConcurrency !== undefined) {
-      console.warn(
-        '[@monque/core] "defaultConcurrency" is deprecated and will be removed in a future major version. Use "workerConcurrency" instead.',
-      );
-    }
-
-    if (legacyOptions.maxConcurrency !== undefined) {
-      console.warn(
-        '[@monque/core] "maxConcurrency" is deprecated and will be removed in a future major version. Use "instanceConcurrency" instead.',
-      );
-    }
   }
   /**
    * Initialize the scheduler by setting up the MongoDB collection and indexes.
@@ -270,13 +250,6 @@ export class Monque extends EventEmitter {
       if (!this.options.skipIndexCreation) {
         yield* this.createIndexes();
       }
-
-      // Missing MongoDB sort keys are not numeric zero (notably against negatives).
-      // Normalize before any claims, including when applications manage indexes.
-      yield* fromPromise(
-        async () =>
-          await collection.updateMany({ priority: { $exists: false } }, { $set: { priority: 0 } }),
-      );
 
       const services = yield* Effect.context();
 
@@ -399,8 +372,6 @@ export class Monque extends EventEmitter {
     retryJobs: (filter: JobSelector) => JobManagement.use((manager) => manager.retryJobs(filter)),
     deleteJobs: (filter: JobSelector) => JobManagement.use((manager) => manager.deleteJobs(filter)),
     getJob: <T = unknown>(id: ObjectId | string) => readJob<T>(id),
-    getJobs: <T = unknown>(filter: GetJobsFilter = {}) =>
-      JobQueries.use((query) => query.getJobs<T>(filter)),
     getJobsWithCursor: <T = unknown>(options: CursorOptions = {}) =>
       JobQueries.use((query) => query.getJobsWithCursor<T>(options)),
     getJobSummariesWithCursor: (options: CursorOptions = {}) =>
@@ -436,8 +407,6 @@ export class Monque extends EventEmitter {
       this.#runEffect(this.#jobs.deleteJobs(filter), nativeFailure.bulk),
     getJob: <T = unknown>(id: ObjectId | string) =>
       this.#runEffect(this.#jobs.getJob<T>(id), nativeFailure.connection),
-    getJobs: <T = unknown>(filter: GetJobsFilter = {}) =>
-      this.#runEffect(this.#jobs.getJobs<T>(filter), nativeFailure.query),
     getJobsWithCursor: <T = unknown>(options: CursorOptions = {}) =>
       this.#runEffect(this.#jobs.getJobsWithCursor<T>(options), nativeFailure.cursor),
     getJobSummariesWithCursor: (options: CursorOptions = {}) =>
@@ -987,53 +956,6 @@ export class Monque extends EventEmitter {
    */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
     return await this.#runPromise(this.#jobs.getJob<T>(id));
-  }
-  /**
-   * Query jobs from the queue with optional filters.
-   *
-   * Provides read-only access to job data for monitoring, debugging, and
-   * administrative purposes. Results are ordered by `nextRunAt` ascending.
-   *
-   * @template T - The expected type of the job data payload
-   * @param filter - Optional filter criteria
-   * @returns Promise resolving to array of matching jobs
-   * @throws {ConnectionError} If scheduler not initialized
-   *
-   * @example Get all pending jobs
-   * ```typescript
-   * const pendingJobs = await monque.getJobs({ status: JobStatus.PENDING });
-   * console.log(`${pendingJobs.length} jobs waiting`);
-   * ```
-   *
-   * @example Get failed email jobs
-   * ```typescript
-   * const failedEmails = await monque.getJobs({
-   *   name: 'send-email',
-   *   status: JobStatus.FAILED,
-   * });
-   * for (const job of failedEmails) {
-   *   console.error(`Job ${job._id} failed: ${job.failReason}`);
-   * }
-   * ```
-   *
-   * @example Paginated job listing
-   * ```typescript
-   * const page1 = await monque.getJobs({ limit: 50, skip: 0 });
-   * const page2 = await monque.getJobs({ limit: 50, skip: 50 });
-   * ```
-   *
-   * @example Use with type guards from @monque/core
-   * ```typescript
-   * import { isPendingJob, isRecurringJob } from '@monque/core';
-   *
-   * const jobs = await monque.getJobs();
-   * const pendingRecurring = jobs.filter(job => isPendingJob(job) && isRecurringJob(job));
-   * ```
-   *
-   * @see {@link JobQueryService.getJobs}
-   */
-  async getJobs<T = unknown>(filter: GetJobsFilter = {}): Promise<PersistedJob<T>[]> {
-    return await this.#runPromise(this.#jobs.getJobs<T>(filter));
   }
   /**
    * Get a paginated list of jobs using opaque cursors.

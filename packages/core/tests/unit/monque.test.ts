@@ -53,6 +53,11 @@ const createStream = (closing = Promise.resolve()) =>
     }),
   });
 
+const stopThen = async (scheduler: Monque, onStopped: () => void): Promise<void> => {
+  await scheduler.stop();
+  onStopped();
+};
+
 describe(Monque, () => {
   let mockDb: NativeMock<Db>;
   let mockCollection: NativeMock<MockCollection>;
@@ -262,7 +267,7 @@ describe(Monque, () => {
     await disposing;
     expect(monque.isHealthy()).toBe(false);
     await expect(monque.initialize()).rejects.toThrow("disposed");
-    await expect(monque.getJobs()).rejects.toThrow("disposed");
+    await expect(monque.getJobsWithCursor()).rejects.toThrow("disposed");
     await monque.stop();
     expect(mockDb.collection).not.toHaveBeenCalled();
   });
@@ -1056,14 +1061,13 @@ describe(Monque, () => {
       });
       monque.register("work", async () => {});
       await monque.initialize();
-      // Count only runtime renewals, excluding initialization normalization/recovery.
+      // Count only renewals, not the recovery during initialization.
       vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await vi.advanceTimersByTimeAsync(0);
       const stopping: PromiseWithResolvers<void> = Promise.withResolvers();
       monque.once("changestream:error", () => {
-        // oxlint-disable-next-line promise/prefer-catch, promise/catch-or-return -- Settle either outcome in the same Promise reaction before the restart assertions.
-        monque.stop().then(stopping.resolve, stopping.reject);
+        stopping.resolve(monque.stop());
         monque.start();
       });
 
@@ -1103,7 +1107,7 @@ describe(Monque, () => {
       const onStreamError = vi.fn<(payload: MonqueEventMap["changestream:error"]) => void>();
       monque.on("changestream:error", onStreamError);
       await monque.initialize();
-      // Count only runtime renewals, excluding initialization normalization/recovery.
+      // Count only renewals, not the recovery during initialization.
       vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       const stopping = monque.stop();
@@ -1143,7 +1147,7 @@ describe(Monque, () => {
         });
         monque.register("work", async () => {});
         await monque.initialize();
-        // Count only runtime renewals, excluding initialization normalization/recovery.
+        // Count only renewals, not the recovery during initialization.
         vi.mocked(mockCollection.updateMany).mockClear();
         monque.start();
         await vi.advanceTimersByTimeAsync(0);
@@ -1204,15 +1208,14 @@ describe(Monque, () => {
         }
       });
       await monque.initialize();
-      // Count only runtime renewals, excluding initialization normalization/recovery.
+      // Count only renewals, not the recovery during initialization.
       vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await oldStarted.promise;
       await vi.advanceTimersByTimeAsync(0);
       let stopped = false;
 
-      // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-      const stopping = monque.stop().then(() => {
+      const stopping = stopThen(monque, () => {
         stopped = true;
       });
 
@@ -1262,13 +1265,12 @@ describe(Monque, () => {
           .mockReturnValueOnce(fromPartial<ChangeStream>(newStream)),
       });
       await monque.initialize();
-      // Count only runtime renewals, excluding initialization normalization/recovery.
+      // Count only renewals, not the recovery during initialization.
       vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       let firstStopped = false;
 
-      // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-      const firstStopping = monque.stop().then(() => {
+      const firstStopping = stopThen(monque, () => {
         firstStopped = true;
       });
 
@@ -1285,8 +1287,7 @@ describe(Monque, () => {
       await started.promise;
       let secondStopped = false;
 
-      // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-      const secondStopping = monque.stop().then(() => {
+      const secondStopping = stopThen(monque, () => {
         secondStopped = true;
       });
 
@@ -1358,7 +1359,7 @@ describe(Monque, () => {
         }
       });
       await monque.initialize();
-      // Count only runtime renewals, excluding initialization normalization/recovery.
+      // Count only renewals, not the recovery during initialization.
       vi.mocked(mockCollection.updateMany).mockClear();
       monque.start();
       await oldStarted.promise;
@@ -1435,22 +1436,20 @@ describe(Monque, () => {
           await handler.promise;
         });
         await monque.initialize();
-        // Count only runtime renewals, excluding initialization normalization/recovery.
+        // Count only renewals, not the recovery during initialization.
         vi.mocked(mockCollection.updateMany).mockClear();
         monque.start();
         await started.promise;
         let firstStopped = false;
         let secondStopped = false;
 
-        // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-        const firstStopping = monque.stop().then(() => {
+        const firstStopping = stopThen(monque, () => {
           firstStopped = true;
         });
 
         monque.start();
 
-        // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-        const secondStopping = monque.stop().then(() => {
+        const secondStopping = stopThen(monque, () => {
           secondStopped = true;
         });
 
@@ -1609,7 +1608,6 @@ describe(Monque, () => {
     });
 
     it.each([
-      "getJobs",
       "getJobsWithCursor",
       "getJobSummariesWithCursor",
       "getQueueStats",
@@ -1624,7 +1622,6 @@ describe(Monque, () => {
 
       const cursor = fromPartial<ReturnType<Collection["find"]>>({
         sort: vi.fn<MockFunction<FindCursor["sort"]>>().mockReturnThis(),
-        skip: vi.fn<MockFunction<FindCursor["skip"]>>().mockReturnThis(),
         limit: vi.fn<MockFunction<FindCursor["limit"]>>().mockReturnThis(),
         toArray: vi.fn<MockFunction<FindCursor["toArray"]>>().mockRejectedValue(failure),
         close,
@@ -1656,7 +1653,7 @@ describe(Monque, () => {
       expect(failure.hasErrorLabel("RetryableReadError")).toBe(true);
     });
 
-    it.each(["getJobs", "getJobsWithCursor", "getJobSummariesWithCursor"] as const)(
+    it.each(["getJobsWithCursor", "getJobSummariesWithCursor"] as const)(
       "%s releases its cursor when native query setup throws",
       async (operation) => {
         const failure = new MongoServerError({ message: "Cursor setup unavailable", code: 91 });

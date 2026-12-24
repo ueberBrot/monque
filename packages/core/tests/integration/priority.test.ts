@@ -8,6 +8,7 @@ import { JobStateError, Monque } from "@/index";
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
@@ -112,65 +113,33 @@ describe("Job priorities", () => {
         ).rejects.toThrow("Priority must be a signed safe integer");
       },
     );
-    await expect(monque.getJobs()).resolves.toStrictEqual([]);
+    await expect(listJobs(monque)).resolves.toStrictEqual([]);
   });
 
-  it.each([false, true])(
-    "claims urgent, default and legacy Jobs ahead of negative priorities (user indexes: %s)",
-    async (skipIndexCreation) => {
-      const collectionName = uniqueCollectionName("legacy-priority");
-      const timestamp = new Date("2025-01-01T00:00:00Z");
+  it("claims urgent and default Jobs ahead of negative priorities", async () => {
+    const monque = new Monque(db, {
+      collectionName: uniqueCollectionName("priority-order"),
+      workerConcurrency: 1,
+    });
 
-      const legacy = {
-        _id: new ObjectId("000000000000000000000002"),
-        name: "work",
-        data: { label: "legacy" },
-        status: "pending",
-        nextRunAt: timestamp,
-        failCount: 2,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      };
-
-      await db.collection(collectionName).insertOne(legacy);
-      const monque = new Monque(db, { collectionName, skipIndexCreation, workerConcurrency: 1 });
-      instances.push(monque);
-      await monque.initialize();
-      await expect(monque.getJob(legacy._id)).resolves.toStrictEqual({ ...legacy, priority: 0 });
-      await expect(
-        db.collection(collectionName).findOne({ _id: legacy._id }),
-      ).resolves.toStrictEqual({
-        ...legacy,
-        priority: 0,
-      });
-      const again = new Monque(db, { collectionName, skipIndexCreation });
-      instances.push(again);
-      await again.initialize();
-      await expect(again.getJob(legacy._id)).resolves.toStrictEqual({ ...legacy, priority: 0 });
-      await monque.enqueue("work", { label: "negative" }, { priority: -3, runAt: new Date(0) });
-      await monque.enqueue("work", { label: "normal" }, { runAt: timestamp });
-      await monque.enqueue("work", { label: "urgent" }, { priority: 7 });
-      const received: string[] = [];
-      const emitted: number[] = [];
-      monque.on("job:start", (job) => {
-        emitted.push(job.priority ?? Number.NaN);
-      });
-      monque.register<{
-        label: string;
-      }>("work", (job) => {
-        received.push(job.data.label);
-      });
-      monque.start();
-      await waitFor(() => received.length === 4);
-      expect({
-        received,
-        emitted,
-      }).toStrictEqual({
-        received: ["urgent", "legacy", "normal", "negative"],
-        emitted: [7, 0, 0, -3],
-      });
-    },
-  );
+    instances.push(monque);
+    await monque.initialize();
+    await monque.enqueue("work", "negative", { priority: -3, runAt: new Date(0) });
+    await monque.enqueue("work", "default");
+    await monque.enqueue("work", "urgent", { priority: 7 });
+    const started: unknown[] = [];
+    monque.on("job:start", ({ data, priority }) => {
+      started.push({ data, priority });
+    });
+    monque.register("work", () => {});
+    monque.start();
+    await waitFor(() => started.length === 3);
+    expect(started).toStrictEqual([
+      { data: "urgent", priority: 7 },
+      { data: "default", priority: 0 },
+      { data: "negative", priority: -3 },
+    ]);
+  });
 
   it("persists default priority on recurring and batch Jobs and leaves duplicates unchanged", async () => {
     const collectionName = uniqueCollectionName("default-priority");
@@ -193,7 +162,7 @@ describe("Job priorities", () => {
     const awaitedResult3 = await db.collection(collectionName).findOne({ _id: scheduled._id });
     expect(awaitedResult3?.["priority"]).toBe(0);
     await monque.enqueueMany([{ name: "batch", data: {} }]);
-    const awaitedResult4 = await monque.getJobs({ name: "batch" });
+    const awaitedResult4 = await listJobs(monque, { name: "batch" });
     expect(awaitedResult4[0]?.priority).toBe(0);
   });
 
@@ -346,11 +315,11 @@ describe("Job priorities", () => {
       await session.withTransaction(async () => {
         await monque.enqueue("work", "enqueued", { priority: -4, session });
         await monque.now("work", "immediate", { priority: 9, session });
-        await expect(monque.getJobs()).resolves.toStrictEqual([]);
+        await expect(listJobs(monque)).resolves.toStrictEqual([]);
       });
       expect(session.hasEnded).toBe(false);
     });
-    const awaitedResult5 = await monque.getJobs();
+    const awaitedResult5 = await listJobs(monque);
     expect(awaitedResult5.map((job) => job.priority)).toStrictEqual([-4, 9]);
     await client.withSession(async (session) => {
       session.startTransaction();
@@ -358,42 +327,7 @@ describe("Job priorities", () => {
       await session.abortTransaction();
       expect(session.hasEnded).toBe(false);
     });
-    const awaitedResult6 = await monque.getJobs();
+    const awaitedResult6 = await listJobs(monque);
     expect(awaitedResult6.map((job) => job.data)).toStrictEqual(["enqueued", "immediate"]);
-  });
-
-  it("normalizes legacy ownership metadata without rewriting lifecycle fields or explicit priorities", async () => {
-    const collectionName = uniqueCollectionName("priority-metadata");
-    const now = new Date();
-
-    const owned = {
-      _id: new ObjectId(),
-      name: "work",
-      data: {},
-      status: "processing",
-      nextRunAt: now,
-      failCount: 3,
-      failReason: "retained",
-      createdAt: now,
-      updatedAt: now,
-      lockedAt: now,
-      lastHeartbeat: now,
-      heartbeatInterval: 30_000,
-      claimedBy: "other-instance",
-      claimId: "other-claim",
-    };
-
-    const explicit = { ...owned, _id: new ObjectId(), status: "completed", priority: -9 };
-    await db.collection(collectionName).insertMany([owned, explicit]);
-    await forEachSequential(
-      Array.from({ length: Math.ceil(2 / 1) }, (_, index) => index * 1),
-      async (_i) => {
-        const monque = new Monque(db, { collectionName });
-        instances.push(monque);
-        await monque.initialize();
-        await expect(monque.getJob(owned._id)).resolves.toStrictEqual({ ...owned, priority: 0 });
-        await expect(monque.getJob(explicit._id)).resolves.toStrictEqual(explicit);
-      },
-    );
   });
 });

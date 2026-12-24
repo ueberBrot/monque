@@ -6,7 +6,7 @@ import { createTrace } from "vitest-spock";
 import { Monque } from "@/scheduler";
 import { checkTrace } from "@test-utils/spock";
 import { getMongoClient } from "@tests/setup/mongodb";
-import { cleanupTestDb, getTestDb, waitFor } from "@tests/setup/test-utils";
+import { cleanupTestDb, getTestDb, listJobs, waitFor } from "@tests/setup/test-utils";
 
 // Runs synchronously inside withTransaction, before the driver inspects the rejection.
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Assert the exact unknown rejection at the native transaction callback boundary before the driver handles it.
@@ -105,7 +105,7 @@ describe("transactional intake", () => {
       ]),
     );
     await expect(db.collection("orders").countDocuments()).resolves.toBe(1);
-    const awaitedResult2 = await monque.getJobs({ name: "annual" });
+    const awaitedResult2 = await listJobs(monque, { name: "annual" });
     expect(awaitedResult2[0]).toMatchObject({
       priority: 12,
       timezone: "UTC",
@@ -142,7 +142,7 @@ describe("transactional intake", () => {
       expect({
         attempts,
         orders: await db.collection("orders").countDocuments(),
-        jobs: await monque.getJobs(),
+        jobs: await listJobs(monque),
       }).toStrictEqual({ attempts: 1, orders: 0, jobs: [] });
     },
   );
@@ -172,7 +172,7 @@ describe("transactional intake", () => {
       }),
     ).rejects.toMatchObject({ code: 121 });
     await expect(db.collection("orders").countDocuments()).resolves.toBe(0);
-    await expect(monque.getJobs()).resolves.toStrictEqual([]);
+    await expect(listJobs(monque)).resolves.toStrictEqual([]);
   });
 
   it("preserves native error labels so withTransaction can retry the whole transaction", async () => {
@@ -208,7 +208,7 @@ describe("transactional intake", () => {
     });
     expect(attempts).toBe(2);
     await expect(db.collection("orders").countDocuments()).resolves.toBe(1);
-    await expect(monque.getJobs()).resolves.toMatchObject([{ priority: 9 }]);
+    await expect(listJobs(monque)).resolves.toMatchObject([{ priority: 9 }]);
   });
 
   it.each(["enqueue", "immediate", "batch", "recurring"] as const)(
@@ -274,7 +274,8 @@ describe("transactional intake", () => {
         caughtErrorCount: 1,
         originalError: true,
       });
-      await expect(monque.getJobs()).resolves.toMatchObject([{ priority: -1 }, { priority: 17 }]);
+      const jobs = await listJobs(monque);
+      expect(new Set(jobs.map((job) => job.priority))).toStrictEqual(new Set([-1, 17]));
     },
   );
 });

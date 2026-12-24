@@ -25,8 +25,8 @@ describe("prioritized intake through Ts.ED", () => {
         { name: "batch", data: "default" },
       ]),
     ).resolves.toStrictEqual({ insertedCount: 3, deduplicatedCount: 0 });
-    const persistedJob = await service.getJobs({ name: "batch" });
-    expect(persistedJob.map((job) => job.priority)).toStrictEqual([5, -8, 0]);
+    const { jobs } = await service.getJobsWithCursor({ filter: { name: "batch" } });
+    expect(jobs.map((job) => job.priority)).toStrictEqual([5, -8, 0]);
   });
 
   it("forwards caller-owned sessions for immediate prioritized Jobs", async () => {
@@ -38,14 +38,16 @@ describe("prioritized intake through Ts.ED", () => {
     await getTestDb().client.withSession(async (session) => {
       session.startTransaction();
       await service.now("committed", {}, { session, priority: 11 });
-      await expect(service.getJobs()).resolves.toStrictEqual([]);
+      await expect(service.getJobsWithCursor()).resolves.toMatchObject({ jobs: [] });
       await session.commitTransaction();
       session.startTransaction();
       await service.now("aborted", {}, { session, priority: -4 });
       await session.abortTransaction();
       expect(session.hasEnded).toBe(false);
     });
-    await expect(service.getJobs()).resolves.toMatchObject([{ name: "committed", priority: 11 }]);
+    await expect(service.getJobsWithCursor()).resolves.toMatchObject({
+      jobs: [{ name: "committed", priority: 11 }],
+    });
   });
 
   it("changes a pending Job priority through the public service", async () => {

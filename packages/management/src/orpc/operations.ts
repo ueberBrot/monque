@@ -43,11 +43,9 @@ type SingleJobMutationInput =
 
 type SingleJobMutator<R> = (id: string) => Effect.Effect<PersistedJob | null, unknown, R>;
 
-const managementError = function managementError(
-  // oxlint-disable-next-line sonarjs/max-union-size -- This closed union enumerates the supported domain values without widening the contract.
-  code: "BAD_REQUEST" | "FORBIDDEN" | "CONFLICT" | "NOT_FOUND",
-  message: string,
-) {
+type ManagementErrorCode = "BAD_REQUEST" | "FORBIDDEN" | "CONFLICT" | "NOT_FOUND";
+
+const managementError = function managementError(code: ManagementErrorCode, message: string) {
   return Effect.fail(new ORPCError(code, { message }));
 };
 
@@ -55,11 +53,10 @@ const mapJobStateConflict = function mapJobStateConflict<A, R>(
   operation: Effect.Effect<A, unknown, R>,
 ) {
   return operation.pipe(
-    // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Effect.mapError transforms an Effect error channel, not a Promise callback.
-    Effect.mapError((error) =>
-      error instanceof JobStateError
-        ? new ORPCError("CONFLICT", { message: error.message })
-        : error,
+    Effect.mapError((failure) =>
+      failure instanceof JobStateError
+        ? new ORPCError("CONFLICT", { message: failure.message })
+        : failure,
     ),
   );
 };
@@ -164,11 +161,7 @@ export const createNativeManagementOperations = function createNativeManagementO
 
     const summaries = yield* options.monque.getQueueViewSummaries(scope);
 
-    return yield* attempt(() =>
-      toQueueViewSummaryListDto(
-        scope ? summaries.filter((view) => view.name === scope.name) : summaries,
-      ),
-    );
+    return yield* attempt(() => toQueueViewSummaryListDto(summaries));
   });
 
   const serializeJob = Effect.fnUntraced(function* serializeJob(
@@ -196,9 +189,7 @@ export const createNativeManagementOperations = function createNativeManagementO
     context: TContext,
   ) {
     if (summary) {
-      const page = yield* options.monque.getJobSummariesWithCursor
-        ? options.monque.getJobSummariesWithCursor(cursorOptions)
-        : options.monque.getJobsWithCursor(cursorOptions);
+      const page = yield* options.monque.getJobSummariesWithCursor(cursorOptions);
 
       return yield* attempt(() => toJobSummaryPageDto(page));
     }
@@ -389,6 +380,47 @@ export const createNativeManagementOperations = function createNativeManagementO
     return yield* attempt(() => toBulkActionResultDto(result));
   });
 
+  const runJobAction = (
+    input: SelectedJobActionsDto,
+    id: string,
+    context: TContext,
+  ): Effect.Effect<unknown, unknown, R> => {
+    if (input.action === "delete") {
+      return executeJobDeletion(id, context);
+    }
+
+    if (input.action === "priority") {
+      return executeJobMutation(
+        { action: "setJobPriority", priority: input.priority },
+        id,
+        context,
+      );
+    }
+
+    return input.action === "reschedule"
+      ? executeJobMutation(input, id, context)
+      : executeJobMutation({ action: input.action }, id, context);
+  };
+
+  /** Resolves to the bulk error entry, or null when the action succeeded. */
+  const attemptJobAction = (input: SelectedJobActionsDto, id: string, context: TContext) =>
+    runJobAction(input, id, context).pipe(
+      Effect.match({
+        onSuccess: () => null,
+        onFailure: (failure) => {
+          if (!(failure instanceof ORPCError)) {
+            return { jobId: id, status: 500, error: "Job action failed" };
+          }
+
+          const known = Object.entries(COMMON_ERROR_STATUSES).find(
+            ([code]) => code === failure.code,
+          );
+
+          return { jobId: id, status: known?.[1] ?? 400, error: failure.message };
+        },
+      }),
+    );
+
   const selectedJobActions = Effect.fnUntraced(function* selectedJobActions(
     input: SelectedJobActionsDto,
     context: TContext,
@@ -410,55 +442,14 @@ export const createNativeManagementOperations = function createNativeManagementO
     ];
 
     yield* policy.requireAction(capability, context, { ids });
-    const result: BulkActionResultDto = { count: 0, errors: [] };
-    // oxlint-disable-next-line unicorn/no-array-for-each -- Effect.forEach traverses Effects, not an Array callback.
-    yield* forEachEffect(
-      ids,
-      (id) => {
-        let operation: Effect.Effect<unknown, unknown, R>;
 
-        if (input.action === "delete") {
-          operation = executeJobDeletion(id, context);
-        } else if (input.action === "priority") {
-          operation = executeJobMutation(
-            { action: "setJobPriority", priority: input.priority },
-            id,
-            context,
-          );
-        } else if (input.action === "reschedule") {
-          operation = executeJobMutation(input, id, context);
-        } else {
-          operation = executeJobMutation({ action: input.action }, id, context);
-        }
+    const failures = yield* forEachEffect(ids, (id) => attemptJobAction(input, id, context), {
+      concurrency: 5,
+    });
 
-        return operation.pipe(
-          Effect.matchEffect({
-            onSuccess: () =>
-              // oxlint-disable-next-line sonarjs/no-nested-functions -- Mutation observers update this bulk result inside the current Effect.
-              Effect.sync(() => {
-                result.count += 1;
-              }),
-            onFailure: (error) =>
-              // oxlint-disable-next-line sonarjs/no-nested-functions -- Mutation observers update this bulk result inside the current Effect.
-              Effect.sync(() => {
-                result.errors.push({
-                  jobId: id,
-                  status:
-                    error instanceof ORPCError
-                      ? (Object.entries(COMMON_ERROR_STATUSES).find(
-                          ([code]) => code === error.code,
-                        )?.[1] ?? 400)
-                      : 500,
-                  error: error instanceof ORPCError ? error.message : "Job action failed",
-                });
-              }),
-          }),
-        );
-      },
-      { concurrency: 5, discard: true },
-    );
+    const errors = failures.filter((failure) => failure !== null);
 
-    return result;
+    return { count: ids.length - errors.length, errors };
   });
 
   return {

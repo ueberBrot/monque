@@ -22,6 +22,8 @@ const nativeScheduler = function nativeScheduler(
     getQueueViewSummaries: () => Effect.succeed([]),
     getJobsWithCursor: () =>
       Effect.succeed({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
+    getJobSummariesWithCursor: () =>
+      Effect.succeed({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
     getJob: () => Effect.succeed(null),
     getQueueStats: () =>
       Effect.succeed({

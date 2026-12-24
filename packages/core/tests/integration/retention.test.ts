@@ -9,6 +9,7 @@ import { TEST_CONSTANTS } from "@test-utils/constants.js";
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
@@ -268,7 +269,7 @@ describe("job retention", () => {
     await waitFor(async () => (await first.getJob(expired._id)) === null);
     await collection.insertOne(JobFactoryHelpers.cancelled({ updatedAt: oldDate }));
     await waitFor(async () => {
-      const awaitedResult1 = await first.getJobs({ status: JobStatus.CANCELLED });
+      const awaitedResult1 = await listJobs(first, { status: JobStatus.CANCELLED });
 
       return awaitedResult1.length === 1;
     });

@@ -16,8 +16,10 @@ import { anyMatcher, stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
-const structuredCursor = (payload: { id: string | number | null; sort?: unknown }): string =>
-  `F${Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url")}`;
+const cursorOf = (
+  payload: { id: string | number | null; sort?: unknown },
+  prefix: "F" | "B" = "F",
+): string => `${prefix}${Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url")}`;
 
 describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;
@@ -52,8 +54,8 @@ describe(CursorListing, () => {
     return page.cursor;
   });
 
-  describe("cursor compatibility", () => {
-    it("round-trips compact cursors in both directions", async () => {
+  describe("cursors", () => {
+    it("reads its own identifier cursors in both directions", async () => {
       const roundTripCursor = Effect.fnUntraced(function* roundTrip(id: ObjectId) {
         for (const [direction, prefix] of [
           [CursorDirection.FORWARD, "F"],
@@ -61,9 +63,7 @@ describe(CursorListing, () => {
         ] as const) {
           returnJobs([JobFactory.build({ _id: id })]);
           const cursor = yield* issueCursor({ direction });
-          expect(cursor).toBe(prefix + Buffer.from(id.toHexString(), "hex").toString("base64url"));
-          expect(cursor).not.toMatch(/[+/=]/u);
-          expect(yield* issueCursor({ direction })).toBe(cursor);
+          expect(cursor).toMatch(new RegExp(`^${prefix}[\\w-]+$`, "u"));
           yield* listing.getJobsWithCursor({ cursor, direction });
           expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
             { _id: direction === CursorDirection.FORWARD ? { $gt: id } : { $lt: id } },
@@ -78,18 +78,6 @@ describe(CursorListing, () => {
         }),
       );
     });
-    it.effect("reads legacy ObjectIds whose bytes start like JSON", () =>
-      Effect.gen(function* effectWorkflow4() {
-        const id = new ObjectId("7b0000000000000000000000");
-        returnJobs([JobFactory.build({ _id: id })]);
-        const cursor = yield* issueCursor();
-        yield* listing.getJobsWithCursor({ cursor });
-        expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-          { _id: { $gt: id } },
-          { maxTimeMS: 30_000 },
-        );
-      }),
-    );
     it.effect("treats an empty cursor as the first page", () =>
       Effect.gen(function* effectWorkflow5() {
         returnJobs([]);
@@ -119,7 +107,7 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       }),
     );
-    it.effect("keeps structured cursor metadata and uses it for date ties", () =>
+    it.effect("stores the sort in the cursor and uses it for date ties", () =>
       Effect.gen(function* effectWorkflow7() {
         const id = new ObjectId("507f1f77bcf86cd799439011");
         const updatedAt = new Date("2026-02-01T12:00:00.000Z");
@@ -144,7 +132,7 @@ describe(CursorListing, () => {
         );
       }),
     );
-    it.effect("round trips a structured identifier cursor for descending listings", () =>
+    it.effect("reads its own cursor for descending listings", () =>
       Effect.gen(function* effectWorkflow8() {
         const id = new ObjectId("507f1f77bcf86cd799439011");
 
@@ -169,9 +157,9 @@ describe(CursorListing, () => {
       { by: "updatedAt", direction: "desc", value: 123 },
       "updatedAt",
       null,
-    ])("rejects malformed structured sort %j", (sort) =>
+    ])("rejects malformed sort %j", (sort) =>
       Effect.gen(function* effectWorkflow9() {
-        const cursor = structuredCursor({ id: "507f1f77bcf86cd799439011", sort });
+        const cursor = cursorOf({ id: "507f1f77bcf86cd799439011", sort });
         expect(yield* Effect.result(listing.getJobsWithCursor({ cursor }))).toMatchObject({
           _tag: "Failure",
           failure: anyMatcher(InvalidCursorError),
@@ -179,9 +167,9 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       }),
     );
-    it.effect.each(["not-an-id", 42, null])("rejects malformed structured identifier %j", (id) =>
+    it.effect.each(["not-an-id", 42, null])("rejects malformed identifier %j", (id) =>
       Effect.gen(function* effectWorkflow10() {
-        const cursor = structuredCursor({
+        const cursor = cursorOf({
           id,
           sort: { by: "updatedAt", direction: "desc", value: "2026-02-01T12:00:00.000Z" },
         });
@@ -216,7 +204,7 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       }),
     );
-    it.effect("rejects a legacy cursor used with a date sort", () =>
+    it.effect("rejects a default cursor used with a date sort", () =>
       Effect.gen(function* effectWorkflow12() {
         returnJobs([JobFactory.build()]);
         const cursor = yield* issueCursor();
@@ -262,7 +250,10 @@ describe(CursorListing, () => {
             .map((job) => job._id),
           pageHasPreviousPage: true,
           pageHasNextPage: false,
-          pageCursor: `B${Buffer.from(thirdJob._id.toHexString(), "hex").toString("base64url")}`,
+          pageCursor: cursorOf(
+            { id: thirdJob._id.toHexString(), sort: { by: "identifier", direction: "asc" } },
+            "B",
+          ),
         });
       }),
     );

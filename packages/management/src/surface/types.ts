@@ -46,7 +46,7 @@ export interface ManagementMonque {
   isHealthy: Pick<Monque, "isHealthy">["isHealthy"];
   getQueueViewSummaries: Pick<Monque, "getQueueViewSummaries">["getQueueViewSummaries"];
   getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;
-  getJobSummariesWithCursor?(
+  getJobSummariesWithCursor(
     options?: CursorOptions,
   ): Promise<Omit<CursorPage, "jobs"> & { jobs: Omit<PersistedJob, "data">[] }>;
   getJob(id: string): Promise<PersistedJob | null>;

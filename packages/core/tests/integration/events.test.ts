@@ -23,6 +23,7 @@ import {
   cleanupTestDb,
   clearCollection,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
@@ -334,7 +335,7 @@ describe("Monitor Job Lifecycle Events", () => {
       await monque.enqueue(TEST_CONSTANTS.JOB_NAME, { data: "test2" });
       await waitFor(
         async () => {
-          const jobs = await monque.getJobs({ status: JobStatus.COMPLETED });
+          const jobs = await listJobs(monque, { status: JobStatus.COMPLETED });
 
           return jobs.length >= 2;
         },
@@ -362,7 +363,7 @@ describe("Monitor Job Lifecycle Events", () => {
       // Wait for all jobs to complete
       await waitFor(
         async () => {
-          const jobs = await monque.getJobs({ status: JobStatus.COMPLETED });
+          const jobs = await listJobs(monque, { status: JobStatus.COMPLETED });
 
           return jobs.length >= 3;
         },

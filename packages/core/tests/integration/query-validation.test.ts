@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus
 
 import { InvalidJobQueryError, Monque } from "@/index";
 import type { JobCursorFilter, JobSelector } from "@/index";
-import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
+import { cleanupTestDb, getTestDb, listJobs, uniqueCollectionName } from "@test-utils/test-utils";
 
 interface QueryValidationOperation {
   name: string;
@@ -12,12 +12,6 @@ interface QueryValidationOperation {
 }
 
 const queryOperations = [
-  {
-    name: "getJobs",
-    run: async (scheduler, filter) => {
-      await scheduler.getJobs(filter);
-    },
-  },
   {
     name: "getJobsWithCursor",
     run: async (scheduler, filter) => {
@@ -82,13 +76,13 @@ describe("Public query input validation", () => {
 
   it("rejects an empty name without broadening deletion to other Job Names", async () => {
     await expect(monque.deleteJobs({ name: "" })).rejects.toThrow(InvalidJobQueryError);
-    const awaitedResult1 = await monque.getJobs();
+    const awaitedResult1 = await listJobs(monque);
     expect(awaitedResult1.map((job) => job.name).toSorted()).toStrictEqual(["alpha", "beta"]);
     await expect(monque.deleteJobs({ name: "alpha" })).resolves.toStrictEqual({
       count: 1,
       errors: [],
     });
-    const awaitedResult2 = await monque.getJobs();
+    const awaitedResult2 = await listJobs(monque);
     expect(awaitedResult2.map((job) => job.name)).toStrictEqual(["beta"]);
   });
 
@@ -97,7 +91,7 @@ describe("Public query input validation", () => {
     async ({ run }) => {
       const filter = fromAny<JobSelector, { name: { $ne: null } }>({ name: { $ne: null } });
       await expect(run(monque, filter)).rejects.toThrow(InvalidJobQueryError);
-      const remainingJobs = await monque.getJobs();
+      const remainingJobs = await listJobs(monque);
       expect(remainingJobs.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
     },
   );
@@ -114,26 +108,26 @@ describe("Public query input validation", () => {
   ])("rejects invalid status or date selectors %j without changing jobs", async (input) => {
     // Deliberately cross the TypeScript boundary, as a JavaScript/JSON caller can.
     const filter = fromAny<JobSelector, unknown>(input);
-    await expect(monque.getJobs(filter)).rejects.toThrow(InvalidJobQueryError);
+    await expect(monque.getJobsWithCursor({ filter })).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.cancelJobs(filter)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.retryJobs(filter)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.deleteJobs(filter)).rejects.toThrow(InvalidJobQueryError);
-    const awaitedResult4 = await monque.getJobs();
+    const awaitedResult4 = await listJobs(monque);
     expect(awaitedResult4.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
   });
 
   it("preserves exact names, status arrays, and date bounds", async () => {
     await expect(
-      monque.getJobs({ name: "alpha", status: ["pending", "failed"] }),
+      listJobs(monque, { name: "alpha", status: ["pending", "failed"] }),
     ).resolves.toHaveLength(1);
     await expect(
       monque.cancelJobs({ name: "alpha", olderThan: new Date(Date.now() + 1000) }),
     ).resolves.toStrictEqual({ count: 1, errors: [] });
-    await expect(monque.getJobs({ name: "beta", status: "pending" })).resolves.toHaveLength(1);
+    await expect(listJobs(monque, { name: "beta", status: "pending" })).resolves.toHaveLength(1);
   });
 
   it("distinguishes an empty status selection from an intentional empty selector", async () => {
-    await expect(monque.getJobs({ status: [] })).resolves.toHaveLength(0);
+    await expect(listJobs(monque, { status: [] })).resolves.toHaveLength(0);
     await expect(monque.deleteJobs({ status: [] })).resolves.toStrictEqual({
       count: 0,
       errors: [],
@@ -153,32 +147,18 @@ describe("Public query input validation", () => {
     "10",
   ])("rejects unsafe page size %s for every listing API", async (input) => {
     const options = { limit: fromAny<number, unknown>(input) };
-    await expect(monque.getJobs(options)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.getJobsWithCursor(options)).rejects.toThrow(InvalidJobQueryError);
     await expect(monque.getJobSummariesWithCursor(options)).rejects.toThrow(InvalidJobQueryError);
   });
 
-  it.each([-1, 0.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "rejects invalid skip %s",
-    async (skip) => {
-      await expect(monque.getJobs({ skip })).rejects.toThrow(InvalidJobQueryError);
-    },
-  );
-
   it("preserves pagination defaults and supports the maximum bounded page size", async () => {
     await Promise.all(Array.from({ length: 103 }, async () => await monque.enqueue("alpha", {})));
-    const defaultJobs = await monque.getJobs();
     const defaultCursorPage = await monque.getJobsWithCursor();
-    expect({
-      jobCount: defaultJobs.length,
-      cursorJobCount: defaultCursorPage.jobs.length,
-    }).toStrictEqual({ jobCount: 100, cursorJobCount: 50 });
-    await expect(monque.getJobs({ limit: 1000 })).resolves.toHaveLength(105);
+    expect(defaultCursorPage.jobs).toHaveLength(50);
     const awaitedResult6 = await monque.getJobsWithCursor({ limit: 1000 });
     expect(awaitedResult6.jobs).toHaveLength(105);
     const awaitedResult7 = await monque.getJobSummariesWithCursor({ limit: 1000 });
     expect(awaitedResult7.jobs).toHaveLength(105);
-    await expect(monque.getJobs({ limit: 1, skip: 104 })).resolves.toHaveLength(1);
   });
 
   describe.each([null, false, 0, "", []])("malformed filter %j", (input) => {
@@ -187,7 +167,7 @@ describe("Public query input validation", () => {
       async ({ run }) => {
         const filter = fromAny<JobSelector, unknown>(input);
         await expect(run(monque, filter)).rejects.toThrow(InvalidJobQueryError);
-        await expect(monque.getJobs()).resolves.toHaveLength(2);
+        await expect(listJobs(monque)).resolves.toHaveLength(2);
       },
     );
   });
@@ -213,7 +193,7 @@ describe("Public query input validation", () => {
       await monque.getQueueViewSummaries();
       const filter = fromAny<JobSelector, unknown>({ name: input });
       await expect(run(monque, filter)).rejects.toThrow(InvalidJobQueryError);
-      await expect(monque.getJobs()).resolves.toHaveLength(2);
+      await expect(listJobs(monque)).resolves.toHaveLength(2);
     });
   });
 

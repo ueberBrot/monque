@@ -6,6 +6,7 @@ import { InvalidCronError } from "@/shared";
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
 } from "@test-utils/test-utils";
@@ -140,7 +141,7 @@ describe("recurring schedule timezones", () => {
           `Invalid timezone "${timezone}". Expected an IANA timezone such as "Europe/Berlin" or "UTC".`,
         ),
       );
-      await expect(monque.getJobs()).resolves.toStrictEqual([]);
+      await expect(listJobs(monque)).resolves.toStrictEqual([]);
     },
   );
 

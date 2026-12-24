@@ -48,19 +48,16 @@ An enqueue using an active `uniqueKey` returns the existing Job unchanged, inclu
 priority, payload, and scheduled time. Public Job reads, metadata summaries, lifecycle
 events, and the Dashboard expose effective numeric priority, including default `0`.
 
-### Existing Jobs and Upgrades
+### Jobs without a priority
 
-During `initialize()`, Monque automatically writes `priority: 0` only to Jobs missing the
-field. Jobs created without a priority then compete at priority zero, including
-against negative priorities. Repeated initialization preserves existing priorities, timestamps,
-lifecycle state, and ownership metadata. It runs even with `skipIndexCreation: true`.
-You do not need to rewrite existing Jobs before upgrading.
+Jobs created before `@monque/core` 1.18 can have no stored priority. Reads show them with
+priority `0`, but they run after every other due Job. Start version 1.22 once before you
+upgrade to 2.0. It stores priority `0` in these Jobs.
 
-Upgrade every claiming Scheduler Instance and every producer sharing the collection before
-relying on uniform priority ordering. Older schedulers ignore priority when claiming work, and older producers can
-create Jobs without a priority after initialization. See the
+Upgrade every scheduler and producer that shares the collection. Schedulers older than 1.18
+ignore priority. See the
 [production index guidance](/monque/advanced/production-checklist/#10-ensure-index-permissions)
-for the separate claim and deadline indexes.
+for the indexes that priority needs.
 
 ## Quick Reference
 
@@ -304,6 +301,23 @@ try {
 }
 ```
 
+### Check an Expression Before Saving It
+
+Use [`validateCronExpression()`](/monque/api/functions/validatecronexpression/) and
+[`getNextCronDate()`](/monque/api/functions/getnextcrondate/) when a user enters a cron
+expression in a form. Both throw `InvalidCronError` for an invalid expression.
+
+```typescript
+import { getNextCronDate, validateCronExpression } from "@monque/core";
+
+validateCronExpression("0 9 * * 1");
+
+// The next Monday at 9:00 in Berlin
+const nextRun = getNextCronDate("0 9 * * 1", new Date(), "Europe/Berlin");
+```
+
+Without a timezone, `getNextCronDate()` uses the timezone of the server.
+
 ### Helpful Error Messages
 
 Monque provides detailed error messages for invalid expressions:
@@ -357,15 +371,14 @@ backfilled; the next occurrence is calculated after successful completion.
 ### List Recurring Jobs
 
 ```typescript
-import { JobStatus } from "@monque/core";
+import { isRecurringJob, JobStatus } from "@monque/core";
 
-const recurringJobs = await monque.getJobs({
-  status: [JobStatus.PENDING, JobStatus.PROCESSING],
+const { jobs } = await monque.getJobsWithCursor({
+  filter: { status: [JobStatus.PENDING, JobStatus.PROCESSING] },
+  limit: 1000,
 });
 
-const scheduledJobs = recurringJobs.filter((job) => job.repeatInterval);
-
-for (const job of scheduledJobs) {
+for (const job of jobs.filter(isRecurringJob)) {
   console.log(`${job.name}: ${job.repeatInterval} - Next: ${job.nextRunAt}`);
 }
 ```

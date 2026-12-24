@@ -22,7 +22,6 @@ interface MockMonque {
   retryJobs: Mock<Monque["retryJobs"]>;
   deleteJobs: Mock<Monque["deleteJobs"]>;
   getJob: Mock<Monque["getJob"]>;
-  getJobs: Mock<Monque["getJobs"]>;
   getJobsWithCursor: Mock<Monque["getJobsWithCursor"]>;
   getJobSummariesWithCursor: Mock<Monque["getJobSummariesWithCursor"]>;
   getQueueStats: Mock<Monque["getQueueStats"]>;
@@ -85,7 +84,6 @@ describe(MonqueService, () => {
         retryJobs: vi.fn<Monque["retryJobs"]>().mockResolvedValue(fromPartial({ count: 3 })),
         deleteJobs: vi.fn<Monque["deleteJobs"]>().mockResolvedValue(fromPartial({ count: 10 })),
         getJob: vi.fn<Monque["getJob"]>().mockResolvedValue(fromPartial({ _id: firstJobId })),
-        getJobs: vi.fn<Monque["getJobs"]>().mockResolvedValue(fromPartial([{ _id: firstJobId }])),
         getJobsWithCursor: vi
           .fn<Monque["getJobsWithCursor"]>()
           .mockResolvedValue(
@@ -211,13 +209,6 @@ describe(MonqueService, () => {
         await expect(service.getJob("invalid-hex-string")).rejects.toThrow(
           "Invalid job ID format: invalid-hex-string",
         );
-      });
-
-      it("should delegate getJobs to monque", async () => {
-        const filter = { limit: 10 };
-        const result = await service.getJobs(filter);
-        expect(mockMonque.getJobs).toHaveBeenCalledWith(filter);
-        expect(result).toStrictEqual([{ _id: firstJobId }]);
       });
 
       it("should delegate getJobsWithCursor to monque", async () => {

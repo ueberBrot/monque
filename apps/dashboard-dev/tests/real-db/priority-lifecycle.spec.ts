@@ -12,7 +12,8 @@ test("Management and Dashboard retain priorities for retried batches and recurri
   await app.monque.enqueueMany([
     { name: "batch-priority", data: { source: "batch" }, priority: -11 },
   ]);
-  const [batch] = await app.monque.getJobs({ name: "batch-priority" });
+  const { jobs } = await app.monque.getJobsWithCursor({ filter: { name: "batch-priority" } });
+  const [batch] = jobs;
 
   if (!batch) {
     throw new Error("Expected batch Job");

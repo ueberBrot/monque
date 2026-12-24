@@ -11,6 +11,7 @@ const monque: ManagementMonque = {
   isHealthy: () => true,
   getQueueViewSummaries: unexpectedRead,
   getJobsWithCursor: unexpectedRead,
+  getJobSummariesWithCursor: unexpectedRead,
   getJob: unexpectedRead,
   getQueueStats: unexpectedRead,
 };

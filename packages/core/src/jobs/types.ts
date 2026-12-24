@@ -196,38 +196,6 @@ export interface ScheduleOptions extends JobWriteOptions {
 }
 
 /**
- * Filter options for querying jobs.
- *
- * Use with `monque.getJobs()` to filter jobs by name, status, or limit results.
- *
- * @example
- * ```typescript
- * // Get all pending email jobs
- * const pendingEmails = await monque.getJobs({
- *   name: 'send-email',
- *   status: JobStatus.PENDING,
- * });
- *
- * // Get all failed or completed jobs (paginated)
- * const finishedJobs = await monque.getJobs({
- *   status: [JobStatus.COMPLETED, JobStatus.FAILED],
- *   limit: 50,
- *   skip: 100,
- * });
- * ```
- */
-export interface GetJobsFilter {
-  /** Filter by job type name */
-  name?: string;
-  /** Filter by status (single or multiple) */
-  status?: JobStatusType | JobStatusType[];
-  /** Maximum jobs to return: integer from 1 to 1000 (default: 100). */
-  limit?: number;
-  /** Number of jobs to skip for pagination: non-negative safe integer (default: 0). */
-  skip?: number;
-}
-
-/**
  * Handler function signature for processing jobs.
  *
  * @template T - The type of the job's data payload
@@ -338,7 +306,7 @@ export interface CursorOptions {
  *
  * @example
  * ```typescript
- * const page = await monque.listJobs({ limit: 10 });
+ * const page = await monque.getJobsWithCursor({ limit: 10 });
  * console.log(`Got ${page.jobs.length} jobs`);
  *
  * if (page.hasNextPage) {

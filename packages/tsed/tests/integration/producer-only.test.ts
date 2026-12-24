@@ -56,7 +56,7 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
           { name: "producer-test.job", data: { first: true }, uniqueKey: "shared", runAt },
         ]),
       ).resolves.toStrictEqual({ insertedCount: 1, deduplicatedCount: 1 });
-      const jobs = await service.getJobs({ name: "producer-test.job" });
+      const { jobs } = await service.getJobsWithCursor({ filter: { name: "producer-test.job" } });
       expect(jobs).toMatchObject([
         { data: { first: true }, nextRunAt: runAt, status: JobStatus.PENDING },
       ]);
@@ -75,7 +75,7 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
         await session.abortTransaction();
         expect(session.hasEnded).toBe(false);
       });
-      await expect(service.getJobs()).resolves.toStrictEqual([]);
+      await expect(service.getJobsWithCursor()).resolves.toMatchObject({ jobs: [] });
     });
 
     it("should not process jobs even with jobs defined", async () => {

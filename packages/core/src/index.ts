@@ -10,7 +10,6 @@ export {
   type EnqueueJob,
   type EnqueueManyResult,
   type EnqueueOptions,
-  type GetJobsFilter,
   isCancelledJob,
   isCompletedJob,
   isFailedJob,
@@ -47,17 +46,10 @@ export type { MonqueInstrumentation, MonqueOptions, ProcessingState } from "@/sc
 // Main class
 export { Monque } from "@/scheduler";
 
-// Errors
-// Utilities (for advanced use cases)
+// Errors and cron helpers
 export {
   AggregationTimeoutError,
-  applyJitter,
   ConnectionError,
-  calculateBackoff,
-  calculateBackoffDelay,
-  DEFAULT_BASE_INTERVAL,
-  DEFAULT_JITTER_FACTOR,
-  DEFAULT_MAX_BACKOFF_DELAY,
   getNextCronDate,
   InvalidCronError,
   InvalidCursorError,
@@ -71,8 +63,6 @@ export {
   PayloadValidationError,
   ShutdownTimeoutError,
   validateCronExpression,
-  validateJobName,
-  validateUniqueKey,
   WorkerRegistrationError,
 } from "@/shared";
 
