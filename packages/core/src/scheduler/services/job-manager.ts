@@ -1,8 +1,8 @@
-import { MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
+import { MongoBulkWriteError, ObjectId } from "mongodb";
 import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { BulkOperationResult, JobSelector, PersistedJob } from "@/jobs";
+import type { BulkOperationResult, JobSelector, JobStatusType, PersistedJob } from "@/jobs";
 import {
   ConnectionError,
   InvalidJobPriorityError,
@@ -18,8 +18,8 @@ import { buildSelectorQuery, isNonEmptyName } from "../helpers.js";
 import type { MonqueClock } from "../types.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import { RETRYABLE_JOB_STATUSES } from "./types.js";
-import type { EmitEvent, RetryableJobStatusType } from "./types.js";
-import { isUniqueJobBulkConflict, isUniqueJobIndexPattern } from "./unique-job-index.js";
+import type { EmitEvent } from "./types.js";
+import { DUPLICATE_KEY, isUniqueJobConflict } from "./unique-job-index.js";
 
 /** The longest delay that `retryJobs` adds to spread the retried jobs. */
 const RETRY_SPREAD_MS = 30_000;
@@ -27,7 +27,7 @@ const RETRY_SPREAD_MS = 30_000;
 /** Jobs with a unique key are retried in batches of this size. */
 const RETRY_BATCH_SIZE = 1000;
 
-const UNIQUE_KEY_IN_USE = "another pending or processing job has the same unique key";
+const UNIQUE_KEY_IN_USE = "Cannot retry job: another job holds the same unique key";
 
 type PendingNotificationDocument = Document & {
   name?: unknown;
@@ -51,6 +51,24 @@ export interface JobManagerDependencies {
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly clearStatsCache: () => void;
 }
+
+/** The jobs that match a filter and have one of the allowed statuses, or null if none can. */
+const restrictStatus = (
+  filter: JobSelector,
+  allowed: readonly JobStatusType[],
+): Filter<Document> | null => {
+  const query = buildSelectorQuery(filter);
+  const requested = filter.status === undefined ? allowed : [filter.status].flat();
+  const statuses = allowed.filter((status) => requested.includes(status));
+
+  if (statuses.length === 0) {
+    return null;
+  }
+
+  query["status"] = statuses.length === 1 ? statuses[0] : { $in: statuses };
+
+  return query;
+};
 
 /** Changes jobs that no worker holds, one at a time or by filter. */
 export class JobManager {
@@ -126,8 +144,7 @@ export class JobManager {
           { returnDocument: "before" },
         );
       } catch (error) {
-        uniqueKeyInUse =
-          error instanceof MongoServerError && isUniqueJobIndexPattern(error["keyPattern"]);
+        uniqueKeyInUse = isUniqueJobConflict(error);
 
         if (!uniqueKeyInUse) {
           throw error;
@@ -142,9 +159,7 @@ export class JobManager {
         }
 
         throw new JobStateError(
-          uniqueKeyInUse
-            ? `Cannot retry job: ${UNIQUE_KEY_IN_USE}`
-            : `Cannot retry job in status '${current.status}'`,
+          uniqueKeyInUse ? UNIQUE_KEY_IN_USE : `Cannot retry job in status '${current.status}'`,
           jobId,
           current.status,
           "retry",
@@ -202,20 +217,13 @@ export class JobManager {
     });
   }
   async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    const query = buildSelectorQuery(filter);
-
-    // Enforce allowed status, but respect explicit status filters
-    if (filter.status !== undefined) {
-      const requested = Array.isArray(filter.status) ? filter.status : [filter.status];
-
-      if (!requested.includes(JobStatus.PENDING)) {
-        return { count: 0, errors: [] };
-      }
-    }
-
-    query["status"] = JobStatus.PENDING;
+    const query = restrictStatus(filter, [JobStatus.PENDING]);
 
     return await this.mutate("cancelJobs", "cancel jobs", async () => {
+      if (!query) {
+        return { count: 0, errors: [] };
+      }
+
       const { modifiedCount: count } = await this.ctx.collection.updateMany(query, {
         $set: { status: JobStatus.CANCELLED, updatedAt: this.now() },
       });
@@ -228,26 +236,15 @@ export class JobManager {
     });
   }
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    const query = buildSelectorQuery(filter);
-
-    // Enforce allowed statuses, but respect explicit status filters
-    if (filter.status === undefined) {
-      query["status"] = { $in: RETRYABLE_JOB_STATUSES };
-    } else {
-      const requested = Array.isArray(filter.status) ? filter.status : [filter.status];
-
-      const allowed = requested.filter((status): status is RetryableJobStatusType =>
-        RETRYABLE_JOB_STATUSES.some((retryableStatus) => retryableStatus === status),
-      );
-
-      if (allowed.length === 0) {
-        return { count: 0, errors: [] };
-      }
-
-      query["status"] = allowed.length === 1 ? allowed[0] : { $in: allowed };
-    }
+    const query = restrictStatus(filter, RETRYABLE_JOB_STATUSES);
 
     return await this.mutate("retryJobs", "retry jobs", async () => {
+      const retried: BulkOperationResult = { count: 0, errors: [] };
+
+      if (!query) {
+        return retried;
+      }
+
       const now = this.now();
 
       const update = [
@@ -264,20 +261,29 @@ export class JobManager {
         },
       ];
 
-      const { modifiedCount } = await this.ctx.collection.updateMany(
-        { ...query, uniqueKey: { $exists: false } },
-        update,
-      );
+      try {
+        const { modifiedCount } = await this.ctx.collection.updateMany(
+          { ...query, uniqueKey: { $exists: false } },
+          update,
+        );
 
-      const unique = await this.retryUniqueJobs(query, update);
-      const count = modifiedCount + unique.count;
+        retried.count += modifiedCount;
+        await this.retryUniqueJobs(query, update, retried);
+      } catch (error) {
+        if (retried.count > 0) {
+          this.ctx.emit("jobs:retried", { count: retried.count });
+          this.ctx.notifyPendingJob(filter.name, now);
+        }
 
-      if (count > 0) {
-        this.ctx.emit("jobs:retried", { count });
+        throw error;
+      }
+
+      if (retried.count > 0) {
+        this.ctx.emit("jobs:retried", { count: retried.count });
         await this.notifyRetriedJobs(filter, now);
       }
 
-      return { count, errors: unique.errors };
+      return retried;
     });
   }
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
@@ -316,7 +322,10 @@ export class JobManager {
     }
   }
   private async findCurrent(_id: ObjectId) {
-    return await this.ctx.collection.findOne<WithId<{ status: string }>>({ _id });
+    return await this.ctx.collection.findOne<WithId<{ status: string }>>(
+      { _id },
+      { readPreference: "primary" },
+    );
   }
   private async editPendingJob(jobId: string, edit: PendingJobEdit): Promise<PersistedJob | null> {
     if (!ObjectId.isValid(jobId)) {
@@ -360,76 +369,94 @@ export class JobManager {
       edit.action,
     );
   }
-  /** `updateMany` stops at the first unique key in use, so each of these jobs gets its own write. */
+  /**
+   * `updateMany` stops at the first unique key in use, so each of these jobs gets its own write.
+   * `retried` also counts the jobs of a call that fails.
+   */
   private async retryUniqueJobs(
     query: Filter<Document>,
     update: Document[],
-  ): Promise<BulkOperationResult> {
+    retried: BulkOperationResult,
+  ): Promise<void> {
+    for await (const _id of this.retryInBatches(query, update, retried)) {
+      await this.retryBlockedJob({ ...query, _id }, update, retried);
+    }
+  }
+  /** @yields {ObjectId} The jobs that a unique index rejects. */
+  private async *retryInBatches(
+    query: Filter<Document>,
+    update: Document[],
+    retried: BulkOperationResult,
+  ): AsyncGenerator<ObjectId> {
     const { collection } = this.ctx;
     const findUniqueJobs = collection.find.bind(collection);
 
     const cursor = findUniqueJobs<{ _id: ObjectId }>(
       { ...query, uniqueKey: { $exists: true } },
-      { projection: { _id: 1 } },
+      { projection: { _id: 1 }, readPreference: "primary" },
     );
 
-    const total: BulkOperationResult = { count: 0, errors: [] };
     let ids: ObjectId[] = [];
-
-    const flush = async () => {
-      const { count, errors } = await this.retryBatch(ids, query, update);
-      total.count += count;
-      total.errors.push(...errors);
-      ids = [];
-    };
 
     for await (const { _id } of cursor) {
       ids.push(_id);
 
       if (ids.length === RETRY_BATCH_SIZE) {
-        await flush();
+        yield* await this.retryBatch(ids, query, update, retried);
+        ids = [];
       }
     }
 
     if (ids.length > 0) {
-      await flush();
+      yield* await this.retryBatch(ids, query, update, retried);
     }
-
-    return total;
   }
   private async retryBatch(
     ids: readonly ObjectId[],
     query: Filter<Document>,
     update: Document[],
-  ): Promise<BulkOperationResult> {
+    retried: BulkOperationResult,
+  ): Promise<ObjectId[]> {
     try {
-      const { modifiedCount: count } = await this.ctx.collection.bulkWrite(
+      const { modifiedCount } = await this.ctx.collection.bulkWrite(
         ids.map((_id) => ({ updateOne: { filter: { ...query, _id }, update } })),
         { ordered: false },
       );
 
-      return { count, errors: [] };
+      retried.count += modifiedCount;
+
+      return [];
     } catch (error) {
-      if (!(error instanceof MongoBulkWriteError) || error.result.getWriteConcernError()) {
+      if (!(error instanceof MongoBulkWriteError)) {
         throw error;
       }
 
-      const failures = error.result.getWriteErrors();
+      const { code, result } = error;
+      retried.count += result.modifiedCount;
 
-      if (!failures.every(isUniqueJobBulkConflict)) {
+      // The code differs if the command itself failed, also when some writes had failed before.
+      if (code !== DUPLICATE_KEY || result.getWriteConcernError()) {
         throw error;
       }
 
-      return {
-        count: error.result.modifiedCount,
-        errors: failures.flatMap(({ index }) => {
-          const jobId = ids[index]?.toHexString();
+      return result.getWriteErrors().flatMap(({ index }) => ids[index] ?? []);
+    }
+  }
+  /** A bulk error names no key pattern, so a write of one job tells which unique index rejects it. */
+  private async retryBlockedJob(
+    query: Filter<Document> & { _id: ObjectId },
+    update: Document[],
+    retried: BulkOperationResult,
+  ): Promise<void> {
+    try {
+      const { modifiedCount } = await this.ctx.collection.updateOne(query, update);
+      retried.count += modifiedCount;
+    } catch (error) {
+      if (!isUniqueJobConflict(error)) {
+        throw error;
+      }
 
-          return jobId === undefined
-            ? []
-            : [{ jobId, error: `Cannot retry job: ${UNIQUE_KEY_IN_USE}` }];
-        }),
-      };
+      retried.errors.push({ jobId: query._id.toHexString(), error: UNIQUE_KEY_IN_USE });
     }
   }
   /** The jobs are already retried, so a failed read is reported as an event. */
@@ -461,6 +488,7 @@ export class JobManager {
 
     const cursor = findNotificationJobs<PendingNotificationDocument>(query, {
       projection: { name: 1, nextRunAt: 1 },
+      readPreference: "primary",
     });
 
     let notified = false;

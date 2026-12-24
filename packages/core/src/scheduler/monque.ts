@@ -608,7 +608,8 @@ export class Monque extends EventEmitter {
    *
    * @param jobId - The ID of the job to retry
    * @returns The updated job, or null if not found
-   * @throws {JobStateError} If job is in an invalid state for retry (must be failed or cancelled)
+   * @throws {JobStateError} If the job is not failed or cancelled, or if another pending or
+   * processing job has the same unique key
    *
    * @example Retry a failed job
    * ```typescript

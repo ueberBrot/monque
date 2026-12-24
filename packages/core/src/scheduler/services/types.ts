@@ -25,5 +25,3 @@ export interface ResolvedMonqueOptions
 }
 
 export const RETRYABLE_JOB_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED] as const;
-
-export type RetryableJobStatusType = (typeof RETRYABLE_JOB_STATUSES)[number];

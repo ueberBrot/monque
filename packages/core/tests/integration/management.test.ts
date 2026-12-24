@@ -133,7 +133,7 @@ describe("Management APIs: Single Job", () => {
       await expect(monque.retryJob(jobId)).rejects.toMatchObject({
         jobId,
         name: "JobStateError",
-        message: "Cannot retry job: another pending or processing job has the same unique key",
+        message: "Cannot retry job: another job holds the same unique key",
         currentStatus: JobStatus.CANCELLED,
         attemptedAction: "retry",
       });

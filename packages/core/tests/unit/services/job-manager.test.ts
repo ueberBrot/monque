@@ -1,5 +1,5 @@
 import { fromPartial } from "@total-typescript/shoehorn";
-import { MongoServerError, ObjectId } from "mongodb";
+import { MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
@@ -43,6 +43,19 @@ const mockRetryNotificationDocs = (
   };
 
   mockNotificationCursor(context, mockCursor);
+};
+
+const mockRetriedCount = (
+  context: ReturnType<typeof createMockContext>,
+  modifiedCount: number,
+): void => {
+  context.mockCollection.updateMany.mockResolvedValueOnce({
+    modifiedCount,
+    acknowledged: true,
+    matchedCount: modifiedCount,
+    upsertedCount: 0,
+    upsertedId: null,
+  });
 };
 
 describe(JobManager, () => {
@@ -221,6 +234,75 @@ describe(JobManager, () => {
       const job = await manager.rescheduleJob(new ObjectId().toString(), new Date());
       expect(job).toBeNull();
     });
+  });
+  it("wakes the scheduler before it reports a retried job, and after it reports retried jobs", async () => {
+    const order: string[] = [];
+    manager = new JobManager({
+      ...ctx,
+      clearStatsCache: () => {},
+      emit: (event) => {
+        order.push(event);
+
+        return true;
+      },
+      notifyPendingJob: () => {
+        order.push("wakeup");
+      },
+    });
+    ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.failed());
+    await manager.retryJob(new ObjectId().toHexString());
+    mockRetriedCount(ctx, 1);
+    mockRetryNotificationDocs(ctx);
+    await manager.retryJobs({});
+
+    expect(order).toStrictEqual(["wakeup", "job:retried", "jobs:retried", "wakeup"]);
+  });
+  it("clears cached statistics also when no job can match the filter", async () => {
+    const clearStatsCache = vi.fn<() => void>();
+    manager = new JobManager({ ...ctx, clearStatsCache });
+    await manager.cancelJobs({ status: JobStatus.FAILED });
+    await manager.retryJobs({ status: JobStatus.PENDING });
+    expect(clearStatsCache).toHaveBeenCalledTimes(2);
+  });
+  it("reports a bulk retry that the database rejects as a whole", async () => {
+    const jobs = JobFactory.buildList(2);
+    ctx.mockCollection.find.mockReturnValueOnce(
+      fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+        async *[Symbol.asyncIterator]() {
+          yield* jobs;
+        },
+      }),
+    );
+    mockRetriedCount(ctx, 1);
+
+    const failure = new MongoBulkWriteError(
+      { message: "Write not allowed", code: 50 },
+      fromPartial({
+        modifiedCount: 0,
+        getWriteErrors: () => [],
+        getWriteConcernError: () => {},
+      }),
+    );
+
+    ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
+    await expect(manager.retryJobs({ name: "mail" })).rejects.toMatchObject({ cause: failure });
+    expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("mail", anyMatcher(Date));
+    expect(ctx.emitHistory).toStrictEqual([{ event: "jobs:retried", payload: { count: 1 } }]);
+  });
+  it("reads jobs from the primary, because a secondary can miss a recent failure", async () => {
+    mockRetryNotificationDocs(ctx);
+    mockRetriedCount(ctx, 1);
+    ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
+    ctx.mockCollection.findOne.mockResolvedValue(null);
+    await manager.retryJobs({});
+    await manager.retryJob(new ObjectId().toString());
+
+    const options = [
+      ...ctx.mockCollection.find.mock.calls,
+      ...ctx.mockCollection.findOne.mock.calls,
+    ].map(([, readOptions]) => readOptions?.readPreference);
+
+    expect(options).toStrictEqual(["primary", "primary", "primary"]);
   });
   describe("cancelJob - race conditions", () => {
     it("should throw JobStateError when job status changes during cancellation", async () => {
@@ -615,7 +697,7 @@ describe(JobManager, () => {
           status: JobStatus.PENDING,
           updatedAt: anyMatcher(Date),
         },
-        { projection: { name: 1, nextRunAt: 1 } },
+        { projection: { name: 1, nextRunAt: 1 }, readPreference: "primary" },
       );
       expect(ctx.notifyPendingJob.mock.calls).toStrictEqual(
         arrayContainingMatcher([
@@ -653,7 +735,7 @@ describe(JobManager, () => {
           createdAt: { $lt: olderThan, $gt: newerThan },
           updatedAt: anyMatcher(Date),
         },
-        { projection: { name: 1, nextRunAt: 1 } },
+        { projection: { name: 1, nextRunAt: 1 }, readPreference: "primary" },
       );
       expect(result).toStrictEqual({ count: 3, errors: [] });
       expect(ctx.notifyPendingJob).toHaveBeenCalledWith(scope.name, anyMatcher(Date));

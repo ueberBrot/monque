@@ -9,8 +9,12 @@ core(File), ts:expr(Member, _, member, Global, File, Line), ts:operand(Member, 0
 matchesRegex(Root, "^(global|globalThis)$"),
 matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|process|Date|Math)$");
 core(File), ts:expr(Name, _, name, Root, File, Line), ts:names(Name, Root), ts:destructures(_, Name),
-matchesRegex(Root, "^(global|globalThis)$"), ts:identifier(Global, "name", File, _),
+matchesRegex(Root, "^(global|globalThis)$"),
+ts:expr_node(Name, Id), ts:parent(Id, Declaration), ts:node(Declaration, _, Start, End, _),
+ts:identifier(Global, "name", File, At), At >= Start, At <= End,
 matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|process|Date|Math)$");
+core(File), ts:expr(Name, _, name, Root, File, Line), ts:names(Name, Root), ts:binding_init(_, Name),
+matchesRegex(Root, "^(global|globalThis)$");
 core(File), ts:expr(Member, _, member, "hrtime", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "process");
 core(File), ts:expr(Member, _, member, "now", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "Date");
 core(File), File != "packages/core/src/shared/utils/cron.ts",
