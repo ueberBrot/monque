@@ -1,13 +1,13 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import { createManagementEffectHandler, createManagementEffectRoutes } from "../../src/index.js";
 import { makeOfflineScheduler } from "../setup/scheduler.js";
 
 describe("portable handler", () => {
-  it.effect("mounts native processing and OpenAPI without owning the scheduler", () =>
+  it.effect("serves the API and its OpenAPI document under the prefix", () =>
     Effect.gen(function* mountRoutes() {
       const monque = yield* makeOfflineScheduler("native-691");
 
@@ -26,6 +26,11 @@ describe("portable handler", () => {
       );
 
       expect(response.status).toBe(200);
+      expect(yield* Effect.promise(async () => await response.json())).toStrictEqual({
+        instanceId: "native-691",
+        paused: false,
+        globallyPaused: false,
+      });
 
       const document = yield* Effect.promise(async () => {
         const documentResponse = await routes.handler(
@@ -36,32 +41,12 @@ describe("portable handler", () => {
       });
 
       expect(document).toMatchObject({ servers: [{ url: "/ops" }] });
-
-      const result = yield* createManagementEffectHandler({
-        monque,
-        prefix: "/ops",
-      }).pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(new Request("http://localhost/ops/api/v1/processing")),
-        ),
-      );
-
-      const body: unknown = yield* Effect.promise(
-        async () => await HttpServerResponse.toWeb(result).json(),
-      );
-
-      expect(body).toStrictEqual({
-        instanceId: "native-691",
-        paused: false,
-        globallyPaused: false,
-      });
     }),
   );
 });
 
 describe("host request modifications", () => {
-  it.effect("uses the host URL and headers for dispatch and origin checks", () =>
+  it.effect("uses the URL that the host middleware changed", () =>
     Effect.gen(function* requestModifications() {
       const monque = yield* makeOfflineScheduler("modified");
 
@@ -84,7 +69,7 @@ describe("host request modifications", () => {
 });
 
 describe("host failures", () => {
-  it.effect("retains a context failure in the host Effect error channel", () =>
+  it.effect("fails with the error of the context hook", () =>
     Effect.gen(function* contextFailure() {
       const monque = yield* makeOfflineScheduler("context-error");
       const failure = new Error("host context failed");

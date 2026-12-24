@@ -12,18 +12,6 @@ import type { ManagementTestHost } from "./host";
 
 const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.timeout(2000));
 
-it.live("RPC reaches native processing state with the existing HTTP DTO", () =>
-  Effect.gen(function* processingState() {
-    const host = yield* startHost();
-    const client = createEffectClient(host.client("alice"));
-    expect(yield* client.processingState()).toStrictEqual({
-      instanceId: "proof-686",
-      paused: false,
-      globallyPaused: false,
-    });
-  }),
-);
-
 describe.each(["rpc", "http"] as const)("%s", (transport) => {
   const call = (
     host: ManagementTestHost,
@@ -46,44 +34,46 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
     });
   };
 
-  it.live("preserves results, denial envelopes, request finalizers and tracing", () =>
-    Effect.gen(function* requestLifecycle() {
-      const host = yield* startHost();
-      const dto = { instanceId: "proof-686", paused: false, globallyPaused: false };
-      expect(yield* call(host, "alice")).toStrictEqual(
-        transport === "rpc" ? dto : { status: 200, body: dto },
-      );
+  it.live(
+    "answers in the format of the transport and closes the request scope in the span of the host",
+    () =>
+      Effect.gen(function* requestLifecycle() {
+        const host = yield* startHost();
+        const dto = { instanceId: "proof-686", paused: false, globallyPaused: false };
+        expect(yield* call(host, "alice")).toStrictEqual(
+          transport === "rpc" ? dto : { status: 200, body: dto },
+        );
 
-      if (transport === "rpc") {
-        expect(yield* Effect.flip(call(host, "denied"))).toMatchObject({
-          code: "FORBIDDEN",
-          message: "Denied",
-        });
-      } else {
-        expect(yield* call(host, "denied")).toStrictEqual({
-          status: 403,
-          body: { error: "Denied" },
-        });
-      }
+        if (transport === "rpc") {
+          expect(yield* Effect.flip(call(host, "denied"))).toMatchObject({
+            code: "FORBIDDEN",
+            message: "Denied",
+          });
+        } else {
+          expect(yield* call(host, "denied")).toStrictEqual({
+            status: 403,
+            body: { error: "Denied" },
+          });
+        }
 
-      expect(host.events).toStrictEqual([
-        "entered:alice",
-        "finalized:alice",
-        "entered:denied",
-        "finalized:denied",
-      ]);
+        expect(host.events).toStrictEqual([
+          "entered:alice",
+          "finalized:alice",
+          "entered:denied",
+          "finalized:denied",
+        ]);
 
-      for (const trace of host.traces) {
-        expect(trace.parent).toBe(trace.host);
-        expect(trace.trace).toBe(trace.hostTrace);
-      }
-    }),
+        for (const trace of host.traces) {
+          expect(trace.parent).toBe(trace.host);
+          expect(trace.trace).toBe(trace.hostTrace);
+        }
+      }),
   );
 
   it.live.each([
     new Error("private defect"),
     new ORPCError("FORBIDDEN", { message: "private defect" }),
-  ])("keeps defects internal and releases request resources (%s)", (defect) =>
+  ])("hides a defect and closes the request scope (%s)", (defect) =>
     Effect.gen(function* defectIsolation() {
       const host = yield* startHost({ beforeAuthorize: () => Effect.die(defect) });
 
@@ -103,7 +93,7 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
     }),
   );
 
-  it.live("retains distinct identities across overlapping requests", () =>
+  it.live("keeps the services of overlapping requests apart", () =>
     Effect.gen(function* overlappingIdentities() {
       const both = yield* Deferred.make<undefined>();
       const seen: string[] = [];
@@ -132,35 +122,7 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
     }),
   );
 
-  it.live("client abort interrupts pending work and awaits request finalization", () =>
-    Effect.gen(function* clientAbort() {
-      const entered = yield* Deferred.make<undefined>();
-      const finalized = yield* Deferred.make<undefined>();
-
-      const host = yield* startHost({
-        beforeAuthorize: () =>
-          Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-        onFinalized: () => Deferred.succeed(finalized, undefined).pipe(Effect.asVoid),
-      });
-
-      // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Exercise an external client AbortSignal.
-      // @effect-diagnostics-next-line abortControllerInEffect:off
-      const controller = new AbortController();
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          controller.abort();
-        }),
-      );
-      const pending = yield* Effect.forkChild(Effect.exit(call(host, "alice", controller.signal)));
-      yield* bounded(Deferred.await(entered));
-      controller.abort();
-      yield* bounded(Deferred.await(finalized));
-      yield* bounded(Fiber.join(pending));
-      expect(host.events).toStrictEqual(["entered:alice", "finalized:alice"]);
-    }),
-  );
-
-  it.live("abort joins the oRPC runner before closing its request scope", () =>
+  it.live("interrupts the hooks of an aborted request before it closes the request scope", () =>
     Effect.gen(function* joinRunner() {
       const entered = yield* Deferred.make<undefined>();
       const cleaning = yield* Deferred.make<undefined>();
@@ -196,7 +158,7 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
     }),
   );
 
-  it.live("shutdown joins active request cleanup before shared release", () =>
+  it.live("finishes the active requests before the host releases its resources", () =>
     Effect.gen(function* shutdownRequest() {
       const entered = yield* Deferred.make<undefined>();
       const cleaning = yield* Deferred.make<undefined>();
@@ -228,7 +190,7 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
   );
 });
 
-it.live("startup failure releases already acquired shared resources", () =>
+it.live("releases the host resources after a failed start", () =>
   Effect.gen(function* startupFailure() {
     const running = yield* startHost();
     let released = false;
