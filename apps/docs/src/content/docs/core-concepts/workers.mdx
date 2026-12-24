@@ -108,9 +108,9 @@ const monque = new Monque(db, {
 monque.register("sync-account", syncAccount, { concurrency: 10 });
 ```
 
-`instanceConcurrency` has no limit by default. If workers share this limit, they take turns. When it is
-the turn of a worker, it can still take all slots that are free. To keep slots for other workers, give each
-worker a lower `concurrency`.
+`instanceConcurrency` has no limit by default. Workers that have due jobs share the free slots of this limit.
+If only one worker has due jobs, it can take them all. To keep slots for other workers, give each worker a
+lower `concurrency`.
 
 The limits are integers from 0. With `0`, a worker starts no jobs.
 
@@ -125,9 +125,7 @@ The limits apply to one scheduler. Two processes with a concurrency of 5 run up 
 | Uses much memory                  | The number of jobs that fit in the memory            |
 | Calls an API with a request limit | A low value, and a rate limiter in front of the call |
 
-Concurrency is not a rate limit. With the default poll intervals, each slot starts up to about 10 short jobs
-per second, because the scheduler collects finished jobs for 100 milliseconds and then fills all free slots
-together.
+Concurrency is not a rate limit. A slot starts the next job as soon as the result of the last one is stored.
 
 Handlers that block the event loop also block other jobs and
 [their heartbeats](/monque/advanced/heartbeat/). Move long calculations to a worker thread.

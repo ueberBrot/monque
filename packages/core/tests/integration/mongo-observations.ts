@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const bsonDocument = z.record(z.string(), z.unknown());
 
@@ -62,11 +62,6 @@ const streamNotificationSchema = z.object({
       status: z.string().optional(),
       nextRunAt: z.date().optional(),
       data: z.unknown().optional(),
-    })
-    .optional(),
-  updateDescription: z
-    .object({
-      updatedFields: z.object({ status: z.string().optional() }).optional(),
     })
     .optional(),
 });

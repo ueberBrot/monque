@@ -46,18 +46,14 @@ describe("background listener rejection delivery", () => {
       const collection = {
         options: nativeAsyncMock<Collection["options"]>(() => ({})),
         findOne: nativeAsyncMock<Collection["findOne"]>(() => null),
-        findOneAndUpdate: nativeAsyncMock<Collection["findOneAndUpdate"]>(() => {
-          claims += 1;
-
-          if (claims === 1) {
-            return job;
-          }
-
-          if (mode === "worker") {
+        findOneAndUpdate: nativeAsyncMock<Collection["findOneAndUpdate"]>((filter) => {
+          if (filter["status"] === "processing" && mode === "worker") {
             throw sourceError;
           }
 
-          return null;
+          claims += 1;
+
+          return claims === 1 ? job : null;
         }),
         aggregate: () => ({
           toArray: nativeAsyncMock<ReturnType<Collection["aggregate"]>["toArray"]>(() => {

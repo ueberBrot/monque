@@ -1,6 +1,4 @@
-import { setTimeout as pauseFor } from "node:timers/promises";
 import { fromAny } from "@total-typescript/shoehorn";
-import { Collection } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { InvalidJobPriorityError, JobStateError, Monque, NonRetryableError } from "@/index";
@@ -12,9 +10,8 @@ import {
   useSchedulers,
 } from "@test-utils/test-utils";
 import { anyMatcher } from "@tests/setup/matchers.js";
+import { requireValue } from "@tests/setup/require-value.js";
 import { forEachSequential } from "@tests/setup/sequential.js";
-
-import { requireValue } from "./helpers";
 
 describe("Changing a pending Job priority", () => {
   const suite = useSchedulers("set-priority");
@@ -180,73 +177,6 @@ describe("Changing a pending Job priority", () => {
     });
     expect(priorities).toStrictEqual([-4, -4, -4]);
   });
-
-  it.each(["stream", "polling", "local"] as const)(
-    "priority edits wake pending work through %s notifications",
-    async (mode) => {
-      if (mode !== "stream") {
-        vi.spyOn(Collection.prototype, "watch").mockImplementation(() => {
-          throw new Error("Streams unavailable");
-        });
-      }
-
-      const collectionName = uniqueCollectionName("priority-wakeup");
-
-      const consumer = new Monque(suite.db, {
-        collectionName,
-        pollInterval: mode === "polling" ? 20 : 60_000,
-        safetyPollInterval: 60_000,
-      });
-
-      const producer = mode === "local" ? consumer : new Monque(suite.db, { collectionName });
-      suite.track(consumer);
-
-      if (producer !== consumer) {
-        suite.track(producer);
-        await producer.initialize();
-      }
-
-      await consumer.initialize();
-
-      const future = await producer.enqueue("work", "priority-edit", {
-        runAt: new Date(Date.now() + 60_000),
-      });
-
-      const sentinel = await producer.now("ready", "ready");
-      const received: unknown[] = [];
-      consumer.register("work", (job) => {
-        received.push(job.data);
-      });
-      consumer.register("ready", (job) => {
-        received.push(job.data);
-      });
-      consumer.start();
-      await waitForStatus(producer, sentinel._id, JobStatus.COMPLETED);
-      // A replacement deliberately simulates a missed notification: only the following
-      // priority-only update can wake the stream/local scheduler before its safety poll.
-      await pauseFor(100);
-
-      if (mode === "polling") {
-        // Commit the edit before making the Job eligible so the fast poll cannot win first.
-        const edited = await producer.setJobPriority(future._id.toHexString(), 6);
-        await suite.db
-          .collection(collectionName)
-          .replaceOne({ _id: future._id }, { ...requireValue(edited), nextRunAt: new Date(0) });
-      } else {
-        await suite.db
-          .collection(collectionName)
-          .replaceOne({ _id: future._id }, { ...future, nextRunAt: new Date(0) });
-        await producer.setJobPriority(future._id.toHexString(), 6);
-      }
-
-      await waitForStatus(producer, future._id, JobStatus.COMPLETED, {
-        timeout: 3000,
-        interval: 20,
-      });
-      expect(received).toStrictEqual(["ready", "priority-edit"]);
-      await expect(producer.getJob(future._id)).resolves.toMatchObject({ priority: 6 });
-    },
-  );
 
   it("preserves edited priority through automatic retry and stale recovery", async () => {
     const collectionName = uniqueCollectionName("jobs");

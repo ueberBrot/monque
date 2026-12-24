@@ -111,6 +111,9 @@ Span names are `monque.` plus one of the operations below. Each span has the att
 | `validation`, `worker`, `result.complete`           | `execution`                   |
 | `result.fail`                                       | `dispatch`                    |
 
+A `dispatch` span covers one claim and ends when its jobs start, so the `execution` spans of these jobs can
+outlast it. A claim that finds no job has a `dispatch` span too.
+
 A worker that throws an `AbortError` has the outcome `interrupted`, but its job is retried like
 after any other error. A failed worker keeps the outcome `failure` when Monque schedules a retry.
 

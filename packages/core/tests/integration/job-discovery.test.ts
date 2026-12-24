@@ -9,8 +9,9 @@ import type {
 } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vite-plus/test";
 
+import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
-import { stopMonqueInstances, waitFor } from "@test-utils/test-utils.js";
+import { stopMonqueInstances, waitFor, waitForStatus } from "@test-utils/test-utils.js";
 
 import { readCommand, readExplanation, readStreamReply } from "./mongo-observations";
 import type { StreamNotification } from "./mongo-observations";
@@ -308,7 +309,7 @@ describe("job discovery", () => {
     },
   );
 
-  it("filters claim notifications and job payloads while retaining remote scheduling and terminal wakeups", async () => {
+  it("reports only pending jobs of other schedulers, without their payloads", async () => {
     const collectionName = "stream";
     const producer = new Monque(db, { collectionName });
 
@@ -370,6 +371,8 @@ describe("job discovery", () => {
       });
       await producer.rescheduleJob(job._id.toHexString(), new Date());
       await waitFor(() => handledPayload !== undefined, { timeout: 3000, interval: 10 });
+      release.resolve();
+      await waitForStatus(producer, job._id, JobStatus.COMPLETED);
       await producer.enqueue("barrier", {}, { runAt: new Date(Date.now() + 60_000) });
       await waitFor(() => events.some((event) => event.fullDocument?.name === "barrier"), {
         timeout: 3000,
@@ -377,19 +380,14 @@ describe("job discovery", () => {
       });
       expect({
         handledPayload,
-        observed: events.some(
-          (event) => event.updateDescription?.updatedFields?.status === "processing",
+        reported: events.map(
+          (event) => `${event.operationType ?? ""} ${event.fullDocument?.name ?? ""}`,
         ),
         payloadsOmitted: events.every((event) => event.fullDocument?.data === undefined),
       }).toStrictEqual({
         handledPayload: payload,
-        observed: false,
+        reported: ["insert work", "update work", "insert barrier"],
         payloadsOmitted: true,
-      });
-      release.resolve();
-      await waitFor(() => events.some((event) => event.fullDocument?.status === "completed"), {
-        timeout: 3000,
-        interval: 10,
       });
     } finally {
       release.resolve();

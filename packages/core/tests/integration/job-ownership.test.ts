@@ -1,6 +1,6 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import type { Collection, Db } from "mongodb";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
@@ -10,12 +10,15 @@ import type { MonqueClock } from "@/scheduler/types.js";
 import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const RETRY = { maxRetries: 3, baseRetryInterval: 1000 };
 
-const makeOwnership = (collection: Collection, clock: Pick<MonqueClock, "now">) => {
+const makeOwnership = (
+  collection: Collection,
+  clock: Pick<MonqueClock, "now">,
+  schedulerInstanceId = "$clock-owner",
+) => {
   const ctx = createMockContext();
 
   return new JobOwnership({
@@ -25,11 +28,17 @@ const makeOwnership = (collection: Collection, clock: Pick<MonqueClock, "now">) 
     random: () => 0.75,
     options: {
       ...ctx.options,
-      schedulerInstanceId: "$clock-owner",
+      schedulerInstanceId,
       leaseDuration: 30_000,
       heartbeatInterval: 3000,
     },
   });
+};
+
+const claimJob = async (ownership: JobOwnership, claimId: string) => {
+  const { jobs } = await ownership.claim("work", claimId, 1);
+
+  return requireValue(jobs[0]);
 };
 
 describe(JobOwnership, () => {
@@ -69,7 +78,7 @@ describe(JobOwnership, () => {
     let time = Date.UTC(2099, 0, 1);
     const ownership = makeOwnership(collection, { now: () => time });
     const before = await readServerTime();
-    const claimed = requireValue(await ownership.claimNext("work", "claim-1"));
+    const claimed = await claimJob(ownership, "claim-1");
     const after = await readServerTime();
     const lockedAt = requireValue(claimed.lockedAt).getTime();
     const deadline = requireValue(claimed.leaseExpiresAt).getTime();
@@ -89,14 +98,54 @@ describe(JobOwnership, () => {
   it.each([null, ""])("completes a job with %j as its repeat interval", async (repeatInterval) => {
     const { collection, read } = await insertDueJob(fromAny({ repeatInterval }));
     const ownership = makeOwnership(collection, { now: () => 0 });
-    await ownership.completeOwned(requireValue(await ownership.claimNext("work", "claim-1")));
+    await ownership.completeOwned(await claimJob(ownership, "claim-1"));
     await expect(read()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+  });
+
+  it("claims many jobs in their order, without those that another scheduler takes meanwhile", async () => {
+    const collection = db.collection(uniqueCollectionName("ownership"));
+
+    const jobs = [1, 5, 3, 4, 2].map((priority) =>
+      JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), priority }),
+    );
+
+    await collection.insertMany(jobs);
+
+    const other = makeOwnership(
+      db.collection(collection.collectionName),
+      { now: () => 1 },
+      "other",
+    );
+
+    const updateMany = collection.updateMany.bind(collection);
+    vi.spyOn(collection, "updateMany").mockImplementationOnce(async (...args) => {
+      await other.claim("work", "other-claim", 2);
+
+      return await updateMany(...args);
+    });
+    const ownership = makeOwnership(collection, { now: () => 1 });
+    const claimed = await ownership.claim("work", "claim-1", 4);
+    expect(claimed).toMatchObject({
+      jobs: [
+        { priority: 3, claimId: "claim-1", claimedBy: "$clock-owner" },
+        { priority: 2, claimId: "claim-1", claimedBy: "$clock-owner" },
+      ],
+      foundLast: false,
+    });
+    await ownership.releaseClaim("claim-1", claimed.jobs.slice(1));
+    await expect(ownership.claim("work", "claim-2", 4)).resolves.toMatchObject({
+      jobs: [{ priority: 2 }, { priority: 1 }],
+      foundLast: true,
+    });
+    await expect(ownership.findClaimed("claim-1", claimed.jobs)).resolves.toMatchObject([
+      { priority: 3 },
+    ]);
   });
 
   it("recovers an expired claim, and ignores what its holder still writes", async () => {
     const { collection, read, expire } = await insertDueJob();
     const ownership = makeOwnership(collection, { now: () => 0 });
-    const claimed = requireValue(await ownership.claimNext("work", "claim-1"));
+    const claimed = await claimJob(ownership, "claim-1");
     await expire();
     await ownership.renewClaims(["claim-1"]);
     await expect(ownership.recoverStaleJobs([])).resolves.toBe(0);
@@ -105,7 +154,7 @@ describe(JobOwnership, () => {
     const recovered = await read();
     expect(recovered).toMatchObject({ status: JobStatus.PENDING });
     await ownership.renewClaims(["claim-1"]);
-    await ownership.releaseOwnedClaim(claimed);
+    await ownership.releaseClaim("claim-1");
 
     const lateWrites = [
       await ownership.completeOwned(claimed),
@@ -119,11 +168,11 @@ describe(JobOwnership, () => {
   it("completes its own job after the lease, and leaves the claim of another holder alone", async () => {
     const { collection, read, expire } = await insertDueJob();
     const ownership = makeOwnership(collection, { now: () => 0 });
-    const claimed = requireValue(await ownership.claimNext("work", "claim-1"));
+    await claimJob(ownership, "claim-1");
     await expire();
     await ownership.recoverStaleJobs([]);
-    const replacement = requireValue(await ownership.claimNext("work", "claim-2"));
-    await ownership.releaseOwnedClaim(claimed);
+    const replacement = await claimJob(ownership, "claim-2");
+    await ownership.releaseClaim("claim-1");
     await expect(read()).resolves.toMatchObject({
       claimId: "claim-2",
       status: JobStatus.PROCESSING,
@@ -143,7 +192,7 @@ describe(JobOwnership, () => {
 
     const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 7));
     const ownership = makeOwnership(collection, clock);
-    const claimed = requireValue(await ownership.claimNext("work", "claim-1"));
+    const claimed = await claimJob(ownership, "claim-1");
     const retried = await ownership.failOwned(claimed, new Error("retry me"), RETRY);
     expect(retried).toMatchObject({
       status: JobStatus.PENDING,
@@ -153,9 +202,12 @@ describe(JobOwnership, () => {
       nextRunAt: new Date("2026-01-01T07:00:02.250Z"),
     });
     expect(retried).not.toHaveProperty("claimId");
-    await expect(ownership.claimNext("work", "early")).resolves.toBeNull();
+    await expect(ownership.claim("work", "early", 1)).resolves.toStrictEqual({
+      jobs: [],
+      foundLast: true,
+    });
     advance(2250);
-    const nextClaim = requireValue(await ownership.claimNext("work", "claim-2"));
+    const nextClaim = await claimJob(ownership, "claim-2");
     const completed = await ownership.completeOwned(nextClaim);
     expect(completed).toMatchObject({
       status: JobStatus.PENDING,

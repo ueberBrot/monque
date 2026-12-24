@@ -29,6 +29,7 @@ interface StreamLifetime {
 
 const MAX_RECONNECT_ATTEMPTS = 3;
 
+/** Every write that makes a job pending or changes its date. */
 const pipeline = [
   {
     $match: {
@@ -37,13 +38,8 @@ const pipeline = [
         {
           operationType: "update",
           $or: [
-            {
-              "updateDescription.updatedFields.status": {
-                $in: [JobStatus.PENDING, JobStatus.COMPLETED, JobStatus.FAILED],
-              },
-            },
+            { "updateDescription.updatedFields.status": JobStatus.PENDING },
             { "updateDescription.updatedFields.nextRunAt": { $exists: true } },
-            { "updateDescription.updatedFields.priority": { $exists: true } },
           ],
         },
       ],
@@ -56,8 +52,6 @@ const pipeline = [
       "fullDocument.name": 1,
       "fullDocument.status": 1,
       "fullDocument.nextRunAt": 1,
-      "updateDescription.updatedFields.status": 1,
-      "updateDescription.updatedFields.nextRunAt": 1,
     },
   },
 ];
@@ -245,29 +239,22 @@ export class ChangeStreamHandler {
       return;
     }
 
-    const { operationType } = change;
     const document = "fullDocument" in change ? change.fullDocument : undefined;
-    const status: unknown = document?.["status"];
-    const rawName: unknown = document?.["name"];
-    const name = isNonEmptyName(rawName) ? rawName : undefined;
 
-    if (
-      operationType === "insert" ||
-      (operationType === "update" && status === JobStatus.PENDING)
-    ) {
-      const nextRunAt: unknown = document?.["nextRunAt"];
+    if (change.operationType !== "insert" && document?.["status"] !== JobStatus.PENDING) {
+      return;
+    }
 
-      if (name !== undefined && nextRunAt instanceof Date) {
-        this.pendingNotifications.notifyPendingJob(name, nextRunAt);
-      } else {
-        this.pendingNotifications.notifyPendingJob(name);
-      }
-    } else if (
-      operationType === "update" &&
-      (status === JobStatus.COMPLETED || status === JobStatus.FAILED)
-    ) {
-      // A finished job frees a slot, so a waiting job can start.
-      this.pendingNotifications.notifyPendingJob(name);
+    const name: unknown = document?.["name"];
+    const nextRunAt: unknown = document?.["nextRunAt"];
+
+    if (isNonEmptyName(name)) {
+      this.pendingNotifications.notifyObservedJob(
+        name,
+        nextRunAt instanceof Date ? nextRunAt : undefined,
+      );
+    } else {
+      this.pendingNotifications.notifyObservedJob();
     }
   }
   private handleError(lifetime: StreamLifetime, cursor: StreamCursor, error: Error): void {

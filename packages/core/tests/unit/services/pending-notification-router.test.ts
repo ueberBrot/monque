@@ -41,31 +41,31 @@ describe(PendingNotificationRouter, () => {
     vi.useRealTimers();
   });
 
-  it("routes immediate Job Names together and wakes once for the earliest future Job", () => {
+  it("polls at once for a due job, and wakes for the earliest future one", () => {
     router.notifyPendingJob("email", new Date(Date.now() - 1000));
-    router.notifyPendingJob("sms", new Date(Date.now() - 1000));
     router.notifyPendingJob("late", new Date(Date.now() + 10_000));
     router.notifyPendingJob("early", new Date(Date.now() + 3000));
-    vi.advanceTimersByTime(150);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email", "sms"]));
-    vi.advanceTimersByTime(3050);
-    expect(onPoll).toHaveBeenCalledTimes(2);
-    expect(onPoll).toHaveBeenLastCalledWith(new Set(["early"]));
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])]]);
+    vi.advanceTimersByTime(2999);
+    expect(onPoll).toHaveBeenCalledOnce();
+    vi.advanceTimersByTime(1);
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])], [new Set(["early"])]]);
   });
 
-  it("routes notifications received synchronously while the previous batch starts polling", () => {
-    vi.mocked(onPoll).mockImplementationOnce(
+  it("polls at once for an observed job, and then collects the next ones for a moment", () => {
+    onPoll.mockImplementationOnce(
       nativeAsyncMock<PollCallback>(() => {
-        router.notifyPendingJob("sms");
+        router.notifyObservedJob("sms");
       }),
     );
-    router.notifyPendingJob("email");
+    router.notifyObservedJob("email");
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])]]);
+    router.notifyObservedJob("push");
     vi.advanceTimersByTime(100);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
-    vi.advanceTimersByTime(100);
-    expect(onPoll).toHaveBeenCalledTimes(2);
-    expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])], [new Set(["sms", "push"])]]);
     expect(vi.getTimerCount()).toBe(0);
+    router.notifyObservedJob("email");
+    expect(onPoll).toHaveBeenCalledTimes(3);
   });
 
   it("keeps a wakeup when too many names share one deadline, then restores targeting", () => {
@@ -75,21 +75,21 @@ describe(PendingNotificationRouter, () => {
       router.notifyPendingJob(`worker-${i}`, runAt);
     }
 
-    vi.advanceTimersByTime(1200);
+    vi.advanceTimersByTime(1000);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
     router.notifyPendingJob("email", new Date(Date.now() + 1000));
-    vi.advanceTimersByTime(1200);
+    vi.advanceTimersByTime(1000);
     expect(onPoll).toHaveBeenLastCalledWith(new Set(["email"]));
   });
 
-  it("polls within a bounded window while notifications keep arriving", () => {
-    for (let i = 0; i < 20; i += 1) {
-      router.notifyPendingJob(i % 2 === 0 ? "email" : "sms");
-      vi.advanceTimersByTime(50);
+  it("limits the polls for observed jobs, however many arrive", () => {
+    for (let i = 0; i < 200; i += 1) {
+      router.notifyObservedJob("email");
+      vi.advanceTimersByTime(1);
     }
 
-    expect(onPoll).toHaveBeenCalledTimes(10);
-    expect(onPoll).toHaveBeenLastCalledWith(new Set(["email", "sms"]));
+    // One at once, and one for each interval of 20 ms.
+    expect(onPoll).toHaveBeenCalledTimes(11);
   });
 
   it("ignores notifications while the scheduler is stopped", () => {
@@ -99,43 +99,31 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])(
-    "preserves a full poll in a mixed batch, unnamed first: %s",
-    (unnamedFirst) => {
-      const names = unnamedFirst ? [undefined, "email"] : ["email", undefined];
+  it.each([
+    { order: "first", names: ["push", undefined, "email"] },
+    { order: "last", names: ["push", "email", undefined] },
+  ])("polls for all names after an observed job without a name, $order", ({ names }) => {
+    for (const name of names) {
+      router.notifyObservedJob(name);
+    }
 
-      for (const name of names) {
-        router.notifyPendingJob(name);
-      }
+    vi.advanceTimersByTime(100);
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["push"])], [undefined]]);
+    router.notifyObservedJob("sms");
+    expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
+  });
 
-      vi.advanceTimersByTime(100);
-      expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-      router.notifyPendingJob("sms");
-      vi.advanceTimersByTime(100);
-      expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
-    },
-  );
-
-  it("allows close to be called repeatedly without polling", () => {
-    router.notifyPendingJob("email", new Date(Date.now() - 1000));
+  it("does not poll any more after it closes, and can wait again", () => {
+    router.notifyObservedJob("email");
+    router.notifyObservedJob("sms");
     router.notifyPendingJob("late", new Date(Date.now() + 1000));
-    router.notifyPendingJob("later", new Date(Date.now() + 2000));
-    expect(() => {
-      router.close();
-      router.close();
-      router.close();
-    }).not.toThrow();
-    vi.advanceTimersByTime(2500);
-    expect(onPoll).not.toHaveBeenCalled();
+    router.close();
+    router.close();
+    expect(vi.getTimerCount()).toBe(0);
     router.notifyPendingJob("new", new Date(Date.now() + 1000));
-    vi.advanceTimersByTime(1250);
-    expect({
-      onPollMockCallsLength: onPoll.mock.calls.length,
-      timerCount: vi.getTimerCount(),
-    }).toStrictEqual({
-      onPollMockCallsLength: 1,
-      timerCount: 0,
-    });
+    vi.advanceTimersByTime(1000);
+    expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])], [new Set(["new"])]]);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("waits for a distant job without overflowing the timer or polling early", () => {
@@ -143,7 +131,7 @@ describe(PendingNotificationRouter, () => {
     router.notifyPendingJob("annual-report", new Date(Date.now() + ninetyDays));
     vi.advanceTimersByTime(ninetyDays - 1);
     expect(onPoll).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(201);
+    vi.advanceTimersByTime(1);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["annual-report"]));
   });
 
@@ -154,7 +142,7 @@ describe(PendingNotificationRouter, () => {
     vi.setSystemTime(start + 41_000);
     vi.advanceTimersByTime(MAX_TIMER_DELAY - 1000);
     expect(onPoll).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(20_199);
+    vi.advanceTimersByTime(19_999);
     expect(onPoll).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["late"]));
@@ -163,7 +151,7 @@ describe(PendingNotificationRouter, () => {
   it("wakes for other jobs when a stored date does not fit into JavaScript", () => {
     router.notifyPendingJob("never", new Date(Number.NaN));
     router.notifyPendingJob("email", new Date(Date.now() + 1000));
-    vi.advanceTimersByTime(1200);
+    vi.advanceTimersByTime(1000);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -178,7 +166,7 @@ describe(PendingNotificationRouter, () => {
         router.notifyPendingJob("email", new Date(now + delay));
       }
 
-      vi.advanceTimersByTime(1200);
+      vi.advanceTimersByTime(1000);
       expect(onPoll).toHaveBeenCalledOnce();
       vi.advanceTimersByTime(10_000_000);
       expect(onPoll.mock.calls.length).toBeLessThanOrEqual(1024);
@@ -270,7 +258,7 @@ describe(PendingNotificationRouter, () => {
       rejections.push(error);
     };
 
-    const errors = ["full", "batch", "wakeup"].map((poll) => new Error(`${poll} poll failed`));
+    const errors = ["full", "targeted", "wakeup"].map((poll) => new Error(`${poll} poll failed`));
 
     for (const error of errors) {
       onPoll.mockRejectedValueOnce(error);
@@ -289,7 +277,8 @@ describe(PendingNotificationRouter, () => {
       process.off("unhandledRejection", onUnhandledRejection);
     }
 
-    expect(rejections).toStrictEqual(errors);
+    expect(rejections).toHaveLength(errors.length);
+    expect(new Set(rejections)).toStrictEqual(new Set(errors));
     expect(onPoll.mock.calls).toStrictEqual([
       [undefined],
       [new Set(["email"])],
@@ -308,13 +297,8 @@ describe(PendingNotificationRouter, () => {
     router.close();
     pending.resolve();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect({
-      onPollMockCallsLength: onPoll.mock.calls.length,
-      timerCount: vi.getTimerCount(),
-    }).toStrictEqual({
-      onPollMockCallsLength: 1,
-      timerCount: 0,
-    });
+    expect(onPoll).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("starts only once and can restart after closing", async () => {
@@ -329,8 +313,8 @@ describe(PendingNotificationRouter, () => {
   });
 
   it.each([
-    { correction: -500, pollsAt: 1700 },
-    { correction: 2000, pollsAt: 1200 },
+    { correction: -500, pollsAt: 1500 },
+    { correction: 2000, pollsAt: 1000 },
   ])(
     "checks wakeup deadlines again after a wall-clock correction of $correction ms",
     ({ correction, pollsAt }) => {
@@ -400,7 +384,7 @@ describe(PendingNotificationRouter, () => {
     });
     router.notifyPendingJob("email", new Date(Date.now() + 1000));
     router.notifyPendingJob("sms", new Date(Date.now() + 5000));
-    vi.advanceTimersByTime(1200);
+    vi.advanceTimersByTime(1000);
     expect(vi.getTimerCount()).toBe(0);
   });
 

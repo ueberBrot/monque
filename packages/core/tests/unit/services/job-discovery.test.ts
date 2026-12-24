@@ -27,18 +27,17 @@ describe(JobDiscovery, () => {
         },
       }),
     );
-    await expect(
-      discovery.discoverDue(new Set(["email"]), undefined, controller.signal),
-    ).resolves.toStrictEqual(new Set());
+    await expect(discovery.findDue(new Set(["email"]), controller.signal)).resolves.toStrictEqual(
+      new Set(),
+    );
     expect(ctx.mockCollection.aggregate.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
     expect(ctx.emitHistory).toStrictEqual([]);
   });
 
   it("reads the collation once and from the primary", async () => {
     ctx.mockCollection.options.mockResolvedValue({ collation: { locale: "en" } });
-    const names = new Set(["email"]);
-    await discovery.discoverDue(names, undefined, controller.signal);
-    await discovery.discoverDue(names, undefined, controller.signal);
+    await expect(discovery.matchesNamesExactly(controller.signal)).resolves.toBe(false);
+    await expect(discovery.matchesNamesExactly(controller.signal)).resolves.toBe(false);
     expect(ctx.mockCollection.options).toHaveBeenCalledExactlyOnceWith({
       readPreference: "primary",
     });
@@ -47,8 +46,7 @@ describe(JobDiscovery, () => {
   it.each(["answers", "fails"])("repeats a collation read that %s after the abort", async (end) => {
     const read = Promise.withResolvers<{ collation: { locale: string } }>();
     ctx.mockCollection.options.mockReturnValueOnce(read.promise);
-    const names = new Set(["email"]);
-    const aborted = discovery.discoverDue(names, undefined, controller.signal);
+    const aborted = discovery.matchesNamesExactly(controller.signal);
     controller.abort();
 
     if (end === "fails") {
@@ -57,8 +55,9 @@ describe(JobDiscovery, () => {
       read.resolve({ collation: { locale: "simple" } });
     }
 
-    await expect(aborted).resolves.toStrictEqual(new Set());
-    await discovery.discoverDue(names, names, new AbortController().signal);
+    await expect(aborted).resolves.toBe(false);
+    ctx.mockCollection.options.mockResolvedValue({});
+    await expect(discovery.matchesNamesExactly(new AbortController().signal)).resolves.toBe(true);
     expect(ctx.mockCollection.options).toHaveBeenCalledTimes(2);
     expect(ctx.emitHistory).toStrictEqual([]);
   });
@@ -71,10 +70,8 @@ describe(JobDiscovery, () => {
       }),
     );
     const names = new Set(["email"]);
-    await expect(discovery.discoverDue(names, undefined, controller.signal)).resolves.toStrictEqual(
-      names,
-    );
-    expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
+    await expect(discovery.findDue(names, controller.signal)).resolves.toStrictEqual(names);
+    expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
   });
 
   it("ignores jobs that arrive after the abort", async () => {
@@ -91,9 +88,9 @@ describe(JobDiscovery, () => {
       }),
     );
     await expect(
-      discovery.discoverDue(new Set(["email", "sms"]), undefined, controller.signal),
+      discovery.findDue(new Set(["email", "sms"]), controller.signal),
     ).resolves.toStrictEqual(new Set());
-    expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
+    expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
   });
 
   it.each(["result", "error"])(
@@ -116,7 +113,7 @@ describe(JobDiscovery, () => {
 
       await notifying;
       expect(findOne.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
-      expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
+      expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
       expect(ctx.emitHistory).toStrictEqual([]);
     },
   );

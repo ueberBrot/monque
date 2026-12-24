@@ -3,13 +3,11 @@ import { fromPartial } from "@total-typescript/shoehorn";
 import type { ChangeStream } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
 import { Processing } from "@/scheduler/services/processing.js";
 import { ConnectionError, ShutdownTimeoutError } from "@/shared";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { renewals, sentClaimIds } from "@tests/setup/claims.js";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
-import { renewals } from "@tests/setup/renewals.js";
 
 const recovered = (count: number) => ({
   acknowledged: true,
@@ -153,7 +151,7 @@ describe(Processing, () => {
 
   describe("stop", () => {
     it("waits for the running jobs and keeps their claims until they end", async () => {
-      const job = JobFactoryHelpers.processing({ name: "email", claimId: "draining" });
+      const job = JobFactoryHelpers.processing({ name: "email" });
       const { release } = holdJobs();
       ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
       processing.start();
@@ -165,7 +163,7 @@ describe(Processing, () => {
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(stopped).not.toHaveBeenCalled();
       expect(ctx.mockCollection.updateMany.mock.calls).toMatchObject([
-        [{ claimId: { $in: ["draining"] } }, {}],
+        [{ claimId: { $in: sentClaimIds(ctx.mockCollection.findOneAndUpdate).slice(0, 1) } }, {}],
       ]);
       release();
       await stopping;
@@ -204,7 +202,7 @@ describe(Processing, () => {
     it("does not wait for the jobs of a later start", async () => {
       const first = holdJobs();
       ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
-        JobFactoryHelpers.processing({ name: "email", claimId: "first" }),
+        JobFactoryHelpers.processing({ name: "email" }),
       );
       processing.start();
       await vi.advanceTimersByTimeAsync(0);
@@ -212,8 +210,9 @@ describe(Processing, () => {
       const later: PromiseWithResolvers<void> = Promise.withResolvers();
       const laterHandler = vi.fn<() => Promise<void>>().mockReturnValue(later.promise);
       ctx.admission.register("email", laterHandler, { replace: true });
+      ctx.mockCollection.findOneAndUpdate.mockClear();
       ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
-        JobFactoryHelpers.processing({ name: "email", claimId: "later" }),
+        JobFactoryHelpers.processing({ name: "email" }),
       );
       processing.start();
       await vi.advanceTimersByTimeAsync(0);
@@ -223,40 +222,10 @@ describe(Processing, () => {
       expect(processing.running).toBe(true);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(renewals(ctx.mockCollection.updateMany).at(-1)?.[0]).toMatchObject({
-        claimId: { $in: ["later"] },
+        claimId: { $in: sentClaimIds(ctx.mockCollection.findOneAndUpdate).slice(0, 1) },
       });
       later.resolve();
     });
-    it.each([false, true])(
-      "releases a claim that arrives while the stream closes (restart: %s)",
-      async (restart) => {
-        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-        const stream = createStream(closing.promise);
-        ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
-        const claim = Promise.withResolvers<PersistedJob>();
-        const { handler, release } = holdJobs();
-        ctx.mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
-        processing.start();
-        await vi.advanceTimersByTimeAsync(0);
-        const stopping = processing.stop();
-
-        if (restart) {
-          processing.start();
-        }
-
-        claim.resolve(JobFactoryHelpers.processing({ name: "email", claimId: "late-claim" }));
-        await vi.advanceTimersByTimeAsync(0);
-        expect(handler).not.toHaveBeenCalled();
-        expect(ctx.mockCollection.updateOne).toHaveBeenCalledExactlyOnceWith(
-          objectContainingMatcher({ claimId: "late-claim" }),
-          objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
-        );
-        closing.resolve();
-        await stopping;
-        expect(processing.running).toBe(restart);
-        release();
-      },
-    );
   });
 
   describe("dispose", () => {

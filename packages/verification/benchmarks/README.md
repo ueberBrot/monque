@@ -56,7 +56,7 @@ install size, import time, heap use and bundle size. To measure a published Core
 version, run `node packages/verification/benchmarks/footprint.mts 1.22.0`.
 
 `benchmark:cpu` prints the CPU time and MongoDB commands per Job. It runs ten rounds of
-2,000 empty Jobs, which takes about 11 minutes for each build. To compare two builds,
+2,000 empty Jobs. To compare two builds,
 pass both entry files:
 
 ```sh

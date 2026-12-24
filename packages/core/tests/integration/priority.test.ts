@@ -6,9 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { JobStateError, Monque } from "@/index";
 import { listJobs, uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils";
 import { getMongoClient } from "@tests/setup/mongodb";
+import { requireValue } from "@tests/setup/require-value.js";
 import { forEachSequential } from "@tests/setup/sequential.js";
-
-import { requireValue } from "./helpers";
 
 describe("Job priorities", () => {
   const suite = useSchedulers("priority");

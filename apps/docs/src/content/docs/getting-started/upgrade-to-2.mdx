@@ -80,6 +80,19 @@ Every instance looks for expired leases after each heartbeat, also when it has n
 telemetry, each search records a `recovery` span. See
 [Leases and heartbeats](/monque/advanced/heartbeat/).
 
+## Indexes
+
+2.0 needs three indexes less, so every write is cheaper. `initialize()` does not remove them from an existing
+collection. When no 1.x scheduler runs anymore, drop them in `mongosh`:
+
+```js
+db.monque_jobs.dropIndex("name_1_status_1");
+db.monque_jobs.dropIndex("lastHeartbeat_1_status_1");
+db.monque_jobs.dropIndex("status_1_lockedAt_1_lastHeartbeat_1");
+```
+
+Keep an index that queries of your own use.
+
 ## Job handlers
 
 A handler receives a second argument with a `signal`. It aborts when `dispose()` reaches

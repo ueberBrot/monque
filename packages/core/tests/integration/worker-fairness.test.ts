@@ -14,42 +14,6 @@ describe("worker fairness", () => {
     await cleanupTestDb(db);
   });
 
-  it("uses a replacement registered before that worker is visited", async () => {
-    const monque = new Monque(db, {
-      collectionName: uniqueCollectionName("replacement"),
-      instanceConcurrency: 2,
-    });
-
-    await monque.initialize();
-    const handled: string[] = [];
-    monque.register(
-      "first",
-      () => {
-        monque.register(
-          "second",
-          () => {
-            handled.push("new");
-          },
-          { replace: true },
-        );
-      },
-      { concurrency: 1 },
-    );
-    monque.register("second", () => {
-      handled.push("old");
-    });
-    await monque.enqueue("first", {});
-    await monque.enqueue("second", {});
-    monque.start();
-
-    try {
-      await waitFor(() => handled.length > 0);
-      expect(handled).toStrictEqual(["new"]);
-    } finally {
-      await monque.stop();
-    }
-  });
-
   it.each([false, true])(
     "serves a waiting worker before refilling a busy worker (targeted notification: %s)",
     async (targeted) => {

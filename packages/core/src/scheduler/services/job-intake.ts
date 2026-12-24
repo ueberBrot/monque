@@ -360,8 +360,10 @@ export class JobIntake {
       return;
     }
 
-    for (const job of jobs) {
-      this.ctx.notifyPendingJob(job.name, job.nextRunAt);
+    // The claims after a wakeup find the later jobs of a name.
+    for (const [name, sameName] of Map.groupBy(jobs, (job) => job.name)) {
+      const [earliest] = sameName.toSorted((a, b) => a.nextRunAt.getTime() - b.nextRunAt.getTime());
+      this.ctx.notifyPendingJob(name, earliest?.nextRunAt);
     }
   }
   private currentDate(): Date {

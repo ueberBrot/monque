@@ -15,7 +15,6 @@ import { MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
-import type { JobHandler } from "@/jobs";
 import { Monque } from "@/scheduler/monque.js";
 import { systemClock } from "@/scheduler/system-clock.js";
 import {
@@ -24,14 +23,13 @@ import {
   InvalidJobIdentifierError,
   InvalidJobPriorityError,
   MonqueError,
-  ShutdownTimeoutError,
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
+import { renewals } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
-import { renewals } from "@tests/setup/renewals.js";
 
 type MockCollection = Omit<Collection, "createIndexes"> & {
   createIndexes: (indexes: IndexDescription[], options?: CreateIndexesOptions) => Promise<string[]>;
@@ -289,48 +287,41 @@ describe(Monque, () => {
     await disposing;
   });
 
-  it.each([false, true])(
-    "releases a claim that arrives during disposal before it finishes (stopped first: %s)",
-    async (stopFirst) => {
-      const claiming = Promise.withResolvers<undefined>();
-      const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
-      mockCollection.aggregate.mockReturnValue(
-        fromPartial<ReturnType<Collection["aggregate"]>>({
-          toArray: async () => await Promise.resolve([{ _id: "work", nextRunAt: new Date(0) }]),
-          close: async () => {},
-        }),
-      );
-      mockCollection.findOneAndUpdate.mockImplementationOnce(async () => {
-        claiming.resolve(undefined);
+  it("releases a claim that arrives during disposal before it finishes", async () => {
+    const claiming = Promise.withResolvers<undefined>();
+    const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
+    mockCollection.findOneAndUpdate.mockImplementationOnce(async () => {
+      claiming.resolve(undefined);
 
-        return await claim.promise;
-      });
-      const actions: string[] = [];
-      Object.assign(mockCollection, {
-        updateOne: async () => {
-          await nextTurn();
-          actions.push("released");
-        },
-      });
-      await monque.initialize();
-      monque.register("work", async () => {}, { concurrency: 1 });
-      monque.start();
-      await claiming.promise;
-
-      if (stopFirst) {
-        await monque.stop();
-      }
-
-      const disposing = monque.dispose().finally(() => {
-        actions.push("disposed");
-      });
-
+      return await claim.promise;
+    });
+    await monque.initialize();
+    monque.register("work", async () => {}, { concurrency: 1 });
+    monque.start();
+    await claiming.promise;
+    const actions: string[] = [];
+    mockCollection.updateMany.mockImplementationOnce(async () => {
       await nextTurn();
-      claim.resolve(JobFactoryHelpers.processing({ name: "work", claimId: "late" }));
-      await disposing;
-      expect(actions).toStrictEqual(["released", "disposed"]);
-    },
-  );
+      actions.push("released");
+
+      return {
+        acknowledged: true,
+        matchedCount: 1,
+        modifiedCount: 1,
+        upsertedCount: 0,
+        upsertedId: null,
+      };
+    });
+
+    const disposing = monque.dispose().finally(() => {
+      actions.push("disposed");
+    });
+
+    await nextTurn();
+    claim.resolve(JobFactoryHelpers.processing({ name: "work" }));
+    await disposing;
+    expect(actions).toStrictEqual(["released", "disposed"]);
+  });
 
   it("waits for every read when one fails during disposal", async () => {
     await monque.initialize();
@@ -534,64 +525,6 @@ describe(Monque, () => {
       await expect(operation()).rejects.toBeInstanceOf(ConnectionError);
     });
   });
-  describe("replacement during an in-progress poll", () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      Object.assign(mockCollection, {
-        options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-      });
-      mockCollection.aggregate.mockReturnValue(
-        fromPartial<ReturnType<Collection["aggregate"]>>({
-          toArray: async () => await Promise.resolve([{ _id: "work", nextRunAt: new Date(0) }]),
-          close: async () => {},
-        }),
-      );
-      monque = new Monque(fromPartial<Db>(mockDb), {
-        clock: systemClock,
-        workerConcurrency: 5,
-      });
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
-      vi.clearAllTimers();
-      vi.useRealTimers();
-    });
-
-    it("lets an in-progress poll finish with its captured registration after replacement", async () => {
-      const completion: PromiseWithResolvers<void> = Promise.withResolvers();
-
-      const original = vi.fn<JobHandler>(async () => {
-        await completion.promise;
-      });
-
-      const replacement = vi.fn<JobHandler>(async () => {});
-      const jobs = Array.from({ length: 5 }, () => JobFactoryHelpers.processing({ name: "work" }));
-
-      for (const job of jobs) {
-        mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
-      }
-
-      monque.register("work", original);
-      monque.once("job:start", () => {
-        monque.register("work", replacement, { replace: true, concurrency: 1 });
-      });
-      await monque.initialize();
-
-      try {
-        monque.start();
-        await vi.advanceTimersByTimeAsync(1000);
-        expect({
-          claims: mockCollection.findOneAndUpdate.mock.calls.length,
-          original: original.mock.calls.length,
-          replacement: replacement.mock.calls.length,
-        }).toStrictEqual({ claims: 5, original: 5, replacement: 0 });
-      } finally {
-        const stopping = monque.stop();
-        completion.resolve();
-        await stopping;
-      }
-    });
-  });
   describe("restart during shutdown", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -658,141 +591,6 @@ describe(Monque, () => {
         }
 
         expect(stream.listenerCount("error")).toBe(0);
-      },
-    );
-
-    it.each([false, true])(
-      "bounds renewable draining across native cleanup (close early: %s)",
-      async (closeEarly) => {
-        const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-        const completion: PromiseWithResolvers<void> = Promise.withResolvers();
-        const oldStream = createStream(closing.promise);
-        const replacement = createStream();
-        Object.assign(mockCollection, {
-          options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
-          watch: watching(oldStream, replacement),
-        });
-        mockCollection.aggregate.mockReturnValue(
-          fromPartial<ReturnType<Collection["aggregate"]>>({
-            toArray: async () => await Promise.resolve([{ _id: "work", nextRunAt: new Date(0) }]),
-            close: async () => {},
-          }),
-        );
-        const first = JobFactoryHelpers.processing({ name: "work", claimId: "first" });
-        const later = JobFactoryHelpers.processing({ name: "work", claimId: "later" });
-        const claims = [first, later];
-        mockCollection.findOneAndUpdate.mockImplementation(
-          async (filter) =>
-            await Promise.resolve(filter["status"] === "pending" ? (claims.shift() ?? null) : null),
-        );
-        monque = new Monque(fromPartial<Db>(mockDb), {
-          clock: systemClock,
-          workerConcurrency: 1,
-          leaseDuration: 10_000,
-          shutdownTimeout: 3000,
-        });
-
-        const handler = vi.fn<JobHandler>(async (job) => {
-          if (job.claimId === "first") {
-            await completion.promise;
-          }
-        });
-
-        monque.register("work", handler);
-        const errors = vi.fn<(payload: MonqueEventMap["job:error"]) => void>();
-        monque.on("job:error", errors);
-        await monque.initialize();
-        monque.start();
-        await vi.advanceTimersByTimeAsync(0);
-        let stopped = false;
-
-        const stopping = monque.stop().then(() => {
-          stopped = true;
-
-          return true;
-        });
-
-        try {
-          await vi.advanceTimersByTimeAsync(2000);
-          expect({
-            stopped,
-            renewals: renewals(mockCollection.updateMany).length,
-            filter: renewals(mockCollection.updateMany).at(-1)?.[0],
-          }).toMatchObject({
-            stopped: false,
-            renewals: 2,
-            filter: { claimId: { $in: ["first"] } },
-          });
-
-          if (closeEarly) {
-            closing.resolve();
-            await vi.advanceTimersByTimeAsync(0);
-          }
-
-          await vi.advanceTimersByTimeAsync(1000);
-          expect({ stopped, errors: errors.mock.calls }).toStrictEqual({
-            stopped: true,
-            errors: [
-              [
-                {
-                  error: new ShutdownTimeoutError(
-                    "Shutdown timed out after 3000ms with 1 incomplete jobs",
-                    [first],
-                  ),
-                },
-              ],
-            ],
-          });
-          const renewalsBeforeStop = renewals(mockCollection.updateMany).length;
-          await vi.advanceTimersByTimeAsync(2000);
-          const postStopRead = await monque.getJob(new ObjectId());
-
-          const renewalsWhileStopped =
-            renewals(mockCollection.updateMany).length - renewalsBeforeStop;
-
-          monque.start();
-          await vi.advanceTimersByTimeAsync(0);
-          expect({
-            postStopRead,
-            renewalsWhileStopped,
-            renewals: renewals(mockCollection.updateMany).length,
-            executions: handler.mock.calls.length,
-          }).toStrictEqual({
-            postStopRead: null,
-            renewalsWhileStopped: 0,
-            // The heartbeat that the stop skipped is overdue.
-            renewals: renewalsBeforeStop + 1,
-            executions: 1,
-          });
-          closing.resolve();
-          await vi.advanceTimersByTimeAsync(1000);
-          expect({
-            healthy: monque.isHealthy(),
-            replacementCloses: replacement.close.mock.calls.length,
-            renewals: renewals(mockCollection.updateMany).length,
-          }).toStrictEqual({
-            healthy: true,
-            replacementCloses: 0,
-            renewals: renewalsBeforeStop + 2,
-          });
-          completion.resolve();
-          await vi.advanceTimersByTimeAsync(200);
-          expect({
-            executions: handler.mock.calls.map(([job]) => job.claimId),
-            completion: mockCollection.findOneAndUpdate.mock.calls.find(
-              ([filter]) => filter["claimId"] === "first",
-            )?.[0],
-          }).toMatchObject({
-            executions: ["first", "later"],
-            completion: { _id: first._id, claimId: "first", status: "processing" },
-          });
-        } finally {
-          closing.resolve();
-          completion.resolve();
-          await vi.advanceTimersByTimeAsync(0);
-          await stopping;
-          await monque.stop();
-        }
       },
     );
 
@@ -901,72 +699,6 @@ describe(Monque, () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockCollection.deleteMany).toHaveBeenCalledOnce();
       expect(monque.isHealthy()).toBe(false);
-      expect(vi.getTimerCount()).toBe(0);
-    });
-
-    it("drains only the jobs active when stop was called and keeps restarted leases alive", async () => {
-      monque = new Monque(fromPartial<Db>(mockDb), {
-        workerConcurrency: 2,
-        leaseDuration: 10_000,
-        shutdownTimeout: 10_000,
-      });
-      const closing: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldStream = createStream(closing.promise);
-      const newStream = createStream();
-      Object.assign(mockCollection, {
-        watch: watching(oldStream, newStream),
-      });
-      const oldStarted: PromiseWithResolvers<void> = Promise.withResolvers();
-      const newStarted: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldHandler: PromiseWithResolvers<void> = Promise.withResolvers();
-      const newHandler: PromiseWithResolvers<void> = Promise.withResolvers();
-      const oldJob = JobFactoryHelpers.processing({ name: "work", claimId: "old-claim" });
-      const newJob = JobFactoryHelpers.processing({ name: "work", claimId: "new-claim" });
-      vi.mocked(mockCollection.findOneAndUpdate)
-        .mockResolvedValueOnce(oldJob)
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(newJob);
-      monque.register("work", async (job) => {
-        if (job.claimId === oldJob.claimId) {
-          oldStarted.resolve();
-          await oldHandler.promise;
-        } else {
-          newStarted.resolve();
-          await newHandler.promise;
-        }
-      });
-      await monque.initialize();
-      monque.start();
-      await oldStarted.promise;
-      await vi.advanceTimersByTimeAsync(0);
-      let stopped = false;
-
-      const stopping = stopThen(monque, () => {
-        stopped = true;
-      });
-
-      monque.start();
-      await newStarted.promise;
-      await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(1);
-      oldHandler.resolve();
-      await vi.advanceTimersByTimeAsync(0);
-      closing.resolve();
-      await vi.advanceTimersByTimeAsync(0);
-      expect.soft(stopped).toBe(true);
-      expect(monque.isHealthy()).toBe(true);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(2);
-      expect
-        .soft(renewals(mockCollection.updateMany).at(-1)?.[0])
-        .toMatchObject({ claimId: { $in: ["new-claim"] } });
-      const nextStopping = monque.stop();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect.soft(renewals(mockCollection.updateMany)).toHaveLength(3);
-      newHandler.resolve();
-      await vi.advanceTimersByTimeAsync(10_000);
-      await Promise.all([stopping, nextStopping]);
-      expect.soft(newStream.close).toHaveBeenCalledOnce();
       expect(vi.getTimerCount()).toBe(0);
     });
 

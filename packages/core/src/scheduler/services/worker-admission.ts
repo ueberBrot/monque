@@ -1,13 +1,22 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
-import type { JobHandler, PersistedJob, QueueViewWorkerSummary } from "@/jobs";
+import type { JobHandler, QueueViewWorkerSummary } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";
 
 import { validateIntegerOption, validateRetryOptions } from "../options.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { ProcessingState, RetryOptions, WorkerOptions } from "../types.js";
 
-/** A registered worker and the jobs that it runs. */
+/** A place for one job of a worker, from the moment its claim is sent until its handler ends. */
+export interface Slot {
+  /** The name of the worker. */
+  readonly name: string;
+  readonly claimId: string;
+  /** False while the claim is on its way. */
+  running: boolean;
+}
+
+/** A registered worker and its occupied slots. */
 export interface WorkerRegistration<T = unknown> {
   readonly handler: JobHandler<T>;
   readonly concurrency: number;
@@ -15,8 +24,8 @@ export interface WorkerRegistration<T = unknown> {
   readonly retryOptions: RetryOptions &
     Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
   readonly schema?: StandardSchemaV1<unknown, T>;
-  /** The jobs that run now. A replacement worker takes over the same set. */
-  readonly activeJobs: Set<PersistedJob<T>>;
+  /** A replacement worker takes over the same set. */
+  readonly slots: Set<Slot>;
 }
 
 type AdmissionOptions = Pick<
@@ -33,11 +42,9 @@ type AdmissionOptions = Pick<
 export class WorkerAdmission {
   private readonly options: AdmissionOptions;
   private readonly registrations = new Map<string, WorkerRegistration>();
-  private readonly runningJobs = new Set<PersistedJob>();
-  private readonly heldClaims = new Set<string>();
+  private readonly slots = new Set<Slot>();
   private readonly pausedNames = new Set<string>();
   private paused = false;
-  private lastServedName: string | undefined;
   constructor(options: AdmissionOptions) {
     this.options = options;
   }
@@ -73,7 +80,7 @@ export class WorkerAdmission {
       concurrency,
       retryOptions,
       ...(options.schema && { schema: options.schema }),
-      activeJobs: previous?.activeJobs ?? new Set(),
+      slots: previous?.slots ?? new Set(),
     } as WorkerRegistration;
 
     this.registrations.set(name, registration);
@@ -116,11 +123,11 @@ export class WorkerAdmission {
     );
 
     return new Map(
-      selected.map(([workerName, { activeJobs, concurrency, retryOptions, schema }]) => [
+      selected.map(([workerName, { slots, concurrency, retryOptions, schema }]) => [
         workerName,
         {
           concurrency,
-          activeCount: activeJobs.size,
+          activeCount: [...slots].filter(({ running }) => running).length,
           paused: this.paused || this.pausedNames.has(workerName),
           hasSchema: schema !== undefined,
           maxRetries: retryOptions.maxRetries,
@@ -130,63 +137,35 @@ export class WorkerAdmission {
       ]),
     );
   }
-  /** Registration order. With a limit for the instance, the name after the last served one leads. */
-  orderedNames(): string[] {
-    const names = [...this.registrations.keys()];
+  /** How many jobs this worker can take now. */
+  freeSlots(name: string): number {
+    const worker = this.registrations.get(name);
+    const { instanceConcurrency = Infinity } = this.options;
 
-    if (this.options.instanceConcurrency === undefined || this.lastServedName === undefined) {
-      return names;
+    return worker
+      ? Math.max(
+          Math.min(worker.concurrency - worker.slots.size, instanceConcurrency - this.slots.size),
+          0,
+        )
+      : 0;
+  }
+  /** Occupy slots before the claim is sent, because the jobs that it finds need them. */
+  occupy(name: string, claimId: string, count: number): Slot[] {
+    const occupied = Array.from({ length: count }, (): Slot => ({ name, claimId, running: false }));
+
+    for (const slot of occupied) {
+      this.registrations.get(name)?.slots.add(slot);
+      this.slots.add(slot);
     }
 
-    const next = names.indexOf(this.lastServedName) + 1;
-
-    return [...names.slice(next), ...names.slice(0, next)];
+    return occupied;
   }
-  availableSlots(name: string): number {
-    const worker = this.registrations.get(name);
-
-    return worker ? Math.min(worker.concurrency - worker.activeJobs.size, this.instanceSlots()) : 0;
+  release(slot: Slot): void {
+    this.registrations.get(slot.name)?.slots.delete(slot);
+    this.slots.delete(slot);
   }
-  private instanceSlots(): number {
-    const { instanceConcurrency } = this.options;
-
-    return instanceConcurrency === undefined
-      ? Infinity
-      : instanceConcurrency - this.runningJobs.size;
-  }
-  /** The next name in the rotation takes its turn, also if this claim is released. */
-  noteClaim(name: string): void {
-    this.lastServedName = name;
-  }
-  /** Occupy a slot. Returns the release. */
-  beginExecution(name: string, job: PersistedJob): () => void {
-    const worker = this.registrations.get(name);
-
-    if (!worker) {
-      throw new Error("Cannot admit an execution without a registered Worker");
-    }
-
-    // A worker that replaces this one shares the set, so it also sees this job.
-    const { activeJobs } = worker;
-    activeJobs.add(job);
-    this.runningJobs.add(job);
-
-    return () => {
-      activeJobs.delete(job);
-      this.runningJobs.delete(job);
-    };
-  }
-  /** Keep a claim among the active ones until its handler starts. Returns the release. */
-  holdClaim(claimId: string): () => void {
-    this.heldClaims.add(claimId);
-
-    return () => {
-      this.heldClaims.delete(claimId);
-    };
-  }
+  /** Heartbeats renew these claims. The database can hold one before its response arrives. */
   activeClaimIds(): string[] {
-    const running = [...this.runningJobs].flatMap(({ claimId }) => claimId ?? []);
-
-    return [...this.heldClaims.union(new Set(running))];
+    return [...new Set([...this.slots].map(({ claimId }) => claimId))];
   }
 }

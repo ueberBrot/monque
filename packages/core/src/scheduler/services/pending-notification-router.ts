@@ -21,24 +21,21 @@ interface NotificationDependencies {
 
 export type PendingNotificationSink = Pick<
   PendingNotificationRouter,
-  "notifyPendingJob" | "setChangeStreamActive"
+  "notifyObservedJob" | "setChangeStreamActive"
 >;
 
 /** Wake the scheduler for a job with this name, or with any name, now or once it is due. */
 export type NotifyPendingJob = (name?: string, nextRunAt?: Date) => void;
 
-/** How long notifications are collected before one poll (ms) */
-const BATCH_WINDOW = 100;
-
-/** Grace period after nextRunAt before scheduling a wakeup poll (ms) */
-const POLL_GRACE_PERIOD = 200;
+/** The shortest time between two polls for observed jobs (ms) */
+const OBSERVED_POLL_INTERVAL = 20;
 
 /** Everything between the first notification or `start()` and the next `close()`. */
 interface NotificationRun {
   readonly controller: AbortController;
-  readonly timers: Map<"batch" | "wakeup" | "fullPoll", () => void>;
-  /** Names of the current batch window. Null if it needs a poll for all names. */
-  batchNames: Set<string> | null;
+  readonly timers: Map<"observed" | "wakeup" | "fullPoll", () => void>;
+  /** The names of the next poll for observed jobs. Null if it needs a poll for all names. */
+  observedNames: Set<string> | null;
   readonly deadlines: WakeupDeadlines;
   started: boolean;
   fullPollDueAt: number;
@@ -78,20 +75,28 @@ export class PendingNotificationRouter {
       this.scheduleFullPoll(this.run);
     }
   }
+  /** Poll at once, or when the job becomes due. */
   notifyPendingJob(name?: string, nextRunAt?: Date): void {
-    if (!this.accepts()) {
-      return;
-    }
+    this.notify(name, nextRunAt, (run) => {
+      this.startPoll(run, name === undefined ? undefined : new Set([name]));
+    });
+  }
+  /**
+   * The same for a job that a change stream or a read reported. Every scheduler sees that job, but
+   * only one gets it, so these polls keep a minimum distance.
+   */
+  notifyObservedJob(name?: string, nextRunAt?: Date): void {
+    this.notify(name, nextRunAt, (run) => {
+      if (name === undefined) {
+        run.observedNames = null;
+      } else {
+        run.observedNames?.add(name);
+      }
 
-    const now = this.ctx.clock.now();
-    const time = nextRunAt?.getTime() ?? now;
-
-    // MongoDB can store dates that are NaN in JavaScript. Such a job waits for a full poll.
-    if (time <= now) {
-      this.batchPoll(this.currentRun(), name);
-    } else if (time > now) {
-      this.scheduleWakeup(this.currentRun(), name, time);
-    }
+      if (!run.timers.has("observed")) {
+        this.pollObserved(run);
+      }
+    });
   }
   /** Stops new polls without waiting. A claim that was sent still ends in a job or a release. */
   close(): void {
@@ -122,7 +127,7 @@ export class PendingNotificationRouter {
     this.run ??= {
       controller: new AbortController(),
       timers: new Map(),
-      batchNames: new Set(),
+      observedNames: new Set(),
       deadlines: new WakeupDeadlines(),
       started: false,
       fullPollDueAt: Infinity,
@@ -132,7 +137,7 @@ export class PendingNotificationRouter {
   }
   private setRunTimer(
     { timers }: NotificationRun,
-    key: "batch" | "wakeup" | "fullPoll",
+    key: "observed" | "wakeup" | "fullPoll",
     delay: number,
     action: () => void,
   ): void {
@@ -145,21 +150,37 @@ export class PendingNotificationRouter {
       }, delay),
     );
   }
-  /** The window is fixed, so that steady notifications cannot postpone the poll. */
-  private batchPoll(run: NotificationRun, name: string | undefined): void {
-    if (name === undefined) {
-      run.batchNames = null;
-    } else {
-      run.batchNames?.add(name);
+  private notify(
+    name: string | undefined,
+    nextRunAt: Date | undefined,
+    pollNow: (run: NotificationRun) => void,
+  ): void {
+    if (!this.accepts()) {
+      return;
     }
 
-    if (!run.timers.has("batch")) {
-      this.setRunTimer(run, "batch", BATCH_WINDOW, () => {
-        const { batchNames } = run;
-        run.batchNames = new Set();
-        this.startPoll(run, batchNames ?? undefined);
-      });
+    const now = this.ctx.clock.now();
+    const time = nextRunAt?.getTime() ?? now;
+
+    // MongoDB can store dates that are NaN in JavaScript. Such a job waits for a full poll.
+    if (time <= now) {
+      pollNow(this.currentRun());
+    } else if (time > now) {
+      this.scheduleWakeup(this.currentRun(), name, time);
     }
+  }
+  private pollObserved(run: NotificationRun): void {
+    const { observedNames } = run;
+
+    if (observedNames?.size === 0) {
+      return;
+    }
+
+    run.observedNames = new Set();
+    this.setRunTimer(run, "observed", OBSERVED_POLL_INTERVAL, () => {
+      this.pollObserved(run);
+    });
+    this.startPoll(run, observedNames ?? undefined);
   }
   /** One timer waits for the earliest deadline. */
   private scheduleWakeup(run: NotificationRun, jobName: string | undefined, time: number): void {
@@ -176,9 +197,9 @@ export class PendingNotificationRouter {
       return;
     }
 
-    const delay = next - this.ctx.clock.now() + POLL_GRACE_PERIOD;
+    const delay = Math.max(next - this.ctx.clock.now(), 0);
 
-    // After a shortened delay, or if the wall clock went back, no job is due yet.
+    // After a shortened delay, or if the timer is early, no job is due yet.
     this.setRunTimer(run, "wakeup", Math.min(delay, MAX_TIMER_DELAY), () => {
       const names = run.deadlines.takeDue(this.ctx.clock.now());
 

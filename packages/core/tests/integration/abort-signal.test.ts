@@ -8,8 +8,7 @@ import { JobStatus } from "@/index";
 import type { PersistedJob } from "@/index";
 import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 import { createManualClock } from "@tests/setup/clock.js";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const SHUTDOWN_TIMEOUT = 60_000;
 

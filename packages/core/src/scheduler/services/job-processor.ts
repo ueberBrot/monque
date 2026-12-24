@@ -13,22 +13,15 @@ import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import type { WorkerAdmission, WorkerRegistration } from "./worker-admission.js";
+import type { Slot, WorkerAdmission, WorkerRegistration } from "./worker-admission.js";
 
-/** A waiting poll for more names than this looks at all names. */
-const MAX_WAITING_NAMES = 1024;
-
-interface PollRequest {
-  /** Undefined for all names. */
-  readonly names: ReadonlySet<string> | undefined;
-  readonly signal: AbortSignal;
-}
-
-/** Claims for one name in one poll. Its jobs keep this worker, also if another one replaces it. */
-interface ClaimRound {
+/** One claim with a slot for each job. */
+interface Claim {
+  readonly claimId: string;
   readonly name: string;
-  readonly worker: WorkerRegistration;
-  readonly signal: AbortSignal;
+  /** How many claims in a row found a job before this one. */
+  readonly streak: number;
+  readonly slots: readonly Slot[];
 }
 
 interface Execution {
@@ -45,13 +38,14 @@ interface ProcessorDependencies {
   readonly emit: EmitEvent;
   readonly isRunning: () => boolean;
   readonly notifyPendingJob: NotifyPendingJob;
+  readonly notifyObservedJob: NotifyPendingJob;
   readonly options: Pick<
     ResolvedMonqueOptions,
-    "instanceConcurrency" | "leaseDuration" | "heartbeatInterval"
+    "pollInterval" | "leaseDuration" | "heartbeatInterval" | "instanceConcurrency"
   >;
 }
 
-/** The jobs that run when a `stop()` begins. Jobs of a later `start()` do not count. */
+/** The claims and jobs of the moment when a `stop()` begins. Those of a later `start()` do not count. */
 export interface ExecutionDrain {
   readonly ended: Promise<void>;
   readonly incompleteJobs: () => PersistedJob[];
@@ -70,7 +64,11 @@ const validatePayload = async (
   return { ...job, data: result.value };
 };
 
-const waitForAll = async (executions: readonly Execution[]): Promise<void> => {
+const waitForAll = async (
+  claims: readonly Promise<void>[],
+  executions: readonly Execution[],
+): Promise<void> => {
+  await Promise.allSettled(claims);
   await Promise.all(
     executions.map(async ({ ended }) => {
       await ended.promise;
@@ -78,40 +76,50 @@ const waitForAll = async (executions: readonly Execution[]): Promise<void> => {
   );
 };
 
-/** Claims due jobs and runs their handlers. Handlers keep running when the scheduler stops. */
+const CLAIM_LIMITS = {
+  /** The claims share the connections of the MongoDB client with the application. */
+  open: 20,
+  /** Up to about this number, claims for single jobs are the fastest. More slow each other down. */
+  single: 10,
+};
+
+/**
+ * Claims due jobs and runs their handlers. Handlers keep running when the scheduler stops.
+ *
+ * As long as a name can have due jobs, a claim is open for each free slot: one claim per job, or one
+ * for all of them if many slots are free. Each claim that ends and each slot that becomes free starts
+ * the next claims.
+ */
 export class JobProcessor {
   private readonly ctx: ProcessorDependencies;
+  private readonly claimLimits: typeof CLAIM_LIMITS;
   private readonly discovery: JobDiscovery;
-  private polling = false;
-  private waiting: PollRequest | null = null;
+  /** The names to claim next, each with the claims in a row that found a job. The oldest comes first. */
+  private readonly due = new Map<string, number>();
+  /** Of the latest poll. Aborted when the scheduler stops. */
+  private signal = AbortSignal.abort();
+  private reading = false;
+  private readAgain = false;
+  private readonly openClaims = new Set<Claim>();
+  private readonly claims = new Set<Promise<void>>();
   private readonly executions = new Set<Execution>();
   private readonly runningHandlers = new Set<AbortController>();
-  constructor(ctx: ProcessorDependencies) {
+  constructor(ctx: ProcessorDependencies, claimLimits = CLAIM_LIMITS) {
     this.ctx = ctx;
+    this.claimLimits = claimLimits;
     this.discovery = new JobDiscovery(ctx);
   }
   /**
-   * Claim due jobs with these names, or with any name. Only one poll runs at a time. The running
-   * poll also does the work of the calls that arrive meanwhile. Rejects only if a listener throws.
+   * Claim due jobs with these names, or with any name. Resolves once it knows the due names, and
+   * rejects only if a listener throws.
    */
   async poll(names: ReadonlySet<string> | undefined, signal: AbortSignal): Promise<void> {
-    this.addRequest(names, signal);
+    this.signal = signal;
 
-    if (this.polling) {
-      return;
-    }
-
-    this.polling = true;
-
-    try {
-      while (this.waiting) {
-        const request = this.waiting;
-        this.waiting = null;
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Two polls at once would claim more jobs than there are free slots.
-        await this.claimDueJobs(request);
-      }
-    } finally {
-      this.polling = false;
+    if (names && (await this.discovery.matchesNamesExactly(signal))) {
+      this.claimDue(names);
+    } else {
+      await this.readDueNames();
     }
   }
   /** Abort the signal of every running handler. Their results are still recorded. */
@@ -121,152 +129,233 @@ export class JobProcessor {
     }
   }
   captureDrain(): ExecutionDrain {
+    const claims = [...this.claims];
     const executions = [...this.executions];
 
     return {
-      ended: waitForAll(executions),
+      ended: waitForAll(claims, executions),
       incompleteJobs: () =>
         executions.flatMap((execution) => (this.executions.has(execution) ? [execution.job] : [])),
     };
   }
-  private addRequest(names: ReadonlySet<string> | undefined, signal: AbortSignal): void {
-    const waiting = this.waiting ?? { names: new Set<string>() };
-    const all = names && waiting.names?.union(names);
-    this.waiting = { signal, names: all && all.size <= MAX_WAITING_NAMES ? all : undefined };
-  }
-  private async claimDueJobs({ names, signal }: PollRequest): Promise<void> {
-    for (const name of await this.findDueNames(names, signal)) {
-      const { admission } = this.ctx;
-      const worker = admission.workers.get(name);
+  /** Only one read runs at a time. Polls that arrive meanwhile share the next one. */
+  private async readDueNames(): Promise<void> {
+    this.readAgain = true;
 
-      if (worker) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- The jobs of one name can use the slots of the next.
-        await this.claimJobs({ name, worker, signal }, admission.availableSlots(name));
-      }
-    }
-  }
-  /** The names that can have due jobs and have a free slot, in claim order. */
-  private async findDueNames(
-    targetNames: ReadonlySet<string> | undefined,
-    signal: AbortSignal,
-  ): Promise<string[]> {
-    const { admission, options } = this.ctx;
-    const names = admission.orderedNames().filter((name) => this.canStart({ name, signal }));
-    const available = new Set(names.filter((name) => admission.availableSlots(name) > 0));
-
-    if (available.size === 0) {
-      return [];
-    }
-
-    const due = await this.discovery.discoverDue(
-      available,
-      // With a limit for the whole instance, the next name in the rotation goes first.
-      options.instanceConcurrency === undefined ? targetNames : undefined,
-      signal,
-    );
-
-    return names.filter((name) => due.has(name));
-  }
-  /** Claim up to `slots` jobs. The batches grow, because most polls find only a few jobs. */
-  private async claimJobs(round: ClaimRound, slots: number, batchSize = 1): Promise<void> {
-    const size = Math.min(batchSize, slots);
-
-    if (size <= 0 || !this.canStart(round)) {
+    if (this.reading) {
       return;
     }
 
-    const claims = Array.from({ length: size }, async () => await this.claim(round));
-    // Wait for every claim, also if a listener throws.
-    await Promise.allSettled(claims);
-    const results = await Promise.all(claims);
-
-    if (results.every((result) => result === "claimed")) {
-      await this.claimJobs(round, slots - size, batchSize * 2);
-    } else if (!results.includes("failed") && this.canStart(round)) {
-      await this.discovery.notifyNextRun(round.name, round.signal);
-    }
-  }
-  private async claim(round: ClaimRound): Promise<"claimed" | "empty" | "failed"> {
-    const { admission, clock, emit, observe, options, ownership } = this.ctx;
-    const claimId = randomUUID();
-    // Heartbeats renew the claim from the moment it is sent until its handler starts.
-    const release = admission.holdClaim(claimId);
+    this.reading = true;
 
     try {
-      return await observe("dispatch", async () => {
-        const sentAt = clock.monotonicNow();
-        const job = await ownership.claimNext(round.name, claimId);
-
-        if (!job) {
-          return "empty";
-        }
-
-        admission.noteClaim(round.name);
-
-        // A blocked event loop can delay the response. Another scheduler can have the job by now.
-        const isLate = clock.monotonicNow() - sentAt >= options.heartbeatInterval;
-
-        if (!isLate || !this.canStart(round) || (await this.confirmClaim(job, claimId))) {
-          await this.startOrRelease(job, round);
-        }
-
-        return "claimed";
-      });
-    } catch (error) {
-      emit("job:error", { error: toError(error) });
-
-      return "failed";
+      while (this.readAgain) {
+        this.readAgain = false;
+        const { signal } = this;
+        // oxlint-disable-next-line eslint/no-await-in-loop -- The next read answers every poll that arrived during this one.
+        this.claimDue(await this.findDueNames(signal));
+      }
     } finally {
-      release();
+      this.reading = false;
     }
   }
-  /** Renew a late claim. Returns false if another scheduler has recovered it. */
-  private async confirmClaim(job: PersistedJob, claimId: string): Promise<boolean> {
+  private async findDueNames(signal: AbortSignal): Promise<ReadonlySet<string>> {
+    const { admission } = this.ctx;
+
+    if (admission.workers.size === 0) {
+      return new Set();
+    }
+
+    const isExact = await this.discovery.matchesNamesExactly(signal);
+
+    const unknown = [...admission.workers.keys()].filter(
+      (name) => !this.due.has(name) && !this.isClaiming(name) && !admission.isPaused(name),
+    );
+
+    if (signal.aborted || unknown.length === 0 || !isExact) {
+      return new Set(signal.aborted ? [] : unknown);
+    }
+
+    return await this.discovery.findDue(new Set(unknown), signal);
+  }
+  private claimDue(names: ReadonlySet<string>): void {
+    const { workers } = this.ctx.admission;
+
+    for (const name of names) {
+      if (workers.has(name) && !this.due.has(name)) {
+        this.due.set(name, 0);
+      }
+    }
+
+    this.startClaims();
+  }
+  private startClaims(): void {
+    for (const [name, streak] of this.due) {
+      const openClaims = this.claimLimits.open - this.openClaims.size;
+
+      if (openClaims <= 0) {
+        return;
+      }
+
+      const freeSlots = this.canStart(name) ? this.freeSlots(name) : 0;
+
+      if (streak >= 2 && freeSlots > this.claimLimits.single) {
+        this.startClaim(name, streak, freeSlots);
+      } else {
+        // Often only one job is due, so the first claims come one after the other.
+        const count = Math.min(freeSlots, openClaims, streak < 2 ? 1 : freeSlots);
+
+        for (let index = 0; index < count; index += 1) {
+          this.startClaim(name, streak, 1);
+        }
+      }
+    }
+  }
+  /** The slots for the next claims of a name. A claim for many jobs already asks for all of them. */
+  private freeSlots(name: string): number {
+    const { admission, options } = this.ctx;
+    const openClaims = [...this.openClaims];
+
+    if (openClaims.some((claim) => claim.name === name && claim.slots.length > 1)) {
+      return 0;
+    }
+
+    const freeSlots = admission.freeSlots(name);
+
+    if (options.instanceConcurrency === undefined) {
+      return freeSlots;
+    }
+
+    // The names share the slots of an instance with a limit.
+    const names = new Set([...this.due.keys(), ...openClaims.map((claim) => claim.name)]);
+
+    return Math.ceil(freeSlots / names.size);
+  }
+  private startClaim(name: string, streak: number, count: number): void {
+    const claimId = randomUUID();
+    const slots = this.ctx.admission.occupy(name, claimId, count);
+    const claim: Claim = { claimId, name, streak, slots };
+    // From now on, a new sign of a due job adds the name again.
+    this.due.delete(name);
+    this.openClaims.add(claim);
+    const ended = this.claim(claim);
+    this.claims.add(ended);
+    void ended.finally(() => {
+      this.claims.delete(ended);
+    });
+  }
+  private isClaiming(name: string): boolean {
+    return [...this.openClaims].some((claim) => claim.name === name);
+  }
+  private async claim(claim: Claim): Promise<void> {
+    const { admission, clock, emit, notifyPendingJob, observe, options } = this.ctx;
+    const { name, slots } = claim;
+    let foundLast = false;
+
+    try {
+      foundLast = await observe("dispatch", async () => await this.claimAndStart(claim));
+    } catch (error) {
+      notifyPendingJob(name, new Date(clock.now() + options.pollInterval));
+      emit("job:error", { error: toError(error) });
+    } finally {
+      for (const slot of slots) {
+        if (!slot.running) {
+          admission.release(slot);
+        }
+      }
+
+      this.openClaims.delete(claim);
+      this.startClaims();
+    }
+
+    if (foundLast && this.canStart(name) && !this.due.has(name) && !this.isClaiming(name)) {
+      await this.discovery.notifyNextRun(name, this.signal);
+    }
+  }
+  /** Returns whether no other job was due. */
+  private async claimAndStart(claim: Claim): Promise<boolean> {
+    const { claimId, name, slots, streak } = claim;
+    const { jobs, foundLast } = await this.acquire(claim);
+    const unstarted: PersistedJob[] = [];
+
+    for (const [index, job] of jobs.entries()) {
+      const slot = slots[index];
+      const worker = this.ctx.admission.workers.get(name);
+
+      // While a claim is open, and in a listener for `job:start`, the application can stop or pause
+      // the scheduler and replace the worker.
+      if (slot && worker && this.canStart(name)) {
+        void this.execute(job, worker, slot);
+      } else {
+        unstarted.push(job);
+      }
+    }
+
+    if (unstarted.length > 0) {
+      await this.release(claimId, unstarted);
+    }
+
+    if (!foundLast) {
+      this.due.set(name, jobs.length > 0 ? streak + 1 : 0);
+    }
+
+    return foundLast;
+  }
+  private async acquire(claim: Claim) {
     const { clock, options, ownership } = this.ctx;
+    const { claimId, name, slots } = claim;
 
     try {
       const sentAt = clock.monotonicNow();
-      const renewed = await ownership.renewClaims([claimId]);
-      const duration = clock.monotonicNow() - sentAt;
+      // Heartbeats renew the claim from this moment on, because its slots are occupied.
+      const claimed = await ownership.claim(name, claimId, slots.length);
+      // A blocked event loop can delay the response. Another scheduler can have the jobs by now.
+      const isLate = clock.monotonicNow() - sentAt >= options.heartbeatInterval;
 
-      // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
-      if (renewed > 0 && duration + options.heartbeatInterval >= options.leaseDuration) {
-        throw new ConnectionError(
-          `Did not start job "${job.name}": the database answered too slowly to keep its lease, or a handler blocked the event loop`,
-        );
-      }
-
-      return renewed > 0;
+      return isLate && claimed.jobs.length > 0 && this.canStart(name)
+        ? { ...claimed, jobs: await this.confirm(claim, claimed.jobs) }
+        : claimed;
     } catch (error) {
-      await Promise.allSettled([ownership.releaseOwnedClaim(job)]);
+      // The database can hold the claim although its response did not arrive.
+      await Promise.allSettled([ownership.releaseClaim(claimId)]);
       throw error;
     }
   }
-  private canStart({ name, signal }: Pick<ClaimRound, "name" | "signal">): boolean {
-    return !signal.aborted && !this.ctx.admission.isPaused(name);
-  }
-  /** The scheduler can stop or pause while a claim is on its way. */
-  private async startOrRelease(job: PersistedJob, round: ClaimRound): Promise<void> {
-    if (this.canStart(round)) {
-      void this.execute(job, round);
+  /** Renew a late claim. Returns the jobs that no other scheduler has recovered. */
+  private async confirm({ claimId, name }: Claim, jobs: PersistedJob[]): Promise<PersistedJob[]> {
+    const { clock, options, ownership } = this.ctx;
+    const sentAt = clock.monotonicNow();
+    const renewed = await ownership.renewClaims([claimId]);
+    const duration = clock.monotonicNow() - sentAt;
 
-      return;
+    // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
+    if (renewed > 0 && duration + options.heartbeatInterval >= options.leaseDuration) {
+      throw new ConnectionError(
+        `Did not start the claimed "${name}" jobs: the database answered too slowly to keep their lease, or a handler blocked the event loop`,
+      );
     }
 
+    return renewed === jobs.length ? jobs : await ownership.findClaimed(claimId, jobs);
+  }
+  private canStart(name: string): boolean {
+    return !this.signal.aborted && !this.ctx.admission.isPaused(name);
+  }
+  private async release(claimId: string, jobs: readonly PersistedJob[]): Promise<void> {
     try {
-      await this.ctx.ownership.releaseOwnedClaim(job);
+      await this.ctx.ownership.releaseClaim(claimId, jobs);
     } catch (error) {
-      // After a restart this also reports a claim of the previous run.
       if (this.ctx.isRunning()) {
-        this.ctx.emit("job:error", { error: toError(error), job });
+        for (const job of jobs) {
+          this.ctx.emit("job:error", { error: toError(error), job });
+        }
       }
     }
   }
   /** Run a job in the background. Rejects only if a listener throws. */
-  private async execute(job: PersistedJob, { name, worker }: ClaimRound): Promise<void> {
-    const { admission, emit, notifyPendingJob, observe } = this.ctx;
-    const finish = admission.beginExecution(name, job);
+  private async execute(job: PersistedJob, worker: WorkerRegistration, slot: Slot): Promise<void> {
+    const { admission, emit, observe } = this.ctx;
     const execution: Execution = { job, ended: Promise.withResolvers() };
+    slot.running = true;
     this.executions.add(execution);
 
     try {
@@ -281,9 +370,8 @@ export class JobProcessor {
       emit("job:error", { error: toError(error), job });
     } finally {
       this.executions.delete(execution);
-      finish();
-      // A waiting job can use the slot.
-      notifyPendingJob(job.name);
+      admission.release(slot);
+      this.startClaims();
       execution.ended.resolve();
     }
   }

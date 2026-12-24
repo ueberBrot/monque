@@ -4,9 +4,9 @@ import { JobStatus } from "@/jobs";
 import { SchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
 import type { MaintenanceRun } from "@/scheduler/services/lifecycle-manager.js";
 import { systemClock } from "@/scheduler/system-clock.js";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext } from "@tests/factories";
+import { renewals } from "@tests/setup/claims.js";
 import { anyMatcher, anythingMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
-import { renewals } from "@tests/setup/renewals.js";
 
 const writeResult = {
   acknowledged: true,
@@ -38,9 +38,8 @@ describe("scheduler maintenance", () => {
     vi.useFakeTimers({ now: 0 });
     ctx = createMockContext();
     manager = createMaintenance(ctx);
-    const job = JobFactoryHelpers.processing({ claimId: "owned-claim" });
-    ctx.admission.register(job.name, () => {});
-    ctx.admission.beginExecution(job.name, job);
+    ctx.admission.register("work", () => {});
+    ctx.admission.occupy("work", "owned-claim", 1);
     ctx.mockCollection.updateMany.mockResolvedValue(writeResult);
     ctx.mockCollection.deleteMany.mockResolvedValue(deleteResult);
   });

@@ -16,43 +16,51 @@ interface DiscoveryContext {
   readonly collection: Collection;
   readonly clock: Pick<MonqueClock, "now">;
   readonly emit: EmitEvent;
-  readonly notifyPendingJob: NotifyPendingJob;
+  readonly notifyObservedJob: NotifyPendingJob;
 }
 
 const hasSimpleCollation = (value: unknown): value is { locale: "simple" } =>
   typeof value === "object" && value !== null && "locale" in value && value.locale === "simple";
 
-/**
- * Finds the names that have due jobs, and when the next job becomes due. It only saves claims: if a
- * read fails, the scheduler tries to claim a job for every name.
- */
+/** Finds the names that have due jobs, and when the next job becomes due. */
 export class JobDiscovery {
   private binaryNameMatching: boolean | undefined;
   private readonly ctx: DiscoveryContext;
   constructor(ctx: DiscoveryContext) {
     this.ctx = ctx;
   }
-  /** The names that can have a due job, also unknown ones. An aborted read finds none. */
-  async discoverDue(
-    names: ReadonlySet<string>,
-    targetNames: ReadonlySet<string> | undefined,
-    signal: AbortSignal,
-  ): Promise<ReadonlySet<string>> {
-    const binaryNameMatching = await this.usesBinaryNameMatching(signal);
+  /**
+   * Whether the collection compares names exactly. With another collation, one worker name can match
+   * several stored names, and only a claim knows. Reads this once.
+   */
+  async matchesNamesExactly(signal: AbortSignal): Promise<boolean> {
+    if (this.binaryNameMatching === undefined) {
+      try {
+        const options = await this.ctx.collection.options({ readPreference: "primary" });
 
-    if (signal.aborted) {
-      return new Set();
+        // The collection can be another one by the time the next run reads it.
+        if (signal.aborted) {
+          return false;
+        }
+
+        const collation: unknown = options["collation"];
+        this.binaryNameMatching =
+          collation === undefined || collation === null || hasSimpleCollation(collation);
+      } catch (error) {
+        if (signal.aborted) {
+          return false;
+        }
+
+        // Do not repeat a failed read in every poll.
+        this.binaryNameMatching = false;
+        this.ctx.emit("job:error", { error: toError(error) });
+      }
     }
 
-    // With another collation, one worker name can match several stored names. Only a claim knows.
-    if (!binaryNameMatching) {
-      return names;
-    }
-
-    if (targetNames) {
-      return targetNames;
-    }
-
+    return this.binaryNameMatching;
+  }
+  /** The names that have a due job, or all names if the read fails. An aborted read finds none. */
+  async findDue(names: ReadonlySet<string>, signal: AbortSignal): Promise<ReadonlySet<string>> {
     try {
       return await this.readDueNames(names, signal);
     } catch (error) {
@@ -79,7 +87,7 @@ export class JobDiscovery {
       );
 
       if (job && !signal.aborted) {
-        this.ctx.notifyPendingJob(name, job.nextRunAt);
+        this.ctx.notifyObservedJob(name, job.nextRunAt);
       }
     } catch (error) {
       if (!signal.aborted) {
@@ -110,39 +118,12 @@ export class JobDiscovery {
     for (const { _id: name, nextRunAt } of pending) {
       // MongoDB can store dates that are NaN in JavaScript, so let a claim decide about those.
       if (nextRunAt.getTime() > now) {
-        this.ctx.notifyPendingJob(name, nextRunAt);
+        this.ctx.notifyObservedJob(name, nextRunAt);
       } else {
         dueNames.add(name);
       }
     }
 
     return dueNames;
-  }
-  /** Whether the collection compares names exactly. Reads this once. */
-  private async usesBinaryNameMatching(signal: AbortSignal): Promise<boolean> {
-    if (this.binaryNameMatching === undefined) {
-      try {
-        const options = await this.ctx.collection.options({ readPreference: "primary" });
-
-        // The collection can be another one by the time the next run reads it.
-        if (signal.aborted) {
-          return false;
-        }
-
-        const collation: unknown = options["collation"];
-        this.binaryNameMatching =
-          collation === undefined || collation === null || hasSimpleCollation(collation);
-      } catch (error) {
-        if (signal.aborted) {
-          return false;
-        }
-
-        // Do not repeat a failed read in every poll.
-        this.binaryNameMatching = false;
-        this.ctx.emit("job:error", { error: toError(error) });
-      }
-    }
-
-    return this.binaryNameMatching;
   }
 }

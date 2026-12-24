@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobQueryService } from "@/scheduler/services/job-query.js";
 import { AggregationTimeoutError, ConnectionError } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const TTL = 50;
 
@@ -196,17 +197,14 @@ describe(JobQueryService, () => {
     returnStats(stats.promise);
     ctx.admission.register("email", () => {}, { concurrency: 2, maxRetries: 1 });
 
-    const finish = ctx.admission.beginExecution(
-      "email",
-      JobFactoryHelpers.processing({ name: "email" }),
-    );
-
+    const slot = requireValue(ctx.admission.occupy("email", "claim", 1)[0]);
+    slot.running = true;
     const pending = queries.getQueueViewSummaries({ name: "email" });
     ctx.admission.register("email", () => {}, { replace: true, concurrency: 3, maxRetries: 7 });
     ctx.admission.pause();
     stats.resolve([]);
     const before = await pending;
-    finish();
+    ctx.admission.release(slot);
     expect(before[0]?.worker).toMatchObject({
       concurrency: 3,
       activeCount: 1,

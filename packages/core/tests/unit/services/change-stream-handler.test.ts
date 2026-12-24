@@ -23,7 +23,7 @@ const insertOf = (name?: string) => ({
 });
 
 const recordingSink = () => ({
-  notifyPendingJob: vi.fn<PendingNotificationSink["notifyPendingJob"]>(),
+  notifyObservedJob: vi.fn<PendingNotificationSink["notifyObservedJob"]>(),
   setChangeStreamActive: vi.fn<PendingNotificationSink["setChangeStreamActive"]>(),
 });
 
@@ -218,7 +218,7 @@ describe(ChangeStreamHandler, () => {
       staleChange?.(insertOf());
       staleError?.(new Error("Obsolete cursor"));
       expect(ctx.emitHistory).toStrictEqual([]);
-      expect(pendingNotifications.notifyPendingJob).not.toHaveBeenCalled();
+      expect(pendingNotifications.notifyObservedJob).not.toHaveBeenCalled();
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
@@ -258,8 +258,9 @@ describe(ChangeStreamHandler, () => {
 
         stream.emit("change", insertOf("failed-stream"));
         replacement.emit("change", insertOf("replacement"));
-        expect(pendingNotifications.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
+        expect(pendingNotifications.notifyObservedJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
+          undefined,
         );
         expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
         expect({
@@ -312,7 +313,7 @@ describe(ChangeStreamHandler, () => {
       stream.emit("change", insertOf("failed-stream"));
       await vi.advanceTimersByTimeAsync(150);
       expect({
-        notifications: pendingNotifications.notifyPendingJob.mock.calls.length,
+        notifications: pendingNotifications.notifyObservedJob.mock.calls.length,
         streamCloseMockCallsLength: stream.close.mock.calls.length,
       }).toStrictEqual({
         notifications: 0,
@@ -346,7 +347,7 @@ describe(ChangeStreamHandler, () => {
       expect(stream.close).toHaveBeenCalledOnce();
     });
 
-    it("watches new jobs, and updates that can make a job due or free a slot", () => {
+    it("watches new jobs, and updates that can make a job due", () => {
       handler.setup();
       expect(ctx.mockCollection.watch).toHaveBeenCalledWith(
         [
@@ -357,13 +358,8 @@ describe(ChangeStreamHandler, () => {
                 {
                   operationType: "update",
                   $or: [
-                    {
-                      "updateDescription.updatedFields.status": {
-                        $in: [JobStatus.PENDING, JobStatus.COMPLETED, JobStatus.FAILED],
-                      },
-                    },
+                    { "updateDescription.updatedFields.status": JobStatus.PENDING },
                     { "updateDescription.updatedFields.nextRunAt": { $exists: true } },
-                    { "updateDescription.updatedFields.priority": { $exists: true } },
                   ],
                 },
               ],
@@ -376,8 +372,6 @@ describe(ChangeStreamHandler, () => {
               "fullDocument.name": 1,
               "fullDocument.status": 1,
               "fullDocument.nextRunAt": 1,
-              "updateDescription.updatedFields.status": 1,
-              "updateDescription.updatedFields.nextRunAt": 1,
             },
           },
         ],
@@ -419,7 +413,6 @@ describe(ChangeStreamHandler, () => {
         label: "pending update without metadata",
         event: {
           operationType: "update",
-          updateDescription: { updatedFields: { status: JobStatus.PENDING } },
           fullDocument: { status: JobStatus.PENDING },
         },
       },
@@ -427,17 +420,6 @@ describe(ChangeStreamHandler, () => {
         label: "pending update with metadata",
         event: {
           operationType: "update",
-          updateDescription: { updatedFields: { status: JobStatus.PENDING } },
-          fullDocument: { status: JobStatus.PENDING, name: "retry", nextRunAt: due },
-        },
-        name: "retry",
-        date: due,
-      },
-      {
-        label: "nextRunAt update",
-        event: {
-          operationType: "update",
-          updateDescription: { updatedFields: { nextRunAt: due } },
           fullDocument: { status: JobStatus.PENDING, name: "retry", nextRunAt: due },
         },
         name: "retry",
@@ -449,42 +431,16 @@ describe(ChangeStreamHandler, () => {
         name: "scheduled",
         date: future,
       },
-      {
-        label: "completed update",
-        event: {
-          operationType: "update",
-          updateDescription: { updatedFields: { status: JobStatus.COMPLETED } },
-          fullDocument: { status: JobStatus.COMPLETED, name: "email", nextRunAt: future },
-        },
-        name: "email",
-      },
-      {
-        label: "failed update",
-        event: {
-          operationType: "update",
-          updateDescription: { updatedFields: { status: JobStatus.FAILED } },
-          fullDocument: { status: JobStatus.FAILED, name: "sms", nextRunAt: due },
-        },
-        name: "sms",
-      },
-      {
-        label: "unnamed completed update",
-        event: {
-          operationType: "update",
-          updateDescription: { updatedFields: { status: JobStatus.COMPLETED } },
-          fullDocument: { status: JobStatus.COMPLETED },
-        },
-      },
     ])("forwards $label synchronously", ({ event, name, date }) => {
       handler.setup();
       stream.emit("change", event);
-      expect(pendingNotifications.notifyPendingJob.mock.calls).toStrictEqual([
-        date ? [name, date] : [name],
+      expect(pendingNotifications.notifyObservedJob.mock.calls).toStrictEqual([
+        name === undefined ? [] : [name, date],
       ]);
     });
 
     it.each(["stopped", "processing"])(
-      "filters %s events before notification delivery",
+      "ignores %s events before notification delivery",
       (state) => {
         handler.setup();
 
@@ -498,11 +454,10 @@ describe(ChangeStreamHandler, () => {
             ? { operationType: "insert", fullDocument: { name: "email", nextRunAt: due } }
             : {
                 operationType: "update",
-                updateDescription: { updatedFields: { status: JobStatus.PROCESSING } },
                 fullDocument: { status: JobStatus.PROCESSING, name: "email", nextRunAt: due },
               },
         );
-        expect(pendingNotifications.notifyPendingJob).not.toHaveBeenCalled();
+        expect(pendingNotifications.notifyObservedJob).not.toHaveBeenCalled();
       },
     );
   });
@@ -589,7 +544,7 @@ describe(ChangeStreamHandler, () => {
       vi.advanceTimersByTime(1000);
       expect({
         streamsLength: streams.length,
-        notifications: pendingNotifications.notifyPendingJob.mock.calls.length,
+        notifications: pendingNotifications.notifyObservedJob.mock.calls.length,
       }).toStrictEqual({
         streamsLength: 2,
         notifications: 0,
@@ -736,8 +691,9 @@ describe(ChangeStreamHandler, () => {
         expect(replacement.close).not.toHaveBeenCalled();
         expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
         replacement.emit("change", insertOf("replacement"));
-        expect(pendingNotifications.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
+        expect(pendingNotifications.notifyObservedJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
+          undefined,
         );
       },
     );

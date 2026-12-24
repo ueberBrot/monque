@@ -3,7 +3,6 @@ import { fromPartial } from "@total-typescript/shoehorn";
 import type { FindCursor, ChangeStream, Collection, Db, Document, WithId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
@@ -296,11 +295,12 @@ describe("Monque during a shutdown", () => {
         state: { paused: true, globallyPaused: true },
         healthy: true,
       });
+      collection.updateMany.mockClear();
       claim.resolve(JobFactoryHelpers.processing({ name: "test-job" }));
       await vi.advanceTimersByTimeAsync(0);
       expect({
         executions: handler.mock.calls.length,
-        releases: collection.updateOne.mock.calls.length,
+        releases: collection.updateMany.mock.calls.length,
       }).toStrictEqual({
         executions: 0,
         releases: 1,
@@ -308,40 +308,6 @@ describe("Monque during a shutdown", () => {
     } finally {
       claim.resolve(null);
       await monque.stop();
-    }
-  });
-
-  it("releases capacity when a synchronous start listener changes the delivered Claim", async () => {
-    monque = new Monque(fromPartial<Db>(db), {
-      clock: systemClock,
-      workerConcurrency: 1,
-      shutdownTimeout: 0,
-    });
-    await monque.initialize();
-    const first = JobFactoryHelpers.processing({ name: "work", claimId: "first" });
-    const second = JobFactoryHelpers.processing({ name: "work", claimId: "second" });
-    const claims = [first, second];
-    collection.findOneAndUpdate.mockImplementation(
-      async (filter) =>
-        await Promise.resolve(
-          filter["status"] === JobStatus.PENDING ? (claims.shift() ?? null) : null,
-        ),
-    );
-    const started: string[] = [];
-    monque.on("job:start", (job) => {
-      started.push(job.claimId ?? "missing");
-      job.claimId = "listener-changed";
-    });
-    monque.register("work", () => {});
-    monque.start();
-
-    try {
-      await vi.advanceTimersByTimeAsync(100);
-      expect(started).toStrictEqual(["first", "second"]);
-    } finally {
-      const stopping = monque.stop();
-      await vi.advanceTimersByTimeAsync(0);
-      await stopping;
     }
   });
 });

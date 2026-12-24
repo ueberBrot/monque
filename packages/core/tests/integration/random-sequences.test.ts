@@ -10,8 +10,9 @@ import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequ
 /** Long enough for a wrong claim or an early shutdown to show up in the next observation. */
 const SETTLE_MS = 25;
 
-const waitBriefly = async (condition: () => boolean | Promise<boolean>) => {
-  await waitFor(condition, { interval: 5, timeout: 2000 });
+/** A busy machine can stop the database for seconds. That must not count as a missing step. */
+const waitUntil = async (condition: () => boolean | Promise<boolean>) => {
+  await waitFor(condition, { interval: 5, timeout: 30_000 });
 };
 
 /** Register a worker whose jobs run until the test releases them. */
@@ -159,7 +160,7 @@ describe("random call sequences", () => {
           }
 
           await monque.enqueue("work", {});
-          await waitBriefly(heldJob.isRunning);
+          await waitUntil(heldJob.isRunning);
 
           return "begin_job";
         },
@@ -186,7 +187,7 @@ describe("random call sequences", () => {
           }
 
           heldJob.release();
-          await waitBriefly(async () => await isCompleted(collectionName));
+          await waitUntil(async () => await isCompleted(collectionName));
           await Promise.all(shutdowns);
 
           return "finish_job";
@@ -264,7 +265,7 @@ describe("random call sequences", () => {
           return "wait";
         }
 
-        await waitBriefly(isClaimed);
+        await waitUntil(isClaimed);
       }
 
       await pauseFor(SETTLE_MS);
@@ -325,7 +326,7 @@ describe("random call sequences", () => {
 
           firstJob.release();
           secondJob.release();
-          await waitBriefly(async () => await isCompleted(collectionName));
+          await waitUntil(async () => await isCompleted(collectionName));
           done = true;
 
           return "finish";
@@ -390,7 +391,7 @@ describe("random call sequences", () => {
 
           await enqueue();
           monque.start();
-          await waitBriefly(heldJob.isRunning);
+          await waitUntil(heldJob.isRunning);
 
           return "enqueue";
         },
@@ -488,7 +489,7 @@ describe("random call sequences", () => {
       },
       settle: async () => {
         const claimable = Math.min(3, first.claimable() + second.claimable());
-        await waitBriefly(() => first.count() + second.count() >= claimable);
+        await waitUntil(() => first.count() + second.count() >= claimable);
         await pauseFor(SETTLE_MS);
       },
       cleanup: async () => {

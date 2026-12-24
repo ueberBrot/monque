@@ -1,0 +1,111 @@
+// The due jobs of one name and the claims of its worker, which can run two of them.
+const SLOTS: Int = 2;
+
+struct Claiming {
+    waiting: 0..=5,
+    // Claimed in the database, but the scheduler does not know it yet.
+    taken: 0..=2,
+    // Jobs that arrived while the worker was paused, on their way back.
+    refused: 0..=2,
+    running: 0..=2,
+    // At least one claim is on its way.
+    open: Bool,
+    paused: Bool,
+}
+
+impl Claiming {
+    action init() -> Claiming {
+        Claiming { waiting: 0, taken: 0, refused: 0, running: 0, open: false, paused: false }
+    }
+
+    // A due job never waits next to a free slot without a claim on its way.
+    fn makes_progress(self) -> Bool {
+        (!self.paused && self.waiting > 0 && self.running < SLOTS) ==> self.open
+    }
+
+    fn occupied(self) -> Int {
+        self.running + self.taken + self.refused
+    }
+
+    fn within_slots(self) -> Bool {
+        self.occupied() <= SLOTS && (self.taken + self.refused > 0 ==> self.open)
+    }
+
+    action enqueue(self) -> Claiming {
+        require self.waiting < 3;
+        let after = Self { ..self, waiting: self.waiting + 1 };
+        after.keep_or_claim()
+    }
+
+    // The scheduler can also send a claim that finds nothing.
+    action keep_or_claim(self) -> Claiming {
+        let open = one_of({self.open, true});
+        let after = Self { ..self, open };
+        require after.makes_progress();
+        after
+    }
+
+    // The database runs one command of a claim: it claims jobs, gives them back or only reads.
+    action command(self) -> Claiming {
+        require self.open;
+        let taken = one_of(0..=2);
+        let returned = one_of(0..=2);
+        require taken == 0 || returned == 0;
+        require taken <= self.waiting && self.occupied() + taken <= SLOTS;
+        require returned <= self.refused;
+        Self {
+            ..self,
+            waiting: self.waiting - taken + returned,
+            taken: self.taken + taken,
+            refused: self.refused - returned,
+        }
+    }
+
+    // The scheduler gets a response. It starts the jobs, or refuses them if the worker is paused.
+    action response(self) -> Claiming {
+        require self.open;
+        let count = one_of(0..=2);
+        require count <= self.taken;
+        let after = if self.paused {
+            Self { ..self, taken: self.taken - count, refused: self.refused + count }
+        } else {
+            Self { ..self, taken: self.taken - count, running: self.running + count }
+        };
+        let open = one_of({false, true});
+        let next = Self { ..after, open };
+        require next.makes_progress() && next.within_slots();
+        next
+    }
+
+    action finish(self) -> Claiming {
+        require self.running > 0;
+        let after = Self { ..self, running: self.running - 1 };
+        after.keep_or_claim()
+    }
+
+    action pause(self) -> Claiming {
+        Self { ..self, paused: true }
+    }
+
+    action resume(self) -> Claiming {
+        let after = Self { ..self, paused: false };
+        after.keep_or_claim()
+    }
+
+    action next(self) -> Claiming {
+        any {
+            self.enqueue(),
+            self.command(),
+            self.response(),
+            self.finish(),
+            self.pause(),
+            self.resume(),
+        }
+    }
+}
+
+model claiming {
+    init = Claiming::init;
+    next = Claiming::next;
+    invariants = [Claiming::makes_progress, Claiming::within_slots];
+}

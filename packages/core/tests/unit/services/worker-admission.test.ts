@@ -1,19 +1,20 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { DEFAULT_MAX_BACKOFF_DELAY, InvalidJobIdentifierError } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext } from "@tests/factories";
 
 describe("worker admission", () => {
-  it("keeps running jobs and pauses when a worker is replaced", () => {
+  it("keeps occupied slots and pauses when a worker is replaced", () => {
     const { admission, options } = createMockContext();
-    options.instanceConcurrency = 1;
+    options.instanceConcurrency = 2;
     admission.register("work", () => {}, { concurrency: 2 });
+    const [running, claiming] = admission.occupy("work", "claim", 2);
 
-    const finish = admission.beginExecution(
-      "work",
-      JobFactoryHelpers.processing({ claimId: "running" }),
-    );
+    if (!running || !claiming) {
+      throw new Error("Expected two slots");
+    }
 
+    running.running = true;
     const before = admission.workerSummaries("work").get("work");
     admission.pause("work");
     admission.register("work", () => {}, { replace: true, concurrency: 3 });
@@ -22,52 +23,27 @@ describe("worker admission", () => {
       before,
       after: admission.workerSummaries("work").get("work"),
       claimIds: admission.activeClaimIds(),
-      slots: admission.availableSlots("later"),
+      slots: admission.freeSlots("later"),
     }).toMatchObject({
       before: { concurrency: 2, activeCount: 1, paused: false },
       after: { concurrency: 3, activeCount: 1, paused: true },
-      claimIds: ["running"],
+      claimIds: ["claim"],
       slots: 0,
     });
-    finish();
+    admission.release(running);
     expect({
-      observations: [...admission.workerSummaries()],
-      slots: admission.availableSlots("later"),
-    }).toMatchObject({
-      observations: [
-        ["work", { activeCount: 0 }],
-        ["later", { activeCount: 0 }],
-      ],
-      slots: 1,
-    });
-  });
-  it("lists a claim once from the moment it is sent until its job ends", () => {
-    const { admission } = createMockContext();
-    admission.register("work", () => {});
-    const release = admission.holdClaim("claim");
-
-    const finish = admission.beginExecution(
-      "work",
-      JobFactoryHelpers.processing({ claimId: "claim" }),
-    );
-
-    expect(admission.activeClaimIds()).toStrictEqual(["claim"]);
-    release();
-    expect(admission.activeClaimIds()).toStrictEqual(["claim"]);
-    finish();
+      claimIds: admission.activeClaimIds(),
+      slots: ["work", "later", "unknown"].map((name) => admission.freeSlots(name)),
+    }).toStrictEqual({ claimIds: ["claim"], slots: [1, 1, 0] });
+    admission.release(claiming);
     expect(admission.activeClaimIds()).toStrictEqual([]);
   });
-  it("starts after the last served name only with a limit for the instance", () => {
-    const { admission, options } = createMockContext();
-
-    for (const name of ["first", "second", "third"]) {
-      admission.register(name, () => {});
-    }
-
-    admission.noteClaim("second");
-    expect(admission.orderedNames()).toStrictEqual(["first", "second", "third"]);
-    options.instanceConcurrency = 1;
-    expect(admission.orderedNames()).toStrictEqual(["third", "first", "second"]);
+  it("has no free slot if a replacement allows fewer jobs than already run", () => {
+    const { admission } = createMockContext();
+    admission.register("work", () => {}, { concurrency: 2 });
+    admission.occupy("work", "claim", 2);
+    admission.register("work", () => {}, { replace: true, concurrency: 1 });
+    expect(admission.freeSlots("work")).toBe(0);
   });
   it("resumes an instance without its paused workers", () => {
     const { admission } = createMockContext();

@@ -11,8 +11,7 @@ import {
   waitForStatus,
   useSchedulers,
 } from "@test-utils/test-utils";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const getCollectionMethods = () => {
   // oxlint-disable-next-line typescript/unbound-method -- Every caller applies them to a collection.
@@ -100,13 +99,13 @@ describe("renewable leases", () => {
     monque.register<number>("work", ({ data }) => {
       runs.push(data);
 
-      // The first job has a claim round of its own. The other two are claimed at the same time.
-      if (runs.length === 2) {
+      // Two claims in a row must find a job before several claims are open at the same time.
+      if (runs.length === 3) {
         Atomics.store(state, 0, data);
         Atomics.wait(state, 1, 0, 10_000);
       }
     });
-    await monque.enqueueMany([1, 2, 3].map((data) => ({ data, name: "work" })));
+    await monque.enqueueMany([1, 2, 3, 4].map((data) => ({ data, name: "work" })));
 
     const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {
       workerData: {
@@ -124,12 +123,12 @@ describe("renewable leases", () => {
     );
     monque.start();
     await waitFor(
-      async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 3,
+      async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 4,
       { timeout: 20_000 },
     );
     await thread.terminate();
     expect(Atomics.load(state, 1)).toBe(1);
-    expect(runs.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3]);
+    expect(runs.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3, 4]);
   });
 
   it("recovers its own claim when the response is lost", async () => {
@@ -171,7 +170,7 @@ describe("renewable leases", () => {
     const update = vi.spyOn(Collection.prototype, "updateMany");
     respond.resolve();
     await waitForStatus(monque, _id, JobStatus.PENDING);
-    expect(update).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
     expect(worker).not.toHaveBeenCalled();
   });
 
@@ -184,12 +183,19 @@ describe("renewable leases", () => {
       errors.push(error.message);
     });
     const { _id } = await monque.enqueue("work", {});
-    const { findOneAndUpdate } = getCollectionMethods();
+    const { findOneAndUpdate, updateMany } = getCollectionMethods();
     const answered: PromiseWithResolvers<void> = Promise.withResolvers();
-    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async () => {
-      await setTimeout(20);
+    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRenewals(
+      this: Collection,
+      ...args
+    ) {
+      if (Array.isArray(args[1])) {
+        await setTimeout(20);
 
-      throw new Error("offline");
+        throw new Error("offline");
+      }
+
+      return await updateMany.apply(this, args);
     });
     vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementationOnce(
       async function lateResponse(this: Collection, ...args) {
@@ -287,7 +293,7 @@ describe("renewable leases", () => {
         monque.start();
         await expect(failed.promise).resolves.toStrictEqual(
           new ConnectionError(
-            'Did not start job "work": the database answered too slowly to keep its lease, or a handler blocked the event loop',
+            'Did not start the claimed "work" jobs: the database answered too slowly to keep their lease, or a handler blocked the event loop',
           ),
         );
         // A release wakes the scheduler, which can claim the job again until it stops.

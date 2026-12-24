@@ -18,17 +18,14 @@ describe("indexes", () => {
       "_id_",
       "status_1_nextRunAt_1",
       "name_1_uniqueKey_1 unique",
-      "name_1_status_1",
       "createdAt_-1__id_-1",
       "name_1_createdAt_-1__id_-1",
       "status_1_createdAt_-1__id_-1",
       "updatedAt_-1__id_-1",
       "nextRunAt_-1__id_-1",
       "claimedBy_1_status_1",
-      "lastHeartbeat_1_status_1",
       "name_1_status_1_nextRunAt_1_claimedBy_1",
       "name_1_status_1_priority_-1_nextRunAt_1__id_1",
-      "status_1_lockedAt_1_lastHeartbeat_1",
     ]);
   });
 

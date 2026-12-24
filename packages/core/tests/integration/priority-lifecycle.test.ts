@@ -10,9 +10,8 @@ import {
   waitForStatus,
   useSchedulers,
 } from "@test-utils/test-utils";
+import { requireValue } from "@tests/setup/require-value.js";
 import { forEachSequential } from "@tests/setup/sequential.js";
-
-import { requireValue } from "./helpers";
 
 describe("priority across Job intake and lifecycle", () => {
   const suite = useSchedulers("priority-lifecycle");
@@ -177,7 +176,9 @@ describe("priority across Job intake and lifecycle", () => {
   it("retains recurring priority through automatic retry and the next run across DST", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("recurring-runs"),
+      // Only polls notice that the date of the test jumps.
       pollInterval: 20,
+      safetyPollInterval: 20,
     });
 
     vi.useFakeTimers({ toFake: ["Date"] });

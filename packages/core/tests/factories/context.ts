@@ -63,6 +63,7 @@ interface FixtureDependencies {
   isPaused: (name?: string) => boolean;
   emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   notifyPendingJob: NotifyPendingJob;
+  notifyObservedJob: NotifyPendingJob;
 }
 
 export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) => {
@@ -107,6 +108,9 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     ),
     notifyPendingJob: vi.fn<MockFunction<FixtureDependencies["notifyPendingJob"]>>(
       overrides.notifyPendingJob,
+    ),
+    notifyObservedJob: vi.fn<MockFunction<FixtureDependencies["notifyObservedJob"]>>(
+      overrides.notifyObservedJob,
     ),
   };
 

@@ -27,7 +27,10 @@ describe(JobOwnership, () => {
   it("claims the due job with the highest priority", async () => {
     const claimed = JobFactoryHelpers.processing({ name: "email" });
     ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(claimed);
-    await expect(ownership.claimNext("email", "claim-1")).resolves.toStrictEqual(claimed);
+    await expect(ownership.claim("email", "claim-1", 1)).resolves.toStrictEqual({
+      jobs: [claimed],
+      foundLast: false,
+    });
     expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
       objectContainingMatcher({
         name: "email",
@@ -47,24 +50,19 @@ describe(JobOwnership, () => {
       { sort: { priority: -1, nextRunAt: 1, _id: 1 }, returnDocument: "after" },
     );
   });
-  it("returns null if no job is due", async () => {
+  it("finds nothing if no job is due", async () => {
     ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
-    await expect(ownership.claimNext("email", "claim-1")).resolves.toBeNull();
+    await expect(ownership.claim("email", "claim-1", 1)).resolves.toStrictEqual({
+      jobs: [],
+      foundLast: true,
+    });
   });
   it("keeps a failed claim as it is and does not repeat it", async () => {
     const failure = new MongoServerError({ message: "Claim unavailable", code: 91 });
     failure.addErrorLabel("RetryableWriteError");
     ctx.mockCollection.findOneAndUpdate.mockRejectedValue(failure);
-    await expect(ownership.claimNext("work", "claim-1")).rejects.toBe(failure);
+    await expect(ownership.claim("work", "claim-1", 1)).rejects.toBe(failure);
     expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
-  });
-  it("removes the claim from a released job", async () => {
-    const job = JobFactoryHelpers.processing();
-    await ownership.releaseOwnedClaim(job);
-    expect(ctx.mockCollection.updateOne).toHaveBeenCalledExactlyOnceWith(ownedJobFilter(job), {
-      $set: { status: JobStatus.PENDING, updatedAt: anyMatcher(Date) },
-      $unset: { lockedAt: "", claimedBy: "", claimId: "", leaseExpiresAt: "", lastHeartbeat: "" },
-    });
   });
   describe.each([
     {

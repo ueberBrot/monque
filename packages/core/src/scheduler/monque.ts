@@ -532,6 +532,7 @@ export class Monque extends EventEmitter {
   register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
     this.#assertLive();
     this.#admission.register(name, handler, options);
+    this.#initialized?.processing.notifyPendingJob(name);
   }
   /** Stop claiming jobs on this scheduler, for one job name or for all. Running jobs continue. */
   pause(name?: string): void {
