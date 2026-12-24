@@ -40,6 +40,17 @@ const report = <A>(hook: () => A): A | undefined => {
   }
 };
 
+/** An aborted worker counts as interrupted, like an interrupted Effect. */
+const isInterrupted = (cause: Cause.Cause<unknown>): boolean => {
+  if (Cause.hasInterruptsOnly(cause)) {
+    return true;
+  }
+
+  const error = Cause.squash(cause);
+
+  return error instanceof Error && error.name === "AbortError";
+};
+
 /** Trust native span state, with guarded delegation to the finite internal observer. */
 const safeTracer = (observer: Tracer.Tracer, context: Tracer.Tracer["context"]): Tracer.Tracer =>
   Tracer.make({
@@ -114,7 +125,7 @@ export const makeOperationTelemetry = (
       let outcome = "success";
 
       if (Exit.isFailure(exit)) {
-        outcome = Cause.hasInterruptsOnly(exit.cause) ? "interrupted" : "failure";
+        outcome = isInterrupted(exit.cause) ? "interrupted" : "failure";
       }
 
       const attributes = { operation, outcome };

@@ -6,7 +6,7 @@
  */
 
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
-import type { Job, MonqueOptions, ScheduleOptions, WorkerOptions } from "@monque/core";
+import type { JobHandler, MonqueOptions, ScheduleOptions, WorkerOptions } from "@monque/core";
 import {
   Configuration,
   DIContext,
@@ -151,7 +151,7 @@ export class MonqueModule implements OnInit, OnDestroy {
 
         registeredJobs.add(fullName);
 
-        const handler = async (job: Job) => {
+        const handler: JobHandler = async (job, context) => {
           const $ctx = new DIContext({
             injector: this.injector,
             id: job._id?.toString() ?? "unknown",
@@ -183,7 +183,7 @@ export class MonqueModule implements OnInit, OnDestroy {
                 const jobMethod: unknown = Reflect.get(targetInstance, method);
 
                 if (typeof jobMethod === "function") {
-                  await jobMethod.call(targetInstance, job);
+                  await jobMethod.call(targetInstance, job, context);
 
                   return;
                 }

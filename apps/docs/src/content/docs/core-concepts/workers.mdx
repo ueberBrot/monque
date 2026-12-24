@@ -14,7 +14,8 @@ A worker is a handler registered for a job name. Monque calls it when a matching
 | [`register()`](/monque/api/classes/monque/#register)                                              | Register a job handler                                           |
 | [`WorkerOptions`](/monque/api/interfaces/workeroptions/)                                          | Worker concurrency, retries, payload validation, and replacement |
 | [`start()`](/monque/api/classes/monque/#start)                                                    | Start processing jobs                                            |
-| [`stop()`](/monque/api/classes/monque/#stop)                                                      | Graceful shutdown                                                |
+| [`stop()`](/monque/api/classes/monque/#stop)                                                      | Stop processing; you can start again                             |
+| [`dispose()`](/monque/api/classes/monque/#dispose)                                                | Final shutdown                                                   |
 | [`pause()`](/monque/api/classes/monque/#pause) / [`resume()`](/monque/api/classes/monque/#resume) | Pause or resume local execution                                  |
 | [`now()`](/monque/api/classes/monque/#now)                                                        | Enqueue for immediate execution                                  |
 | [`MonqueOptions.workerConcurrency`](/monque/api/interfaces/monqueoptions/#workerconcurrency)      | Global concurrency default                                       |
@@ -157,6 +158,26 @@ Running jobs finish with their original handler and remain visible in Queue View
 Subsequent polls count them against the replacement's concurrency limit. A poll already
 in progress may finish acquiring work with the previous registration. Graceful shutdown
 also waits for jobs started by the previous handler.
+
+### Ending a Handler on Shutdown
+
+Every handler receives a second argument with an
+[`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal). Pass `signal`
+to the work that takes long:
+
+```typescript
+monque.register<{ url: string }>("import-feed", async (job, { signal }) => {
+  const response = await fetch(job.data.url, { signal });
+  await saveFeed(await response.json());
+});
+```
+
+`dispose()` waits up to `shutdownTimeout` for running jobs. Then it aborts the signal of every
+job that still runs and waits for the handlers to finish. A handler that rejects because of the
+signal counts as a failed attempt, and the job is retried as usual. A handler that ignores the
+signal delays `dispose()` until it finishes.
+
+`stop()` never aborts the signal, because you can start the scheduler again.
 
 ### 1. Job Acquisition
 
@@ -356,6 +377,42 @@ Workers can be registered before or after `start()`:
   Pass `{ replace: true }` to replace the handler, for example during a development reload.
 </Aside>
 
+## Controlling Time in Tests
+
+Pass a `clock` to decide in a test when timers fire, and `random` to get the same retry
+delays on every run:
+
+```typescript
+import type { MonqueClock } from "@monque/core";
+
+let time = Date.UTC(2030, 0, 1);
+const timers = new Set<{ dueAt: number; callback: () => void }>();
+
+const clock: MonqueClock = {
+  now: () => time,
+  monotonicNow: () => time,
+  setTimer: (callback, ms) => {
+    const timer = { callback, dueAt: time + ms };
+    timers.add(timer);
+    return () => timers.delete(timer);
+  },
+};
+
+const monque = new Monque(db, { clock, random: () => 0.5 });
+
+// Move time forward and run what is due
+time += 60_000;
+for (const timer of timers) {
+  if (timer.dueAt <= time) {
+    timers.delete(timer);
+    timer.callback();
+  }
+}
+```
+
+Monque reads job dates, polling, and shutdown deadlines from the clock. Lease expiry follows
+the time of the MongoDB server.
+
 ## Best Practices
 
 ### 1. Keep Handlers Focused
@@ -438,7 +495,10 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
 
 - [`Monque.register()`](/monque/api/classes/monque/#register) - Register a worker handler
 - [`Monque.start()`](/monque/api/classes/monque/#start) - Start the scheduler
-- [`Monque.stop()`](/monque/api/classes/monque/#stop) - Graceful shutdown
+- [`Monque.stop()`](/monque/api/classes/monque/#stop) - Stop processing
+- [`Monque.dispose()`](/monque/api/classes/monque/#dispose) - Final shutdown
+- [`JobHandlerContext`](/monque/api/interfaces/jobhandlercontext/) - Second argument of a handler
+- [`MonqueClock`](/monque/api/interfaces/monqueclock/) - Time source for tests
 - [`Monque.now()`](/monque/api/classes/monque/#now) - Immediate job execution
 - [`WorkerOptions`](/monque/api/interfaces/workeroptions/) - Worker configuration
 - [`MonqueOptions`](/monque/api/interfaces/monqueoptions/) - Scheduler options

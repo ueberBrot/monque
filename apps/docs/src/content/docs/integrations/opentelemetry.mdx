@@ -96,7 +96,8 @@ Workers, result writes and recovery. Span names use a fixed operation vocabulary
 Each span records elapsed time and an `outcome` attribute: `success`, `failure` or
 `interrupted`. Worker failures remain failed attempts even when retry handling succeeds.
 The official integration records failure status and exception details, and marks
-interruption with `effect.fiber.interrupted`.
+interruption with `effect.fiber.interrupted`. A Worker that rejects with an `AbortError` has
+the outcome `interrupted`, keeps its exception details, and is still a failed attempt.
 
 An operation call inherits the active application span. Worker spans are nested within
 execution attempts, and their context is active inside ordinary Promise handlers.

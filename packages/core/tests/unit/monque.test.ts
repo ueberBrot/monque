@@ -6,7 +6,6 @@ import { EventEmitter } from "node:events";
  */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type {
   ChangeStream,
@@ -31,11 +30,10 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
+import { globalTimerClock } from "@tests/setup/clock.js";
 import { objectContainingMatcher, arrayContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { renewals } from "@tests/setup/renewals.js";
-
-const readMonotonicNanos = (): bigint => BigInt(Math.round(performance.now() * 1_000_000));
 
 type MockCollection = Omit<Collection, "createIndexes"> & {
   createIndexes: (indexes: IndexDescription[], options?: CreateIndexesOptions) => Promise<string[]>;
@@ -705,9 +703,6 @@ describe(Monque, () => {
   describe("replacement during an in-progress poll", () => {
     beforeEach(() => {
       vi.useFakeTimers();
-      vi.spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe").mockImplementation(
-        readMonotonicNanos,
-      );
       Object.assign(mockCollection, {
         options: vi.fn<() => Promise<Record<string, never>>>().mockResolvedValue({}),
       });
@@ -718,6 +713,7 @@ describe(Monque, () => {
         }),
       );
       monque = new Monque(fromPartial<Db>(mockDb), {
+        clock: globalTimerClock,
         workerConcurrency: 5,
       });
     });
@@ -779,10 +775,6 @@ describe(Monque, () => {
     ])(
       "bounds stop with pending cleanup, $closeWork ms of close work and timeout $timeout",
       async ({ closeWork, timeout }) => {
-        const monotonic = vi
-          .spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe")
-          .mockImplementation(readMonotonicNanos);
-
         const closing = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
         const stream = createStream(closing.promise);
         stream.close.mockImplementation(async () => {
@@ -794,7 +786,10 @@ describe(Monque, () => {
             .fn<MockFunction<Collection["watch"]>>()
             .mockReturnValue(fromPartial<ChangeStream>(stream)),
         });
-        monque = new Monque(fromPartial<Db>(mockDb), { shutdownTimeout: timeout });
+        monque = new Monque(fromPartial<Db>(mockDb), {
+          clock: globalTimerClock,
+          shutdownTimeout: timeout,
+        });
         const errors = vi.fn<(payload: MonqueEventMap["job:error"]) => void>();
         monque.on("job:error", errors);
         await monque.initialize();
@@ -828,7 +823,6 @@ describe(Monque, () => {
           closing.resolve();
           await stopping;
           await vi.advanceTimersByTimeAsync(0);
-          monotonic.mockRestore();
         }
 
         expect(stream.listenerCount("error")).toBe(0);
@@ -838,10 +832,6 @@ describe(Monque, () => {
     it.each([false, true])(
       "bounds renewable draining across native cleanup (close early: %s)",
       async (closeEarly) => {
-        const monotonic = vi
-          .spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe")
-          .mockImplementation(readMonotonicNanos);
-
         const closing = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
         const completion = Promise.withResolvers<Effect.Success<typeof Effect.void>>();
         const oldStream = createStream(closing.promise);
@@ -867,6 +857,7 @@ describe(Monque, () => {
             await Promise.resolve(filter["status"] === "pending" ? (claims.shift() ?? null) : null),
         );
         monque = new Monque(fromPartial<Db>(mockDb), {
+          clock: globalTimerClock,
           workerConcurrency: 1,
           leaseDuration: 10_000,
           shutdownTimeout: 3000,
@@ -972,7 +963,6 @@ describe(Monque, () => {
           await vi.advanceTimersByTimeAsync(0);
           await stopping;
           await monque.stop();
-          monotonic.mockRestore();
         }
       },
     );
@@ -1021,10 +1011,6 @@ describe(Monque, () => {
     });
 
     it("preserves replacement maintenance cadence after a connected listener stops and restarts", async () => {
-      const monotonic = vi
-        .spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe")
-        .mockImplementation(readMonotonicNanos);
-
       const oldStream = createStream();
       const replacement = createStream();
       Object.assign(mockCollection, {
@@ -1034,6 +1020,7 @@ describe(Monque, () => {
           .mockReturnValue(fromPartial<ChangeStream>(replacement)),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
+        clock: globalTimerClock,
         leaseDuration: 10_000,
         jobRetention: { completed: 0, interval: 1000 },
       });
@@ -1056,7 +1043,6 @@ describe(Monque, () => {
         expect(mockCollection.deleteMany).toHaveBeenCalledTimes(2);
       } finally {
         await monque.stop();
-        monotonic.mockRestore();
       }
 
       const deletionsAfterStop = mockCollection.deleteMany.mock.calls.length;

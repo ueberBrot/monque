@@ -31,6 +31,7 @@ export {
   JobCursorSortField,
   type JobCursorSortFieldType,
   type JobHandler,
+  type JobHandlerContext,
   type JobSelector,
   JobStatus,
   type JobStatusType,

@@ -219,27 +219,29 @@ Give running handlers time to finish before your application exits:
 
 ```typescript
 const monque = new Monque(db, {
-  shutdownTimeout: 30000, // Wait up to 30s for jobs to finish
+  shutdownTimeout: 30000, // Wait up to 30s, then abort running handlers
 });
 
 process.on("SIGTERM", async () => {
   console.log("Shutting down...");
-  await monque.stop(); // Waits for in-progress jobs
+  await monque.dispose();
   await client.close();
   process.exit(0);
 });
 ```
 
 <Aside type="note">
-  If [`stop()`](/monque/api/classes/monque/#stop) hits the configured
-  [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout), in-progress jobs can
-  remain in `processing` status until their lease expires and another scheduler [recovers
-  them](/monque/advanced/heartbeat/). The timeout does not forcibly stop application code.
+  After [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout), `dispose()`
+  aborts the `signal` of running handlers and waits until they finish. Pass [the
+  signal](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) to long requests. If the
+  process is killed first, another scheduler [recovers the job](/monque/advanced/heartbeat/) when
+  its lease expires.
 </Aside>
 
 ### Kubernetes Considerations
 
-Set `terminationGracePeriodSeconds` higher than `shutdownTimeout`:
+Set `terminationGracePeriodSeconds` higher than `shutdownTimeout`, so aborted handlers can still record
+their result:
 
 ```yaml
 spec:

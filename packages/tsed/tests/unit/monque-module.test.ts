@@ -5,7 +5,7 @@ import { InvalidCronError, MonqueError, WorkerRegistrationError } from "@monque/
  * Tests scope resolution failure, duplicate job detection,
  * partial registration, and malformed metadata handling.
  */
-import type { Job, Monque } from "@monque/core";
+import type { Job, JobHandlerContext, Monque } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { LOGGER } from "@tsed/di";
@@ -106,6 +106,8 @@ const createMockInjector = function createMockInjector(
   };
 };
 
+const handlerContext: JobHandlerContext = { signal: new AbortController().signal };
+
 interface HandlerController {
   handle: unknown;
 }
@@ -182,7 +184,7 @@ describe("MonqueModule.registerJobs()", () => {
         Object.defineProperty(instance, "handle", { value: replacement });
         const destroy = vi.spyOn(DIContext.prototype, "destroy");
 
-        await expect(handler(fromPartial<Job>({}))).rejects.toThrow(
+        await expect(handler(fromPartial<Job>({}), handlerContext)).rejects.toThrow(
           new MonqueError('Monque: Handler "handle" for job "ns.job" is not callable'),
         );
         expect(destroy).toHaveBeenCalledOnce();
@@ -206,7 +208,7 @@ describe("MonqueModule.registerJobs()", () => {
       const destroy = vi.spyOn(DIContext.prototype, "destroy");
       const job = fromPartial<Job>({ data: { message: "hello" } });
 
-      await expect(handler(job)).resolves.toBeUndefined();
+      await expect(handler(job, handlerContext)).resolves.toBeUndefined();
       expect(received).toStrictEqual([job]);
       expect(destroy).toHaveBeenCalledOnce();
       expect(mockLogger.error).not.toHaveBeenCalled();

@@ -17,6 +17,7 @@ export class JobExecution extends Context.Service<
       isCurrent?: () => boolean,
     ) => Effect.Effect<void, unknown>;
     readonly captureDrain: () => ExecutionDrain;
+    readonly abortRunning: () => void;
   }
 >()("@monque/core/scheduler/JobExecution") {}
 

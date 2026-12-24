@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/max-classes-per-file -- Each scenario needs a fresh decorated constructor to isolate TsED metadata. */
-import type { Job as MonqueJob, Monque } from "@monque/core";
+import type { Job as MonqueJob, JobHandler, JobHandlerContext, Monque } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
@@ -51,14 +51,17 @@ const createModule = function createModule<TController extends object>(
 
   module.setMonque(fromPartial<Monque>({ register, schedule }));
 
-  const execute = async function execute(job: MonqueJob): Promise<void> {
+  const execute = async function execute(
+    job: MonqueJob,
+    context: JobHandlerContext,
+  ): Promise<void> {
     const handler = register.mock.calls[0]?.[1];
 
     if (!handler) {
       throw new Error("Expected a registered handler");
     }
 
-    await handler(job);
+    await handler(job, context);
   };
 
   return { module, register, schedule, execute };
@@ -72,15 +75,15 @@ describe("decorated job execution", () => {
   it.each(["job", "cron"] as const)("executes a symbol-named %s method", async (kind) => {
     const method = Symbol("run");
     const decorate = kind === "job" ? Job("run") : Cron("@daily");
-    const received: MonqueJob[] = [];
+    const received: Parameters<JobHandler>[] = [];
 
     @JobController("symbols")
     class SymbolJobs {
       readonly jobs = received;
 
       @decorate
-      [method](job: MonqueJob): void {
-        this.jobs.push(job);
+      [method](job: MonqueJob, context: JobHandlerContext): void {
+        this.jobs.push([job, context]);
       }
     }
 
@@ -88,9 +91,11 @@ describe("decorated job execution", () => {
     const destroy = vi.spyOn(DIContext.prototype, "destroy");
     await module.registerDecoratedJobs();
     const job = fromPartial<MonqueJob>({ data: { message: "hello" } });
-    await execute(job);
+    const context = { signal: new AbortController().signal };
+    await execute(job, context);
 
-    expect(received).toStrictEqual([job]);
+    expect(received).toStrictEqual([[job, context]]);
+    expect(received[0]?.[1].signal).toBe(context.signal);
     expect(destroy).toHaveBeenCalledOnce();
     expect(register.mock.calls[0]?.[0]).toBe(
       kind === "job" ? "symbols.run" : "symbols.Symbol(run)",

@@ -96,11 +96,9 @@ Register these listeners before `initialize()` to observe startup recovery.
 
 ## Shutdown
 
-Call `await monque.stop()` before closing the MongoDB client. If a handler exceeds
-`shutdownTimeout`, its heartbeats stop, and another scheduler recovers the job when the lease
-expires. A result that arrives before the recovery still counts. Heartbeats continue while
-handlers drain and stop when shutdown completes or times out. A timeout does not forcibly stop
-the handler's application code. See
+Call `await monque.dispose()` before closing the MongoDB client. Heartbeats continue while
+handlers drain, until all finished or `shutdownTimeout` passed. After that, another scheduler
+recovers a job whose lease expires. A result that arrives before the recovery still counts. See
 [Graceful shutdown](/monque/getting-started/quick-start/#handle-graceful-shutdown).
 
 ## Troubleshooting

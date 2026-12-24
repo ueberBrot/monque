@@ -177,6 +177,9 @@ export class EmailJobs {
 }
 ```
 
+Job methods also receive `{ signal }` as a second argument, typed as `JobHandlerContext`. See
+[Ending a handler on shutdown](/monque/core-concepts/workers/#ending-a-handler-on-shutdown).
+
 `@Job()` also accepts `baseRetryInterval` and `maxBackoffDelay`. Omitted retry
 settings inherit your application's `monque` configuration. See
 [per-worker retry settings](/monque/core-concepts/retry/#per-worker-settings).

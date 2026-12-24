@@ -34,7 +34,7 @@ import type { MonqueError } from "@/shared";
 import { ConnectionError, toError } from "@/shared";
 import type { WorkerOptions } from "@/workers";
 
-import { attempt, fromPromise } from "./effects.js";
+import { attempt, fromPromise, timeAndRandomServices } from "./effects.js";
 import { nativeFailure } from "./native-failure.js";
 import { makeSchedulerLayer, Processing } from "./runtime.js";
 import { JobIntake } from "./services/job-intake.js";
@@ -172,6 +172,7 @@ export class Monque extends EventEmitter {
   private collection: Collection | null = null;
   readonly #admission: WorkerAdmissionState;
   readonly #instrumentation: MonqueInstrumentation | undefined;
+  readonly #timeAndRandom: Context.Context<never>;
   /** Published together after initialization succeeds. */
   #initialized: {
     runtime: SchedulerRuntime;
@@ -189,6 +190,7 @@ export class Monque extends EventEmitter {
     this.setMaxListeners(20);
     this.db = db;
     this.#instrumentation = options.instrumentation;
+    this.#timeAndRandom = timeAndRandomServices(options);
     const leaseDuration = options.leaseDuration ?? DEFAULTS.leaseDuration;
 
     this.options = {
@@ -268,7 +270,11 @@ export class Monque extends EventEmitter {
                 this.options.schedulerInstanceId,
               )
             : undefined,
-        ).pipe(Layer.provide(Layer.succeedContext(services)), Layer.orDie),
+        ).pipe(
+          Layer.provideMerge(Layer.succeedContext(this.#timeAndRandom)),
+          Layer.provide(Layer.succeedContext(services)),
+          Layer.orDie,
+        ),
       );
 
       candidate = runtime;
@@ -1071,7 +1077,8 @@ export class Monque extends EventEmitter {
    *
    * @template T - The job data payload type for type-safe access to `job.data`
    * @param name - Job type identifier to handle
-   * @param handler - Async function to execute for each job
+   * @param handler - Function to execute for each job. Its second argument has a `signal` that
+   *   `dispose()` aborts when the job outlasts `shutdownTimeout`
    * @param options - Worker configuration
    * @param options.concurrency - Maximum concurrent jobs for this worker (default: `workerConcurrency`)
    * @param options.replace - When `true`, replace existing worker instead of throwing error
@@ -1206,7 +1213,8 @@ export class Monque extends EventEmitter {
    * Stops polling for new jobs and waits for all active jobs to finish processing.
    * Times out after the configured `shutdownTimeout` (default: 30 seconds), emitting
    * a `job:error` event with a `ShutdownTimeoutError` containing incomplete jobs.
-   * On timeout, jobs still in progress are left as `processing` for stale job recovery.
+   * On timeout, jobs still in progress keep running, and their `signal` does not abort.
+   * Call `dispose()` to abort them.
    * Restarting does not extend this shutdown to jobs started after it began.
    *
    * It's safe to call `stop()` multiple times - subsequent calls are no-ops if already stopped.
@@ -1260,10 +1268,11 @@ export class Monque extends EventEmitter {
   /**
    * Permanently close this instance. Repeated calls return the same completion.
    * Admission closes immediately; initialize(), start(), mutations and reads then fail.
-   * Processing drains with stop()'s timeout and job:error policy. Final scope cleanup
-   * also waits for owned Promise Workers and started native writes, which can outlast
-   * that timeout. Cancellation is not rollback: external side effects may still finish,
-   * and late results retain Claim fencing. The application's MongoDB connection stays open.
+   * Processing drains with stop()'s timeout and job:error policy. After the timeout, the
+   * `signal` of every running handler aborts. Final cleanup waits until those handlers and
+   * all started writes settle, so a handler that ignores its signal can delay it.
+   * Aborting is not rollback: external side effects may still finish.
+   * The application's MongoDB connection stays open.
    */
   // oxlint-disable-next-line typescript/promise-function-async -- An async method would wrap the shared disposal Promise and lose identity.
   dispose(): Promise<void> {
@@ -1299,6 +1308,7 @@ export class Monque extends EventEmitter {
 
     try {
       const results = await drains;
+      initialized?.processing.abortRunning();
       const failure = results.find((result) => result.status === "rejected");
 
       if (failure) {

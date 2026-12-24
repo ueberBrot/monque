@@ -54,14 +54,14 @@ connection and must close it after the scheduler stops.
 Ensure your application imports the job controller so Ts.ED can discover it:
 
 ```typescript
-import type { Job as MonqueJob } from "@monque/core";
+import type { Job as MonqueJob, JobHandlerContext } from "@monque/core";
 import { Cron, Job, JobController } from "@monque/tsed";
 
 @JobController("logs")
 export class LogJobs {
   @Job("message", { concurrency: 2, maxRetries: 3 })
-  async writeMessage(job: MonqueJob<{ message: string }>) {
-    console.log(job.data.message);
+  async writeMessage(job: MonqueJob<{ message: string }>, { signal }: JobHandlerContext) {
+    await fetch("https://logs.example.com", { method: "POST", body: job.data.message, signal });
   }
 
   @Cron("0 9 * * *", { name: "daily", timezone: "UTC" })
@@ -71,7 +71,8 @@ export class LogJobs {
 }
 ```
 
-The registered job names are `logs.message` and `logs.daily`. `@Job()` accepts worker
+The registered job names are `logs.message` and `logs.daily`. `signal` aborts when the
+application shuts down and the job outlasts `shutdownTimeout`. `@Job()` accepts worker
 concurrency, retry settings, and a Standard Schema compatible `schema`. `@Cron()`
 accepts schedule options such as `priority`, `timezone`, and `uniqueKey`, plus a job-name override.
 Scheduler settings such as `pollInterval` and `leaseDuration` belong in `monque` configuration.

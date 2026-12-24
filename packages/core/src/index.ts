@@ -26,6 +26,7 @@ export {
   JobCursorSortField,
   type JobCursorSortFieldType,
   type JobHandler,
+  type JobHandlerContext,
   type JobSelector,
   JobStatus,
   type JobStatusType,
@@ -41,7 +42,12 @@ export {
 } from "@/jobs";
 
 // Types - Scheduler
-export type { MonqueInstrumentation, MonqueOptions, ProcessingState } from "@/scheduler";
+export type {
+  MonqueClock,
+  MonqueInstrumentation,
+  MonqueOptions,
+  ProcessingState,
+} from "@/scheduler";
 
 // Main class
 export { Monque } from "@/scheduler";
