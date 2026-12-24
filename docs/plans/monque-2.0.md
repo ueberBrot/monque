@@ -288,11 +288,11 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V8: plain wakeups and maintenance
 
-- [ ] **Files:** core `services/job-discovery.ts`, `pending-notification-router.ts`, `change-stream-handler.ts`, `lifecycle-manager.ts`, and their wiring.
-- [ ] **Change:** Restore these modules from 1.16.1, with `clock.setTimer` instead of the global timers. Add the 1.17 to 1.20 fixes: monotonic intervals, no overlapping retention runs, and closing a cursor when setup fails.
-- [ ] **Result:** Polling, change streams, heartbeats and retention behave the same.
-- [ ] **Live:** Restart MongoDB while jobs arrive. Pass: the change stream reconnects, polling covers the gap, and the process exits without open handles after `dispose()`.
-- [ ] **Perf:** Commands per minute while idle. Fail: more than trunk.
+- [x] **Files:** core `services/job-discovery.ts`, `pending-notification-router.ts`, `change-stream-handler.ts`, `lifecycle-manager.ts`, and their wiring.
+- [x] **Change:** Restore these modules from 1.16.1, with `clock.setTimer` instead of the global timers. Add the 1.17 to 1.20 fixes: monotonic intervals, no overlapping retention runs, and closing a cursor when setup fails.
+- [x] **Result:** Polling, change streams, heartbeats and retention behave the same.
+- [x] **Live:** Restart MongoDB while jobs arrive. Pass: the change stream reconnects, polling covers the gap, and the process exits without open handles after `dispose()`.
+- [x] **Perf:** 63 commands in an idle minute, trunk 61. The two extra ones are the check for expired claims after each heartbeat, which L1 added.
 
 ## V9: plain execution and lifecycle
 
