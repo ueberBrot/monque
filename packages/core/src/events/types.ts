@@ -1,99 +1,68 @@
 import type { Job } from "@/jobs";
 
-/**
- * Event payloads for Monque lifecycle events.
- */
+/** The events of a scheduler and their payloads. Listeners run synchronously. */
 export interface MonqueEventMap {
-  /**
-   * Emitted when a job begins processing.
-   */
+  /** An attempt starts. The payload is not validated yet. */
   "job:start": Job;
-  /**
-   * Emitted when a job finishes successfully.
-   */
+  /** A job succeeded. */
   "job:complete": {
     job: Job;
-    /** Processing duration in milliseconds */
+    /** Milliseconds that the validation and the handler took. */
     duration: number;
   };
-  /**
-   * Emitted when a job fails (may retry).
-   */
+  /** An attempt failed. */
   "job:fail": {
     job: Job;
     error: Error;
-    /** Whether the job will be retried */
+    /** False if the job failed for good. */
     willRetry: boolean;
   };
   /**
-   * Emitted for unexpected errors during processing.
+   * Something other than an attempt failed, for example a poll, a heartbeat or the write of a
+   * result. A `ShutdownTimeoutError` also arrives here.
    */
   "job:error": {
     error: Error;
     job?: Job;
   };
-  /**
-   * Emitted when jobs with an expired lease return to pending.
-   */
+  /** Jobs with an expired lease became pending again. */
   "stale:recovered": {
     count: number;
   };
-  /**
-   * Emitted when the change stream is successfully connected.
-   */
+  /** The change stream is open. */
   "changestream:connected": undefined;
-  /**
-   * Emitted when a change stream error occurs.
-   */
+  /** The change stream failed. The scheduler polls until it is open again. */
   "changestream:error": {
     error: Error;
   };
-  /**
-   * Emitted when the change stream is closed.
-   */
+  /** `stop()` or `dispose()` closed the change stream. */
   "changestream:closed": undefined;
-  /**
-   * Emitted when falling back from change streams to polling-only mode.
-   */
+  /** The scheduler gave up on change streams and only polls. */
   "changestream:fallback": {
     reason: string;
   };
-  /**
-   * Emitted when a job is manually cancelled.
-   */
+  /** `cancelJob()` cancelled a job. */
   "job:cancelled": {
     job: Job;
   };
-  /**
-   * Emitted when a job is manually retried.
-   */
+  /** `retryJob()` made a job pending again. */
   "job:retried": {
     job: Job;
     previousStatus: "failed" | "cancelled";
   };
-  /**
-   * Emitted when a job is manually deleted.
-   */
+  /** `deleteJob()` deleted a job. */
   "job:deleted": {
     jobId: string;
   };
-  /**
-   * Emitted when multiple jobs are cancelled in bulk.
-   * Contains only the count of affected jobs (no individual IDs for O(1) performance).
-   */
+  /** `cancelJobs()` cancelled at least one job. */
   "jobs:cancelled": {
     count: number;
   };
-  /**
-   * Emitted when multiple jobs are retried in bulk.
-   * Contains only the count of affected jobs (no individual IDs for O(1) performance).
-   */
+  /** `retryJobs()` made at least one job pending again. */
   "jobs:retried": {
     count: number;
   };
-  /**
-   * Emitted when multiple jobs are deleted in bulk.
-   */
+  /** `deleteJobs()` deleted at least one job. */
   "jobs:deleted": {
     count: number;
   };

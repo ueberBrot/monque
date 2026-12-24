@@ -1,37 +1,20 @@
 import { ObjectId } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { Job } from "@/jobs";
+import type { JobSelector } from "@/jobs";
 import { Monque } from "@/scheduler";
 import {
-  cleanupTestDb,
-  getTestDb,
   listJobs,
-  stopMonqueInstances,
+  minutesFromNow,
   uniqueCollectionName,
+  useSchedulers,
 } from "@test-utils/test-utils";
-import { JobFactoryHelpers } from "@tests/factories";
+import { JobFactory, JobFactoryHelpers } from "@tests/factories";
 
-import { requireValue } from "./helpers";
-
-describe("Management APIs: Bulk Operations", () => {
-  let db: Db;
-  let monque: Monque;
-  const monqueInstances: Monque[] = [];
+describe("management of many jobs", () => {
+  const suite = useSchedulers("bulk-management-api");
   const queueName = "bulk-management-test-queue";
-  beforeAll(async () => {
-    db = await getTestDb("bulk-management-api");
-  });
-
-  afterEach(async () => {
-    await stopMonqueInstances(monqueInstances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
 
   it.each([
     { label: "", options: {}, index: undefined },
@@ -45,13 +28,15 @@ describe("Management APIs: Bulk Operations", () => {
     "retries one of two jobs with the same unique key$label, and reports the other",
     async ({ options, index }) => {
       const collectionName = uniqueCollectionName("shared_key_retry");
-      const collection = await db.createCollection(collectionName, options);
-      monque = new Monque(db, {
+      const collection = await suite.db.createCollection(collectionName, options);
+
+      const monque = new Monque(suite.db, {
         collectionName,
         statsCacheTtlMs: 60_000,
         skipIndexCreation: index !== undefined,
       });
-      monqueInstances.push(monque);
+
+      suite.track(monque);
 
       if (index !== undefined) {
         await collection.createIndexes([
@@ -71,7 +56,7 @@ describe("Management APIs: Bulk Operations", () => {
       await monque.enqueue(queueName, {}, { uniqueKey: "other" });
       const shared = JobFactoryHelpers.cancelled({ name: queueName, uniqueKey: "shared" });
 
-      await db
+      await suite.db
         .collection(collectionName)
         .insertMany([
           shared,
@@ -101,16 +86,13 @@ describe("Management APIs: Bulk Operations", () => {
   );
 
   it("retries more unique jobs than one batch holds", async () => {
-    const collectionName = uniqueCollectionName("unique_batches");
-    monque = new Monque(db, { collectionName });
-    monqueInstances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create();
 
     const jobs = Array.from({ length: 1002 }, (_, index) =>
       JobFactoryHelpers.failed({ name: queueName, uniqueKey: String(index) }),
     );
 
-    await db.collection(collectionName).insertMany(jobs);
+    await collection.insertMany(jobs);
     await monque.enqueue(queueName, {}, { uniqueKey: "0" });
     await monque.enqueue(queueName, {}, { uniqueKey: "1001" });
     const { count, errors } = await monque.retryJobs({ status: JobStatus.FAILED });
@@ -122,11 +104,8 @@ describe("Management APIs: Bulk Operations", () => {
   });
 
   it("announces the jobs that it retried before a unique index of the application rejects one", async () => {
-    const collectionName = uniqueCollectionName("own_index");
-    monque = new Monque(db, { collectionName });
-    monqueInstances.push(monque);
-    await monque.initialize();
-    await db.collection(collectionName).createIndexes([
+    const { monque, collection } = await suite.create();
+    await collection.createIndexes([
       {
         key: { "data.email": 1 },
         unique: true,
@@ -141,13 +120,11 @@ describe("Management APIs: Bulk Operations", () => {
       data: { email: "taken" },
     });
 
-    await db
-      .collection(collectionName)
-      .insertMany([
-        failed,
-        JobFactoryHelpers.failed({ name: queueName }),
-        JobFactoryHelpers.failed({ name: queueName, uniqueKey: "free", data: { email: "free" } }),
-      ]);
+    await collection.insertMany([
+      failed,
+      JobFactoryHelpers.failed({ name: queueName }),
+      JobFactoryHelpers.failed({ name: queueName, uniqueKey: "free", data: { email: "free" } }),
+    ]);
     const counts: number[] = [];
     monque.on("jobs:retried", ({ count }) => {
       counts.push(count);
@@ -163,10 +140,8 @@ describe("Management APIs: Bulk Operations", () => {
     });
   });
 
-  it("delivers cancellation synchronously after persistence and permits reentry before rejecting a listener failure", async () => {
-    monque = new Monque(db, { collectionName: uniqueCollectionName("reentrant_cancel") });
-    monqueInstances.push(monque);
-    await monque.initialize();
+  it("lets a listener call the scheduler again after a cancellation, and then rejects with its error", async () => {
+    const { monque } = await suite.create();
     const pending = await monque.enqueue(queueName, {});
     await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 1, cancelled: 0 });
     const failure = new Error("Cancellation observer failed");
@@ -198,424 +173,107 @@ describe("Management APIs: Bulk Operations", () => {
     });
   });
 
-  describe("cancelJobs", () => {
-    it("cancels all matching jobs by name and status", async () => {
-      const collectionName = uniqueCollectionName("bulk_cancel_match");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create jobs to cancel
-      await monque.enqueue(queueName, { task: 1 });
-      await monque.enqueue(queueName, { task: 2 });
-      await monque.enqueue(queueName, { task: 3 });
-      // Create a job with different name that should NOT be cancelled
-      await monque.enqueue("other-queue", { task: 4 });
+  it.each([
+    {
+      operation: "cancelJobs",
+      event: "jobs:cancelled",
+      run: async (monque: Monque, filter: JobSelector) => await monque.cancelJobs(filter),
+      from: [JobStatus.PENDING],
+      to: JobStatus.CANCELLED,
+    },
+    {
+      operation: "retryJobs",
+      event: "jobs:retried",
+      run: async (monque: Monque, filter: JobSelector) => await monque.retryJobs(filter),
+      from: [JobStatus.FAILED, JobStatus.CANCELLED],
+      to: JobStatus.PENDING,
+    },
+  ] as const)(
+    "$operation changes the matching jobs in the status $from, and announces their number",
+    async ({ event, run, from, to }) => {
+      const { monque, collection } = await suite.create();
+      const statuses = Object.values(JobStatus);
 
-      const result = await monque.cancelJobs({
-        name: queueName,
-        status: JobStatus.PENDING,
+      const jobs = [queueName, "other"].flatMap((name) =>
+        statuses.map((status) => JobFactory.build({ name, status, failCount: 3 })),
+      );
+
+      await collection.insertMany(jobs);
+      const counts: number[] = [];
+      monque.on(event, ({ count }) => {
+        counts.push(count);
       });
 
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 3,
-        resultErrors: 0,
+      await expect(run(monque, { name: queueName })).resolves.toStrictEqual({
+        count: from.length,
+        errors: [],
+      });
+      await expect(run(monque, { name: "missing" })).resolves.toStrictEqual({
+        count: 0,
+        errors: [],
       });
 
-      // Verify in DB
-      const cancelledDocs = await db
-        .collection<Job>(collectionName)
-        .find({ name: queueName })
-        .toArray();
+      expect(counts).toStrictEqual([from.length]);
 
-      const cancelled = requireValue(cancelledDocs);
-      expect(cancelled.every((job) => job.status === JobStatus.CANCELLED)).toBe(true);
-      // Verify other queue job is still pending
-      const otherDoc = await db.collection<Job>(collectionName).findOne({ name: "other-queue" });
-      const other = requireValue(otherDoc);
-      expect(other?.status).toBe(JobStatus.PENDING);
+      const stored = await collection.find().toArray();
+      const changed = new Set<string>(from);
+
+      expect(stored.map(({ name, status }) => ({ name, status }))).toStrictEqual(
+        jobs.map(({ name, status }) => ({
+          name,
+          status: name === queueName && changed.has(status) ? to : status,
+        })),
+      );
+    },
+  );
+
+  it("spreads the retried jobs over 30 seconds, and removes their failures", async () => {
+    const { monque, collection } = await suite.create();
+
+    await collection.insertMany([
+      JobFactoryHelpers.failed({ name: queueName, failCount: 10, nextRunAt: minutesFromNow(60) }),
+      JobFactoryHelpers.failed({ name: queueName, uniqueKey: "own", failCount: 10 }),
+    ]);
+    const before = Date.now();
+    await expect(monque.retryJobs({ status: JobStatus.FAILED })).resolves.toMatchObject({
+      count: 2,
     });
 
-    it("only cancels pending jobs, ignoring other statuses", async () => {
-      const collectionName = uniqueCollectionName("bulk_cancel_skip");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create a pending job
-      await monque.enqueue(queueName, { task: 1 });
+    const stored = await collection.find().toArray();
 
-      // Create a processing job (directly in DB)
-      const processingDoc = JobFactoryHelpers.processing({
-        name: queueName,
-        data: { task: 2 },
-      });
+    expect(stored).toMatchObject([{ failCount: 0 }, { failCount: 0 }]);
 
-      await db.collection<Job>(collectionName).insertOne(processingDoc);
-
-      const result = await monque.cancelJobs({
-        name: queueName,
-      });
-
-      // Only the pending one should be cancelled; processing silently skipped
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 1,
-        resultErrors: 0,
-      });
-
-      // Verify processing job is untouched
-      const processingInDb = await db
-        .collection<Job>(collectionName)
-        .findOne({ _id: processingDoc._id });
-
-      const processing = requireValue(processingInDb);
-      expect(processing?.status).toBe(JobStatus.PROCESSING);
-    });
-
-    it("returns count 0 for empty filter with no matches", async () => {
-      const collectionName = uniqueCollectionName("bulk_cancel_empty");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-
-      const result = await monque.cancelJobs({
-        name: "non-existent-queue",
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 0,
-        resultErrors: 0,
-      });
-    });
-
-    it("cancels jobs matching status array", async () => {
-      const collectionName = uniqueCollectionName("bulk_cancel_array");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      await monque.enqueue(queueName, { task: 1 });
-      await monque.enqueue(queueName, { task: 2 });
-
-      const result = await monque.cancelJobs({
-        status: [JobStatus.PENDING],
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 2,
-        resultErrors: 0,
-      });
-    });
-
-    it("emits jobs:cancelled event with count", async () => {
-      const collectionName = uniqueCollectionName("bulk_cancel_event");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      await monque.enqueue(queueName, { task: 1 });
-      await monque.enqueue(queueName, { task: 2 });
-
-      let emittedPayload:
-        | {
-            count: number;
-          }
-        | undefined;
-
-      monque.on("jobs:cancelled", (payload) => {
-        emittedPayload = payload;
-      });
-      await monque.cancelJobs({ name: queueName });
-      expect(emittedPayload).toBeDefined();
-      expect(emittedPayload?.count).toBe(2);
-    });
+    for (const job of stored) {
+      expect(job).not.toHaveProperty("failReason");
+      expect(job.nextRunAt.getTime()).toBeGreaterThanOrEqual(before);
+      expect(job.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now() + 30_000);
+    }
   });
-  describe("retryJobs", () => {
-    it("retries all failed jobs matching filter", async () => {
-      const collectionName = uniqueCollectionName("bulk_retry_failed");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
 
-      // Create failed jobs directly in DB
-      const failedDocs = [
-        JobFactoryHelpers.failed({ name: queueName, data: { task: 1 } }),
-        JobFactoryHelpers.failed({ name: queueName, data: { task: 2 } }),
-        JobFactoryHelpers.failed({ name: queueName, data: { task: 3 } }),
-      ];
+  it.each([
+    { label: "older than a date", filter: { olderThan: minutesFromNow(-60) }, remaining: ["new"] },
+    { label: "newer than a date", filter: { newerThan: minutesFromNow(-60) }, remaining: ["old"] },
+    { label: "in every status", filter: {}, remaining: [] },
+    { label: "of no matching name", filter: { name: "missing" }, remaining: ["old", "new"] },
+  ])("deletes the jobs $label, and announces their number", async ({ filter, remaining }) => {
+    const { monque, collection } = await suite.create();
 
-      await db.collection<Job>(collectionName).insertMany(failedDocs);
-
-      const result = await monque.retryJobs({
-        status: JobStatus.FAILED,
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 3,
-        resultErrors: 0,
-      });
-      // Verify in DB all are now pending
-      const retriedDocs = await db.collection<Job>(collectionName).find({}).toArray();
-      const retried = requireValue(retriedDocs);
-      expect({
-        retriedEveryJobJobStatusJobStatusPENDING: retried.every(
-          (job) => job.status === JobStatus.PENDING,
-        ),
-        retriedEveryJobJobFailCount0: retried.every((job) => job.failCount === 0),
-      }).toStrictEqual({
-        retriedEveryJobJobStatusJobStatusPENDING: true,
-        retriedEveryJobJobFailCount0: true,
-      });
+    await collection.insertMany([
+      JobFactoryHelpers.completed({ name: "old", createdAt: minutesFromNow(-120) }),
+      JobFactoryHelpers.processing({ name: "new" }),
+    ]);
+    const counts: number[] = [];
+    monque.on("jobs:deleted", ({ count }) => {
+      counts.push(count);
     });
 
-    it("retries cancelled jobs as well", async () => {
-      const collectionName = uniqueCollectionName("bulk_retry_cancelled");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create and cancel jobs
-      await monque.enqueue(queueName, { task: 1 });
-      await monque.enqueue(queueName, { task: 2 });
-      await monque.cancelJobs({ name: queueName });
+    const count = 2 - remaining.length;
+    await expect(monque.deleteJobs(filter)).resolves.toStrictEqual({ count, errors: [] });
 
-      const result = await monque.retryJobs({
-        status: JobStatus.CANCELLED,
-      });
+    expect(counts).toStrictEqual(count === 0 ? [] : [count]);
 
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 2,
-        resultErrors: 0,
-      });
-    });
+    const stored = await collection.find().toArray();
 
-    it("only retries failed/cancelled jobs, ignoring pending", async () => {
-      const collectionName = uniqueCollectionName("bulk_retry_skip");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create pending job
-      await monque.enqueue(queueName, { task: 1 });
-      // Create a failed job
-      const failedDoc = JobFactoryHelpers.failed({ name: queueName, data: { task: 2 } });
-      await db.collection<Job>(collectionName).insertOne(failedDoc);
-
-      // Try to retry by name (includes both pending and failed)
-      const result = await monque.retryJobs({
-        name: queueName,
-      });
-
-      // Only the failed job should be retried; pending silently skipped by status guard
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 1,
-        resultErrors: 0,
-      });
-
-      // Verify the pending job was not changed
-      const pendingJob = await db
-        .collection<Job>(collectionName)
-        .findOne({ name: queueName, "data.task": 1 });
-
-      expect(pendingJob).toBeDefined();
-      expect(pendingJob?.status).toBe(JobStatus.PENDING);
-    });
-
-    it("emits jobs:retried event with count", async () => {
-      const collectionName = uniqueCollectionName("bulk_retry_event");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-
-      const failedDocs = [
-        JobFactoryHelpers.failed({ name: queueName, data: { task: 1 } }),
-        JobFactoryHelpers.failed({ name: queueName, data: { task: 2 } }),
-      ];
-
-      await db.collection<Job>(collectionName).insertMany(failedDocs);
-
-      let emittedPayload:
-        | {
-            count: number;
-          }
-        | undefined;
-
-      monque.on("jobs:retried", (payload) => {
-        emittedPayload = payload;
-      });
-      await monque.retryJobs({ status: JobStatus.FAILED });
-      expect(emittedPayload).toBeDefined();
-      expect(emittedPayload?.count).toBe(2);
-    });
-  });
-  describe("deleteJobs", () => {
-    it("deletes jobs matching status and olderThan", async () => {
-      const collectionName = uniqueCollectionName("bulk_delete_older");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create completed jobs with old createdAt
-      // 7 days ago
-      const oldDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
-      const oldDocs = [
-        JobFactoryHelpers.completed({ name: queueName, data: { task: 1 }, createdAt: oldDate }),
-        JobFactoryHelpers.completed({ name: queueName, data: { task: 2 }, createdAt: oldDate }),
-      ];
-
-      await db.collection<Job>(collectionName).insertMany(oldDocs);
-
-      // Create a recent completed job that should NOT be deleted
-      const recentDoc = JobFactoryHelpers.completed({
-        name: queueName,
-        data: { task: 3 },
-        createdAt: new Date(),
-      });
-
-      await db.collection<Job>(collectionName).insertOne(recentDoc);
-
-      const result = await monque.deleteJobs({
-        status: JobStatus.COMPLETED,
-        // 1 day ago
-        olderThan: new Date(Date.now() - 24 * 60 * 60 * 1000),
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 2,
-        resultErrors: 0,
-      });
-      // Verify only the recent job remains
-      const remaining = await db.collection<Job>(collectionName).countDocuments();
-      expect(remaining).toBe(1);
-    });
-
-    it("deletes jobs newer than specified date", async () => {
-      const collectionName = uniqueCollectionName("bulk_delete_newer");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create an old completed job
-      const oldDate = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-
-      const oldDoc = JobFactoryHelpers.completed({
-        name: queueName,
-        data: { task: 1 },
-        createdAt: oldDate,
-      });
-
-      await db.collection<Job>(collectionName).insertOne(oldDoc);
-
-      // Create recent completed jobs
-      const recentDocs = [
-        JobFactoryHelpers.completed({ name: queueName, data: { task: 2 } }),
-        JobFactoryHelpers.completed({ name: queueName, data: { task: 3 } }),
-      ];
-
-      await db.collection<Job>(collectionName).insertMany(recentDocs);
-
-      const result = await monque.deleteJobs({
-        status: JobStatus.COMPLETED,
-        // 1 day ago
-        newerThan: new Date(Date.now() - 24 * 60 * 60 * 1000),
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 2,
-        resultErrors: 0,
-      });
-      // Verify only the old job remains
-      const remaining = await db.collection<Job>(collectionName).countDocuments();
-      expect(remaining).toBe(1);
-    });
-
-    it("returns count 0 when no jobs match", async () => {
-      const collectionName = uniqueCollectionName("bulk_delete_empty");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-
-      const result = await monque.deleteJobs({
-        name: "non-existent-queue",
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 0,
-        resultErrors: 0,
-      });
-    });
-
-    it("can delete jobs in any status", async () => {
-      const collectionName = uniqueCollectionName("bulk_delete_any");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      // Create jobs in various statuses
-      // pending
-      await monque.enqueue(queueName, { task: 1 });
-      const failedDoc = JobFactoryHelpers.failed({ name: queueName, data: { task: 2 } });
-      await db.collection<Job>(collectionName).insertOne(failedDoc);
-      const completedDoc = JobFactoryHelpers.completed({ name: queueName, data: { task: 3 } });
-      await db.collection<Job>(collectionName).insertOne(completedDoc);
-
-      const result = await monque.deleteJobs({
-        name: queueName,
-      });
-
-      expect({
-        resultCount: result.count,
-        resultErrors: result.errors.length,
-      }).toStrictEqual({
-        resultCount: 3,
-        resultErrors: 0,
-      });
-      const remaining = await db.collection<Job>(collectionName).countDocuments();
-      expect(remaining).toBe(0);
-    });
-
-    it("emits jobs:deleted event with count", async () => {
-      const collectionName = uniqueCollectionName("bulk_delete_event");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      await monque.enqueue(queueName, { task: 1 });
-      await monque.enqueue(queueName, { task: 2 });
-
-      let emittedPayload:
-        | {
-            count: number;
-          }
-        | undefined;
-
-      monque.on("jobs:deleted", (payload) => {
-        emittedPayload = payload;
-      });
-      await monque.deleteJobs({ name: queueName });
-      expect(emittedPayload).toBeDefined();
-      expect(emittedPayload?.count).toBe(2);
-    });
+    expect(stored.map(({ name }) => name)).toStrictEqual(remaining);
   });
 });

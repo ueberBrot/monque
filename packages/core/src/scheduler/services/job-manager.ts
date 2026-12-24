@@ -9,17 +9,18 @@ import {
   JobStateError,
   MonqueError,
   toError,
+  validateJobPriority,
+  validateJobRunAt,
 } from "@/shared";
-import { definedProperty } from "@/shared/utils/defined-property.js";
-import { validateJobPriority } from "@/shared/utils/job-priority.js";
-import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
 import { buildSelectorQuery, isNonEmptyName } from "../helpers.js";
 import type { MonqueClock } from "../types.js";
+import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
-import { RETRYABLE_JOB_STATUSES } from "./types.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 import type { EmitEvent } from "./types.js";
-import { DUPLICATE_KEY, isUniqueJobConflict } from "./unique-job-index.js";
+
+const RETRYABLE_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED];
 
 /** The longest delay that `retryJobs` adds to spread the retried jobs. */
 const RETRY_SPREAD_MS = 30_000;
@@ -34,21 +35,11 @@ type PendingNotificationDocument = Document & {
   nextRunAt?: unknown;
 };
 
-type PendingJobEdit =
-  | {
-      action: "reschedule";
-      runAt: Date;
-    }
-  | {
-      action: "setJobPriority";
-      priority: number;
-    };
-
 export interface JobManagerDependencies {
   readonly collection: Collection;
   readonly clock: Pick<MonqueClock, "now">;
   readonly emit: EmitEvent;
-  readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
+  readonly notifyPendingJob: NotifyPendingJob;
   readonly clearStatsCache: () => void;
 }
 
@@ -139,7 +130,7 @@ export class JobManager {
 
       try {
         result = await this.ctx.collection.findOneAndUpdate(
-          { _id, status: { $in: RETRYABLE_JOB_STATUSES } },
+          { _id, status: { $in: RETRYABLE_STATUSES } },
           update,
           { returnDocument: "before" },
         );
@@ -182,11 +173,15 @@ export class JobManager {
     });
   }
   async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
-    return await this.mutate(
-      "rescheduleJob",
-      "reschedule job",
-      async () => await this.editPendingJob(jobId, { action: "reschedule", runAt }),
-    );
+    return await this.mutate("rescheduleJob", "reschedule job", async () => {
+      if (!ObjectId.isValid(jobId)) {
+        return null;
+      }
+
+      validateJobRunAt(runAt);
+
+      return await this.editPendingJob(jobId, "reschedule", { nextRunAt: runAt });
+    });
   }
   async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
     return await this.mutate("setJobPriority", "change job priority", async () => {
@@ -196,7 +191,11 @@ export class JobManager {
 
       validateJobPriority(priority);
 
-      return await this.editPendingJob(jobId, { action: "setJobPriority", priority });
+      if (!ObjectId.isValid(jobId)) {
+        return null;
+      }
+
+      return await this.editPendingJob(jobId, "setJobPriority", { priority });
     });
   }
   async deleteJob(jobId: string): Promise<boolean> {
@@ -236,7 +235,7 @@ export class JobManager {
     });
   }
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    const query = restrictStatus(filter, RETRYABLE_JOB_STATUSES);
+    const query = restrictStatus(filter, RETRYABLE_STATUSES);
 
     return await this.mutate("retryJobs", "retry jobs", async () => {
       const retried: BulkOperationResult = { count: 0, errors: [] };
@@ -327,19 +326,12 @@ export class JobManager {
       { readPreference: "primary" },
     );
   }
-  private async editPendingJob(jobId: string, edit: PendingJobEdit): Promise<PersistedJob | null> {
-    if (!ObjectId.isValid(jobId)) {
-      return null;
-    }
-
-    if (edit.action === "reschedule") {
-      validateJobRunAt(edit.runAt);
-    }
-
+  private async editPendingJob(
+    jobId: string,
+    action: "reschedule" | "setJobPriority",
+    fields: Partial<Pick<PersistedJob, "nextRunAt" | "priority">>,
+  ): Promise<PersistedJob | null> {
     const _id = new ObjectId(jobId);
-
-    const fields =
-      edit.action === "reschedule" ? { nextRunAt: edit.runAt } : { priority: edit.priority };
 
     const result = await this.ctx.collection.findOneAndUpdate(
       { _id, status: JobStatus.PENDING },
@@ -360,13 +352,13 @@ export class JobManager {
       return null;
     }
 
-    const action = edit.action === "reschedule" ? "reschedule" : "change priority of";
+    const verb = action === "reschedule" ? "reschedule" : "change priority of";
 
     throw new JobStateError(
-      `Cannot ${action} job in status '${current.status}'`,
+      `Cannot ${verb} job in status '${current.status}'`,
       jobId,
       current.status,
-      edit.action,
+      action,
     );
   }
   /**
@@ -388,10 +380,7 @@ export class JobManager {
     update: Document[],
     retried: BulkOperationResult,
   ): AsyncGenerator<ObjectId> {
-    const { collection } = this.ctx;
-    const findUniqueJobs = collection.find.bind(collection);
-
-    const cursor = findUniqueJobs<{ _id: ObjectId }>(
+    const cursor = this.ctx.collection.find<{ _id: ObjectId }>(
       { ...query, uniqueKey: { $exists: true } },
       { projection: { _id: 1 }, readPreference: "primary" },
     );
@@ -478,20 +467,9 @@ export class JobManager {
     }
   }
   private async notifyEachRetriedJob(filter: JobSelector, updatedAt: Date): Promise<boolean> {
-    // Retried Jobs are pending; retain only the original name and creation-date scope.
-    const query = buildSelectorQuery({
-      ...definedProperty(filter, "name"),
-      ...definedProperty(filter, "olderThan"),
-      ...definedProperty(filter, "newerThan"),
-    });
+    const query = { ...buildSelectorQuery(filter), status: JobStatus.PENDING, updatedAt };
 
-    query["status"] = JobStatus.PENDING;
-    query["updatedAt"] = updatedAt;
-
-    const { collection } = this.ctx;
-    const findNotificationJobs = collection.find.bind(collection);
-
-    const cursor = findNotificationJobs<PendingNotificationDocument>(query, {
+    const cursor = this.ctx.collection.find<PendingNotificationDocument>(query, {
       projection: { name: 1, nextRunAt: 1 },
       readPreference: "primary",
     });

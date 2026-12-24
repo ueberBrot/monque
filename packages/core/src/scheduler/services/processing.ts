@@ -10,6 +10,7 @@ import { SchedulerMaintenance } from "./lifecycle-manager.js";
 import type { MaintenanceRun } from "./lifecycle-manager.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import { PendingNotificationRouter } from "./pending-notification-router.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 import { waitAtMost } from "./timers.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 import type { WorkerAdmission } from "./worker-admission.js";
@@ -22,7 +23,6 @@ interface ProcessingDependencies {
   readonly ownership: JobOwnership;
   readonly observe: ObserveOperation;
   readonly emit: EmitEvent;
-  readonly clearStatsCache: () => void;
 }
 
 /** From one `start()` to the next `stop()`. */
@@ -46,18 +46,11 @@ export class Processing {
     this.ctx = ctx;
     const isRunning = () => this.running;
 
-    const notifyPendingJob = (name: string | undefined, nextRunAt: Date) => {
+    const notifyPendingJob: NotifyPendingJob = (name, nextRunAt) => {
       this.notifyPendingJob(name, nextRunAt);
     };
 
-    this.processor = new JobProcessor({
-      ...ctx,
-      isRunning,
-      notifyPendingJob,
-      notifyJobFinished: (name) => {
-        this.notifyRunnableJob(name);
-      },
-    });
+    this.processor = new JobProcessor({ ...ctx, isRunning, notifyPendingJob });
     this.notifications = new PendingNotificationRouter({
       ...ctx,
       isRunning,
@@ -119,11 +112,10 @@ export class Processing {
       return;
     }
 
-    const { clearStatsCache, clock, emit, options } = this.ctx;
+    const { clock, emit, options } = this.ctx;
     this.run = null;
     const drain = this.processor.captureDrain();
     this.notifications.close();
-    clearStatsCache();
     run.maintenance?.beginDrain();
     await waitAtMost(clock, options.shutdownTimeout, () =>
       // A callback above can restart the scheduler. That already replaced the stream.
@@ -145,10 +137,7 @@ export class Processing {
   abortRunning(): void {
     this.processor.abortRunning();
   }
-  notifyRunnableJob(name?: string): void {
-    this.notifications.notifyRunnableJob(name);
-  }
-  notifyPendingJob(name: string | undefined, nextRunAt: Date): void {
+  notifyPendingJob(name?: string, nextRunAt?: Date): void {
     this.notifications.notifyPendingJob(name, nextRunAt);
   }
   /** After `stop()`: wait for every handler and for every command that was sent. */

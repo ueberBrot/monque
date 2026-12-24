@@ -1,0 +1,95 @@
+// Two workers with two slots each, on an instance that runs three jobs at once.
+const WORKER_SLOTS: Int = 2;
+const INSTANCE_SLOTS: Int = 3;
+
+struct Concurrency {
+    first_waiting: 0..=3,
+    first_running: 0..=2,
+    second_waiting: 0..=3,
+    second_running: 0..=2,
+}
+
+impl Concurrency {
+    action init() -> Concurrency {
+        Concurrency { first_waiting: 0, first_running: 0, second_waiting: 0, second_running: 0 }
+    }
+
+    fn has_instance_slot(self) -> Bool {
+        self.first_running + self.second_running < INSTANCE_SLOTS
+    }
+
+    fn can_claim_first(self) -> Bool {
+        self.first_waiting > 0 && self.first_running < WORKER_SLOTS && self.has_instance_slot()
+    }
+
+    fn can_claim_second(self) -> Bool {
+        self.second_waiting > 0 && self.second_running < WORKER_SLOTS && self.has_instance_slot()
+    }
+
+    action enqueue_first(self) -> Concurrency {
+        require self.first_waiting < 3;
+        Self { ..self, first_waiting: self.first_waiting + 1 }
+    }
+
+    action enqueue_second(self) -> Concurrency {
+        require self.second_waiting < 3;
+        Self { ..self, second_waiting: self.second_waiting + 1 }
+    }
+
+    action claim_first(self) -> Concurrency {
+        require self.can_claim_first();
+        Self {
+            ..self,
+            first_waiting: self.first_waiting - 1,
+            first_running: self.first_running + 1,
+        }
+    }
+
+    action claim_second(self) -> Concurrency {
+        require self.can_claim_second();
+        Self {
+            ..self,
+            second_waiting: self.second_waiting - 1,
+            second_running: self.second_running + 1,
+        }
+    }
+
+    action finish_first(self) -> Concurrency {
+        require self.first_running > 0;
+        Self { ..self, first_running: self.first_running - 1 }
+    }
+
+    action finish_second(self) -> Concurrency {
+        require self.second_running > 0;
+        Self { ..self, second_running: self.second_running - 1 }
+    }
+
+    // The scheduler stops claiming only when no waiting job can start.
+    action settle(self) -> Concurrency {
+        require !self.can_claim_first() && !self.can_claim_second();
+        self
+    }
+
+    action next(self) -> Concurrency {
+        any {
+            self.enqueue_first(),
+            self.enqueue_second(),
+            self.claim_first(),
+            self.claim_second(),
+            self.finish_first(),
+            self.finish_second(),
+            self.settle(),
+        }
+    }
+
+    fn within_limits(self) -> Bool {
+        self.first_running + self.second_running <= INSTANCE_SLOTS
+    }
+}
+
+model concurrency {
+    init = Concurrency::init;
+    next = Concurrency::next;
+    invariants = [Concurrency::within_limits];
+    hidden = [Concurrency::claim_first, Concurrency::claim_second];
+}

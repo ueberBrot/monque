@@ -1,7 +1,5 @@
-// Types - Events
 export type { MonqueEventMap } from "@/events";
 
-// Types - Jobs
 export {
   type BulkOperationResult,
   CursorDirection,
@@ -41,7 +39,6 @@ export {
   type ScheduleOptions,
 } from "@/jobs";
 
-// Types - Scheduler
 export type {
   MonqueClock,
   MonqueInstrumentation,
@@ -52,10 +49,8 @@ export type {
   ProcessingState,
 } from "@/scheduler";
 
-// Main class
 export { Monque } from "@/scheduler";
 
-// Errors and cron helpers
 export {
   AggregationTimeoutError,
   ConnectionError,
@@ -75,5 +70,4 @@ export {
   WorkerRegistrationError,
 } from "@/shared";
 
-// Types - Workers
 export type { WorkerOptions } from "@/workers";

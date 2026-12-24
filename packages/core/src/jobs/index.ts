@@ -1,7 +1,5 @@
-// Mapper
 export { documentToPersistedJob } from "./document-to-persisted-job.js";
 
-// Guards
 export {
   isCancelledJob,
   isCompletedJob,
@@ -13,7 +11,6 @@ export {
   isValidJobStatus,
 } from "./guards.js";
 
-// Types
 export {
   type BulkOperationResult,
   CursorDirection,

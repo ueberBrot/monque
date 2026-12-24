@@ -62,18 +62,14 @@ export interface MonqueClock {
 }
 
 /**
- * Configuration options for the Monque scheduler.
+ * Options of a scheduler. The constructor throws a `MonqueError` for a value that is out of range.
  *
  * @example
  * ```typescript
  * const monque = new Monque(db, {
  *   collectionName: 'jobs',
- *   pollInterval: 1000,
- *   maxRetries: 10,
- *   baseRetryInterval: 1000,
- *   shutdownTimeout: 30000,
- *   workerConcurrency: 5,      // Per-worker default
- *   instanceConcurrency: 20,   // Global instance limit
+ *   maxRetries: 5,
+ *   instanceConcurrency: 20,
  * });
  * ```
  */
@@ -91,45 +87,38 @@ export interface MonqueOptions {
   /** Tracing and metrics, for example `openTelemetry()` from `@monque/core/opentelemetry`. */
   instrumentation?: MonqueInstrumentation;
   /**
-   * Name of the MongoDB collection for storing jobs.
+   * MongoDB collection of the jobs. Schedulers that share it share the jobs.
    * @default 'monque_jobs'
    */
   collectionName?: string;
   /**
-   * Interval in milliseconds between polling for new jobs.
+   * Milliseconds between two polls when no change stream is open.
    * @default 1000
    */
   pollInterval?: number;
   /**
-   * Maximum number of retry attempts before marking a job as permanently failed.
+   * Failed attempts after which a job fails for good. With 0 or 1, no attempt is repeated.
    * @default 10
    */
   maxRetries?: number;
   /**
-   * Base interval in milliseconds for exponential backoff calculation.
-   * Actual delay = 2^failCount * baseRetryInterval
+   * Delay before a retry in milliseconds, doubled for every failure: `2^failCount * baseRetryInterval`,
+   * up to 25% shorter or longer at random.
    * @default 1000
    */
   baseRetryInterval?: number;
   /**
-   * Maximum delay in milliseconds for exponential backoff.
-   * If calculated delay exceeds this value, it will be capped.
-   *
-   * Defaults to 24 hours to prevent unbounded delays.
+   * Longest delay before a retry in milliseconds.
    * @default 86400000 (24 hours)
    */
   maxBackoffDelay?: number | undefined;
   /**
-   * Timeout in milliseconds for graceful shutdown.
+   * How long `stop()` and `dispose()` wait for running jobs, in milliseconds.
    * @default 30000
    */
   shutdownTimeout?: number;
   /**
-   * Default number of concurrent jobs per worker.
-   *
-   * This is the per-worker concurrency limit applied when a worker is registered
-   * without specifying its own `concurrency` option.
-   *
+   * The most jobs that a worker runs at once, unless `register()` sets its `concurrency`.
    * @default 5
    */
   workerConcurrency?: number;
@@ -145,111 +134,65 @@ export interface MonqueOptions {
    */
   leaseDuration?: number;
   /**
-   * Unique identifier for this scheduler instance.
-   * Used for atomic job claiming - each instance uses this ID to claim jobs.
-   * Defaults to a randomly generated UUID v4.
-   * @default crypto.randomUUID()
+   * Identifies this scheduler in the jobs that it claims. No two active schedulers can use the same
+   * ID on one collection.
+   * @default a random UUID
    */
   schedulerInstanceId?: string;
-  /**
-   * Configuration for automatic cleanup of completed, failed, and cancelled jobs.
-   * If undefined, no cleanup is performed.
-   */
+  /** Deletes finished jobs after a time. Without it, they stay in the collection. */
   jobRetention?:
     | {
-        /**
-         * Age in milliseconds after which completed jobs are deleted.
-         * Cleaned up based on 'updatedAt' timestamp.
-         */
+        /** Delete completed jobs this many milliseconds after their last update. */
         completed?: number;
-        /**
-         * Age in milliseconds after which failed jobs are deleted.
-         * Cleaned up based on 'updatedAt' timestamp.
-         */
+        /** Delete failed jobs this many milliseconds after their last update. */
         failed?: number;
-        /**
-         * Age in milliseconds after which cancelled jobs are deleted.
-         * Based on 'updatedAt'. Omit to retain cancelled jobs indefinitely.
-         */
+        /** Delete cancelled jobs this many milliseconds after their last update. */
         cancelled?: number;
         /**
-         * Interval in milliseconds for running the cleanup job.
+         * Milliseconds between two cleanups.
          * @default 3600000 (1 hour)
          */
         interval?: number;
       }
     | undefined;
   /**
-   * Maximum number of concurrent jobs processed by this instance across all registered workers.
-   *
-   * If reached, the scheduler will stop claiming new jobs until active jobs complete.
-   * Use this to prevent a single instance from overwhelming system resources.
-   *
-   * Note: This is an instance-level limit. Each worker still respects its own `concurrency`
-   * setting, but the total across all workers cannot exceed this limit.
-   *
-   * @example
-   * ```typescript
-   * const monque = new Monque(db, {
-   *   instanceConcurrency: 10, // Instance processes max 10 jobs total
-   *   workerConcurrency: 5,    // Each worker defaults to 5 concurrent jobs
-   * });
-   *
-   * // With 3 workers at concurrency 5, normally 15 jobs could run.
-   * // With instanceConcurrency: 10, only 10 jobs run at any time.
-   * ```
+   * The most jobs that this scheduler runs at once, over all its workers. Each worker also keeps its
+   * own limit.
+   * @default no limit
    */
   instanceConcurrency?: number | undefined;
   /**
-   * Skip automatic index creation during initialization.
-   *
-   * When `true`, `initialize()` will not create MongoDB indexes. Use this in production
-   * environments where indexes are managed externally (e.g., via migration scripts or DBA
-   * tooling). See the production checklist for the full list of required indexes.
-   *
+   * Do not create indexes in `initialize()`, for example because a migration does it. The production
+   * checklist lists the indexes that you then need.
    * @default false
    */
   skipIndexCreation?: boolean;
   /**
-   * Maximum allowed BSON byte size for job data payloads.
-   *
-   * When set, `enqueue()`, `enqueueMany()`, `now()`, and `schedule()` validate the payload size
-   * using `BSON.calculateObjectSize()` before insertion. Jobs exceeding this limit
-   * throw `PayloadTooLargeError`.
-   *
-   * When undefined, no size validation occurs.
+   * Largest payload in bytes of BSON. A method that stores a larger one throws a
+   * `PayloadTooLargeError`.
+   * @default no limit
    */
   maxPayloadSize?: number | undefined;
   /**
-   * TTL in milliseconds for getQueueStats() and getQueueViewSummaries() counts.
-   *
-   * When set to a positive value, repeated getQueueStats() calls with the same
-   * filter return cached results instead of re-executing the aggregation pipeline.
-   * Each unique filter (job name) maintains its own cache entry.
-   *
-   * Set to 0 to disable cached snapshots. Concurrent reads still share one query.
+   * How long `getQueueStats()` and `getQueueViewSummaries()` repeat a result for the same filter, in
+   * milliseconds. With 0, only calls at the same time share a result.
    * @default 5000
    */
   statsCacheTtlMs?: number;
   /**
-   * Interval in milliseconds between safety polls when change streams are active.
-   *
-   * When change streams are connected, the scheduler uses them as the primary
-   * notification mechanism and only polls at this longer interval as a safety net
-   * to catch any missed events. When change streams are unavailable, the scheduler
-   * falls back to the standard `pollInterval`.
-   *
-   * @default 30000 (30 seconds)
+   * Milliseconds between two polls while a change stream is open. These polls find jobs that the
+   * stream did not report.
+   * @default 30000
    */
   safetyPollInterval?: number;
 }
 
-/** Processing state on one scheduler instance, optionally scoped to one job name. */
+/** The ID and the pause state of a scheduler, or of one worker on it. */
 export interface ProcessingState {
   readonly instanceId: string;
   readonly name?: string;
-  /** Effective pause state for the requested scope. */
+  /** Whether the scheduler, or the named worker, claims no jobs. */
   readonly paused: boolean;
-  /** A scheduler-wide pause also prevents every named worker from claiming jobs. */
+  /** Whether the whole scheduler is paused, which also pauses every worker. */
   readonly globallyPaused: boolean;
 }

@@ -1,10 +1,9 @@
-import type { JobHandler, PersistedJob } from "@/jobs";
+import type { JobHandler, PersistedJob, QueueViewWorkerSummary } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";
-import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerOptions, WorkerRegistration } from "@/workers";
 
+import { validateIntegerOption, validateRetryOptions } from "../options.js";
 import type { ProcessingState } from "../types.js";
-import { validateIntegerOption, validateRetryOptions } from "../validate-options.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 
 type AdmissionOptions = Pick<
@@ -16,22 +15,6 @@ type AdmissionOptions = Pick<
   | "maxBackoffDelay"
   | "schedulerInstanceId"
 >;
-
-export interface WorkerObservation {
-  readonly name: string;
-  readonly concurrency: number;
-  readonly activeCount: number;
-  readonly paused: boolean;
-  readonly hasSchema: boolean;
-  readonly maxRetries: number;
-  readonly baseRetryInterval: number;
-  readonly maxBackoffDelay: number;
-}
-
-interface ProcessingScope {
-  instanceId: ProcessingState["instanceId"];
-  name?: string;
-}
 
 /** The workers of this instance, what they run, and whether they can take another job. */
 export class WorkerAdmission {
@@ -70,14 +53,14 @@ export class WorkerAdmission {
       );
     }
 
-    // SAFETY: Each heterogeneous registration retains its handler and schema together.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preserve the public generic handler API while storing registrations together.
+    // SAFETY: The schema or the caller vouches for the payload type of this handler.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The map holds workers for any payload type.
     const registration = {
       handler,
       concurrency,
       retryOptions,
-      ...definedProperty(options, "schema"),
-      activeJobs: previous?.activeJobs ?? new Map(),
+      ...(options.schema && { schema: options.schema }),
+      activeJobs: previous?.activeJobs ?? new Set(),
     } as WorkerRegistration;
 
     this.registrations.set(name, registration);
@@ -106,37 +89,33 @@ export class WorkerAdmission {
     return this.paused || (name !== undefined && this.pausedNames.has(name));
   }
   processingState(name?: string): ProcessingState {
-    const scope: ProcessingScope = {
-      instanceId: this.options.schedulerInstanceId,
-    };
-
-    if (name !== undefined) {
-      scope.name = name;
-    }
-
     return {
-      ...scope,
+      instanceId: this.options.schedulerInstanceId,
+      ...(name !== undefined && { name }),
       paused: this.isPaused(name),
       globallyPaused: this.paused,
     };
   }
-  workerObservations(name?: string): readonly WorkerObservation[] {
-    let selected: Iterable<readonly [string, WorkerRegistration]> = this.registrations;
+  /** The workers by job name, or only the one with this name. */
+  workerSummaries(name?: string): ReadonlyMap<string, QueueViewWorkerSummary> {
+    const selected = [...this.registrations].filter(
+      ([workerName]) => name === undefined || workerName === name,
+    );
 
-    if (name !== undefined) {
-      const registration = this.registrations.get(name);
-      selected = registration ? [[name, registration]] : [];
-    }
-
-    return [...selected].map(([workerName, worker]) => ({
-      name: workerName,
-      concurrency: worker.concurrency,
-      activeCount: worker.activeJobs.size,
-      paused: this.paused || this.pausedNames.has(workerName),
-      hasSchema: worker.schema !== undefined,
-      ...worker.retryOptions,
-      maxBackoffDelay: worker.retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
-    }));
+    return new Map(
+      selected.map(([workerName, { activeJobs, concurrency, retryOptions, schema }]) => [
+        workerName,
+        {
+          concurrency,
+          activeCount: activeJobs.size,
+          paused: this.paused || this.pausedNames.has(workerName),
+          hasSchema: schema !== undefined,
+          maxRetries: retryOptions.maxRetries,
+          baseRetryInterval: retryOptions.baseRetryInterval,
+          maxBackoffDelay: retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
+        },
+      ]),
+    );
   }
   /** Registration order. With a limit for the instance, the name after the last served one leads. */
   orderedNames(): string[] {
@@ -174,14 +153,13 @@ export class WorkerAdmission {
       throw new Error("Cannot admit an execution without a registered Worker");
     }
 
-    // A worker that replaces this one shares the map, so it also sees this job.
+    // A worker that replaces this one shares the set, so it also sees this job.
     const { activeJobs } = worker;
-    const key = job.claimId ?? job._id.toString();
-    activeJobs.set(key, job);
+    activeJobs.add(job);
     this.runningJobs.add(job);
 
     return () => {
-      activeJobs.delete(key);
+      activeJobs.delete(job);
       this.runningJobs.delete(job);
     };
   }

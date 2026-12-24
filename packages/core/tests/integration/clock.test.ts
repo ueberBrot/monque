@@ -1,15 +1,7 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { JobStatus, Monque } from "@/index";
-import {
-  cleanupTestDb,
-  getTestDb,
-  listJobs,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils";
+import { JobStatus } from "@/index";
+import { listJobs, uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils";
 import { JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 
@@ -19,24 +11,11 @@ const START = Date.UTC(2030, 0, 1);
 const HOUR = 3_600_000;
 
 describe("clock and random settings", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("clock-settings");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("clock-settings");
   it("runs a delayed job when the clock reaches its date", async () => {
     const { clock, advance } = createManualClock(START);
 
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("clock"), clock });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("clock"), clock });
     const runs: number[] = [];
     monque.register("work", () => {
       runs.push(clock.now());
@@ -63,10 +42,7 @@ describe("clock and random settings", () => {
 
   it("retries a single job at once, and spreads a bulk retry over 30 seconds", async () => {
     const { clock, advance } = createManualClock(START);
-    const collectionName = uniqueCollectionName("bulk-retry");
-    const monque = new Monque(db, { collectionName, clock });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create({ clock });
     const past = new Date(START - HOUR);
 
     const priorities = Array.from({ length: 50 }, (_, index) => index - 7);
@@ -83,7 +59,7 @@ describe("clock and random settings", () => {
       }),
     );
 
-    await db.collection(collectionName).insertMany(failed);
+    await collection.insertMany(failed);
     const first = requireValue(failed[0]);
     await expect(monque.retryJob(first._id.toHexString())).resolves.toMatchObject({
       priority: -7,
@@ -115,15 +91,13 @@ describe("clock and random settings", () => {
   it("uses the clock for cron dates, and both settings for retry dates", async () => {
     const { clock, advance } = createManualClock(START);
 
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       clock,
       collectionName: uniqueCollectionName("retry"),
       random: () => 0,
       baseRetryInterval: 1000,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const failed = Promise.withResolvers<Date>();
     monque.once("job:fail", ({ job }) => {
       failed.resolve(job.nextRunAt);

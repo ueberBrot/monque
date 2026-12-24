@@ -19,11 +19,13 @@ interface NotificationDependencies {
   readonly dispatch: PendingWorkDispatch;
 }
 
-/** Notification delivery is synchronous; stream closure changes availability, not routing. */
 export type PendingNotificationSink = Pick<
   PendingNotificationRouter,
-  "notifyPendingJob" | "notifyRunnableJob" | "setChangeStreamActive"
+  "notifyPendingJob" | "setChangeStreamActive"
 >;
+
+/** Wake the scheduler for a job with this name, or with any name, now or once it is due. */
+export type NotifyPendingJob = (name?: string, nextRunAt?: Date) => void;
 
 /** How long notifications are collected before one poll (ms) */
 const BATCH_WINDOW = 100;
@@ -76,37 +78,19 @@ export class PendingNotificationRouter {
       this.scheduleFullPoll(this.run);
     }
   }
-  notifyPendingJob(jobName: string | undefined, nextRunAt: Date): void {
-    const time = nextRunAt.getTime();
-    const now = this.ctx.clock.now();
-
-    // MongoDB can store dates that are NaN in JavaScript. Such a job waits for a full poll.
-    if (time <= now) {
-      this.notifyRunnableJob(jobName);
-    } else if (time > now && this.accepts()) {
-      this.scheduleWakeup(this.currentRun(), jobName, time);
-    }
-  }
-  notifyRunnableJob(jobName?: string): void {
+  notifyPendingJob(name?: string, nextRunAt?: Date): void {
     if (!this.accepts()) {
       return;
     }
 
-    const run = this.currentRun();
+    const now = this.ctx.clock.now();
+    const time = nextRunAt?.getTime() ?? now;
 
-    if (jobName === undefined) {
-      run.batchNames = null;
-    } else {
-      run.batchNames?.add(jobName);
-    }
-
-    // The window is fixed, so that steady notifications cannot postpone the poll.
-    if (!run.timers.has("batch")) {
-      this.setRunTimer(run, "batch", BATCH_WINDOW, () => {
-        const { batchNames } = run;
-        run.batchNames = new Set();
-        this.startPoll(run, batchNames ?? undefined);
-      });
+    // MongoDB can store dates that are NaN in JavaScript. Such a job waits for a full poll.
+    if (time <= now) {
+      this.batchPoll(this.currentRun(), name);
+    } else if (time > now) {
+      this.scheduleWakeup(this.currentRun(), name, time);
     }
   }
   /** Stops new polls without waiting. A claim that was sent still ends in a job or a release. */
@@ -160,6 +144,22 @@ export class PendingNotificationRouter {
         action();
       }, delay),
     );
+  }
+  /** The window is fixed, so that steady notifications cannot postpone the poll. */
+  private batchPoll(run: NotificationRun, name: string | undefined): void {
+    if (name === undefined) {
+      run.batchNames = null;
+    } else {
+      run.batchNames?.add(name);
+    }
+
+    if (!run.timers.has("batch")) {
+      this.setRunTimer(run, "batch", BATCH_WINDOW, () => {
+        const { batchNames } = run;
+        run.batchNames = new Set();
+        this.startPoll(run, batchNames ?? undefined);
+      });
+    }
   }
   /** One timer waits for the earliest deadline. */
   private scheduleWakeup(run: NotificationRun, jobName: string | undefined, time: number): void {

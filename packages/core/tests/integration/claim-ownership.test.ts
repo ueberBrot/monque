@@ -1,33 +1,32 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import type { ObjectId } from "mongodb";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createTrace } from "vitest-spock";
 
 import { JobStatus, Monque } from "@/index";
+import type { Job } from "@/index";
 import { checkTrace } from "@test-utils/spock";
 import {
-  cleanupTestDb,
-  getTestDb,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  useSchedulers,
 } from "@test-utils/test-utils";
 
-import { expireLease, recoverClaim } from "./helpers";
+import { expireLease, recoverClaim, requireValue } from "./helpers";
+
+const readHeartbeat = async (monque: Monque, id: ObjectId) => {
+  const job = await monque.getJob(id);
+
+  return requireValue(job?.lastHeartbeat);
+};
+
+const waitForHeartbeat = async (monque: Monque, id: ObjectId) => {
+  const previous = await readHeartbeat(monque, id);
+  await waitFor(async () => (await readHeartbeat(monque, id)) > previous);
+};
 
 describe("claim ownership", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("claim-ownership");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("claim-ownership");
   it.each([false, true])(
     "ignores a late result after the same instance ID reclaims a job (failure: %s)",
     async (fail) => {
@@ -41,9 +40,9 @@ describe("claim ownership", () => {
         maxRetries: 1,
       };
 
-      const original = new Monque(db, options);
-      const replacement = new Monque(db, options);
-      instances.push(original, replacement);
+      const original = new Monque(suite.db, options);
+      const replacement = new Monque(suite.db, options);
+      suite.track(original, replacement);
       await original.initialize();
       const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
       const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -51,7 +50,7 @@ describe("claim ownership", () => {
       const secondRelease: PromiseWithResolvers<void> = Promise.withResolvers();
       const results = vi.fn<() => void>();
 
-      for (const scheduler of instances) {
+      for (const scheduler of [original, replacement]) {
         scheduler.on("job:complete", results);
         scheduler.on("job:fail", results);
       }
@@ -89,7 +88,7 @@ describe("claim ownership", () => {
 
         const trace = createTrace(await observe());
         await original.stop();
-        await expireLease(db.collection(options.collectionName), job._id);
+        await expireLease(suite.db.collection<Job>(options.collectionName), job._id);
         trace.step("expire", await observe());
         await replacement.initialize();
         trace.step("recover", await observe());
@@ -98,9 +97,9 @@ describe("claim ownership", () => {
         trace.step("reclaim", await observe());
         firstRelease.resolve();
         await waitFor(async () => {
-          const awaitedResult1 = await original.getQueueViewSummaries();
+          const views = await original.getQueueViewSummaries();
 
-          return awaitedResult1[0]?.worker?.activeCount === 0;
+          return views[0]?.worker?.activeCount === 0;
         });
         trace.step("late_result", await observe());
         secondRelease.resolve();
@@ -111,9 +110,9 @@ describe("claim ownership", () => {
         firstRelease.resolve();
         secondRelease.resolve();
         await waitFor(async () => {
-          const awaitedResult4 = await original.getQueueViewSummaries();
+          const views = await original.getQueueViewSummaries();
 
-          return awaitedResult4[0]?.worker?.activeCount === 0;
+          return views[0]?.worker?.activeCount === 0;
         });
         await replacement.stop();
       }
@@ -121,18 +120,13 @@ describe("claim ownership", () => {
   );
 
   it("retains both executions when the same scheduler reclaims a recovered job", async () => {
-    const collectionName = uniqueCollectionName("overlapping-claims");
-
-    const monque = new Monque(db, {
-      collectionName,
+    const { monque, collection } = await suite.create({
       workerConcurrency: 2,
       leaseDuration: 5000,
       pollInterval: 20,
       safetyPollInterval: 20,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
     const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
     const firstRelease: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -152,34 +146,26 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
-      await recoverClaim(db.collection(collectionName), job._id);
+      await recoverClaim(collection, job._id);
       await secondStarted.promise;
-      const awaitedResult5 = await monque.getQueueViewSummaries();
-      expect(awaitedResult5[0]?.worker?.activeCount).toBe(2);
+      await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
+        { worker: { activeCount: 2 } },
+      ]);
       firstRelease.resolve();
       await waitFor(async () => {
-        const awaitedResult6 = await monque.getQueueViewSummaries();
+        const views = await monque.getQueueViewSummaries();
 
-        return awaitedResult6[0]?.worker?.activeCount === 1;
+        return views[0]?.worker?.activeCount === 1;
       });
-      const awaitedResult7 = await monque.getJob(job._id);
-      const heartbeat = awaitedResult7?.lastHeartbeat;
-      await waitFor(async () => {
-        const awaitedResult8 = await monque.getJob(job._id);
-        const current = awaitedResult8?.lastHeartbeat;
-
-        return current instanceof Date && heartbeat instanceof Date && current > heartbeat;
-      });
-      const awaitedResult9 = await monque.getJob(job._id);
-      expect(awaitedResult9?.status).toBe(JobStatus.PROCESSING);
+      await waitForHeartbeat(monque, job._id);
+      await expect(monque.getJob(job._id)).resolves.toMatchObject({ status: JobStatus.PROCESSING });
     } finally {
       firstRelease.resolve();
       secondRelease.resolve();
       await monque.stop();
     }
 
-    const awaitedResult10 = await monque.getJob(job._id);
-    expect(awaitedResult10?.status).toBe(JobStatus.COMPLETED);
+    await expect(monque.getJob(job._id)).resolves.toMatchObject({ status: JobStatus.COMPLETED });
   });
 
   it("does not send heartbeats for a replacement claim with the same instance ID", async () => {
@@ -191,9 +177,9 @@ describe("claim ownership", () => {
       safetyPollInterval: 20,
     };
 
-    const original = new Monque(db, { ...options, leaseDuration: 5000 });
-    const replacement = new Monque(db, options);
-    instances.push(original, replacement);
+    const original = new Monque(suite.db, { ...options, leaseDuration: 5000 });
+    const replacement = new Monque(suite.db, options);
+    suite.track(original, replacement);
     await original.initialize();
     const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
     const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -216,30 +202,19 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
-      await recoverClaim(db.collection(options.collectionName), job._id);
+      await recoverClaim(suite.db.collection<Job>(options.collectionName), job._id);
       await replacement.initialize();
       replacement.start();
       await secondStarted.promise;
-      const awaitedResult11 = await replacement.getJob(job._id);
-      const heartbeat = awaitedResult11?.lastHeartbeat;
-      expect(heartbeat).toBeInstanceOf(Date);
+      const claimed = await replacement.getJob(job._id);
       const probe = await original.enqueue("probe", {});
       await probeStarted.promise;
-      const awaitedResult12 = await original.getJob(probe._id);
-      const probeHeartbeat = awaitedResult12?.lastHeartbeat;
-      await waitFor(async () => {
-        const awaitedResult13 = await original.getJob(probe._id);
-        const current = awaitedResult13?.lastHeartbeat;
-
-        return (
-          current instanceof Date && probeHeartbeat instanceof Date && current > probeHeartbeat
-        );
-      });
-      const awaitedResult14 = await replacement.getJob(job._id);
-      expect(awaitedResult14?.lastHeartbeat).toStrictEqual(heartbeat);
+      await waitForHeartbeat(original, probe._id);
+      expect(claimed?.lastHeartbeat).toBeInstanceOf(Date);
+      await expect(replacement.getJob(job._id)).resolves.toStrictEqual(claimed);
     } finally {
       release.resolve();
-      await stopMonqueInstances(instances);
+      await stopMonqueInstances([original, replacement]);
     }
   });
 });

@@ -1,41 +1,28 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
 import { fromAny } from "@total-typescript/shoehorn";
 import { Collection } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { InvalidJobPriorityError, JobStateError, Monque, NonRetryableError } from "@/index";
+import { JobStatus } from "@/jobs";
 import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  waitForStatus,
+  useSchedulers,
 } from "@test-utils/test-utils";
 import { anyMatcher } from "@tests/setup/matchers.js";
 
 import { requireValue, forEachSequential } from "./helpers";
 
 describe("Changing a pending Job priority", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("set-priority");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
+  const suite = useSchedulers("set-priority");
+  afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
   it("promotes and demotes a future Job without changing its other metadata", async () => {
-    const collectionName = uniqueCollectionName("priority-edit");
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create();
 
     const created = await monque.enqueue(
       "work",
@@ -47,9 +34,10 @@ describe("Changing a pending Job priority", () => {
       },
     );
 
-    await db
-      .collection(collectionName)
-      .updateOne({ _id: created._id }, { $set: { failCount: 2, failReason: "previous attempt" } });
+    await collection.updateOne(
+      { _id: created._id },
+      { $set: { failCount: 2, failReason: "previous attempt" } },
+    );
     const job = requireValue(await monque.getJob(created._id));
     await forEachSequential(
       [9, -5, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER],
@@ -60,16 +48,17 @@ describe("Changing a pending Job priority", () => {
           job.updatedAt.getTime(),
         );
         await expect(monque.getJob(job._id)).resolves.toStrictEqual(updated);
-        const awaitedResult1 = await monque.getJobSummariesWithCursor();
-        expect(awaitedResult1.jobs[0]?.priority).toBe(priority);
+        const page = await monque.getJobSummariesWithCursor();
+        expect(page.jobs[0]?.priority).toBe(priority);
       },
     );
   });
 
   it("rejects invalid runtime priorities before any mutation", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("priority-invalid") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({
+      collectionName: uniqueCollectionName("priority-invalid"),
+    });
+
     const job = await monque.now("work", {}, { priority: 3 });
     await forEachSequential(
       [
@@ -94,18 +83,19 @@ describe("Changing a pending Job priority", () => {
   });
 
   it("retains invalid and missing identifier conventions", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("priority-missing") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({
+      collectionName: uniqueCollectionName("priority-missing"),
+    });
+
     await expect(monque.setJobPriority("invalid", 2)).resolves.toBeNull();
     await expect(monque.setJobPriority("000000000000000000000000", 2)).resolves.toBeNull();
   });
 
   it("uses edited priorities for selection and rejects edits after claim", async () => {
     const collectionName = uniqueCollectionName("priority-race");
-    const producer = new Monque(db, { collectionName });
-    const consumer = new Monque(db, { collectionName, workerConcurrency: 1 });
-    instances.push(producer, consumer);
+    const producer = new Monque(suite.db, { collectionName });
+    const consumer = new Monque(suite.db, { collectionName, workerConcurrency: 1 });
+    suite.track(producer, consumer);
     await producer.initialize();
     await consumer.initialize();
     const routine = await producer.now("work", "routine", { priority: 1 });
@@ -136,11 +126,7 @@ describe("Changing a pending Job priority", () => {
       release.resolve();
     }
 
-    await waitFor(async () => {
-      const awaitedResult2 = await producer.getJob(routine._id);
-
-      return awaitedResult2?.status === "completed";
-    });
+    await waitForStatus(producer, routine._id, JobStatus.COMPLETED);
     expect(received).toStrictEqual(["promoted", "routine"]);
     await expect(producer.setJobPriority(promoted._id.toHexString(), -9)).rejects.toThrow(
       JobStateError,
@@ -153,13 +139,11 @@ describe("Changing a pending Job priority", () => {
   });
 
   it("retains an explicit edit through failure, manual retry, reschedule and recurring runs", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("priority-lifecycle"),
       workerConcurrency: 1,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const recurring = await monque.schedule("0 * * * *", "recurring", {});
     await monque.setJobPriority(recurring._id.toHexString(), -4);
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
@@ -174,23 +158,19 @@ describe("Changing a pending Job priority", () => {
       }
     });
     monque.start();
-    await waitFor(async () => {
-      const awaitedResult3 = await monque.getJob(recurring._id);
-
-      return awaitedResult3?.status === "failed";
-    });
+    await waitForStatus(monque, recurring._id, JobStatus.FAILED);
     await expect(monque.setJobPriority(recurring._id.toHexString(), 8)).rejects.toThrow(
       JobStateError,
     );
-    const awaitedResult4 = await monque.retryJob(recurring._id.toHexString());
-    expect(awaitedResult4?.priority).toBe(-4);
+    await expect(monque.retryJob(recurring._id.toHexString())).resolves.toMatchObject({
+      priority: -4,
+    });
     await waitFor(async () => {
       const current = await monque.getJob(recurring._id);
 
       return attempts === 2 && current?.status === "pending";
     });
-    const awaitedResult5 = await monque.getJob(recurring._id);
-    expect(awaitedResult5?.priority).toBe(-4);
+    await expect(monque.getJob(recurring._id)).resolves.toMatchObject({ priority: -4 });
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
     await waitFor(async () => {
       const current = await monque.getJob(recurring._id);
@@ -211,17 +191,17 @@ describe("Changing a pending Job priority", () => {
 
       const collectionName = uniqueCollectionName("priority-wakeup");
 
-      const consumer = new Monque(db, {
+      const consumer = new Monque(suite.db, {
         collectionName,
         pollInterval: mode === "polling" ? 20 : 60_000,
         safetyPollInterval: 60_000,
       });
 
-      const producer = mode === "local" ? consumer : new Monque(db, { collectionName });
-      instances.push(consumer);
+      const producer = mode === "local" ? consumer : new Monque(suite.db, { collectionName });
+      suite.track(consumer);
 
       if (producer !== consumer) {
-        instances.push(producer);
+        suite.track(producer);
         await producer.initialize();
       }
 
@@ -240,11 +220,7 @@ describe("Changing a pending Job priority", () => {
         received.push(job.data);
       });
       consumer.start();
-      await waitFor(async () => {
-        const awaitedResult6 = await producer.getJob(sentinel._id);
-
-        return awaitedResult6?.status === "completed";
-      });
+      await waitForStatus(producer, sentinel._id, JobStatus.COMPLETED);
       // A replacement deliberately simulates a missed notification: only the following
       // priority-only update can wake the stream/local scheduler before its safety poll.
       await pauseFor(100);
@@ -252,38 +228,28 @@ describe("Changing a pending Job priority", () => {
       if (mode === "polling") {
         // Commit the edit before making the Job eligible so the fast poll cannot win first.
         const edited = await producer.setJobPriority(future._id.toHexString(), 6);
-        await db
+        await suite.db
           .collection(collectionName)
           .replaceOne({ _id: future._id }, { ...requireValue(edited), nextRunAt: new Date(0) });
       } else {
-        await db
+        await suite.db
           .collection(collectionName)
           .replaceOne({ _id: future._id }, { ...future, nextRunAt: new Date(0) });
         await producer.setJobPriority(future._id.toHexString(), 6);
       }
 
-      await waitFor(
-        async () => {
-          const awaitedResult7 = await producer.getJob(future._id);
-
-          return awaitedResult7?.status === "completed";
-        },
-        {
-          timeout: 3000,
-          interval: 20,
-        },
-      );
+      await waitForStatus(producer, future._id, JobStatus.COMPLETED, {
+        timeout: 3000,
+        interval: 20,
+      });
       expect(received).toStrictEqual(["ready", "priority-edit"]);
-      const awaitedResult8 = await producer.getJob(future._id);
-      expect(awaitedResult8?.priority).toBe(6);
+      await expect(producer.getJob(future._id)).resolves.toMatchObject({ priority: 6 });
     },
   );
 
   it("preserves edited priority through automatic retry and stale recovery", async () => {
-    const collectionName = uniqueCollectionName("priority-recovery");
-    const monque = new Monque(db, { collectionName, baseRetryInterval: 10 });
-    instances.push(monque);
-    await monque.initialize();
+    const collectionName = uniqueCollectionName("jobs");
+    const { monque, collection } = await suite.create({ collectionName, baseRetryInterval: 10 });
     const job = await monque.now("retry", {});
     await monque.setJobPriority(job._id.toHexString(), 11);
     const priorities: (number | undefined)[] = [];
@@ -295,15 +261,11 @@ describe("Changing a pending Job priority", () => {
       }
     });
     monque.start();
-    await waitFor(async () => {
-      const awaitedResult9 = await monque.getJob(job._id);
-
-      return awaitedResult9?.status === "completed";
-    });
+    await waitForStatus(monque, job._id, JobStatus.COMPLETED);
     expect(priorities).toStrictEqual([11, 11]);
     const stale = await monque.now("recover", {});
     await monque.setJobPriority(stale._id.toHexString(), -6);
-    await db.collection(collectionName).updateOne(
+    await collection.updateOne(
       { _id: stale._id },
       {
         $set: {
@@ -316,9 +278,7 @@ describe("Changing a pending Job priority", () => {
         },
       },
     );
-    const recovery = new Monque(db, { collectionName });
-    instances.push(recovery);
-    await recovery.initialize();
+    const { monque: recovery } = await suite.create({ collectionName });
     const recovered = await recovery.getJob(stale._id);
     expect(recovered).toMatchObject({ status: "pending", priority: -6 });
     expect(recovered?.claimedBy).toBeUndefined();

@@ -1,18 +1,18 @@
+import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { Collection } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, inject, it, vi } from "vite-plus/test";
 
 import { ConnectionError, JobStatus, Monque } from "@/index";
 import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  waitForStatus,
+  useSchedulers,
 } from "@test-utils/test-utils";
 
-import { forEachSequential, recoverClaim, requireValue } from "./helpers";
+import { requireValue } from "./helpers";
 
 const getCollectionMethods = () => {
   // oxlint-disable-next-line typescript/unbound-method -- Every caller applies them to a collection.
@@ -45,18 +45,9 @@ const slowDown = (delay: number) => {
 };
 
 describe("renewable leases", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("renewable-leases");
-  });
-  afterEach(async () => {
+  const suite = useSchedulers("renewable-leases");
+  afterEach(() => {
     vi.restoreAllMocks();
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
   });
 
   it("recovers abandoned work without restarting a surviving scheduler", async () => {
@@ -68,9 +59,9 @@ describe("renewable leases", () => {
       safetyPollInterval: 20,
     };
 
-    const owner = new Monque(db, options);
-    const survivor = new Monque(db, options);
-    instances.push(owner, survivor);
+    const owner = new Monque(suite.db, options);
+    const survivor = new Monque(suite.db, options);
+    suite.track(owner, survivor);
     await owner.initialize();
     await survivor.initialize();
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -87,11 +78,7 @@ describe("renewable leases", () => {
       await started.promise;
       await owner.stop();
       survivor.register("work", () => {});
-      await waitFor(async () => {
-        const awaitedResult1 = await survivor.getJob(job._id);
-
-        return awaitedResult1?.status === JobStatus.COMPLETED;
-      });
+      await waitForStatus(survivor, job._id, JobStatus.COMPLETED);
       await expect(survivor.getJob(job._id)).resolves.toMatchObject({
         status: JobStatus.COMPLETED,
       });
@@ -99,75 +86,54 @@ describe("renewable leases", () => {
       release.resolve();
       await survivor.stop();
       await waitFor(async () => {
-        const awaitedResult2 = await owner.getQueueViewSummaries();
+        const views = await owner.getQueueViewSummaries();
 
-        return awaitedResult2[0]?.worker?.activeCount === 0;
+        return views[0]?.worker?.activeCount === 0;
       });
     }
   });
 
-  it("runs each job once when handlers block the event loop longer than the lease", async () => {
-    const monque = new Monque(db, {
-      collectionName: uniqueCollectionName("blocked"),
-      leaseDuration: 200,
-      statsCacheTtlMs: 0,
-      workerConcurrency: 5,
-    });
-
-    instances.push(monque);
-    await monque.initialize();
+  it("runs each job once if another process recovers one while a handler blocks the event loop", async () => {
+    const { monque, collection } = await suite.create({ leaseDuration: 1000 });
+    const state = new Int32Array(new SharedArrayBuffer(8));
     const runs: number[] = [];
-    monque.register<number>("work", (job) => {
-      runs.push(job.data);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    monque.register<number>("work", ({ data }) => {
+      runs.push(data);
+
+      // The first job has a claim round of its own. The other two are claimed at the same time.
+      if (runs.length === 2) {
+        Atomics.store(state, 0, data);
+        Atomics.wait(state, 1, 0, 10_000);
+      }
     });
-    const orders = [0, 1, 2, 3, 4];
-    await monque.enqueueMany(orders.map((data) => ({ name: "work", data })));
+    await monque.enqueueMany([1, 2, 3].map((data) => ({ data, name: "work" })));
+
+    const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {
+      workerData: {
+        state,
+        uri: inject("coreMongoUri"),
+        db: collection.dbName,
+        collection: collection.collectionName,
+      },
+    });
+
+    await once(thread, "online");
+    // The driver cannot open connections while the event loop is blocked. Slow reads open them now.
+    await Promise.all(
+      Array.from({ length: 5 }, async () => await collection.findOne({ $where: "sleep(100)" })),
+    );
     monque.start();
-    await waitFor(async () => {
-      const { completed } = await monque.getQueueStats();
-
-      return completed === orders.length;
-    });
-    expect(runs.toSorted((left, right) => left - right)).toStrictEqual(orders);
-  });
-
-  it("does not start a job that was recovered before the claim response arrived", async () => {
-    const collectionName = uniqueCollectionName("late-response");
-    const monque = new Monque(db, { collectionName, leaseDuration: 200, pollInterval: 20 });
-    instances.push(monque);
-    await monque.initialize();
-    const claimIds: string[] = [];
-    monque.register("work", ({ claimId }) => {
-      claimIds.push(requireValue(claimId));
-    });
-    const { _id } = await monque.enqueue("work", {});
-    const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
-    const { promise: recovered, resolve } = Promise.withResolvers<string>();
-    claim.mockImplementationOnce(async function delayedClaim(this: Collection, ...args) {
-      claim.mockRestore();
-      const job = requireValue(await this.findOneAndUpdate(...args));
-      await recoverClaim(this, _id);
-      await setTimeout(150);
-      resolve(String(job["claimId"]));
-
-      return job;
-    });
-    monque.start();
-    await waitFor(async () => {
-      const job = await monque.getJob(_id);
-
-      return job?.status === JobStatus.COMPLETED;
-    });
-    expect(claimIds).toHaveLength(1);
-    await expect(recovered).resolves.not.toBe(claimIds[0]);
+    await waitFor(
+      async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 3,
+      { timeout: 20_000 },
+    );
+    await thread.terminate();
+    expect(Atomics.load(state, 1)).toBe(1);
+    expect(runs.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3]);
   });
 
   it("recovers its own claim when the response is lost", async () => {
-    const collectionName = uniqueCollectionName("lost-response");
-    const monque = new Monque(db, { collectionName, leaseDuration: 200, pollInterval: 20 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ leaseDuration: 200, pollInterval: 20 });
     const worker = vi.fn<() => void>();
     monque.register("work", worker);
     const { _id } = await monque.enqueue("work", {});
@@ -178,19 +144,12 @@ describe("renewable leases", () => {
       throw new Error("connection closed");
     });
     monque.start();
-    await waitFor(async () => {
-      const job = await monque.getJob(_id);
-
-      return job?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(monque, _id, JobStatus.COMPLETED);
     expect(worker).toHaveBeenCalledOnce();
   });
 
   it("releases a late claim without a renewal after stop()", async () => {
-    const collectionName = uniqueCollectionName("late-stop");
-    const monque = new Monque(db, { collectionName, leaseDuration: 200, shutdownTimeout: 1 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ leaseDuration: 200, shutdownTimeout: 1 });
     const worker = vi.fn<() => void>();
     monque.register("work", worker);
     const { _id } = await monque.enqueue("work", {});
@@ -211,20 +170,13 @@ describe("renewable leases", () => {
     await monque.stop();
     const update = vi.spyOn(Collection.prototype, "updateMany");
     respond.resolve();
-    await waitFor(async () => {
-      const job = await monque.getJob(_id);
-
-      return job?.status === JobStatus.PENDING;
-    });
+    await waitForStatus(monque, _id, JobStatus.PENDING);
     expect(update).not.toHaveBeenCalled();
     expect(worker).not.toHaveBeenCalled();
   });
 
   it("releases a late claim when its confirmation fails", async () => {
-    const collectionName = uniqueCollectionName("failed-confirmation");
-    const monque = new Monque(db, { collectionName, leaseDuration: 200 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create({ leaseDuration: 200 });
     const worker = vi.fn<() => void>();
     monque.register("work", worker);
     const errors: string[] = [];
@@ -253,17 +205,14 @@ describe("renewable leases", () => {
     await setTimeout(5);
     await monque.dispose();
     vi.restoreAllMocks();
-    const job = await db.collection(collectionName).findOne({ _id });
+    const job = await collection.findOne({ _id });
     expect(job).toMatchObject({ status: JobStatus.PENDING });
     expect(worker).not.toHaveBeenCalled();
     expect(errors).toContain("offline");
   });
 
   it("does not recover its own running job when renewals fail", async () => {
-    const collectionName = uniqueCollectionName("failed-renewals");
-    const monque = new Monque(db, { collectionName, leaseDuration: 200 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ leaseDuration: 200 });
     const { updateMany } = getCollectionMethods();
     let recoveries = 0;
     let working = false;
@@ -296,11 +245,7 @@ describe("renewable leases", () => {
     monque.register("work", worker);
     const { _id } = await monque.enqueue("work", {});
     monque.start();
-    await waitFor(async () => {
-      const job = await monque.getJob(_id);
-
-      return job?.status === JobStatus.COMPLETED;
-    });
+    await waitForStatus(monque, _id, JobStatus.COMPLETED);
     expect(recoveries).toBeGreaterThan(1);
     expect(worker).toHaveBeenCalledOnce();
   });
@@ -309,16 +254,7 @@ describe("renewable leases", () => {
     it.each([200, 600])(
       "starts jobs when each response takes %i ms of a lease of 1000 ms",
       async (delay) => {
-        const collectionName = uniqueCollectionName("slow-database");
-
-        const monque = new Monque(db, {
-          collectionName,
-          leaseDuration: 1000,
-          statsCacheTtlMs: 0,
-        });
-
-        instances.push(monque);
-        await monque.initialize();
+        const { monque } = await suite.create({ leaseDuration: 1000, statsCacheTtlMs: 0 });
         slowDown(delay);
         const worker = vi.fn<() => void>();
         monque.register("work", worker);
@@ -339,10 +275,7 @@ describe("renewable leases", () => {
     ])(
       "releases a claim when renewing its lease of $leaseDuration ms takes $delay ms",
       async ({ leaseDuration, delay }) => {
-        const collectionName = uniqueCollectionName("unconfirmed");
-        const monque = new Monque(db, { collectionName, leaseDuration, pollInterval: 60_000 });
-        instances.push(monque);
-        await monque.initialize();
+        const { monque } = await suite.create({ leaseDuration, pollInterval: 60_000 });
         slowDown(delay);
         const failed = Promise.withResolvers<Error>();
         monque.on("job:error", ({ error }) => {
@@ -352,14 +285,14 @@ describe("renewable leases", () => {
         monque.register("work", worker);
         const { _id } = await monque.enqueue("work", {});
         monque.start();
-        await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
+        await expect(failed.promise).resolves.toStrictEqual(
+          new ConnectionError(
+            'Did not start job "work": the database answered too slowly to keep its lease, or a handler blocked the event loop',
+          ),
+        );
         // A release wakes the scheduler, which can claim the job again until it stops.
         await monque.stop();
-        await waitFor(async () => {
-          const job = await monque.getJob(_id);
-
-          return job?.status === JobStatus.PENDING;
-        });
+        await waitForStatus(monque, _id, JobStatus.PENDING);
         expect(worker).not.toHaveBeenCalled();
       },
     );
@@ -371,9 +304,9 @@ describe("renewable leases", () => {
         statsCacheTtlMs: 0,
       };
 
-      const owner = new Monque(db, options);
-      const survivor = new Monque(db, options);
-      instances.push(owner, survivor);
+      const owner = new Monque(suite.db, options);
+      const survivor = new Monque(suite.db, options);
+      suite.track(owner, survivor);
       await owner.initialize();
       await survivor.initialize();
       const { findOneAndUpdate, updateMany } = getCollectionMethods();
@@ -417,10 +350,7 @@ describe("renewable leases", () => {
     });
 
     it("keeps renewing a late claim while it waits for the confirmation", async () => {
-      const collectionName = uniqueCollectionName("held");
-      const monque = new Monque(db, { collectionName, leaseDuration: 2000 });
-      instances.push(monque);
-      await monque.initialize();
+      const { monque } = await suite.create({ leaseDuration: 2000 });
       const { findOneAndUpdate, updateMany } = getCollectionMethods();
       const claim = vi.spyOn(Collection.prototype, "findOneAndUpdate");
       claim.mockImplementationOnce(async function slowClaim(this: Collection, ...args) {
@@ -461,10 +391,7 @@ describe("renewable leases", () => {
   });
 
   it("does not shorten a lease when an earlier renewal finishes last", async () => {
-    const collectionName = uniqueCollectionName("late-renewal");
-    const monque = new Monque(db, { collectionName, leaseDuration: 1000 });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque, collection } = await suite.create({ leaseDuration: 1000 });
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
     monque.register("work", async () => {
@@ -476,12 +403,10 @@ describe("renewable leases", () => {
     await started.promise;
     const later = new Date(Date.now() + 60_000);
     const update = vi.spyOn(Collection.prototype, "updateMany");
-    await db
-      .collection(collectionName)
-      .updateOne(
-        { _id },
-        { $set: { leaseExpiresAt: later, lastHeartbeat: later, updatedAt: later } },
-      );
+    await collection.updateOne(
+      { _id },
+      { $set: { leaseExpiresAt: later, lastHeartbeat: later, updatedAt: later } },
+    );
     await waitFor(async () => await Promise.resolve(update.mock.calls.length > 2));
     await expect(monque.getJob(_id)).resolves.toMatchObject({
       leaseExpiresAt: later,
@@ -500,9 +425,9 @@ describe("renewable leases", () => {
       statsCacheTtlMs: 0,
     };
 
-    const owner = new Monque(db, options);
-    const peer = new Monque(db, options);
-    instances.push(owner, peer);
+    const owner = new Monque(suite.db, options);
+    const peer = new Monque(suite.db, options);
+    suite.track(owner, peer);
     await owner.initialize();
     await peer.initialize();
     const executions: string[] = [];
@@ -561,8 +486,8 @@ describe("renewable leases", () => {
   it("runs a job that outlives its lease only once", async () => {
     const options = { collectionName: uniqueCollectionName("long-job"), leaseDuration: 5000 };
     const executions: Date[] = [];
-    const schedulers = [new Monque(db, options), new Monque(db, options)];
-    instances.push(...schedulers);
+    const schedulers = [new Monque(suite.db, options), new Monque(suite.db, options)];
+    suite.track(...schedulers);
     await Promise.all(
       schedulers.map(async (scheduler) => {
         await scheduler.initialize();
@@ -591,9 +516,9 @@ describe("renewable leases", () => {
     async (draining) => {
       const collectionName = uniqueCollectionName("leases");
 
-      const worker = new Monque(db, { collectionName, leaseDuration: 5000 });
-      const observer = new Monque(db, { collectionName });
-      instances.push(worker, observer);
+      const worker = new Monque(suite.db, { collectionName, leaseDuration: 5000 });
+      const observer = new Monque(suite.db, { collectionName });
+      suite.track(worker, observer);
       await worker.initialize();
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -616,8 +541,8 @@ describe("renewable leases", () => {
         let previousDeadline = claimed?.leaseExpiresAt;
 
         const wasRenewed = async () => {
-          const awaitedResult7 = await worker.getJob(job._id);
-          const deadline = awaitedResult7?.leaseExpiresAt;
+          const current = await worker.getJob(job._id);
+          const deadline = current?.leaseExpiresAt;
 
           if (!deadline || !previousDeadline || deadline <= previousDeadline) {
             return false;
@@ -629,12 +554,8 @@ describe("renewable leases", () => {
         };
 
         // Two renewals rule out a single heartbeat already in flight when draining starts.
-        await forEachSequential(
-          Array.from({ length: Math.ceil(2 / 1) }, (_, index) => index * 1),
-          async (_renewal) => {
-            await waitFor(wasRenewed);
-          },
-        );
+        await waitFor(wasRenewed);
+        await waitFor(wasRenewed);
         await observer.initialize();
         await expect(observer.getJob(job._id)).resolves.toMatchObject({
           status: JobStatus.PROCESSING,

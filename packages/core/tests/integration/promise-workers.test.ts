@@ -1,15 +1,13 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { JobStatus, Monque, NonRetryableError, ShutdownTimeoutError } from "@/index";
+import { JobStatus, NonRetryableError, ShutdownTimeoutError } from "@/index";
 import type { MonqueEventMap } from "@/index";
 import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
+  waitForStatus,
+  useSchedulers,
 } from "@test-utils/test-utils";
 
 class DeliveryError extends Error {
@@ -18,19 +16,7 @@ class DeliveryError extends Error {
 }
 
 describe("Promise workers", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("promise-workers");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("promise-workers");
   it.each([
     {
       description: "non-retryable error",
@@ -41,15 +27,13 @@ describe("Promise workers", () => {
   ])(
     "preserves the original $description in terminal failure events",
     async ({ error, maxRetries }) => {
-      const monque = new Monque(db, {
+      const { monque } = await suite.create({
         collectionName: uniqueCollectionName("failure-identity"),
         pollInterval: 20,
         safetyPollInterval: 20,
         maxRetries,
       });
 
-      instances.push(monque);
-      await monque.initialize();
       const failures: MonqueEventMap["job:fail"][] = [];
       monque.on("job:fail", (event) => {
         failures.push(event);
@@ -80,7 +64,7 @@ describe("Promise workers", () => {
   );
 
   it("retains a timed-out Promise worker and its capacity across restart until it completes", async () => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName: uniqueCollectionName("shutdown-restart"),
       pollInterval: 20,
       safetyPollInterval: 20,
@@ -89,8 +73,6 @@ describe("Promise workers", () => {
       statsCacheTtlMs: 0,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
     const releaseSecond: PromiseWithResolvers<void> = Promise.withResolvers();
     const started: number[] = [];
@@ -154,11 +136,7 @@ describe("Promise workers", () => {
       const second = await monque.enqueue("delivery", { sequence: 2 });
       const checkpoint = await monque.enqueue("checkpoint", {});
       monque.start();
-      await waitFor(async () => {
-        const awaitedResult1 = await monque.getJob(checkpoint._id);
-
-        return awaitedResult1?.status === JobStatus.COMPLETED;
-      });
+      await waitForStatus(monque, checkpoint._id, JobStatus.COMPLETED);
       const waitingJob = await monque.getJob(second._id);
       const restartedQueues = await monque.getQueueViewSummaries({ name: "delivery" });
       expect({ started, job: waitingJob, queueViews: restartedQueues }).toMatchObject({
@@ -187,8 +165,8 @@ describe("Promise workers", () => {
       });
       releaseSecond.resolve();
       await waitFor(async () => {
-        const awaitedResult2 = await monque.getQueueViewSummaries({ name: "delivery" });
-        const [summary] = awaitedResult2;
+        const views = await monque.getQueueViewSummaries({ name: "delivery" });
+        const [summary] = views;
 
         return summary?.stats.completed === 2 && summary.worker?.activeCount === 0;
       });
@@ -208,8 +186,8 @@ describe("Promise workers", () => {
       releaseSecond.resolve();
       await monque.stop();
       await waitFor(async () => {
-        const awaitedResult3 = await monque.getQueueViewSummaries({ name: "delivery" });
-        const [summary] = awaitedResult3;
+        const views = await monque.getQueueViewSummaries({ name: "delivery" });
+        const [summary] = views;
 
         return active === 0 && summary?.worker?.activeCount === 0;
       });

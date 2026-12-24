@@ -1,9 +1,9 @@
 import type { Collection, Document, Filter } from "mongodb";
 
-import { documentToPersistedJob, isPersistedJob, JobStatus } from "@/jobs";
-import type { Job, PersistedJob } from "@/jobs";
+import { documentToPersistedJob, JobStatus } from "@/jobs";
+import type { PersistedJob } from "@/jobs";
 import { calculateBackoffDelay, getNextCronDate, NonRetryableError } from "@/shared";
-import type { RetryOptions } from "@/workers";
+import type { WorkerRegistration } from "@/workers";
 
 import type { MonqueClock } from "../types.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
@@ -26,12 +26,7 @@ export interface JobOwnershipDependencies {
   readonly collection: Collection;
   readonly options: Pick<
     ResolvedMonqueOptions,
-    | "schedulerInstanceId"
-    | "leaseDuration"
-    | "heartbeatInterval"
-    | "maxRetries"
-    | "baseRetryInterval"
-    | "maxBackoffDelay"
+    "schedulerInstanceId" | "leaseDuration" | "heartbeatInterval"
   >;
   readonly clock: Pick<MonqueClock, "now">;
   readonly random: () => number;
@@ -84,12 +79,8 @@ export class JobOwnership {
     });
   }
   /** Complete an owned job, or schedule the next run of a recurring one. */
-  async completeOwned(job: Job): Promise<PersistedJob | null> {
+  async completeOwned(job: PersistedJob): Promise<PersistedJob | null> {
     return await this.ctx.observe("result.complete", async () => {
-      if (!isPersistedJob(job)) {
-        return null;
-      }
-
       const now = this.now();
       // A stored job can also hold null here.
       const repeatInterval = job.repeatInterval ?? "";
@@ -117,22 +108,15 @@ export class JobOwnership {
   }
   /** Fail an owned job, either with a later retry or for good. */
   async failOwned(
-    job: Job,
+    job: PersistedJob,
     error: Error,
-    options: RetryOptions = {},
+    { maxRetries, baseRetryInterval, maxBackoffDelay }: WorkerRegistration["retryOptions"],
   ): Promise<PersistedJob | null> {
     return await this.ctx.observe("result.fail", async () => {
-      if (!isPersistedJob(job)) {
-        return null;
-      }
-
       const now = this.now();
-      const defaults = this.ctx.options;
       const failCount = job.failCount + 1;
 
-      const terminal =
-        error instanceof NonRetryableError ||
-        failCount >= (options.maxRetries ?? defaults.maxRetries);
+      const terminal = error instanceof NonRetryableError || failCount >= maxRetries;
 
       const next = terminal
         ? { status: JobStatus.FAILED }
@@ -143,8 +127,8 @@ export class JobOwnership {
                 calculateBackoffDelay(
                   this.ctx.random,
                   failCount,
-                  options.baseRetryInterval ?? defaults.baseRetryInterval,
-                  options.maxBackoffDelay ?? defaults.maxBackoffDelay,
+                  baseRetryInterval,
+                  maxBackoffDelay,
                 ),
             ),
           };

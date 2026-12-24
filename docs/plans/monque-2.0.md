@@ -54,7 +54,9 @@ CPU per job is the median of ten alternating rounds with 2,000 empty jobs each. 
 | V9  | Plain execution and lifecycle, `effect` leaves core         | V6, V7, V8          | yes               |
 | V10 | Plain management                                            | V2, V4              | yes               |
 | V11 | Lint review of packages that no other PR touches            | V1                  | no                |
-| V12 | Dependency rule and final lint configuration                | V9, V10, V11        | no                |
+| C1  | Cleanup of core and `@monque/effect`                        | V9, V11             | no                |
+| C2  | Cleanup of the other packages, the docs and the examples    | V10, V11            | no                |
+| V12 | Dependency rule and final lint configuration                | C1, C2              | no                |
 | V13 | `2.0.0-next.0`                                              | V12                 | yes               |
 
 ```mermaid
@@ -68,7 +70,9 @@ graph LR
   V2 --> V6 & V10
   V5 --> V7
   V6 & V7 & V8 --> V9
-  V9 & V10 & V11 --> V12 --> V13
+  V9 & V11 --> C1
+  V10 & V11 --> C2
+  C1 & C2 --> V12 --> V13
 ```
 
 T1, V2, V3 and V11 can run at the same time after V1. V5, V6, V8 and V10 can run at the same time after V4, once their other prerequisites have landed. V6, V7 and V8 each edit a few wiring lines in `runtime.ts` and `monque.ts`. The later PR rebases.
@@ -331,6 +335,21 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 - [x] **Result:** The PR lists every remaining suppression with its reason.
 - [x] **Live:** Run the Dashboard end-to-end tests and the Ts.ED consumer app. Pass: both succeed.
 - [x] **Perf:** Dashboard asset size. Fail: larger than trunk by more than 1 KB.
+
+## C1 and C2: cleanup
+
+The ports kept behavior first. These two PRs improve the code that they left behind, without a change that users notice.
+
+- [ ] **Files:** C1: `packages/core`, `packages/effect`, `spec`. C2: every other package, `apps`, `examples` and the READMEs.
+- [ ] **Slop:** Remove comments that repeat the code, describe a change or defend a decision. Remove guards for values that cannot occur, casts, and nested code that an early return makes flat.
+- [ ] **Modules:** Give each module a small interface that hides its work. Merge modules that only pass calls through. Remove options and return values that no caller uses.
+- [ ] **Tests:** Delete tests that repeat others, test a mock or test the type system. Combine cases that differ only in their data. Test through the public API where that is as clear. Before deleting a test, break the code it covers and confirm that a remaining test fails.
+- [ ] **Properties:** Replace groups of examples with one fast-check property where a rule holds for all inputs, such as cursors, backoff, selectors, date limits and mappers.
+- [ ] **Models:** Add a Spock model and a random-sequence test where the order of calls matters and none exists yet, for example wakeups and change stream reconnects.
+- [ ] **Rules:** Add a semguard rule for each boundary that the ports created, for example that only `job-ownership.ts` writes claims.
+- [ ] **Texts:** READMEs, docs, JSDoc and errors are short, in plain English, and say what the reader must do.
+- [ ] **Live:** The two-instance restart loop of V9 and the request comparison of V10 give the same results as before.
+- [ ] **Perf:** CPU per job and bundle size. Fail: worse than before the PR.
 
 ## V12: dependency rule and final lint configuration
 

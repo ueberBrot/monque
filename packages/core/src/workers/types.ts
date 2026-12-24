@@ -9,46 +9,40 @@ export type RetryOptions = Pick<
 >;
 
 /**
- * Options for registering a worker. Retry options override scheduler defaults
- * for this job name; omitted values inherit those defaults.
+ * Options of `register()`. Retry options that are not set come from the scheduler.
  *
  * @example
  * ```typescript
- * monque.register('send-email', emailHandler, {
- *   concurrency: 3,
- * });
+ * monque.register('send-email', emailHandler, { concurrency: 3, maxRetries: 5 });
  * ```
  */
 export interface WorkerOptions<T = unknown> extends RetryOptions {
-  /** Validate persisted input before handling it; the handler receives the schema output. */
+  /**
+   * Checks the stored payload before each run. The handler gets the output of the schema. A payload
+   * that does not match fails the job without a retry.
+   */
   schema?: StandardSchemaV1<unknown, T>;
   /**
-   * Number of concurrent jobs this worker can process.
-   * @default 5 (uses workerConcurrency from MonqueOptions)
+   * The most jobs that this worker runs at once.
+   * @default `workerConcurrency` of the scheduler
    */
   concurrency?: number;
   /**
-   * Allow replacing an existing worker for the same job name.
-   * If false (default) and a worker already exists, throws WorkerRegistrationError.
+   * Replace the worker of the same job name. Otherwise a second one throws a
+   * `WorkerRegistrationError`.
    * @default false
    */
   replace?: boolean;
 }
 
-/**
- * Internal worker registration with handler and options.
- * Tracks the handler, concurrency limit, and currently active jobs.
- */
+/** A registered worker and the jobs that it runs. */
 export interface WorkerRegistration<T = unknown> {
-  /** The job handler function */
   readonly handler: JobHandler<T>;
-  /** Maximum concurrent jobs for this worker */
   readonly concurrency: number;
-  /** Retry settings captured when this worker was registered */
+  /** Worker options, or else the scheduler options from the time of the registration. */
   readonly retryOptions: RetryOptions &
     Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
-  /** Optional payload validator for this worker's executions */
   readonly schema?: StandardSchemaV1<unknown, T>;
-  /** Map of active claim IDs to their job data */
-  readonly activeJobs: Map<string, PersistedJob<T>>;
+  /** The jobs that run now. A replacement worker takes over the same set. */
+  readonly activeJobs: Set<PersistedJob<T>>;
 }

@@ -1,0 +1,10 @@
+% Read and write the lease of a job only in `job-ownership.ts`. Its queries keep a scheduler from changing a claim that it lost. `job-indexes.ts` only names the fields.
+scheduler(File) :- ts:file(File), startsWith(File, "packages/core/src/scheduler/"),
+File != "packages/core/src/scheduler/services/job-ownership.ts",
+File != "packages/core/src/scheduler/services/job-indexes.ts".
+scheduler(File), ts:identifier(Field, Kind, File, Line), matchesRegex(Kind, "^(name|member)$"),
+matchesRegex(Field, "^(claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$");
+scheduler(File), ts:property(Object, Path, _), ts:expr(Object, _, _, _, File, Line),
+matchesRegex(Path, "[.](claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$");
+scheduler(File), ts:expr(_, _, string, Path, File, Line),
+matchesRegex(Path, "^[$]?([a-zA-Z]+[.])*(claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$")

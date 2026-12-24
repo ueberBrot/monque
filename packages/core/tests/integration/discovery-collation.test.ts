@@ -1,41 +1,19 @@
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { Monque } from "@/scheduler";
-import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils.js";
+import { uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils.js";
 
 describe("discovery with collection collation", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("discovery-collation");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("discovery-collation");
   it.each([false, true])("discovers a persisted case-variant job, future: %s", async (future) => {
     const collectionName = uniqueCollectionName("case-variant");
-    await db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
+    await suite.db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
 
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName,
       pollInterval: 60_000,
       safetyPollInterval: 60_000,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const handled: string[] = [];
     monque.register("email", (job) => {
       handled.push(job.name);
@@ -48,17 +26,15 @@ describe("discovery with collection collation", () => {
 
   it("preserves shared-slot fairness for collation-equivalent registered names", async () => {
     const collectionName = uniqueCollectionName("equivalent-workers");
-    await db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
+    await suite.db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
 
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName,
       instanceConcurrency: 1,
       pollInterval: 60_000,
       safetyPollInterval: 60_000,
     });
 
-    instances.push(monque);
-    await monque.initialize();
     const handledBy: string[] = [];
 
     for (const name of ["email", "EMAIL"]) {

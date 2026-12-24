@@ -1,42 +1,19 @@
-import type { Db } from "mongodb";
 import { Binary, Decimal128, ObjectId } from "mongodb";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { Monque } from "@/scheduler";
-import {
-  cleanupTestDb,
-  clearCollection,
-  getTestDb,
-  listJobs,
-  stopMonqueInstances,
-  uniqueCollectionName,
-} from "@test-utils/test-utils.js";
+import { listJobs, uniqueCollectionName, useSchedulers } from "@test-utils/test-utils.js";
 import { JobFactory } from "@tests/factories";
 
 describe("per-instance core composition", () => {
-  let db: Db;
+  const suite = useSchedulers("composition");
   let collectionName: string;
-  const instances: Monque[] = [];
 
-  beforeAll(async () => {
-    db = await getTestDb("composition");
-  });
   beforeEach(() => {
     collectionName = uniqueCollectionName("composition");
   });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-    await clearCollection(db, collectionName);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
   it("reads native BSON and legacy documents after stopping without closing the supplied Db", async () => {
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName });
 
     const data = {
       reference: new ObjectId(),
@@ -54,8 +31,8 @@ describe("per-instance core composition", () => {
       timezone: "Europe/Berlin",
     });
 
-    await db.collection(collectionName).insertOne(legacy);
-    await db
+    await suite.db.collection(collectionName).insertOne(legacy);
+    await suite.db
       .collection(collectionName)
       .updateOne({ _id: legacy._id }, { $unset: { priority: "" } });
     monque.pause();
@@ -74,13 +51,11 @@ describe("per-instance core composition", () => {
     await expect(
       Promise.all([monque.getJob(new ObjectId()), monque.getJob("invalid-id")]),
     ).resolves.toStrictEqual([null, null]);
-    await expect(db.command({ ping: 1 })).resolves.toMatchObject({ ok: 1 });
+    await expect(suite.db.command({ ping: 1 })).resolves.toMatchObject({ ok: 1 });
   });
 
   it("keeps BSON listing snapshots independent and all read interfaces usable after a run stops", async () => {
-    const monque = new Monque(db, { collectionName });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName });
 
     const data = {
       reference: new ObjectId(),
@@ -136,9 +111,9 @@ describe("per-instance core composition", () => {
   });
 
   it("keeps registration and immediate controls isolated for instances sharing a collection", async () => {
-    const first = new Monque(db, { collectionName });
-    const second = new Monque(db, { collectionName });
-    instances.push(first, second);
+    const first = new Monque(suite.db, { collectionName });
+    const second = new Monque(suite.db, { collectionName });
+    suite.track(first, second);
     first.register("work", async () => {}, { concurrency: 2 });
     second.register("work", async () => {}, { concurrency: 7 });
     first.pause();

@@ -7,7 +7,7 @@ const hasStackCapture = (
 ): runtime is ErrorRuntime & Pick<ErrorConstructor, "captureStackTrace"> =>
   typeof runtime.captureStackTrace === "function";
 
-/** Preserve native V8 stack trimming while allowing other JavaScript runtimes. */
+/** Leave the constructors out of the stack. Not every JavaScript runtime can do this. */
 export const captureErrorStack = (
   error: Error,
   boundary: NonNullable<Parameters<typeof Error.captureStackTrace>[1]>,

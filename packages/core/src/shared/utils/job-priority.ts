@@ -1,4 +1,4 @@
-import { InvalidJobPriorityError } from "../errors.js";
+import { InvalidJobPriorityError } from "../errors/invalid-job-priority-error.js";
 
 /** Undefined means the default priority. */
 export const validateJobPriority = (priority: number | undefined): void => {

@@ -1,0 +1,79 @@
+// Jobs of one collection by the ticks until they are due, and one scheduler that must wake for them.
+struct Wakeup {
+    running: Bool,
+    due: Bool,
+    in_one: Bool,
+    in_two: Bool,
+    in_three: Bool,
+    overdue: Bool,
+}
+
+impl Wakeup {
+    action init() -> Wakeup {
+        Wakeup {
+            running: false,
+            due: false,
+            in_one: false,
+            in_two: false,
+            in_three: false,
+            overdue: false,
+        }
+    }
+
+    action start(self) -> Wakeup {
+        Self { ..self, running: true, due: self.running && self.due, overdue: false }
+    }
+
+    action stop(self) -> Wakeup {
+        Self { ..self, running: false }
+    }
+
+    action enqueue_due(self) -> Wakeup {
+        Self { ..self, due: true }
+    }
+
+    action enqueue_in_one(self) -> Wakeup {
+        Self { ..self, in_one: true }
+    }
+
+    action enqueue_in_two(self) -> Wakeup {
+        Self { ..self, in_two: true }
+    }
+
+    action enqueue_in_three(self) -> Wakeup {
+        Self { ..self, in_three: true }
+    }
+
+    action tick(self) -> Wakeup {
+        Wakeup {
+            running: self.running,
+            due: !self.running && (self.due || self.in_one),
+            in_one: self.in_two,
+            in_two: self.in_three,
+            in_three: false,
+            overdue: !self.running && self.due,
+        }
+    }
+
+    action next(self) -> Wakeup {
+        any {
+            self.start(),
+            self.stop(),
+            self.enqueue_due(),
+            self.enqueue_in_one(),
+            self.enqueue_in_two(),
+            self.enqueue_in_three(),
+            self.tick(),
+        }
+    }
+
+    fn never_late(self) -> Bool {
+        self.overdue ==> (self.due && !self.running)
+    }
+}
+
+model wakeup {
+    init = Wakeup::init;
+    next = Wakeup::next;
+    invariants = [Wakeup::never_late];
+}

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vite-plus
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
+import type { NotifyPendingJob } from "@/scheduler/services/pending-notification-router.js";
 import { ConnectionError } from "@/shared";
 import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
 import { createMockContext } from "@tests/factories";
@@ -47,7 +48,7 @@ describe(JobIntake, () => {
     await scheduler.dispose();
     const collection = db.collection(collectionName);
     const { clock, advance } = createManualClock(START.getTime());
-    const notifications: [string, Date][] = [];
+    const notifications: Parameters<NotifyPendingJob>[] = [];
 
     const intake = new JobIntake({
       ...createMockContext(),

@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import type { Collection, Document, Filter, FindOptions, WithId } from "mongodb";
+import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import {
   documentToPersistedJob,
@@ -15,10 +15,11 @@ import type {
   JobSummaryPage,
   PersistedJob,
 } from "@/jobs";
-import { ConnectionError, InvalidCursorError } from "@/shared";
+import { ConnectionError, InvalidCursorError, InvalidJobQueryError } from "@/shared";
 
-import { buildSelectorQuery, resolveQueryLimit } from "../helpers.js";
-import { readJobCursor } from "./read-job-cursor.js";
+import { buildSelectorQuery } from "../helpers.js";
+
+const MAX_PAGE_SIZE = 1000;
 
 type MongoSortDirection = 1 | -1;
 
@@ -180,15 +181,19 @@ const decodeCursorAnchor = (cursor: string | undefined, sort: JobCursorSort): Cu
 };
 
 const prepareCursorQuery = (options: CursorOptions) => {
-  const limit = resolveQueryLimit(options.limit, 50);
-  const direction: CursorDirectionType = options.direction ?? CursorDirection.FORWARD;
+  const { limit = 50, filter = {} } = options;
+  const direction = options.direction ?? CursorDirection.FORWARD;
   const sort = options.sort ?? DEFAULT_CURSOR_SORT;
+
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
+    throw new InvalidJobQueryError(`limit must be an integer between 1 and ${MAX_PAGE_SIZE}`);
+  }
+
   const anchor = decodeCursorAnchor(options.cursor, sort);
-  const { filter = {} } = options;
   const query = buildSelectorQuery(filter);
   const traversalDirection = getTraversalDirection(sort, direction);
 
-  const mongoSort =
+  const mongoSort: Record<string, MongoSortDirection> =
     sort.by === JobCursorSortField.IDENTIFIER
       ? { _id: traversalDirection }
       : { [sort.by]: traversalDirection, _id: traversalDirection };
@@ -198,58 +203,38 @@ const prepareCursorQuery = (options: CursorOptions) => {
   return { limit, direction, sort, anchor, query, mongoSort };
 };
 
-const cursorFindOptions = (includePayload: boolean): FindOptions => {
-  const options: FindOptions = { maxTimeMS: 30_000 };
-
-  if (!includePayload) {
-    options.projection = { data: 0 };
-  }
-
-  return options;
-};
-
-/**
- * Lists full Jobs and Job summaries through the same cursor interface.
- *
- * Keeps cursor formats, traversal, query planning, payload projection, and page
- * assembly local so callers only supply their listing options.
- *
- * Not part of public API.
- * @internal
- */
+/** Lists jobs page by page. Full jobs and summaries use the same cursors. */
 export class CursorListing {
   private readonly collection: Collection;
   constructor(collection: Collection) {
     this.collection = collection;
   }
   async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
-    return await this.queryJobsWithCursor<T>(options, true);
+    return await this.readPage<T>(options);
   }
-  /** List job metadata using the same cursor as full listings, without reading payloads. */
+  /** Does not read the payloads. */
   async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    const page = await this.queryJobsWithCursor(options, false);
+    const page = await this.readPage(options, { data: 0 });
 
     return { ...page, jobs: page.jobs.map(({ data: _data, ...summary }) => summary) };
   }
-  private async queryJobsWithCursor<T>(
+  private async readPage<T>(
     options: CursorOptions,
-    includePayload: boolean,
+    projection?: { readonly data: 0 },
   ): Promise<CursorPage<T>> {
     const { limit, direction, sort, anchor, query, mongoSort } = prepareCursorQuery(options);
     let docs: WithId<Document>[];
 
     try {
-      const { collection } = this;
-      const findJobs = collection.find.bind(collection);
-      const cursor = findJobs(query, cursorFindOptions(includePayload));
-
-      docs = await readJobCursor(cursor, async (jobs) => {
-        const sortJobs = jobs.sort.bind(jobs);
-
-        return await sortJobs(mongoSort)
-          .limit(limit + 1)
-          .toArray();
+      const cursor = this.collection.find(query, {
+        sort: mongoSort,
+        // One more tells whether there is another page.
+        limit: limit + 1,
+        maxTimeMS: 30_000,
+        ...(projection && { projection }),
       });
+
+      docs = await cursor.toArray();
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Unknown error during getJobsWithCursor";

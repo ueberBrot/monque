@@ -1,0 +1,103 @@
+// One change stream with its reconnects. Without a stream, polls find the jobs.
+struct ChangeStream {
+    running: Bool,
+    connected: Bool,
+    waiting: Bool,
+    failures: 0..=3,
+    fallback: Bool,
+}
+
+impl ChangeStream {
+    action init() -> ChangeStream {
+        ChangeStream {
+            running: false,
+            connected: false,
+            waiting: false,
+            failures: 0,
+            fallback: false,
+        }
+    }
+
+    action start(self) -> ChangeStream {
+        ChangeStream {
+            running: true,
+            connected: true,
+            waiting: false,
+            failures: 0,
+            fallback: false,
+        }
+    }
+
+    action start_unsupported(self) -> ChangeStream {
+        ChangeStream {
+            running: true,
+            connected: false,
+            waiting: false,
+            failures: 0,
+            fallback: true,
+        }
+    }
+
+    action answer(self) -> ChangeStream {
+        require self.connected;
+        Self { ..self, failures: 0 }
+    }
+
+    action disconnect(self) -> ChangeStream {
+        require self.connected;
+        if self.failures == 3 {
+            Self { ..self, connected: false, fallback: true }
+        } else {
+            Self { ..self, connected: false, waiting: true, failures: self.failures + 1 }
+        }
+    }
+
+    action reconnect(self) -> ChangeStream {
+        require self.waiting;
+        Self { ..self, connected: true, waiting: false }
+    }
+
+    action reconnect_unsupported(self) -> ChangeStream {
+        require self.waiting;
+        Self { ..self, waiting: false, fallback: true }
+    }
+
+    action stop(self) -> ChangeStream {
+        ChangeStream {
+            running: false,
+            connected: false,
+            waiting: false,
+            failures: 0,
+            fallback: false,
+        }
+    }
+
+    action next(self) -> ChangeStream {
+        any {
+            self.start(),
+            self.start_unsupported(),
+            self.answer(),
+            self.disconnect(),
+            self.reconnect(),
+            self.reconnect_unsupported(),
+            self.stop(),
+        }
+    }
+
+    // While the scheduler runs, it has a stream, waits for one or polls for good.
+    fn one_way_to_find_jobs(self) -> Bool {
+        if self.running {
+            (self.connected && !self.waiting && !self.fallback)
+            || (!self.connected && self.waiting && !self.fallback)
+            || (!self.connected && !self.waiting && self.fallback)
+        } else {
+            !self.connected && !self.waiting && !self.fallback
+        }
+    }
+}
+
+model change_stream {
+    init = ChangeStream::init;
+    next = ChangeStream::next;
+    invariants = [ChangeStream::one_way_to_find_jobs];
+}

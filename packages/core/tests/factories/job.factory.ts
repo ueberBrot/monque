@@ -2,7 +2,6 @@ import { ObjectId } from "mongodb";
 
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { TEST_CONSTANTS } from "@tests/setup/constants.js";
 
 let sequence = 0;
 
@@ -11,7 +10,7 @@ const build = (overrides: Partial<PersistedJob> = {}): PersistedJob => {
 
   return {
     _id: new ObjectId(sequence.toString(16).padStart(24, "0")),
-    name: TEST_CONSTANTS.JOB_NAME,
+    name: "test-job",
     data: {},
     status: JobStatus.PENDING,
     priority: 0,
@@ -50,8 +49,4 @@ export const JobFactoryHelpers = {
     }),
   cancelled: (overrides?: Partial<PersistedJob>) =>
     build({ status: JobStatus.CANCELLED, ...overrides }),
-  withData: <T extends object>(data: T, overrides?: Partial<PersistedJob<T>>): PersistedJob<T> => ({
-    ...build(overrides),
-    data,
-  }),
 };

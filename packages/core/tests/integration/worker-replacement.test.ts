@@ -1,34 +1,15 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
-import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { JobStatus, Monque } from "@/index";
-import {
-  cleanupTestDb,
-  getTestDb,
-  stopMonqueInstances,
-  uniqueCollectionName,
-  waitFor,
-} from "@test-utils/test-utils";
+import { JobStatus } from "@/index";
+import { uniqueCollectionName, waitForStatus, useSchedulers } from "@test-utils/test-utils";
 
 describe("replacing a running worker", () => {
-  let db: Db;
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    db = await getTestDb("worker-replacement");
-  });
-  afterEach(async () => {
-    await stopMonqueInstances(instances);
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
-
+  const suite = useSchedulers("worker-replacement");
   it.each([false, true])(
     "keeps active jobs visible until they finish (failure: %s)",
     async (fail) => {
-      const monque = new Monque(db, {
+      const { monque } = await suite.create({
         collectionName: uniqueCollectionName("replacement"),
         workerConcurrency: 1,
         maxRetries: 1,
@@ -36,8 +17,6 @@ describe("replacing a running worker", () => {
         safetyPollInterval: 20,
       });
 
-      instances.push(monque);
-      await monque.initialize();
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
       const order: string[] = [];
@@ -69,27 +48,22 @@ describe("replacing a running worker", () => {
           },
           { replace: true },
         );
-        const awaitedResult1 = await monque.getQueueViewSummaries();
-        expect(awaitedResult1[0]?.worker).toMatchObject({
-          activeCount: 1,
-          concurrency: 1,
-        });
+        await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
+          { worker: { activeCount: 1, concurrency: 1 } },
+        ]);
         const next = await monque.enqueue("work", {});
         await pauseFor(100);
-        const awaitedResult2 = await monque.getJob(next._id);
-        expect(awaitedResult2?.status).toBe(JobStatus.PENDING);
+        await expect(monque.getJob(next._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
         release.resolve();
-        await waitFor(async () => {
-          const awaitedResult3 = await monque.getJob(next._id);
-
-          return awaitedResult3?.status === JobStatus.COMPLETED;
-        });
+        await waitForStatus(monque, next._id, JobStatus.COMPLETED);
         await monque.stop();
         expect(order).toStrictEqual(["original", "latest"]);
-        const awaitedResult4 = await monque.getJob(original._id);
-        expect(awaitedResult4?.status).toBe(fail ? JobStatus.FAILED : JobStatus.COMPLETED);
-        const awaitedResult5 = await monque.getQueueViewSummaries();
-        expect(awaitedResult5[0]?.worker?.activeCount).toBe(0);
+        await expect(monque.getJob(original._id)).resolves.toMatchObject({
+          status: fail ? JobStatus.FAILED : JobStatus.COMPLETED,
+        });
+        await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
+          { worker: { activeCount: 0 } },
+        ]);
       } finally {
         release.resolve();
         await monque.stop();
@@ -98,9 +72,7 @@ describe("replacing a running worker", () => {
   );
 
   it("drains the original handler during shutdown after replacement", async () => {
-    const monque = new Monque(db, { collectionName: uniqueCollectionName("drain") });
-    instances.push(monque);
-    await monque.initialize();
+    const { monque } = await suite.create({ collectionName: uniqueCollectionName("drain") });
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
     monque.register("work", async () => {
@@ -124,15 +96,10 @@ describe("replacing a running worker", () => {
       expect(stopped).toBe(false);
       release.resolve();
       await stopping;
-      const awaitedResult6 = await monque.getJob(job._id);
-      expect(awaitedResult6?.status).toBe(JobStatus.COMPLETED);
+      await expect(monque.getJob(job._id)).resolves.toMatchObject({ status: JobStatus.COMPLETED });
     } finally {
       release.resolve();
-      await waitFor(async () => {
-        const awaitedResult7 = await monque.getJob(job._id);
-
-        return awaitedResult7?.status === JobStatus.COMPLETED;
-      });
+      await waitForStatus(monque, job._id, JobStatus.COMPLETED);
       await monque.stop();
     }
   });

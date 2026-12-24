@@ -1,8 +1,14 @@
+import { randomUUID } from "node:crypto";
+
 import { MonqueError } from "@/shared";
 import type { RetryOptions } from "@/workers";
 
 import { MAX_TIMER_DELAY } from "./services/timers.js";
 import type { ResolvedMonqueOptions } from "./services/types.js";
+import type { MonqueOptions } from "./types.js";
+
+/** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
+const MAX_HEARTBEAT_INTERVAL = 30_000;
 
 export const validateIntegerOption = (name: string, value: number | undefined): void => {
   if (value !== undefined && !(Number.isSafeInteger(value) && value >= 0)) {
@@ -39,7 +45,32 @@ const POSITIVE_DELAY: NumberRange = { min: 1, max: MAX_TIMER_DELAY };
 const LEASE_DURATION: NumberRange = { min: 10, max: MAX_TIMER_DELAY };
 const NON_NEGATIVE_DELAY: NumberRange = { min: 0, max: MAX_TIMER_DELAY };
 
-export const validateOptions = (options: ResolvedMonqueOptions): void => {
+const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
+  const leaseDuration = options.leaseDuration ?? 300_000;
+
+  return {
+    leaseDuration,
+    heartbeatInterval: Math.min(MAX_HEARTBEAT_INTERVAL, Math.floor(leaseDuration / 10)),
+    collectionName: options.collectionName ?? "monque_jobs",
+    schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
+    pollInterval: options.pollInterval ?? 1000,
+    safetyPollInterval: options.safetyPollInterval ?? 30_000,
+    maxRetries: options.maxRetries ?? 10,
+    baseRetryInterval: options.baseRetryInterval ?? 1000,
+    shutdownTimeout: options.shutdownTimeout ?? 30_000,
+    workerConcurrency: options.workerConcurrency ?? 5,
+    statsCacheTtlMs: options.statsCacheTtlMs ?? 5000,
+    skipIndexCreation: options.skipIndexCreation ?? false,
+    maxBackoffDelay: options.maxBackoffDelay,
+    instanceConcurrency: options.instanceConcurrency,
+    jobRetention: options.jobRetention,
+    maxPayloadSize: options.maxPayloadSize,
+  };
+};
+
+/** Apply the defaults, and reject values that the scheduler cannot use. */
+export const resolveOptions = (input: MonqueOptions): ResolvedMonqueOptions => {
+  const options = applyDefaults(input);
   validateNumberOption("pollInterval", options.pollInterval, POSITIVE_DELAY);
   validateNumberOption("safetyPollInterval", options.safetyPollInterval, POSITIVE_DELAY);
   validateNumberOption("shutdownTimeout", options.shutdownTimeout, NON_NEGATIVE_DELAY);
@@ -53,4 +84,6 @@ export const validateOptions = (options: ResolvedMonqueOptions): void => {
   validateNumberOption("jobRetention.failed", options.jobRetention?.failed);
   validateNumberOption("jobRetention.cancelled", options.jobRetention?.cancelled);
   validateNumberOption("jobRetention.interval", options.jobRetention?.interval, POSITIVE_DELAY);
+
+  return options;
 };

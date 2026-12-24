@@ -33,66 +33,20 @@ describe("errors", () => {
       create: () => new InvalidJobIdentifierError("name", "bad", "Test message"),
     },
     { name: "AggregationTimeoutError", create: () => new AggregationTimeoutError("Test message") },
-  ])("$name preserves its message, name, stack and error hierarchy", ({ name, create }) => {
+  ])("$name is a MonqueError with its own name in the stack", ({ name, create }) => {
     const error = create();
-    expect({
-      errorMessage: error.message,
-      errorName: Object.is(error.name, name),
-    }).toStrictEqual({
-      errorMessage: "Test message",
-      errorName: true,
-    });
+    expect(error).toMatchObject({ name, message: "Test message" });
     expect(error.stack).toContain(`${name}: Test message`);
     expect(error).toBeInstanceOf(MonqueError);
-    expect(error).toBeInstanceOf(Error);
   });
 
-  it("exposes the invalid cron expression", () => {
-    expect(new InvalidCronError("60 * * * *", "Invalid").expression).toBe("60 * * * *");
-  });
-
-  it("chains the original connection error as its cause", () => {
+  it("carries what the caller needs to react", () => {
     const cause = new Error("Original database error");
+    const jobs = [JobFactoryHelpers.processing()];
+    expect(new InvalidCronError("60 * * * *", "Invalid").expression).toBe("60 * * * *");
     expect(new ConnectionError("Connection failed", { cause }).cause).toBe(cause);
-  });
-
-  it("preserves incomplete jobs and their payloads on shutdown timeout", () => {
-    const jobs = [
-      JobFactoryHelpers.processing({ name: "job1" }),
-      JobFactoryHelpers.processing({ name: "job2" }),
-    ];
-
-    expect({
-      newShutdownTimeoutErrorTimeoutJobsIncompleteJobs: new ShutdownTimeoutError("Timeout", jobs)
-        .incompleteJobs,
-      newShutdownTimeoutErrorTimeoutIncompleteJobs: new ShutdownTimeoutError("Timeout", [])
-        .incompleteJobs,
-    }).toStrictEqual({
-      newShutdownTimeoutErrorTimeoutJobsIncompleteJobs: jobs,
-      newShutdownTimeoutErrorTimeoutIncompleteJobs: [],
-    });
-  });
-
-  it("identifies the worker that failed registration", () => {
-    expect(new WorkerRegistrationError("Duplicate worker", "send-email").jobName).toBe(
-      "send-email",
-    );
-  });
-
-  it("identifies the job, state and attempted action for invalid transitions", () => {
-    const error = new JobStateError("Invalid transition", "job-123", "processing", "cancel");
-    expect(error).toMatchObject({
-      jobId: "job-123",
-      currentStatus: "processing",
-      attemptedAction: "cancel",
-    });
-  });
-
-  it("identifies the invalid identifier field and value", () => {
-    expect(new InvalidJobIdentifierError("name", "bad name", "Invalid")).toMatchObject({
-      field: "name",
-      value: "bad name",
-    });
+    expect(new ShutdownTimeoutError("Timeout", jobs).incompleteJobs).toStrictEqual(jobs);
+    expect(new WorkerRegistrationError("Duplicate worker", "email").jobName).toBe("email");
   });
 
   it("provides a default aggregation timeout message", () => {

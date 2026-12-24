@@ -61,7 +61,11 @@ A recovered job may repeat side effects from the interrupted run, so workers mus
 In 1.x, leases were optional. Jobs that a 1.x scheduler claimed without `leaseDuration` have
 no lease. A 2.0 scheduler returns them to pending 30 minutes after the claim.
 
-Schedulers from 1.15 onwards respect leases, so you can upgrade instances one by one.
+Before you start the first 2.0 scheduler, stop every scheduler older than 1.15, or upgrade it
+to 1.15 or a later 1.x version. Older schedulers ignore leases and only check `lockedAt`, so
+they can start a job that a 2.0 scheduler still runs. Schedulers from 1.15 onwards respect
+leases, and you can upgrade them one by one.
+
 If your jobs run longer than 30 minutes, or you set a longer `lockTimeout`, set
 `leaseDuration` on all 1.x schedulers and let their running jobs finish first.
 

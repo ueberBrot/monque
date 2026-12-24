@@ -1,9 +1,9 @@
 import { CronExpressionParser } from "cron-parser";
 import type { CronExpressionOptions } from "cron-parser";
 
-import { InvalidCronError } from "../errors.js";
+import { InvalidCronError } from "../errors/invalid-cron-error.js";
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native cron parsing can throw any value; retain the established fallback message for non-Errors.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- JavaScript can throw any value.
 const handleCronParseError = (expression: string, error: unknown): never => {
   const errorMessage = error instanceof Error ? error.message : "Unknown parsing error";
   throw new InvalidCronError(
@@ -24,27 +24,17 @@ const parseCronExpression = (expression: string, options?: CronExpressionOptions
 };
 
 /**
- * Parse a cron expression and return the next scheduled run date.
+ * Calculate the next date of a cron expression after `currentDate`.
  *
- * @param expression - A 5-field cron expression (minute hour day-of-month month day-of-week) or a predefined expression
- * @param currentDate - The reference date for calculating next run (default: now)
- * @param timezone - IANA timezone (default: server's local timezone)
- * @returns The next scheduled run date
- * @throws {InvalidCronError} If the cron expression or timezone is invalid
+ * @param expression - Five fields (minute, hour, day of month, month, day of week), or an expression
+ * such as `@daily`
+ * @param currentDate - Defaults to now
+ * @param timezone - IANA timezone. Defaults to the timezone of the server
+ * @throws {InvalidCronError} If the expression or the timezone is not valid
  *
- * @example
+ * @example Next Monday at 9:00 in Berlin
  * ```typescript
- * // Every minute
- * const nextRun = getNextCronDate('* * * * *');
- *
- * // Every day at midnight
- * const nextRun = getNextCronDate('0 0 * * *');
- *
- * // Using predefined expression
- * const nextRun = getNextCronDate('@daily');
- *
- * // Every Monday at 9am
- * const nextRun = getNextCronDate('0 9 * * 1');
+ * const nextRun = getNextCronDate('0 9 * * 1', new Date(), 'Europe/Berlin');
  * ```
  */
 export const getNextCronDate = (
@@ -85,15 +75,11 @@ export const getNextCronDate = (
 };
 
 /**
- * Validate a cron expression without calculating the next run date.
+ * Reject a cron expression that `schedule()` cannot use.
  *
- * @param expression - A 5-field cron expression
- * @throws {InvalidCronError} If the cron expression is invalid
- *
- * @example
- * ```typescript
- * validateCronExpression('0 9 * * 1'); // Throws if invalid
- * ```
+ * @param expression - Five fields (minute, hour, day of month, month, day of week), or an expression
+ * such as `@daily`
+ * @throws {InvalidCronError} If the expression is not valid
  */
 export const validateCronExpression = (expression: string): void => {
   try {
