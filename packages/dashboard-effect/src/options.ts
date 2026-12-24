@@ -1,9 +1,13 @@
 import type * as Effect from "effect/Effect";
 
 export interface DashboardEffectOptions<E = never, R = never> {
-  /** Absolute host mount. Management is mounted independently. */
+  /** Mount path of the Dashboard. Mount the Management API at another path. */
   readonly basePath: string;
-  /** Management mount; the Dashboard appends /rpc. Evaluated in the host request. */
+  /**
+   * URL of the mounted Management API, or an Effect that returns it for a request. The Dashboard adds
+   * `/rpc` to it.
+   */
   readonly apiBaseUrl: string | Effect.Effect<string, E, R>;
+  /** Time between two refreshes in milliseconds. Without it, the Dashboard does not refresh alone. */
   readonly pollingIntervalMs?: number;
 }
