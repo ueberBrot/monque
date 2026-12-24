@@ -14,6 +14,16 @@ export default defineConfig({
         dependsOn: ["@monque/management#build"],
         cache: false,
       },
+      "benchmark:footprint": {
+        command: "node benchmarks/footprint.mts",
+        dependsOn: ["@monque/management-express#build"],
+        cache: false,
+      },
+      "benchmark:cpu": {
+        command: "node benchmarks/cpu.mts",
+        dependsOn: ["@monque/core#build"],
+        cache: false,
+      },
       "test:benchmark": {
         command: "vp test run --config benchmarks/vite.config.ts",
         dependsOn: ["@monque/management#build"],
