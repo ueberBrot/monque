@@ -54,13 +54,13 @@ import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
 
 Install these peer dependencies alongside the integration:
 
-| Package          | Version               | Required                      |
-| ---------------- | --------------------- | ----------------------------- |
-| `@monque/core`   | `^1.21.0`             | Yes                           |
-| `mongodb`        | `^6.22.0 \|\| ^7.8.0` | Yes                           |
-| `@tsed/core`     | `^8.41.2`             | Yes                           |
-| `@tsed/di`       | `^8.41.2`             | Yes                           |
-| `@tsed/mongoose` | `^8.41.2`             | Only for Mongoose integration |
+| Package          | Version                | Required                      |
+| ---------------- | ---------------------- | ----------------------------- |
+| `@monque/core`   | same as `@monque/tsed` | Yes                           |
+| `mongodb`        | `^6.22.0 \|\| ^7.8.0`  | Yes                           |
+| `@tsed/core`     | `^8.41.2`              | Yes                           |
+| `@tsed/di`       | `^8.41.2`              | Yes                           |
+| `@tsed/mongoose` | `^8.41.2`              | Only for Mongoose integration |
 
 ## Configuration
 
@@ -239,18 +239,15 @@ await monqueService.schedule(
 );
 ```
 
-Use a version of `@monque/core` with timezone support on every worker before enabling
-the option. Ts.ED uses the application's installed core peer dependency; upgrading Ts.ED
-alone does not upgrade core. Without `timezone`, existing server-local scheduling remains
-unchanged. See [timezone scheduling](/monque/core-concepts/scheduling/#timezone-considerations)
+Without `timezone`, the schedule uses the server's local time. See
+[timezone scheduling](/monque/core-concepts/scheduling/#timezone-considerations)
 for daylight saving behavior and rollout guidance.
 
 Priority belongs to each Job, not its Worker. `MonqueService.now(name, data, { priority, session })`
 accepts options for immediate Jobs; existing two-argument calls still work. The default
 priority is `0`, and supplied values must be signed safe integers. Recurring runs and
 retries retain priority. Submitting an active Unique Key again keeps the original Job.
-Use `@monque/core` 1.18.0 or newer on every producer and Scheduler Instance for consistent
-priority ordering. To change a pending Job's priority, call `MonqueService.setJobPriority(id, priority)`.
+To change a pending Job's priority, call `MonqueService.setJobPriority(id, priority)`.
 
 ### 3. Enqueue Jobs
 
@@ -294,10 +291,8 @@ export class ReportJobs {
 }
 ```
 
-Ts.ED preserves the error when passing it to the scheduler. Requires `@monque/core`
-1.14.0 or later in the application; upgrading Ts.ED alone does not upgrade its core peer.
-A recurring job stops too. Manual retry through `MonqueService`, Management, or Dashboard
-remains available after fixing the cause. See [Retry & Backoff](/monque/core-concepts/retry/).
+Ts.ED preserves the error when passing it to the scheduler. A recurring job stops too.
+Manual retry through `MonqueService`, Management, or Dashboard remains available after fixing the cause. See [Retry & Backoff](/monque/core-concepts/retry/).
 
 ## Job Isolation
 

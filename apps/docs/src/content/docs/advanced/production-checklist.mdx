@@ -507,10 +507,9 @@ statistics on your own data. To reproduce the test, run this from `packages/core
 vp test run tests/integration/priority-query.test.ts --reporter verbose --silent false
 ```
 
-Initialization also sets missing Job priorities to `0`, even when index creation is disabled.
-Grant write access for this automatic upgrade. It preserves existing priorities, timestamps,
-lifecycle state, and ownership metadata. Upgrade all producers and claiming Scheduler Instances
-before relying on consistent priority ordering.
+Jobs without a stored priority run after every other due Job. See
+[Jobs without a priority](/monque/core-concepts/scheduling/#jobs-without-a-priority) before you
+upgrade from a version older than 1.18.
 
 ## 11. Configure Management and Dashboard Access
 

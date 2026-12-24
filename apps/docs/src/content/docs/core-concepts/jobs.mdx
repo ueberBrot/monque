@@ -9,17 +9,17 @@ A job stores the work you want a worker to perform, along with its payload, stat
 
 ## Quick Reference
 
-| Method / Type                                              | Description                                              |
-| ---------------------------------------------------------- | -------------------------------------------------------- |
-| [`Job`](/monque/api/interfaces/job/)                       | Job document interface                                   |
-| [`enqueue()`](/monque/api/classes/monque/#enqueue)         | Create a job with optional scheduling                    |
-| [`enqueueMany()`](/monque/api/classes/monque/#enqueuemany) | Submit a batch with per-job scheduling and deduplication |
-| [`now()`](/monque/api/classes/monque/#now)                 | Create a job for immediate execution                     |
-| [`schedule()`](/monque/api/classes/monque/#schedule)       | Create a recurring cron-based job                        |
-| [`getJob()`](/monque/api/classes/monque/#getjob)           | Retrieve a single job by ID                              |
-| [`getJobs()`](/monque/api/classes/monque/#getjobs)         | Query jobs with filters                                  |
-| [`EnqueueOptions`](/monque/api/interfaces/enqueueoptions/) | Options for `enqueue()`                                  |
-| [`JobStatus`](/monque/api/variables/jobstatus/)            | Status values object                                     |
+| Method / Type                                                          | Description                                              |
+| ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| [`Job`](/monque/api/interfaces/job/)                                   | Job document interface                                   |
+| [`enqueue()`](/monque/api/classes/monque/#enqueue)                     | Create a job with optional scheduling                    |
+| [`enqueueMany()`](/monque/api/classes/monque/#enqueuemany)             | Submit a batch with per-job scheduling and deduplication |
+| [`now()`](/monque/api/classes/monque/#now)                             | Create a job for immediate execution                     |
+| [`schedule()`](/monque/api/classes/monque/#schedule)                   | Create a recurring cron-based job                        |
+| [`getJob()`](/monque/api/classes/monque/#getjob)                       | Retrieve a single job by ID                              |
+| [`getJobsWithCursor()`](/monque/api/classes/monque/#getjobswithcursor) | Query jobs with filters                                  |
+| [`EnqueueOptions`](/monque/api/interfaces/enqueueoptions/)             | Options for `enqueue()`                                  |
+| [`JobStatus`](/monque/api/variables/jobstatus/)                        | Status values object                                     |
 
 ## What is a Job?
 
@@ -244,27 +244,27 @@ const existing = await monque.enqueue(
 
 ### Get Jobs by Filter
 
+`getJobsWithCursor()` returns up to 50 jobs, oldest ID first. Set `limit` to read up to
+1,000 jobs at once.
+
 ```typescript
 import { JobStatus } from "@monque/core";
 
-// All pending email jobs
-const pendingEmails = await monque.getJobs({
-  name: "send-email",
-  status: JobStatus.PENDING,
-});
-
-// All failed jobs (with pagination)
-const failedJobs = await monque.getJobs({
-  status: JobStatus.FAILED,
-  limit: 50,
-  skip: 0,
+// Pending email jobs, next to run first
+const { jobs: pendingEmails } = await monque.getJobsWithCursor({
+  filter: { name: "send-email", status: JobStatus.PENDING },
+  sort: { by: "nextRunAt", direction: "asc" },
+  limit: 100,
 });
 
 // Multiple statuses
-const activeJobs = await monque.getJobs({
-  status: [JobStatus.PENDING, JobStatus.PROCESSING],
+const { jobs: activeJobs } = await monque.getJobsWithCursor({
+  filter: { status: [JobStatus.PENDING, JobStatus.PROCESSING] },
+  limit: 1000,
 });
 ```
+
+To read more pages, see [Pagination](/monque/core-concepts/management/#pagination).
 
 ### Get Single Job by ID
 
@@ -489,7 +489,7 @@ monque.register("custom-cleanup", async () => {
 - [`Monque.now()`](/monque/api/classes/monque/#now) - Immediate execution sugar
 - [`Monque.schedule()`](/monque/api/classes/monque/#schedule) - Recurring job scheduling
 - [`Monque.getJob()`](/monque/api/classes/monque/#getjob) - Get job by ID
-- [`Monque.getJobs()`](/monque/api/classes/monque/#getjobs) - Query jobs
+- [`Monque.getJobsWithCursor()`](/monque/api/classes/monque/#getjobswithcursor) - Query jobs
 - [`EnqueueOptions`](/monque/api/interfaces/enqueueoptions/) - Enqueue options
-- [`GetJobsFilter`](/monque/api/interfaces/getjobsfilter/) - Job query filter
+- [`CursorOptions`](/monque/api/interfaces/cursoroptions/) - Filter, sort and page options
 - [`JobStatus`](/monque/api/variables/jobstatus/) - Status constants

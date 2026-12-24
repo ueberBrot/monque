@@ -23,7 +23,6 @@ export {
   type EnqueueJob,
   type EnqueueManyResult,
   type EnqueueOptions,
-  type GetJobsFilter,
   type Job,
   type JobCursorFilter,
   type JobCursorSort,

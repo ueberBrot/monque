@@ -159,8 +159,7 @@ monque.register<{ accountId: string }>("send-report", async (job) => {
 });
 ```
 
-Requires `@monque/core` 1.14.0 or later on every worker using this error. Import the
-class from the same installed core package used by your scheduler; matching an error's
+Import the class from the same installed core package used by your scheduler; matching an error's
 `name` alone does not disable retries. Subclasses of `NonRetryableError` also stop retries.
 
 The job becomes `failed` immediately. `failCount` increases by one, `failReason` stores

@@ -44,7 +44,11 @@ describe("Timezone scheduling through Ts.ED", () => {
 
   it("forwards decorator timezone and deduplication options during registration", async () => {
     const service = PlatformTest.get<MonqueService>(MonqueService);
-    const jobs = await service.getJobs({ name: "timezone-test.dailyReport" });
+
+    const { jobs } = await service.getJobsWithCursor({
+      filter: { name: "timezone-test.dailyReport" },
+    });
+
     expect(jobs).toHaveLength(1);
     expect(jobs[0]).toMatchObject({
       timezone: "Asia/Kathmandu",
@@ -89,7 +93,10 @@ describe("Cron Job Integration", () => {
       expect(monqueService).toBeDefined();
 
       // Verify job exists in DB
-      const jobs = await monqueService.getJobs({ name: "cron-test.minutely-job" });
+      const { jobs } = await monqueService.getJobsWithCursor({
+        filter: { name: "cron-test.minutely-job" },
+      });
+
       // Monque.schedule ensures a single job for the schedule signature
       expect(jobs.length).toBeGreaterThan(0);
       const scheduleJob = jobs.find((j: PersistedJob) => j.repeatInterval === "* * * * *");

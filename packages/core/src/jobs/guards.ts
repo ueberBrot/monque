@@ -84,7 +84,7 @@ export const isValidJobStatus = (value: unknown): value is JobStatusType =>
  *
  * @example Filter pending jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const pendingJobs = jobs.filter(isPendingJob);
  * console.log(`${pendingJobs.length} jobs waiting to be processed`);
  * ```
@@ -110,7 +110,7 @@ export const isPendingJob = <T>(job: Job<T>): boolean => job.status === JobStatu
  *
  * @example Monitor active jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const activeJobs = jobs.filter(isProcessingJob);
  * console.log(`${activeJobs.length} jobs currently running`);
  * ```
@@ -129,7 +129,7 @@ export const isProcessingJob = <T>(job: Job<T>): boolean => job.status === JobSt
  *
  * @example Find completed jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const completedJobs = jobs.filter(isCompletedJob);
  * console.log(`${completedJobs.length} jobs completed successfully`);
  * ```
@@ -148,7 +148,7 @@ export const isCompletedJob = <T>(job: Job<T>): boolean => job.status === JobSta
  *
  * @example Handle failed jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const failedJobs = jobs.filter(isFailedJob);
  *
  * for (const job of failedJobs) {
@@ -171,7 +171,7 @@ export const isFailedJob = <T>(job: Job<T>): boolean => job.status === JobStatus
  *
  * @example Filter cancelled jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const cancelledJobs = jobs.filter(isCancelledJob);
  * console.log(`${cancelledJobs.length} jobs were cancelled`);
  * ```
@@ -190,7 +190,7 @@ export const isCancelledJob = <T>(job: Job<T>): boolean => job.status === JobSta
  *
  * @example Filter recurring jobs
  * ```typescript
- * const jobs = await monque.getJobs();
+ * const { jobs } = await monque.getJobsWithCursor();
  * const recurringJobs = jobs.filter(isRecurringJob);
  * console.log(`${recurringJobs.length} jobs will repeat automatically`);
  * ```

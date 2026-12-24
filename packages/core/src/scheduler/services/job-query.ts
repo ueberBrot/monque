@@ -4,21 +4,20 @@ import type * as Scope from "effect/Scope";
 import { ObjectId } from "mongodb";
 import type { Collection, Document } from "mongodb";
 
-import { documentToPersistedJob, isValidJobStatus, JobStatus } from "@/jobs";
+import { isValidJobStatus, JobStatus } from "@/jobs";
 import type {
   CursorOptions,
   CursorPage,
-  GetJobsFilter,
   JobSelector,
   JobSummaryPage,
   PersistedJob,
   QueueStats,
   QueueViewSummary,
 } from "@/jobs";
-import { AggregationTimeoutError, ConnectionError, InvalidJobQueryError, toError } from "@/shared";
+import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
 import { attempt } from "../effects.js";
-import { buildSelectorQuery, parseJobNameFilter, resolveQueryLimit } from "../helpers.js";
+import { parseJobNameFilter } from "../helpers.js";
 import { CursorListing } from "./cursor-listing.js";
 import { JobPersistenceError } from "./job-persistence-error.js";
 import { JobPersistence } from "./job-persistence.js";
@@ -85,18 +84,6 @@ interface QueueViewStatsDocument {
   completedDurationCount?: number;
 }
 
-const prepareJobQuery = (filter: GetJobsFilter) => {
-  const query = buildSelectorQuery(filter);
-  const limit = resolveQueryLimit(filter.limit, 100);
-  const { skip = 0 } = filter;
-
-  if (!Number.isSafeInteger(skip) || skip < 0) {
-    throw new InvalidJobQueryError("skip must be a non-negative safe integer");
-  }
-
-  return { query, limit, skip };
-};
-
 export const readJob = <T = unknown>(
   id: ObjectId | string,
 ): Effect.Effect<PersistedJob<T> | null, ConnectionError, JobPersistence> => {
@@ -144,73 +131,6 @@ export class JobQueryService {
     this.cursorListing = new CursorListing(ctx.collection);
   }
   /**
-   * Query jobs from the queue with optional filters.
-   *
-   * Provides read-only access to job data for monitoring, debugging, and
-   * administrative purposes. Results are ordered by `nextRunAt` ascending.
-   *
-   * @template T - The expected type of the job data payload
-   * @param filter - Optional filter criteria
-   * @throws {ConnectionError} If scheduler not initialized
-   *
-   * @example Get all pending jobs
-   * ```typescript
-   * const pendingJobs = await monque.getJobs({ status: JobStatus.PENDING });
-   * console.log(`${pendingJobs.length} jobs waiting`);
-   * ```
-   *
-   * @example Get failed email jobs
-   * ```typescript
-   * const failedEmails = await monque.getJobs({
-   *   name: 'send-email',
-   *   status: JobStatus.FAILED,
-   * });
-   * for (const job of failedEmails) {
-   *   console.error(`Job ${job._id} failed: ${job.failReason}`);
-   * }
-   * ```
-   *
-   * @example Paginated job listing
-   * ```typescript
-   * const page1 = await monque.getJobs({ limit: 50, skip: 0 });
-   * const page2 = await monque.getJobs({ limit: 50, skip: 50 });
-   * ```
-   *
-   * @example Use with type guards from @monque/core
-   * ```typescript
-   * import { isPendingJob, isRecurringJob } from '@monque/core';
-   *
-   * const jobs = await monque.getJobs();
-   * const pendingRecurring = jobs.filter(job => isPendingJob(job) && isRecurringJob(job));
-   * ```
-   */
-  getJobs = Effect.fnUntraced(function* getMatchingJobs<T = unknown>(
-    this: JobQueryService,
-    filter: GetJobsFilter = {},
-  ): Effect.fn.Return<PersistedJob<T>[], unknown> {
-    const { query, limit, skip } = yield* attempt(() => prepareJobQuery(filter));
-
-    return yield* Effect.gen({ self: this }, function* readMatchingJobs() {
-      const docs = yield* readJobCursor(
-        () => this.ctx.collection.find(query),
-        async (cursor) => await cursor.sort({ nextRunAt: 1 }).skip(skip).limit(limit).toArray(),
-      );
-
-      return docs.map((doc) => documentToPersistedJob<T>(doc));
-    }).pipe(
-      Effect.catch(({ cause: error }) => {
-        const message = error instanceof Error ? error.message : "Unknown error during getJobs";
-
-        return Effect.fail(
-          new ConnectionError(
-            `Failed to query jobs: ${message}`,
-            error instanceof Error ? { cause: error } : undefined,
-          ),
-        );
-      }),
-    );
-  });
-  /**
    * Get a paginated list of jobs using opaque cursors.
    *
    * Provides stable pagination for large job lists. Supports forward and backward
@@ -245,8 +165,6 @@ export class JobQueryService {
     return this.cursorListing.getJobsWithCursor<T>(options);
   }
   /** List job metadata using the same cursor as full listings, without reading payloads. */
-  // Called through Monque in the public facade.
-  // fallow-ignore-next-line unused-class-member
   getJobSummariesWithCursor(options: CursorOptions = {}): Effect.Effect<JobSummaryPage, unknown> {
     return this.cursorListing.getJobSummariesWithCursor(options);
   }

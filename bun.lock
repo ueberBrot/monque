@@ -293,7 +293,7 @@
         "vite-plus": "catalog:",
       },
       "peerDependencies": {
-        "@monque/core": "^1.16.0",
+        "@monque/core": "workspace:^",
         "mongodb": "catalog:peers",
       },
     },
@@ -320,8 +320,8 @@
         "vitest": "catalog:",
       },
       "peerDependencies": {
-        "@monque/core": "^1.16.0",
-        "@monque/management": ">=0.12.0 <0.14.0",
+        "@monque/core": "workspace:^",
+        "@monque/management": "workspace:^",
         "mongodb": "catalog:peers",
       },
     },
@@ -344,8 +344,8 @@
         "vite-plus": "catalog:",
       },
       "peerDependencies": {
-        "@monque/core": "^1.16.0",
-        "@monque/management": ">=0.12.0 <0.14.0",
+        "@monque/core": "workspace:^",
+        "@monque/management": "workspace:^",
         "express": "catalog:peers",
         "mongodb": "catalog:peers",
       },
@@ -373,7 +373,7 @@
         "zod": "catalog:",
       },
       "peerDependencies": {
-        "@monque/core": "^1.21.0",
+        "@monque/core": "workspace:^",
         "@tsed/core": "^8.41.2",
         "@tsed/di": "catalog:peers",
         "@tsed/mongoose": "^8.41.2",

@@ -40,6 +40,8 @@
       "entryPoints": [
         "packages/verification/consumer*.mts",
         "packages/verification/effect-consumer.test.mts",
+        "packages/verification/legacy-jobs.mts",
+        "packages/verification/telemetry-consumer.mts",
       ],
       "entryPointRole": "test",
     },

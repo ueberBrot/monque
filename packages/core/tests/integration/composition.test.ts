@@ -7,6 +7,7 @@ import {
   cleanupTestDb,
   clearCollection,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
 } from "@test-utils/test-utils.js";
@@ -94,8 +95,8 @@ describe("per-instance core composition", () => {
     await monque.stop();
 
     const [first, second, page, summaries] = await Promise.all([
-      monque.getJobs<typeof data>({ name: "bson" }),
-      monque.getJobs<typeof data>({ name: "bson" }),
+      listJobs<typeof data>(monque, { name: "bson" }),
+      listJobs<typeof data>(monque, { name: "bson" }),
       monque.getJobsWithCursor<typeof data>({ filter: { name: "bson" } }),
       monque.getJobSummariesWithCursor({ filter: { name: "bson" } }),
     ]);

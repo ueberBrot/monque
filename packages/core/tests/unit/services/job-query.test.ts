@@ -100,54 +100,6 @@ describe(JobQueryService, () => {
       expect(Option.isSome(exit) && Exit.hasInterrupts(exit.value)).toBe(true);
     }),
   );
-  describe("getJobs", () => {
-    it.effect("should throw ConnectionError when database operation fails", () =>
-      Effect.gen(function* effectWorkflow3() {
-        const mockCursor = {
-          sort: vi.fn<MockFunction<FindCursor["sort"]>>().mockReturnThis(),
-          limit: vi.fn<MockFunction<FindCursor["limit"]>>().mockReturnThis(),
-          skip: vi.fn<MockFunction<FindCursor["skip"]>>().mockReturnThis(),
-          toArray: vi
-            .fn<MockFunction<FindCursor["toArray"]>>()
-            .mockRejectedValueOnce(new Error("Database timeout")),
-        };
-
-        vi.spyOn(ctx.mockCollection, "find").mockReturnValueOnce(
-          fromAny<ReturnType<typeof ctx.mockCollection.find>, unknown>(mockCursor),
-        );
-        const failureResult1 = yield* Effect.result(queryService.getJobs());
-        expect(failureResult1._tag).toBe("Failure");
-
-        if (Result.isSuccess(failureResult1)) {
-          throw new Error("Expected operation to fail");
-        }
-
-        const error = failureResult1.failure;
-        expect(error).toBeInstanceOf(ConnectionError);
-        expect(fromAny<ConnectionError, unknown>(error).message).toMatch(/Failed to query jobs/u);
-      }),
-    );
-    it.effect("should wrap non-Error thrown values in ConnectionError", () =>
-      Effect.gen(function* effectWorkflow4() {
-        const mockCursor = {
-          sort: vi.fn<MockFunction<FindCursor["sort"]>>().mockReturnThis(),
-          limit: vi.fn<MockFunction<FindCursor["limit"]>>().mockReturnThis(),
-          skip: vi.fn<MockFunction<FindCursor["skip"]>>().mockReturnThis(),
-          toArray: vi
-            .fn<MockFunction<FindCursor["toArray"]>>()
-            .mockRejectedValueOnce("Network failure"),
-        };
-
-        vi.spyOn(ctx.mockCollection, "find").mockReturnValueOnce(
-          fromAny<ReturnType<typeof ctx.mockCollection.find>, unknown>(mockCursor),
-        );
-        expect(yield* Effect.result(queryService.getJobs())).toMatchObject({
-          _tag: "Failure",
-          failure: anyMatcher(ConnectionError),
-        });
-      }),
-    );
-  });
   describe("getQueueStats", () => {
     it.effect("should return queue statistics with status counts", () =>
       Effect.gen(function* effectWorkflow5() {

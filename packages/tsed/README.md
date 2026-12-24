@@ -12,7 +12,7 @@ In an existing Ts.ED application:
 bun add @monque/tsed @monque/core mongodb
 ```
 
-Use Core 1.x from 1.21.0 onward. Install `@tsed/core` and `@tsed/di`
+Install the same version of every Monque package. Install `@tsed/core` and `@tsed/di`
 in the `^8.41.2` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
 If you use Mongoose, install `@tsed/mongoose` in the `^8.41.2` range too.
 

@@ -8,8 +8,12 @@ import type { Collection, Document, Filter } from "mongodb";
 
 import { documentToPersistedJob, isPersistedJob, JobStatus } from "@/jobs";
 import type { Job, PersistedJob } from "@/jobs";
-import { getNextCronDate, NonRetryableError, InvalidCronError } from "@/shared";
-import { backoffWithRandom } from "@/shared/utils/backoff.js";
+import {
+  calculateBackoffDelay,
+  getNextCronDate,
+  NonRetryableError,
+  InvalidCronError,
+} from "@/shared";
 import type { RetryOptions } from "@/workers";
 
 import { JobPersistenceError } from "./job-persistence-error.js";
@@ -95,7 +99,7 @@ export const makeNativeJobOwnership = (
   ): Effect.fn.Return<Date> {
     const random = yield* Random.Random;
 
-    const delay = backoffWithRandom(
+    const delay = calculateBackoffDelay(
       () => random.nextDoubleUnsafe(),
       failCount,
       options.baseRetryInterval ?? defaults.baseRetryInterval,

@@ -9,6 +9,7 @@ import { ConnectionError } from "@/shared";
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
 } from "@test-utils/test-utils";
@@ -56,7 +57,7 @@ describe("Management APIs: Bulk Operations", () => {
       throw new Error("Expected a partial retry failure");
     }
 
-    const jobs = await monque.getJobs({ name: queueName });
+    const jobs = await listJobs(monque, { name: queueName });
     expect({
       events,
       native: result.reason.cause instanceof MongoServerError,

@@ -13,9 +13,8 @@ bun add @monque/management-express @monque/management @monque/core express mongo
 ```
 
 Your application supplies Core, Management, Express and the MongoDB driver.
-Use [compatible Core and Management versions](../management/README.md#compatibility)
+Install the [same version](../management/README.md#compatibility) of every Monque package
 with `express` in the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
-To change job priorities, use Core 1.18.0 or later.
 
 ## Mount the API
 

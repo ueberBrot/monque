@@ -27,7 +27,6 @@ import type {
   EnqueueJob,
   EnqueueManyResult,
   EnqueueOptions,
-  GetJobsFilter,
   JobSelector,
   JobSummaryPage,
   JobWriteOptions,
@@ -248,16 +247,6 @@ export class MonqueService {
     }
 
     return await this.monque.getJob(id);
-  }
-
-  /**
-   * Query jobs from the queue with optional filters.
-   *
-   * @param filter - Optional filter criteria (name, status, limit, skip)
-   * @returns Array of matching jobs
-   */
-  async getJobs<T>(filter?: GetJobsFilter): Promise<PersistedJob<T>[]> {
-    return await this.monque.getJobs(filter);
   }
 
   /**

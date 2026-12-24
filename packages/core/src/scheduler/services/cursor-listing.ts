@@ -70,80 +70,36 @@ const DEFAULT_CURSOR_SORT: JobCursorSort = {
 };
 
 /**
- * Encode cursor anchor metadata into an opaque cursor string.
+ * Encode the position after a job as an opaque cursor.
  *
- * Structured cursors use `prefix` + `base64url(JSON)` where `prefix` is `F`
- * for forward cursors or `B` for backward cursors. The JSON payload contains
- * the anchor job `id`, `sort.by`, `sort.direction`, and `sort.value` metadata.
- * Default identifier/ascending cursors without an explicit sort value keep the
- * compact legacy ObjectId payload for backwards compatibility.
- *
- * @param id - The job ID to use as the cursor anchor (exclusive)
- * @param direction - Cursor traversal direction
- * @param sort - Sort metadata for the cursor anchor; defaults to DEFAULT_CURSOR_SORT
- * @param sortValue - Optional Date sort field value for non-identifier cursor anchors
- * @returns Opaque base64url-encoded cursor string
+ * The cursor is `F` or `B` for the direction, followed by base64url JSON with the
+ * job's ID, the sort and, for a date sort, the job's value in the sorted field.
  */
-const encodeCursor = (
-  id: ObjectId,
+const encodeCursor = <T>(
+  job: PersistedJob<T>,
   direction: CursorDirectionType,
-  sort: JobCursorSort = DEFAULT_CURSOR_SORT,
-  sortValue?: Date,
+  sort: JobCursorSort,
 ): string => {
+  const value = sort.by === JobCursorSortField.IDENTIFIER ? undefined : job[sort.by].toISOString();
+
+  const payload = JSON.stringify({
+    id: job._id.toHexString(),
+    sort: { by: sort.by, direction: sort.direction, value },
+  });
+
   const prefix = direction === CursorDirection.FORWARD ? "F" : "B";
 
-  if (
-    sort.by === JobCursorSortField.IDENTIFIER &&
-    sort.direction === JobCursorSortDirection.ASC &&
-    sortValue === undefined
-  ) {
-    const buffer = Buffer.from(id.toHexString(), "hex");
-
-    return prefix + buffer.toString("base64url");
-  }
-
-  if (sort.by !== JobCursorSortField.IDENTIFIER && sortValue === undefined) {
-    throw new InvalidCursorError("Cursor sort value is required");
-  }
-
-  const payload = {
-    id: id.toHexString(),
-    sort: {
-      by: sort.by,
-      direction: sort.direction,
-      value: (sortValue ?? new Date(id.getTimestamp())).toISOString(),
-    },
-  };
-
-  const buffer = Buffer.from(JSON.stringify(payload), "utf-8");
-
-  return prefix + buffer.toString("base64url");
+  return prefix + Buffer.from(payload, "utf-8").toString("base64url");
 };
 
 const createPageCursor = <T>(
   jobs: PersistedJob<T>[],
   direction: CursorDirectionType,
   sort: JobCursorSort,
-  // oxlint-disable-next-line sonarjs/no-inconsistent-returns, typescript/consistent-return -- All typed sort fields return; invalid runtime options retain the existing fallthrough.
 ): string | null => {
   const lastJob = direction === CursorDirection.BACKWARD ? jobs[0] : jobs.at(-1);
 
-  if (!lastJob) {
-    return null;
-  }
-
-  // oxlint-disable-next-line eslint/default-case -- The sort-field union is exhaustive; a new default throw would change legacy invalid-input behavior.
-  switch (sort.by) {
-    case JobCursorSortField.IDENTIFIER: {
-      return encodeCursor(lastJob._id, direction, sort);
-    }
-
-    case JobCursorSortField.CREATED_AT:
-    case JobCursorSortField.UPDATED_AT:
-    case JobCursorSortField.NEXT_RUN_AT: {
-      return encodeCursor(lastJob._id, direction, sort, lastJob[sort.by]);
-    }
-  }
+  return lastJob ? encodeCursor(lastJob, direction, sort) : null;
 };
 
 interface CursorAnchor {
@@ -151,85 +107,28 @@ interface CursorAnchor {
   sortValue: Date | null;
 }
 
-interface DecodedCursor {
-  id: ObjectId;
-  sort?: JobCursorSort & {
-    value: Date;
-  };
-}
-
-const LEGACY_CURSOR_PAYLOAD_BYTES = 12;
-const STRUCTURED_CURSOR_PAYLOAD_PREFIX = "{".codePointAt(0);
-
-const StructuredCursorPayload = Schema.fromJsonString(
-  Schema.Struct({
-    id: Schema.String.check(Schema.makeFilter((id) => ObjectId.isValid(id))),
-    sort: Schema.Struct({
-      by: Schema.Literals(Object.values(JobCursorSortField)),
-      direction: Schema.Literals(Object.values(JobCursorSortDirection)),
-      value: Schema.DateFromString,
+const decodeCursorPayload = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      id: Schema.String.check(Schema.makeFilter((id) => ObjectId.isValid(id))),
+      sort: Schema.Struct({
+        by: Schema.Literals(Object.values(JobCursorSortField)),
+        direction: Schema.Literals(Object.values(JobCursorSortDirection)),
+        value: Schema.optionalKey(Schema.DateFromString),
+      }),
     }),
-  }),
+  ),
 );
 
-const decodeStructuredCursorPayload = Schema.decodeUnknownSync(StructuredCursorPayload);
-
-const decodeStructuredCursor = (jsonPayload: string): DecodedCursor => {
-  let payload: typeof StructuredCursorPayload.Type;
-
-  try {
-    payload = decodeStructuredCursorPayload(jsonPayload);
-  } catch (error) {
-    throw new InvalidCursorError("Invalid cursor payload", { cause: error });
-  }
-
-  return {
-    id: new ObjectId(payload.id),
-    sort: payload.sort,
-  };
-};
-
-/**
- * Decode an opaque cursor string into cursor anchor metadata.
- *
- * Accepts structured JSON cursors with `id`, `sort.by`, `sort.direction`, and
- * `sort.value` metadata, plus compact legacy ObjectId cursors.
- *
- * @param cursor - The opaque cursor string
- * @returns The decoded ID and optional sort metadata with Date sort value
- * @throws {InvalidCursorError} If the cursor format, ID, or sort metadata is invalid
- */
-const decodeCursor = (cursor: string): DecodedCursor => {
-  if (!cursor || cursor.length < 2) {
-    throw new InvalidCursorError("Cursor is empty or too short");
-  }
-
-  const prefix = cursor.charAt(0);
-  const payload = cursor.slice(1);
-
-  if (prefix !== "F" && prefix !== "B") {
-    throw new InvalidCursorError(`Invalid cursor prefix: ${prefix}`);
+/** @throws {InvalidCursorError} If the cursor is malformed */
+const decodeCursor = (cursor: string) => {
+  if (!/^[FB]/u.test(cursor)) {
+    throw new InvalidCursorError("Invalid cursor: it must start with F or B");
   }
 
   try {
-    const buffer = Buffer.from(payload, "base64url");
-
-    if (buffer.byteLength === LEGACY_CURSOR_PAYLOAD_BYTES) {
-      return {
-        id: new ObjectId(buffer.toString("hex")),
-      };
-    }
-
-    if (buffer[0] === STRUCTURED_CURSOR_PAYLOAD_PREFIX) {
-      return decodeStructuredCursor(buffer.toString("utf-8"));
-    }
-
-    throw new InvalidCursorError("Invalid length");
+    return decodeCursorPayload(Buffer.from(cursor.slice(1), "base64url").toString("utf-8"));
   } catch (error) {
-    if (error instanceof InvalidCursorError) {
-      throw error;
-    }
-
     throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
 };
@@ -239,16 +138,15 @@ const decodeCursorAnchor = (cursor: string | undefined, sort: JobCursorSort): Cu
     return { id: null, sortValue: null };
   }
 
-  const decoded = decodeCursor(cursor);
-  const cursorSort = decoded.sort ?? DEFAULT_CURSOR_SORT;
+  const { id, sort: cursorSort } = decodeCursor(cursor);
 
   if (cursorSort.by !== sort.by || cursorSort.direction !== sort.direction) {
     throw new InvalidCursorError("Cursor does not match requested sort");
   }
 
   return {
-    id: decoded.id,
-    sortValue: decoded.sort?.value ?? null,
+    id: new ObjectId(id),
+    sortValue: cursorSort.value ?? null,
   };
 };
 

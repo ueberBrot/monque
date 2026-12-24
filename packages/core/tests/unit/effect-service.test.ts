@@ -562,17 +562,19 @@ describe("native admission ownership", () => {
 
       const problem = new DatabaseUnavailable(undefined);
 
-      const updateMany = vi
-        .fn<Collection["updateMany"]>()
-        .mockRejectedValueOnce(problem)
-        .mockResolvedValue(fromPartial<UpdateResult>({}));
-
       const collection = fromPartial<Collection>({
-        updateMany,
         findOne: async () => await Promise.resolve(null),
       });
 
-      const db = fromPartial<Db>({ collection: () => collection });
+      const db = fromPartial<Db>({
+        collection: vi
+          .fn<() => Collection>()
+          .mockReturnValue(collection)
+          .mockImplementationOnce(() => {
+            throw problem;
+          }),
+      });
+
       const layer = MonqueEffect.layer(db, { skipIndexCreation: true, recoverStaleJobs: false });
       const failure = yield* MonqueEffect.pipe(Effect.provide(layer), Effect.flip);
       expect(failure).toBeInstanceOf(ConnectionError);

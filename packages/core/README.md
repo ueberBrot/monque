@@ -113,10 +113,10 @@ priority. Public reads and lifecycle events include its numeric value. Use
 `setJobPriority(id, priority)` to change a pending Job's priority without changing its
 scheduled time.
 
-Initialization sets missing priorities to `0`, even with `skipIndexCreation: true`.
-It preserves existing priorities, timestamps, lifecycle state, and ownership metadata.
-Upgrade all producers and claiming schedulers for consistent ordering. If you manage
-indexes yourself, keep both the priority claim index and the deadline index. See
+Jobs created before 1.18 can have no stored priority. They run after every other due Job, so
+[start 1.22 once](https://ueberBrot.github.io/monque/core-concepts/scheduling/#jobs-without-a-priority)
+before you upgrade. Upgrade all producers and claiming schedulers for consistent ordering.
+If you manage indexes yourself, keep both the priority claim index and the deadline index. See
 [priority and index deployment guidance](https://ueberBrot.github.io/monque/advanced/production-checklist/#10-ensure-index-permissions).
 
 ## Recovering interrupted work

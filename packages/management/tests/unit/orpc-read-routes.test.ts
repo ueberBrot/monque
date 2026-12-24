@@ -1,5 +1,11 @@
 import { InvalidCursorError } from "@monque/core";
-import type { CursorOptions, QueueStats, QueueViewSummary } from "@monque/core";
+import type {
+  CursorOptions,
+  CursorPage,
+  PersistedJob,
+  QueueStats,
+  QueueViewSummary,
+} from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, describe, expect, it } from "vite-plus/test";
 
@@ -20,6 +26,13 @@ const queueSummary = (name: string): QueueViewSummary => ({
   hasRegisteredWorker: true,
   stats: { pending: 0, processing: 0, completed: 0, failed: 0, cancelled: 0, total: 0 },
   worker: { concurrency: 1, activeCount: 0 },
+});
+
+const pageOf = (job: PersistedJob): CursorPage => ({
+  jobs: [job],
+  cursor: null,
+  hasNextPage: false,
+  hasPreviousPage: false,
 });
 
 describe("oRPC Management read routes", () => {
@@ -44,12 +57,8 @@ describe("oRPC Management read routes", () => {
       const surface = createManagementSurface({
         monque: createManagementMonque({
           getJob: getManagementJobById(job),
-          getJobsWithCursor: vi.fn<ManagementMonque["getJobsWithCursor"]>().mockResolvedValue({
-            jobs: [job],
-            cursor: null,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          }),
+          getJobsWithCursor: async () => await Promise.resolve(pageOf(job)),
+          getJobSummariesWithCursor: async () => await Promise.resolve(pageOf(job)),
         }),
       });
 
@@ -87,12 +96,8 @@ describe("oRPC Management read routes", () => {
       const surface = createManagementSurface({
         monque: createManagementMonque({
           getJob: getManagementJobById(job),
-          getJobsWithCursor: vi.fn<ManagementMonque["getJobsWithCursor"]>().mockResolvedValue({
-            jobs: [job],
-            cursor: null,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          }),
+          getJobsWithCursor: async () => await Promise.resolve(pageOf(job)),
+          getJobSummariesWithCursor: async () => await Promise.resolve(pageOf(job)),
         }),
       });
 
@@ -148,12 +153,8 @@ describe("oRPC Management read routes", () => {
       const surface = createManagementSurface({
         monque: createManagementMonque({
           getJob: getManagementJobById(job),
-          getJobsWithCursor: vi.fn<ManagementMonque["getJobsWithCursor"]>().mockResolvedValue({
-            jobs: [job],
-            cursor: null,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          }),
+          getJobsWithCursor: async () => await Promise.resolve(pageOf(job)),
+          getJobSummariesWithCursor: async () => await Promise.resolve(pageOf(job)),
         }),
       });
 
@@ -181,14 +182,7 @@ describe("oRPC Management read routes", () => {
 
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: vi
-          .fn<NonNullable<ManagementMonque["getJobsWithCursor"]>>()
-          .mockResolvedValue({
-            jobs: [job],
-            cursor: null,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          }),
+        getJobSummariesWithCursor: async () => await Promise.resolve(pageOf(job)),
       }),
       serializePayload: () => {
         throw new Error("Summary reads must not serialize payloads");
@@ -719,7 +713,7 @@ describe("oRPC Management read routes", () => {
     });
   });
 
-  it("passes the Queue View name filter to core and filters legacy scheduler summaries", async () => {
+  it("passes the Queue View name filter to core and returns only exact matches", async () => {
     const scopes: ({ name?: string } | undefined)[] = [];
 
     const surface = createManagementSurface({
@@ -727,7 +721,7 @@ describe("oRPC Management read routes", () => {
         getQueueViewSummaries: async (filter?: { name?: string }) => {
           scopes.push(filter);
 
-          return await Promise.resolve([queueSummary("alpha"), queueSummary("beta")]);
+          return await Promise.resolve([queueSummary("Beta"), queueSummary("beta")]);
         },
       }),
     });
@@ -735,8 +729,6 @@ describe("oRPC Management read routes", () => {
     const response = await handleManagementGet(surface, "/api/v1/queue-views?name=beta");
     await expectJsonResponse(response, 200, { queueViews: [queueSummary("beta")] });
     expect(scopes).toStrictEqual([{ name: "beta" }]);
-    const missing = await handleManagementGet(surface, "/api/v1/queue-views?name=missing");
-    await expectJsonResponse(missing, 200, { queueViews: [] });
   });
 
   it("returns Job statistics through the public scheduler stats API", async () => {
