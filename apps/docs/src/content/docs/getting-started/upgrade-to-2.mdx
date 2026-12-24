@@ -8,8 +8,9 @@ use the new `@monque/effect` package. Each section below tells you when it appli
 
 ## Before you upgrade
 
-1. Upgrade all Monque packages to their latest 1.x versions and start your application once.
-   Core 1.22 adds a priority to old jobs, and 2.0 no longer does.
+1. Upgrade all Monque packages to their latest stable versions, for example `@monque/core` 1.22.
+   When no process runs a core version below 1.18 anymore, start your application once more. Core
+   1.22 then adds a priority to old jobs. 2.0 no longer does.
 2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, set
    `leaseDuration` on every 1.x scheduler. Then wait until the jobs that run now are finished.
    Otherwise 2.0 can start them a second time.
@@ -52,6 +53,9 @@ new Monque(db, { defaultConcurrency: 10, lockTimeout: 600_000, heartbeatInterval
 new Monque(db, { workerConcurrency: 10, leaseDuration: 600_000 });
 ```
 
+`leaseDuration` accepts 10 to 2,147,483,647 milliseconds, which is about 24 days. The constructor
+throws an error for other values.
+
 ## Leases
 
 Every running job now has a lease that the scheduler renews. This changes four things:
@@ -84,14 +88,15 @@ monque.register<{ url: string }>("import", async (job, { signal }) => {
 });
 ```
 
-If your code calls a `JobHandler` itself, for example in a test, pass the second argument:
+If your code calls a `JobHandler` itself, for example in a test, pass the second argument. The type
+of the first argument is now `PersistedJob`, so the job needs an `_id`:
 
 ```ts
 // 1.x
 await handler(job);
 
 // 2.0
-await handler(job, { signal: new AbortController().signal });
+await handler({ ...job, _id: new ObjectId() }, { signal: new AbortController().signal });
 ```
 
 ## Read jobs
@@ -170,6 +175,10 @@ MonqueEffect.layer(db, options, (scheduler) => scheduler.register("mail", sendMa
 - Replace `Monque.scoped(db, options)` with `MonqueEffect.make(db, options)`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
 - Replace `monque.on(...)` with [`scheduler.events`](/monque/integrations/effect/#events).
+- Remove the `instrumentation` option. The scheduler uses the tracer and the metrics of your Effect
+  application. To export them, follow
+  [OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications). `@effect/opentelemetry`
+  needs OpenTelemetry SDK 3.
 
 ## Management
 
@@ -198,7 +207,8 @@ With `@monque/management-effect`:
 - Give a custom facade its services when you create it. Its Effects can no longer use the services of
   a request. The hooks can.
 - `createManagementEffectHandler` and `createManagementEffectRoutes` keep the error type of your
-  `context` Effect. It was `unknown` in 1.x.
+  `context` Effect. It was `unknown` in 1.x. If you write their type arguments yourself, pass the
+  error type as the third one.
 
 ## Dashboard
 
@@ -207,8 +217,9 @@ With `@monque/management-effect`:
   `DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID` and `DashboardRuntimeConfigSchema`. The path of the manifest and
   the names are in the result of `getDashboardAssetMetadata()`. `parseDashboardRuntimeConfig()` checks a
   configuration.
-- `DashboardAssetMetadata` and `DashboardExpressRouterOptions` are interfaces. If you pass one to a
-  parameter of type `Record<string, unknown>`, spread it first: `{ ...options }`.
+- `DashboardAssetMetadata`, `DashboardExpressRouterOptions` and the argument of the `apiBaseUrl`
+  callback are interfaces. If you pass one to a parameter of type `Record<string, unknown>`, spread it
+  first: `{ ...options }`.
 
 ## Ts.ED
 

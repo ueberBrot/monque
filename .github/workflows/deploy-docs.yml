@@ -6,7 +6,17 @@ on:
     paths:
       - "apps/docs/**"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Deploy without looking at changesets and the prerelease mode.
+        type: boolean
+        default: true
   workflow_call:
+    inputs:
+      force:
+        description: Deploy without looking at changesets and the prerelease mode.
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -33,8 +43,10 @@ jobs:
 
       - name: Decide whether to deploy
         id: decide
+        env:
+          FORCE: ${{ inputs.force }}
         run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+          if [[ "$FORCE" == "true" ]]; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
           elif [ -f .changeset/pre.json ]; then
             echo "Prerelease mode. The site keeps the documentation of the latest stable release."
