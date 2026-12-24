@@ -271,6 +271,7 @@
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
         "@opentelemetry/api": "catalog:",
+        "@opentelemetry/context-async-hooks": "catalog:",
         "@opentelemetry/resources": "catalog:",
         "@opentelemetry/sdk-logs": "catalog:",
         "@opentelemetry/sdk-metrics": "catalog:",

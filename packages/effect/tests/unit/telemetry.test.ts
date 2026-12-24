@@ -1,9 +1,11 @@
 // @effect-diagnostics unstableApiUsage:off
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
 import { describe, expect, it } from "@effect/vitest";
-import { trace } from "@opentelemetry/api";
-import { InMemorySpanExporter, SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
+import { context, trace } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+import type { ReadableSpan, SpanProcessor } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
+import type * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -14,6 +16,7 @@ import { ObjectId } from "mongodb";
 import type { Collection } from "mongodb";
 
 import { MonqueEffect } from "@/index.js";
+import { makeTelemetry } from "@/telemetry.js";
 import { claimOnce, fakeDb, processingJob } from "@tests/setup/fake-db.js";
 
 type InsertResult = Awaited<ReturnType<Collection["insertOne"]>>;
@@ -111,6 +114,25 @@ describe("telemetry", () => {
     }),
   );
 
+  it.effect("starts a new trace for background work that a caller triggers", () =>
+    Effect.gen(function* triggeredBackgroundWork() {
+      const { tracer, parentsOf } = recordSpans();
+
+      yield* Effect.contextWith((caller: Context.Context<never>) =>
+        Effect.sync(() => {
+          const { instrumentation, runCall } = makeTelemetry(caller);
+          runCall(caller, () => {
+            instrumentation.start("dispatch", { background: true });
+            instrumentation.start("intake.enqueue", { background: false });
+          });
+        }),
+      ).pipe(Effect.withSpan("request"), Effect.withTracer(tracer));
+
+      expect(parentsOf("monque.dispatch")).toStrictEqual([undefined]);
+      expect(parentsOf("monque.intake.enqueue")).toStrictEqual(["request"]);
+    }),
+  );
+
   it.effect("makes an enqueue inside a worker a child of the span around it", () =>
     Effect.gen(function* nestedEnqueue() {
       const { tracer, parentsOf } = recordSpans();
@@ -178,7 +200,28 @@ describe("telemetry", () => {
 
   it.live("activates its spans for OpenTelemetry code in workers and database drivers", () =>
     Effect.gen(function* openTelemetryBridge() {
-      const exporter = new InMemorySpanExporter();
+      context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => {
+          context.disable();
+        }),
+      );
+
+      const finished: ReadableSpan[] = [];
+
+      const spanProcessor: SpanProcessor = {
+        onStart: () => {},
+        onEnd: (span) => {
+          finished.push(span);
+        },
+        forceFlush: async () => {
+          await Promise.resolve();
+        },
+        shutdown: async () => {
+          await Promise.resolve();
+        },
+      };
+
       const active: (string | undefined)[] = [];
 
       const recordActive = () => {
@@ -200,22 +243,16 @@ describe("telemetry", () => {
 
         yield* scheduler.enqueue("mail", {}).pipe(Effect.withSpan("request"));
         yield* finishJob(Effect.sync(recordActive));
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          NodeSdk.layer(() => ({ spanProcessor: new SimpleSpanProcessor({ exporter }) })),
-        ),
-      );
+      }).pipe(Effect.scoped, Effect.provide(NodeSdk.layer(() => ({ spanProcessor }))));
 
-      const find = (name: string) => exporter.getFinishedSpans().find((span) => span.name === name);
+      const idOf = (name: string) =>
+        finished.find((span) => span.name === name)?.spanContext().spanId;
 
-      expect(active).toStrictEqual([
-        find("monque.intake.enqueue")?.spanContext().spanId,
-        find("monque.worker")?.spanContext().spanId,
-      ]);
-      expect(find("monque.intake.enqueue")?.parentSpanContext?.spanId).toBe(
-        find("request")?.spanContext().spanId,
-      );
+      expect(idOf("monque.intake.enqueue")).toBeDefined();
+      expect(active).toStrictEqual([idOf("monque.intake.enqueue"), idOf("monque.worker")]);
+      expect(
+        finished.find((span) => span.name === "monque.intake.enqueue")?.parentSpanContext?.spanId,
+      ).toBe(idOf("request"));
     }),
   );
 });

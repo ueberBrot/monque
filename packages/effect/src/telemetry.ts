@@ -60,19 +60,14 @@ export const makeTelemetry = (context: Context.Context<never>) => {
     start: (operation, { background }) => {
       const parent = background ? undefined : spans.getStore();
 
-      const span = Effect.runSyncWith(within(parent))(
-        Effect.makeSpan(`monque.${operation}`, { root: background }),
-      );
+      const span = Effect.runSyncWith(within(parent))(Effect.makeSpan(`monque.${operation}`));
 
       return {
         // A tracer that bridges to OpenTelemetry activates the span for the code that a fiber runs.
         run: (body) => spans.run(span, () => Effect.runSyncWith(within(span))(Effect.sync(body))),
         end: (result) => {
-          try {
-            endSpan(span, result);
-          } finally {
-            measure(operation, result);
-          }
+          endSpan(span, result);
+          measure(operation, result);
         },
       };
     },

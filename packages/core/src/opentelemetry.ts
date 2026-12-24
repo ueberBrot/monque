@@ -83,11 +83,8 @@ export const openTelemetry = ({
       return {
         run: (body) => context.with(trace.setSpan(parent, span), body),
         end: (result) => {
-          try {
-            endSpan(span, result);
-          } finally {
-            measure(operation, result);
-          }
+          endSpan(span, result);
+          measure(operation, result);
         },
       };
     },

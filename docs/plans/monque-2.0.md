@@ -231,21 +231,21 @@ Operations use `Effect.tryPromise` with `Effect.uninterruptible`, so a started M
 
 ## V5: one telemetry hook, two implementations
 
-- [ ] **Files:** core `opentelemetry.ts`, `services/operation-telemetry.ts`, `scheduler/types.ts`, `package.json`; `packages/effect/src/**`; telemetry tests and docs.
-- [ ] **Hook:** Core calls `telemetry.start(operation)`, which returns `{ run(body), end({ outcome, error, durationMs }) }`. Core guarantees that `body` runs exactly once and that a throwing observer cannot change a job's result. The hook has no OpenTelemetry or Effect types.
-- [ ] **Ts.ED:** It passes its configuration on to core, so `openTelemetry(...)` works there without new code. Add one test that a span created in a job method is a child of `monque.worker`.
-- [ ] **Dependencies:**
+- [x] **Files:** core `opentelemetry.ts`, `services/operation-telemetry.ts`, `scheduler/types.ts`, `package.json`; `packages/effect/src/**`; telemetry tests and docs.
+- [x] **Hook:** Core calls `instrumentation.start(operation, { background })`, which returns `{ run(body), end({ outcome, error, durationMs }) }`. Core guarantees that `body` runs exactly once and that a throwing observer cannot change a job's result. The hook has no OpenTelemetry or Effect types.
+- [x] **Ts.ED:** It passes its configuration on to core, so `openTelemetry(...)` works there without new code. Add one test that a span created in a job method is a child of `monque.worker`.
+- [x] **Dependencies:**
 
   | Package          | OpenTelemetry dependency                                                                                                            |
   | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
   | `@monque/core`   | `@opentelemetry/api` as an optional peer, `>=1.9.0 <2`. The app chooses its SDK version.                                            |
   | `@monque/effect` | none. It uses Effect's own `Tracer` and `Metric`. The app adds an exporter, usually `@effect/opentelemetry` 4.2, which needs SDK 3. |
 
-- [ ] **Core:** `openTelemetry({ tracerProvider, meterProvider })` implements the hook. Remove the `@effect/opentelemetry`, `resources` and `sdk-metrics` peers and the `metricProducer`.
-- [ ] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber. Until then, a worker keeps the span that was active when it was registered.
-- [ ] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
-- [ ] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
-- [ ] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.
+- [x] **Core:** `openTelemetry({ tracerProvider, meterProvider })` implements the hook. Remove the `@effect/opentelemetry`, `resources` and `sdk-metrics` peers and the `metricProducer`.
+- [x] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber. Until then, a worker keeps the span that was active when it was registered.
+- [x] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
+- [x] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
+- [x] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.
 - [ ] **Perf:** CPU per job with telemetry off. Fail: the median is above the top of the V4 range.
 - [ ] **Review:** The maintainer approves the hook and the `openTelemetry` options.
 
@@ -347,6 +347,7 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 - [ ] **Change:**
   - Add `@monque/effect` to the packages that the consumer check installs, and run `changeset pre enter next`.
   - Skip the docs deployment for prereleases. Today it runs after every publish, so `next` would replace the 1.x docs.
+  - Install `mongodb@7` in every install command. Today most of them install the latest major version, which the peer range does not allow.
   - Write one migration guide with a before and after example for each breaking change.
   - List these lease changes in the guide: every instance looks for expired claims after each heartbeat, also while idle, and records a `recovery` span each time. A handler that outlives `shutdownTimeout` can be repeated after 5 minutes instead of 30. A crashed instance ID is free again after a fifth of the lease, at most 60 seconds.
 - [ ] **Maintainer step:** Set up npm publishing for the new `@monque/effect` package.

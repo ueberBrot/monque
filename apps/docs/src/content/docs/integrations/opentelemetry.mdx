@@ -86,6 +86,16 @@ export const monqueLayer = (db: Db) => MonqueEffect.layer(db).pipe(Layer.provide
 A call such as `scheduler.enqueue` is a child of the span around it. Spans inside a worker are
 children of `monque.worker`.
 
+`NodeSdk.layer` installs no context manager. If OpenTelemetry instrumentation, for example for the
+MongoDB driver, must see the active Monque span, install one when the application starts:
+
+```ts
+import { context } from "@opentelemetry/api";
+import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
+
+context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+```
+
 ## Spans
 
 Span names are `monque.` plus one of the operations below. Each span has the attribute
