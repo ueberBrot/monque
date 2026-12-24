@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
+const typeCheckTask = "type-check";
+
 export default defineConfig({
   run: {
     tasks: {
@@ -40,18 +42,17 @@ export default defineConfig({
       },
       test: {
         command: "vp test run",
-        // oxlint-disable-next-line sonarjs/no-duplicate-string -- Each test task depends on the named type-check task.
-        dependsOn: ["type-check"],
+        dependsOn: [typeCheckTask],
         cache: false,
       },
       "test:unit:incremental": {
         command: "vp test run --config vite.unit.config.ts --since-last-run",
-        dependsOn: ["type-check"],
+        dependsOn: [typeCheckTask],
         cache: false,
       },
       "test:unit": {
         command: "vp test run --config vite.unit.config.ts",
-        dependsOn: ["type-check"],
+        dependsOn: [typeCheckTask],
         cache: {
           env: ["CI", "TZ"],
           output: [],
@@ -59,7 +60,7 @@ export default defineConfig({
       },
       "test:integration": {
         command: "vp test run tests/integration",
-        dependsOn: ["type-check"],
+        dependsOn: [typeCheckTask],
         cache: false,
       },
       "test:watch": {

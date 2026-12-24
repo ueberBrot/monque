@@ -233,20 +233,11 @@ export class MonqueService {
    * @throws {MonqueError} if jobId is an invalid hex string
    */
   async getJob<T>(jobId: string | ObjectId): Promise<PersistedJob<T> | null> {
-    let id: ObjectId;
-
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The public adapter distinguishes string IDs from existing ObjectId values and preserves their identity.
-    if (typeof jobId === "string") {
-      if (!ObjectId.isValid(jobId)) {
-        throw new MonqueError(`Invalid job ID format: ${jobId}`);
-      }
-
-      id = ObjectId.createFromHexString(jobId);
-    } else {
-      id = jobId;
+    if (!ObjectId.isValid(jobId)) {
+      throw new MonqueError(`Invalid job ID format: ${String(jobId)}`);
     }
 
-    return await this.monque.getJob(id);
+    return await this.monque.getJob(new ObjectId(jobId));
   }
 
   /**

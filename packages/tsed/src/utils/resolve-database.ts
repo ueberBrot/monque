@@ -6,18 +6,13 @@
 
 import { ConnectionError } from "@monque/core";
 import { nameOf } from "@tsed/core";
-import type { TokenProvider } from "@tsed/di";
+import type { InjectorService } from "@tsed/di";
 import type { Db } from "mongodb";
 
 import type { MonqueTsedConfig } from "@/config";
 
 import type { MongooseService } from "./guards.js";
-import { isMongooseConnection, isMongooseService } from "./guards.js";
-
-/**
- * Type for the injector function used to resolve DI tokens.
- */
-export type InjectorFn = <T>(token: TokenProvider<T>) => T | undefined;
+import { isDatabase, isMongooseConnection, isMongooseService } from "./guards.js";
 
 const resolveMongooseDatabase = (
   service: MongooseService,
@@ -49,33 +44,13 @@ const resolveMongooseDatabase = (
  * 3. **DI Token `dbToken`**: Resolves the Db from the DI container
  *
  * @param config - The Monque configuration containing database settings
- * @param injectorFn - Optional function to resolve DI tokens (required for dbToken strategy)
+ * @param injector - Container that resolves `dbToken`
  * @returns The resolved MongoDB Db instance
  * @throws {ConnectionError} if no database strategy is provided or if DI resolution fails
- *
- * @example
- * ```typescript
- * // Direct Db instance
- * const db = await resolveDatabase({ db: mongoDb });
- *
- * // Factory function
- * const db = await resolveDatabase({
- *   dbFactory: async () => {
- *     const client = await MongoClient.connect(uri);
- *     return client.db("myapp");
- *   }
- * });
- *
- * // DI token
- * const db = await resolveDatabase(
- *   { dbToken: "MONGODB_DATABASE" },
- *   (token) => injector.get(token)
- * );
- * ```
  */
 export const resolveDatabase = async function resolveDatabase(
   config: MonqueTsedConfig,
-  injectorFn?: InjectorFn,
+  injector: Pick<InjectorService, "get">,
 ): Promise<Db> {
   if (config.db) {
     return config.db;
@@ -91,15 +66,9 @@ export const resolveDatabase = async function resolveDatabase(
     );
   }
 
-  if (!injectorFn) {
-    throw new ConnectionError(
-      "MonqueTsedConfig.dbToken requires an injector function to resolve the database",
-    );
-  }
+  const resolved: unknown = injector.get(config.dbToken);
 
-  const resolved = injectorFn(config.dbToken);
-
-  if (!resolved) {
+  if (resolved === undefined || resolved === null) {
     throw new ConnectionError(
       `Could not resolve database from token: ${nameOf(config.dbToken)}. ` +
         "Make sure the provider is registered in the DI container.",
@@ -118,9 +87,7 @@ export const resolveDatabase = async function resolveDatabase(
     return resolved.db;
   }
 
-  // Default: Assume it is a native Db instance
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- This DI boundary validates the duck-typed native Db contract before forwarding the resolved instance.
-  if (typeof resolved !== "object" || resolved === null || !("collection" in resolved)) {
+  if (!isDatabase(resolved)) {
     throw new ConnectionError(
       `Resolved value from token "${nameOf(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
     );

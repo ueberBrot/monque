@@ -16,17 +16,13 @@ import { MonqueService } from "@/services";
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, getTestDb, resetMonque } from "./helpers/bootstrap.js";
 
-// Job controller that tracks if it was ever called
+let processedCount = 0;
+
 @JobController("producer-test")
 class ProducerTestController {
-  static processed = false;
-  static processedCount = 0;
-
   @MonqueJob("job")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   handler(_job: Job) {
-    ProducerTestController.processed = true;
-    ProducerTestController.processedCount += 1;
+    processedCount += 1;
   }
 }
 
@@ -35,8 +31,7 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
 
   describe("disableJobProcessing: true", () => {
     beforeEach(async () => {
-      ProducerTestController.processed = false;
-      ProducerTestController.processedCount = 0;
+      processedCount = 0;
 
       await bootstrapMonque({
         imports: [ProducerTestController],
@@ -87,8 +82,7 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
       await delay(500);
 
       // Job should NOT have been processed
-      expect(ProducerTestController.processed).toBe(false);
-      expect(ProducerTestController.processedCount).toBe(0);
+      expect(processedCount).toBe(0);
     });
 
     it("should leave jobs in pending status", async () => {
@@ -117,8 +111,7 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
 
   describe("disableJobProcessing: false (default)", () => {
     beforeEach(async () => {
-      ProducerTestController.processed = false;
-      ProducerTestController.processedCount = 0;
+      processedCount = 0;
 
       await bootstrapMonque({
         imports: [ProducerTestController],
@@ -132,9 +125,9 @@ describe("Producer-only Mode (disableJobProcessing)", () => {
 
       await service.enqueue("producer-test.job", { test: true });
 
-      await waitFor(() => ProducerTestController.processed, { timeout: 5000 });
+      await waitFor(() => processedCount > 0, { timeout: 5000 });
 
-      expect(ProducerTestController.processed).toBe(true);
+      expect(processedCount).toBe(1);
     });
 
     it("should report isHealthy as true", () => {

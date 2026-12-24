@@ -2,7 +2,7 @@
  * `@monque/tsed` - Decorator Types
  */
 
-import type { WorkerOptions as CoreWorkerOptions, ScheduleOptions } from "@monque/core";
+import type { ScheduleOptions, WorkerOptions } from "@monque/core";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Job Decorator Options
@@ -14,8 +14,7 @@ import type { WorkerOptions as CoreWorkerOptions, ScheduleOptions } from "@monqu
  * Maps to @monque/core WorkerOptions. All standard Monque worker options
  * are exposed here for decorator-based configuration.
  */
-// oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type -- This public interface supports declaration merging.
-export interface JobDecoratorOptions extends CoreWorkerOptions {}
+export type JobDecoratorOptions = WorkerOptions;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Job Metadata

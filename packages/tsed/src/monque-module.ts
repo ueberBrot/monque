@@ -48,7 +48,6 @@ export class MonqueModule implements OnInit, OnDestroy {
     this.monqueConfig = configuration.get<MonqueTsedConfig | undefined>("monque") ?? {};
   }
 
-  // oxlint-disable-next-line sonarjs/function-name -- Ts.ED invokes this lifecycle hook by its exact name.
   async $onInit(): Promise<void> {
     const config = this.monqueConfig;
 
@@ -61,10 +60,9 @@ export class MonqueModule implements OnInit, OnDestroy {
     validateDatabaseConfig(config);
 
     try {
-      const db = await resolveDatabase(config, (token) => this.injector.get(token));
+      const db = await resolveDatabase(config, this.injector);
 
       // We construct the options object carefully to match MonqueOptions
-      // oxlint-disable-next-line sonarjs/no-unused-vars -- Destructuring excludes this property from the rest object.
       const { db: _db, ...restConfig } = config;
       const options: MonqueOptions = restConfig;
 
@@ -92,7 +90,6 @@ export class MonqueModule implements OnInit, OnDestroy {
     }
   }
 
-  // oxlint-disable-next-line sonarjs/function-name -- Ts.ED invokes this lifecycle hook by its exact name.
   async $onDestroy(): Promise<void> {
     if (this.monque) {
       this.logger.info("Monque: Stopping...");
@@ -125,8 +122,7 @@ export class MonqueModule implements OnInit, OnDestroy {
       const { useClass } = provider;
       const jobs = collectJobMetadata(useClass);
       // Try to resolve singleton instance immediately
-      // oxlint-disable-next-line typescript/no-unsafe-argument -- TsED types Provider.token as any; forward the same registered DI token unchanged.
-      const instance: unknown = this.injector.get<unknown>(provider.token);
+      const instance: unknown = this.injector.get(provider.token);
 
       if (
         (instance === null || instance === undefined) &&
@@ -140,7 +136,7 @@ export class MonqueModule implements OnInit, OnDestroy {
       }
 
       for (const metadata of jobs) {
-        const { fullName, method, opts, isCron, cronPattern } = metadata;
+        const { fullName, method } = metadata;
 
         if (registeredJobs.has(fullName)) {
           throw new WorkerRegistrationError(
@@ -194,7 +190,6 @@ export class MonqueModule implements OnInit, OnDestroy {
               /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get */
 
               throw new MonqueError(
-                // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Format handler keys safely when combined with symbol-key decorator metadata.
                 `Monque: Handler "${String(method)}" for job "${fullName}" is not callable`,
               );
             } catch (error) {
@@ -212,17 +207,16 @@ export class MonqueModule implements OnInit, OnDestroy {
           });
         };
 
-        if (isCron && cronPattern !== undefined) {
+        if (metadata.isCron) {
+          const { cronPattern, opts } = metadata;
           this.logger.debug(`Monque: Registering cron job "${fullName}" (${cronPattern})`);
 
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Preserve the public mergeable metadata interface and forward its original options object.
-          monque.register(fullName, handler, opts as WorkerOptions);
-          // oxlint-disable-next-line eslint/no-await-in-loop, typescript/no-unsafe-type-assertion -- SAFETY: Register cron jobs sequentially; isCron identifies the schedule metadata while its public interface remains mergeable.
-          await monque.schedule(cronPattern, fullName, {}, opts as ScheduleOptions);
+          monque.register(fullName, handler);
+          // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
+          await monque.schedule(cronPattern, fullName, {}, opts);
         } else {
           this.logger.debug(`Monque: Registering job "${fullName}"`);
-          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- SAFETY: Preserve the public mergeable metadata interface and forward its original options object.
-          monque.register(fullName, handler, opts as WorkerOptions);
+          monque.register(fullName, handler, metadata.opts);
         }
       }
     }

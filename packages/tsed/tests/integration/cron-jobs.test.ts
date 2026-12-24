@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import type { PersistedJob } from "@monque/core";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -9,21 +8,19 @@ import { MonqueService } from "@/services";
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 
+let handledIds: string[] = [];
+
 @JobController("cron-test")
 class CronTestJobs {
-  public static handledIds: string[] = [];
-
   @Cron("* * * * *", { name: "minutely-job" })
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   runEveryMinute(job: PersistedJob) {
-    CronTestJobs.handledIds.push(job._id.toString());
+    handledIds.push(job._id.toString());
   }
 }
 
 @JobController("timezone-test")
 class TimezoneTestJobs {
   @Cron("0 9 * * *", { timezone: "Asia/Kathmandu", uniqueKey: "daily-report", priority: 17 })
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   dailyReport(): void {}
 }
 
@@ -81,7 +78,7 @@ describe("Cron Job Integration", () => {
 
   describe("Cron Scheduling", () => {
     beforeEach(async () => {
-      CronTestJobs.handledIds = [];
+      handledIds = [];
       await bootstrapMonque({
         imports: [CronTestJobs],
         connectionStrategy: "dbFactory",
@@ -112,9 +109,9 @@ describe("Cron Job Integration", () => {
       const id = job._id.toString();
 
       // Wait for processing
-      await waitFor(() => CronTestJobs.handledIds.includes(id));
+      await waitFor(() => handledIds.includes(id));
 
-      expect(CronTestJobs.handledIds.filter((handledId) => handledId === id)).toHaveLength(1);
+      expect(handledIds.filter((handledId) => handledId === id)).toHaveLength(1);
     });
   });
 });

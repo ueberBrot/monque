@@ -18,7 +18,6 @@ import type { MonqueTsedConfig } from "./types.js";
  * This allows type-safe configuration via @Configuration decorator.
  */
 declare global {
-  // oxlint-disable-next-line typescript/no-namespace -- TsED declares Configuration in this global namespace.
   namespace TsED {
     interface Configuration {
       /**

@@ -160,11 +160,6 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
-        files: ["packages/tsed/tests/integration/*.test.ts"],
-        // Controller fixture statics record execution and are reset between tests.
-        rules: { "sonarjs/public-static-readonly": "off" },
-      },
-      {
         files: ["packages/tsed/src/**/*.ts"],
         rules: {
           // Ts.ED uses PascalCase decorators and $-prefixed lifecycle hooks.

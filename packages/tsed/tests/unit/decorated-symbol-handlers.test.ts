@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs a fresh decorated constructor to isolate TsED metadata. */
 import type { JobHandler, JobHandlerContext, Monque, PersistedJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";

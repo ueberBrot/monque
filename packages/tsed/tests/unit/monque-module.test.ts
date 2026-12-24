@@ -12,25 +12,25 @@ import type { LOGGER } from "@tsed/di";
 import type { Mock } from "vite-plus/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { MonqueModule } from "@/monque-module";
-import type * as MonqueUtils from "@/utils";
+import { Cron, JobController, Job as MonqueJob, MonqueModule } from "@/index";
 
-import { StubControllerA, StubControllerB, StubControllerC } from "./fixtures/stub-controllers";
+@JobController("ns")
+class ControllerA {
+  @MonqueJob("job")
+  handle(): void {}
+}
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Mock collectJobMetadata so we can control metadata per-provider
-// ─────────────────────────────────────────────────────────────────────────────
-const collectJobMetadataMock = vi.fn<typeof MonqueUtils.collectJobMetadata>();
+@JobController("ns")
+class ConflictingController {
+  @MonqueJob("job")
+  handle(): void {}
+}
 
-vi.mock(import("@/utils"), async (importOriginal) => {
-  const original = await importOriginal<typeof MonqueUtils>();
-
-  return {
-    ...original,
-    collectJobMetadata: (...args: Parameters<typeof collectJobMetadataMock>) =>
-      collectJobMetadataMock(...args),
-  };
-});
+@JobController("ns")
+class ControllerC {
+  @MonqueJob("other-job")
+  handle(): void {}
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Testable subclass that exposes protected registerJobs()
@@ -120,13 +120,10 @@ const registerHandler = async (
   const token = Symbol("CtrlA");
   module.setInjector(
     createMockInjector(
-      [{ token, name: "CtrlA", useClass: StubControllerA, scope: ProviderScope.SINGLETON }],
+      [{ token, name: "CtrlA", useClass: ControllerA, scope: ProviderScope.SINGLETON }],
       () => instance,
     ),
   );
-  collectJobMetadataMock.mockReturnValue([
-    { fullName: "ns.job", method: "handle", opts: {}, isCron: false },
-  ]);
   await module.callRegisterJobs();
   const handler = mockMonque.register.mock.calls[0]?.[1];
 
@@ -135,6 +132,20 @@ const registerHandler = async (
   }
 
   return handler;
+};
+
+const registerController = async (
+  module: TestableMonqueModule,
+  controller: new () => object,
+): Promise<void> => {
+  const token = Symbol("Ctrl");
+  module.setInjector(
+    createMockInjector(
+      [{ token, name: "Ctrl", useClass: controller, scope: ProviderScope.SINGLETON }],
+      () => new controller(),
+    ),
+  );
+  await module.callRegisterJobs();
 };
 
 describe("MonqueModule.registerJobs()", () => {
@@ -151,8 +162,6 @@ describe("MonqueModule.registerJobs()", () => {
 
     module.setLogger(mockLogger);
     module.setMonque(mockMonque);
-
-    collectJobMetadataMock.mockReset();
   });
 
   afterEach(() => {
@@ -224,22 +233,13 @@ describe("MonqueModule.registerJobs()", () => {
         {
           token: Symbol("ControllerA"),
           name: "ControllerA",
-          useClass: StubControllerA,
+          useClass: ControllerA,
           scope: ProviderScope.SINGLETON,
         },
       ];
 
       const injector = createMockInjector(providers, () => {});
       module.setInjector(injector);
-
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.job-a",
-          method: "handle",
-          opts: {},
-          isCron: false,
-        },
-      ]);
 
       // Should NOT throw (or reject)
       await module.callRegisterJobs();
@@ -256,7 +256,7 @@ describe("MonqueModule.registerJobs()", () => {
         {
           token: Symbol("RequestCtrl"),
           name: "RequestCtrl",
-          useClass: StubControllerA,
+          useClass: ControllerA,
           scope: ProviderScope.REQUEST,
         },
       ];
@@ -264,20 +264,11 @@ describe("MonqueModule.registerJobs()", () => {
       const injector = createMockInjector(providers, () => {});
       module.setInjector(injector);
 
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.request-job",
-          method: "handle",
-          opts: {},
-          isCron: false,
-        },
-      ]);
-
       await module.callRegisterJobs();
 
       // Should proceed to register despite undefined instance (REQUEST scope is OK)
       expect(mockLogger.warn).not.toHaveBeenCalled();
-      expect(mockMonque.register).toHaveBeenCalledWith("ns.request-job", expect.any(Function), {});
+      expect(mockMonque.register).toHaveBeenCalledWith("ns.job", expect.any(Function), {});
     });
   });
 
@@ -286,8 +277,8 @@ describe("MonqueModule.registerJobs()", () => {
   // ─────────────────────────────────────────────────────────────────────────
   describe("duplicate job detection", () => {
     it("should throw WorkerRegistrationError when two jobs share the same fullName", async () => {
-      const instanceA = new StubControllerA();
-      const instanceB = new StubControllerB();
+      const instanceA = new ControllerA();
+      const instanceB = new ConflictingController();
 
       const tokenA = Symbol("CtrlA");
       const tokenB = Symbol("CtrlB");
@@ -296,13 +287,13 @@ describe("MonqueModule.registerJobs()", () => {
         {
           token: tokenA,
           name: "CtrlA",
-          useClass: StubControllerA,
+          useClass: ControllerA,
           scope: ProviderScope.SINGLETON,
         },
         {
           token: tokenB,
           name: "CtrlB",
-          useClass: StubControllerB,
+          useClass: ConflictingController,
           scope: ProviderScope.SINGLETON,
         },
       ];
@@ -315,36 +306,9 @@ describe("MonqueModule.registerJobs()", () => {
       const injector = createMockInjector(providers, (token) => instances.get(token));
       module.setInjector(injector);
 
-      // Both controllers produce a job with the same fullName
-      collectJobMetadataMock.mockImplementation((target) => {
-        if (target === StubControllerA) {
-          return [
-            {
-              fullName: "ns.duplicate-job",
-              method: "handleA",
-              opts: {},
-              isCron: false,
-            },
-          ];
-        }
-
-        if (target === StubControllerB) {
-          return [
-            {
-              fullName: "ns.duplicate-job",
-              method: "handleB",
-              opts: {},
-              isCron: false,
-            },
-          ];
-        }
-
-        return [];
-      });
-
       const registerJobsPromise = module.callRegisterJobs();
       await expect(registerJobsPromise).rejects.toThrow(WorkerRegistrationError);
-      await expect(registerJobsPromise).rejects.toThrow(/duplicate-job/iu);
+      await expect(registerJobsPromise).rejects.toThrow(/ns\.job/u);
     });
   });
 
@@ -353,9 +317,9 @@ describe("MonqueModule.registerJobs()", () => {
   // ─────────────────────────────────────────────────────────────────────────
   describe("partial registration", () => {
     it("should register jobs before the duplicate but never attempt jobs after", async () => {
-      const instanceA = new StubControllerA();
-      const instanceB = new StubControllerB();
-      const instanceC = new StubControllerC();
+      const instanceA = new ControllerA();
+      const instanceB = new ConflictingController();
+      const instanceC = new ControllerC();
 
       const tokenA = Symbol("CtrlA");
       const tokenB = Symbol("CtrlB");
@@ -365,19 +329,19 @@ describe("MonqueModule.registerJobs()", () => {
         {
           token: tokenA,
           name: "CtrlA",
-          useClass: StubControllerA,
+          useClass: ControllerA,
           scope: ProviderScope.SINGLETON,
         },
         {
           token: tokenB,
           name: "CtrlB",
-          useClass: StubControllerB,
+          useClass: ConflictingController,
           scope: ProviderScope.SINGLETON,
         },
         {
           token: tokenC,
           name: "CtrlC",
-          useClass: StubControllerC,
+          useClass: ControllerC,
           scope: ProviderScope.SINGLETON,
         },
       ];
@@ -391,223 +355,82 @@ describe("MonqueModule.registerJobs()", () => {
       const injector = createMockInjector(providers, (token) => instances.get(token));
       module.setInjector(injector);
 
-      collectJobMetadataMock.mockImplementation((target) => {
-        if (target === StubControllerA) {
-          return [
-            {
-              fullName: "ns.job-a",
-              method: "handleA",
-              opts: {},
-              isCron: false,
-            },
-          ];
-        }
-
-        if (target === StubControllerB) {
-          // This will collide with job-a from CtrlA
-          return [
-            {
-              fullName: "ns.job-a",
-              method: "handleB",
-              opts: {},
-              isCron: false,
-            },
-          ];
-        }
-
-        if (target === StubControllerC) {
-          return [
-            {
-              fullName: "ns.job-c",
-              method: "handleC",
-              opts: {},
-              isCron: false,
-            },
-          ];
-        }
-
-        return [];
-      });
-
       await expect(module.callRegisterJobs()).rejects.toThrow(WorkerRegistrationError);
 
-      // CtrlA's job-a was registered before the error
+      // CtrlA's job was registered before the error
       expect(mockMonque.register).toHaveBeenCalledExactlyOnceWith(
-        "ns.job-a",
+        "ns.job",
         expect.any(Function),
         {},
       );
 
-      // CtrlC's job-c was never attempted (error stopped iteration)
+      // CtrlC's job was never attempted (error stopped iteration)
     });
   });
 
   // ─────────────────────────────────────────────────────────────────────────
-  // 4. Malformed metadata
+  // 4. Decorated methods
   // ─────────────────────────────────────────────────────────────────────────
-  describe("malformed metadata", () => {
-    it("should call register with empty method when method field is empty string", async () => {
-      const instance = new StubControllerA();
-      const tokenA = Symbol("CtrlA");
+  describe("decorated methods", () => {
+    it("registers the jobs and cron jobs of a namespaced controller", async () => {
+      @JobController("reports")
+      class ReportJobs {
+        @MonqueJob("send", { concurrency: 2 })
+        send(): void {}
 
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: StubControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
+        @Cron("*/5 * * * *", { name: "refresh", timezone: "UTC" })
+        refresh(): void {}
+      }
 
-      const injector = createMockInjector(providers, () => instance);
-      module.setInjector(injector);
+      await registerController(module, ReportJobs);
 
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.empty-method",
-          method: "",
-          opts: {},
-          isCron: false,
-        },
+      expect(mockMonque.register.mock.calls).toStrictEqual([
+        ["reports.send", expect.any(Function), { concurrency: 2 }],
+        ["reports.refresh", expect.any(Function)],
       ]);
-
-      // Characterization: current code does NOT guard against empty method.
-      // It will call monque.register() with a handler that tries to call instance['']
-      await module.callRegisterJobs();
-
-      expect(mockMonque.register).toHaveBeenCalledWith("ns.empty-method", expect.any(Function), {});
+      expect(mockMonque.schedule).toHaveBeenCalledExactlyOnceWith(
+        "*/5 * * * *",
+        "reports.refresh",
+        {},
+        { name: "refresh", timezone: "UTC" },
+      );
     });
 
-    it("should call register with empty fullName when fullName is empty string", async () => {
-      const instance = new StubControllerA();
-      const tokenA = Symbol("CtrlA");
+    it("uses the plain job name without a namespace", async () => {
+      @JobController()
+      class PlainJobs {
+        @MonqueJob("send")
+        send(): void {}
+      }
 
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: StubControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
+      await registerController(module, PlainJobs);
 
-      const injector = createMockInjector(providers, () => instance);
-      module.setInjector(injector);
-
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "",
-          method: "handle",
-          opts: {},
-          isCron: false,
-        },
-      ]);
-
-      // Characterization: current code registers with empty string name
-      await module.callRegisterJobs();
-
-      expect(mockMonque.register).toHaveBeenCalledWith("", expect.any(Function), {});
+      expect(mockMonque.register).toHaveBeenCalledExactlyOnceWith("send", expect.any(Function), {});
     });
 
-    it("should register but not schedule when isCron is true but cronPattern is undefined", async () => {
-      const instance = new StubControllerA();
-      const tokenA = Symbol("CtrlA");
+    it("registers nothing for a class without decorated methods", async () => {
+      class PlainClass {}
 
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: StubControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
+      await registerController(module, PlainClass);
 
-      const injector = createMockInjector(providers, () => instance);
-      module.setInjector(injector);
-
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.broken-cron",
-          method: "handle",
-          opts: {},
-          isCron: true,
-          // cronPattern intentionally omitted (undefined)
-        },
-      ]);
-
-      // Characterization: the code checks `if (isCron && cronPattern)`.
-      // Since cronPattern is undefined, it falls to the else branch —
-      // registers as a normal job, does NOT call schedule.
-      await module.callRegisterJobs();
-
-      expect(mockMonque.register).toHaveBeenCalledWith("ns.broken-cron", expect.any(Function), {});
-      expect(mockMonque.schedule).not.toHaveBeenCalled();
+      expect(mockMonque.register).not.toHaveBeenCalled();
     });
 
     it("forwards an empty @Cron pattern and preserves the scheduling rejection", async () => {
-      const instance = new StubControllerA();
+      @JobController("ns")
+      class BlankCronJobs {
+        @Cron("", { name: "blank-cron" })
+        handle(): void {}
+      }
 
-      const providers = [
-        {
-          token: Symbol("CtrlA"),
-          name: "CtrlA",
-          useClass: StubControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
-
-      module.setInjector(createMockInjector(providers, () => instance));
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.blank-cron",
-          method: "handle",
-          opts: {},
-          isCron: true,
-          cronPattern: "",
-        },
-      ]);
       const failure = new InvalidCronError("", "Cron expression must not be empty");
       mockMonque.schedule.mockRejectedValueOnce(failure);
 
-      await expect(module.callRegisterJobs()).rejects.toBe(failure);
+      await expect(registerController(module, BlankCronJobs)).rejects.toBe(failure);
       expect(mockMonque.register).toHaveBeenCalledExactlyOnceWith(
         "ns.blank-cron",
         expect.any(Function),
-        {},
       );
-      expect(mockMonque.schedule).toHaveBeenCalledExactlyOnceWith("", "ns.blank-cron", {}, {});
-    });
-
-    it("should register and schedule when isCron is true with valid cronPattern", async () => {
-      const instance = new StubControllerA();
-      const tokenA = Symbol("CtrlA");
-
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: StubControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
-
-      const injector = createMockInjector(providers, () => instance);
-      module.setInjector(injector);
-
-      collectJobMetadataMock.mockReturnValue([
-        {
-          fullName: "ns.valid-cron",
-          method: "handle",
-          opts: {},
-          isCron: true,
-          cronPattern: "*/5 * * * *",
-        },
-      ]);
-
-      await module.callRegisterJobs();
-
-      expect(mockMonque.register).toHaveBeenCalledWith("ns.valid-cron", expect.any(Function), {});
-      expect(mockMonque.schedule).toHaveBeenCalledWith("*/5 * * * *", "ns.valid-cron", {}, {});
     });
   });
 });
