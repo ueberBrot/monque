@@ -13,27 +13,31 @@ import { classifyWith, failure } from "./failure.js";
 import { makeScheduler } from "./scheduler.js";
 import { toMonqueClock } from "./time.js";
 
-/** Core options. The scheduler always uses the `Clock` and `Random` of the Effect that makes it. */
+/**
+ * Core options as a plain object: getters of a class instance are not read.
+ * The scheduler always uses the `Clock` and `Random` of the Effect that makes it.
+ */
 export type MonqueEffectOptions = Omit<MonqueOptions, "clock" | "random">;
 
 export type MonqueScheduler = ReturnType<typeof makeScheduler>;
 
 const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   db: Db,
-  { shutdownTimeout = 30_000, ...options }: MonqueEffectOptions = {},
+  options: MonqueEffectOptions = {},
 ) {
   const clock = yield* Clock.Clock;
   const random = yield* Random.Random;
 
-  const monque = yield* Effect.try(
-    () =>
-      new Monque(db, {
-        ...options,
-        shutdownTimeout,
-        clock: toMonqueClock(clock),
-        random: () => random.nextDoubleUnsafe(),
-      }),
-  ).pipe(classifyWith(failure.base));
+  const { monque, shutdownTimeout } = yield* Effect.try(() => {
+    const settings = {
+      ...options,
+      shutdownTimeout: options.shutdownTimeout ?? 30_000,
+      clock: toMonqueClock(clock),
+      random: () => random.nextDoubleUnsafe(),
+    };
+
+    return { monque: new Monque(db, settings), shutdownTimeout: settings.shutdownTimeout };
+  }).pipe(classifyWith(failure.base));
 
   const events = makeEvents(monque);
   const scheduler = makeScheduler(monque, events);
