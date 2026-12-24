@@ -74,7 +74,10 @@ export const createManagementExpressRouter = function createManagementExpressRou
   const router = Router();
   const { context, openApi, ...managementOptions } = options;
   const surface = createManagementSurface(managementOptions);
-  mountOpenApiRoute(router, openApi);
+
+  if (openApi !== false) {
+    mountOpenApiRoute(router, openApi);
+  }
 
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");

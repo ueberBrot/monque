@@ -3,17 +3,13 @@ import type { Request, Response } from "express";
 const createHeaders = function createHeaders(req: Request, omitContentLength: boolean): Headers {
   const headers = new Headers();
 
-  for (const [name, value] of Object.entries(req.headers)) {
-    if (value === undefined || (omitContentLength && name.toLowerCase() === "content-length")) {
+  for (const [name, value = []] of Object.entries(req.headers)) {
+    if (omitContentLength && name === "content-length") {
       continue;
     }
 
-    if (Array.isArray(value)) {
-      for (const entry of value) {
-        headers.append(name, entry);
-      }
-    } else {
-      headers.set(name, value);
+    for (const entry of [value].flat()) {
+      headers.append(name, entry);
     }
   }
 
