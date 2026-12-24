@@ -151,9 +151,9 @@ new PeriodicExportingMetricReader({ exporter, metricProducers: [instrumentation.
 const instrumentation = openTelemetry({ tracerProvider, meterProvider });
 ```
 
-Without arguments, `openTelemetry()` uses the global providers. All schedulers now report under the
-scope `@monque/core`. In 1.x, the scope contained the scheduler ID, so update dashboards that select
-it.
+Without arguments, `openTelemetry()` uses the global providers. Metrics now use the scope
+`@monque/core`, as traces already did. In 1.x, the metric scope also contained the scheduler ID, so
+update dashboards that select it.
 
 A custom `instrumentation` is an object with a `start` method and no Effect types. See
 [`MonqueInstrumentation`](/monque/api/interfaces/monqueinstrumentation/).
