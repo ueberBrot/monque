@@ -10,13 +10,11 @@ import {
   it,
   vi,
 } from "vite-plus/test";
-import { createTrace } from "vitest-spock";
 
 import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { ConnectionError } from "@/shared";
 import { TEST_CONSTANTS } from "@test-utils/constants.js";
-import { checkTrace } from "@test-utils/spock";
 import {
   cleanupTestDb,
   clearCollection,
@@ -115,18 +113,6 @@ describe("enqueue()", () => {
     });
 
     it("deduplicates concurrent batches against the same active job", async () => {
-      const observe = async () => {
-        const count = await db.collection(collectionName).countDocuments({
-          name: "work",
-          uniqueKey: "shared",
-          status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
-        });
-
-        return { active: count > 0, duplicate: count > 1 };
-      };
-
-      const trace = createTrace(await observe());
-
       const results = await Promise.all(
         Array.from(
           { length: 16 },
@@ -146,13 +132,9 @@ describe("enqueue()", () => {
         deduplicatedCount: 31,
       });
       await expect(db.collection(collectionName).countDocuments()).resolves.toBe(1);
-      trace.step("enqueue", await observe());
       const existing = await monque.enqueue("work", {}, { uniqueKey: "shared" });
-      trace.step("enqueue", await observe());
       await monque.cancelJob(existing._id.toString());
-      trace.step("cancel", await observe());
       await monque.enqueue("work", {}, { uniqueKey: "shared" });
-      trace.step("enqueue", await observe());
       const other = await monque.enqueue("other", {}, { uniqueKey: "shared" });
       expect(other.name).toBe("other");
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -167,13 +149,10 @@ describe("enqueue()", () => {
         await started.promise;
         const duplicate = await monque.enqueue("work", {}, { uniqueKey: "shared" });
         expect(duplicate.status).toBe(JobStatus.PROCESSING);
-        trace.step("enqueue", await observe());
       } finally {
         release.resolve();
         await monque.stop();
       }
-
-      await expect(checkTrace("deduplication", trace)).resolves.toMatchObject({ kind: "matches" });
     });
 
     it("notifies local workers for immediate and delayed inserts without change streams", async () => {

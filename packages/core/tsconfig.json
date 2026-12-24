@@ -48,12 +48,6 @@
             }
           },
           {
-            "include": ["tests/setup/arbitrary-seed.ts"],
-            "options": {
-              "allowedUnstableApis": ["effect/Arbitrary#configureGlobal"]
-            }
-          },
-          {
             "include": ["src/scheduler/effects.ts"],
             "options": {
               "diagnosticSeverity": {

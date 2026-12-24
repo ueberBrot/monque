@@ -1,12 +1,11 @@
-import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import * as Schema from "effect/Schema";
+import * as fc from "fast-check";
 import type { Document, WithId } from "mongodb";
-import { assert, describe, expect } from "vite-plus/test";
+import { assert, describe, expect, it } from "vite-plus/test";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import { JobFactory } from "@tests/factories";
-import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
+import { objectId } from "@tests/factories/arbitrary.js";
 
 describe(documentToPersistedJob, () => {
   it("copies only known fields and preserves inherited optional values", () => {
@@ -40,42 +39,41 @@ describe(documentToPersistedJob, () => {
     expect(documentToPersistedJob(doc)).toStrictEqual(original);
   });
 
-  it.prop(
-    "maps every populated field and preserves reference identity",
-    [
-      objectIdBytes,
-      Schema.Struct({
-        orderId: Schema.String,
-        items: Schema.Array(Schema.String),
-        total: Schema.Finite,
+  it("maps every populated field and preserves reference identity", async () => {
+    const payload = fc.record({
+      orderId: fc.string(),
+      items: fc.array(fc.string()),
+      total: fc.double({ noNaN: true }),
+    });
+
+    await fc.assert(
+      fc.property(objectId(), payload, (_id, data) => {
+        const now = new Date();
+
+        const doc = JobFactory.build({
+          data,
+          _id,
+          status: JobStatus.PROCESSING,
+          failCount: 3,
+          createdAt: now,
+          updatedAt: now,
+          lockedAt: now,
+          claimedBy: "instance-1",
+          claimId: "claim-1",
+          leaseExpiresAt: now,
+          lastHeartbeat: now,
+          heartbeatInterval: 5000,
+          failReason: "timeout",
+          repeatInterval: "0 * * * *",
+          timezone: "Europe/Berlin",
+          uniqueKey: "dedup-key",
+        });
+
+        const result = documentToPersistedJob<typeof data>({ ...doc });
+        assert.deepStrictEqual(result, doc);
+        assert.strictEqual(result.data, data);
+        assert.strictEqual(result.leaseExpiresAt, now);
       }),
-    ],
-    ([bytes, data]) => {
-      const now = new Date();
-
-      const doc = JobFactory.build({
-        data,
-        _id: toObjectId(bytes),
-        status: JobStatus.PROCESSING,
-        failCount: 3,
-        createdAt: now,
-        updatedAt: now,
-        lockedAt: now,
-        claimedBy: "instance-1",
-        claimId: "claim-1",
-        leaseExpiresAt: now,
-        lastHeartbeat: now,
-        heartbeatInterval: 5000,
-        failReason: "timeout",
-        repeatInterval: "0 * * * *",
-        timezone: "Europe/Berlin",
-        uniqueKey: "dedup-key",
-      });
-
-      const result = documentToPersistedJob<typeof data>({ ...doc });
-      assert.deepStrictEqual(result, doc);
-      assert.strictEqual(result.data, data);
-      assert.strictEqual(result.leaseExpiresAt, now);
-    },
-  );
+    );
+  });
 });

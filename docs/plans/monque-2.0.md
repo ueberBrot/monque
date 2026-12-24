@@ -113,7 +113,7 @@ Today's tests miss bugs that depend on the order of calls. We made `pause("email
 The test generates actions with fast-check, runs them on a real `Monque` instance, and checks each step against `spec/admission.spock`.
 
 - [ ] **Files:** `package.json` (catalog), `packages/core/package.json`, core `tests/**`, `spec/*.spock`, `.semguard/rules/test-generators.dl`, `scripts/ci/tests/semguard.test.ts`.
-- [ ] **Test data:** Plain packages use `fast-check` directly. Effect packages keep `it.effect.prop` from `@effect/vitest`. Move core's four property test files off Effect's `Schema`, and delete `arbitrary-seed.ts`. Otherwise core keeps `effect` as a test dependency after V9.
+- [ ] **Test data:** Plain packages use `fast-check` directly. Effect packages keep `it.effect.prop` from `@effect/vitest`. Move core's seven property test files off Effect's `Schema`, and delete `arbitrary-seed.ts`. Otherwise core keeps `effect` as a test dependency after V9.
 - [ ] **Sequences:** Add one random-sequence test for each model that has more than one path: admission, lifecycle, management, ownership and deduplication. Keep the fixed examples only where they check something that a model cannot express.
 - [ ] **Models:** `lifecycle.spock` has no draining state. Add one, so that V9 is checked against "a running job survives `stop()`, and `dispose()` waits for it".
 - [ ] **Result:** Each sequence test fails when its matching bug is planted. The PR lists the bugs.

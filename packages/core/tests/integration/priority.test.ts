@@ -1,7 +1,5 @@
-import { it as effectIt } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
+import * as fc from "fast-check";
 import { Collection, ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -14,7 +12,6 @@ import {
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils";
-import { integer } from "@tests/factories/arbitrary.js";
 import { getMongoClient } from "@tests/setup/mongodb";
 
 import { requireValue, forEachSequential } from "./helpers";
@@ -34,16 +31,21 @@ describe("Job priorities", () => {
     await cleanupTestDb(db);
   });
 
-  effectIt.live.prop(
-    "claims ready jobs in priority order with a single worker slot",
-    [Schema.Array(integer(-50, 50)).check(Schema.isBetweenLength(3, 8))],
-    ([priorities]) =>
-      Effect.gen(function* processInOrder() {
-        const monque = yield* Monque.scoped(db, {
+  it("claims ready jobs in priority order with a single worker slot", async () => {
+    const priorityLists = fc.array(fc.integer({ min: -50, max: 50 }), {
+      minLength: 3,
+      maxLength: 8,
+    });
+
+    await fc.assert(
+      fc.property(priorityLists, async (priorities) => {
+        const monque = new Monque(db, {
           collectionName: uniqueCollectionName("priority_order"),
           workerConcurrency: 1,
           pollInterval: 20,
         });
+
+        await monque.initialize();
 
         const started: number[] = [];
         const completed: string[] = [];
@@ -54,21 +56,22 @@ describe("Job priorities", () => {
         monque.on("job:complete", ({ job }) => {
           completed.push(requireValue(job._id).toHexString());
         });
-        yield* monque.effects.enqueueMany(
-          priorities.map((priority) => ({ name: "work", data: {}, priority })),
-        );
-        yield* monque.effects.start;
-        yield* Effect.promise(async () => {
-          await waitFor(() => completed.length === priorities.length);
-        });
-        expect(started).toStrictEqual(priorities.toSorted((a, b) => b - a));
 
-        const id = requireValue(completed[0]);
-        const error = yield* Effect.flip(monque.effects.cancelJob(id));
-        expect(error).toBeInstanceOf(JobStateError);
-      }).pipe(Effect.scoped),
-    { arbitrary: { runs: 6 }, timeout: 30_000 },
-  );
+        try {
+          await monque.enqueueMany(
+            priorities.map((priority) => ({ name: "work", data: {}, priority })),
+          );
+          monque.start();
+          await waitFor(() => completed.length === priorities.length);
+          expect(started).toStrictEqual(priorities.toSorted((a, b) => b - a));
+          await expect(monque.cancelJob(requireValue(completed[0]))).rejects.toThrow(JobStateError);
+        } finally {
+          await monque.dispose();
+        }
+      }),
+      { numRuns: 6 },
+    );
+  }, 30_000);
 
   it("exposes explicit and default priorities through single intake and public reads", async () => {
     const monque = new Monque(db, { collectionName: uniqueCollectionName("priority") });
