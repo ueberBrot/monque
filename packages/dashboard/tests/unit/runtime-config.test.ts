@@ -1,40 +1,44 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseDashboardRuntimeConfig } from "@/runtime-config";
 
 describe(parseDashboardRuntimeConfig, () => {
-  it("normalizes mount-aware base paths", () => {
-    expect(
-      parseDashboardRuntimeConfig({
-        apiBaseUrl: "/api/management",
-        basePath: "dashboard/",
-        pollingIntervalMs: 15_000,
-      }),
-    ).toStrictEqual({
-      apiBaseUrl: "/api/management",
-      basePath: "/dashboard",
-      pollingIntervalMs: 15_000,
-    });
-    expect(
-      parseDashboardRuntimeConfig({
-        apiBaseUrl: "/api/management",
-        basePath: "/",
-      }),
-    ).toStrictEqual({
-      apiBaseUrl: "/api/management",
-      basePath: "/",
-    });
+  it("returns every mount path with one leading slash and no trailing slash", async () => {
+    await fc.assert(
+      fc.property(
+        fc.array(fc.stringMatching(/^[\w-]+$/u), { minLength: 1 }),
+        fc.constantFrom("", "/"),
+        fc.constantFrom("", "/"),
+        (segments, leading, trailing) => {
+          const path = segments.join("/");
+
+          expect(
+            parseDashboardRuntimeConfig({
+              apiBaseUrl: "/api",
+              basePath: `${leading}${path}${trailing}`,
+            }).basePath,
+          ).toBe(`/${path}`);
+        },
+      ),
+    );
+    expect(parseDashboardRuntimeConfig({ apiBaseUrl: "/api", basePath: "/" }).basePath).toBe("/");
   });
 
-  it.each([
-    "/api/management",
-    "management",
-    "/",
-    "https://api.example.test/management",
-    "http://localhost:3000/api",
-  ])("accepts supported API base URL %s", (apiBaseUrl) => {
-    expect(parseDashboardRuntimeConfig({ apiBaseUrl, basePath: "/dashboard" }).apiBaseUrl).toBe(
-      apiBaseUrl,
+  it("returns HTTP(S) URLs and relative paths of the API unchanged", async () => {
+    await fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.webUrl({ validSchemes: ["http", "https"] }),
+          fc.webPath().filter((path) => path !== "" && !path.startsWith("//")),
+          fc.constantFrom("management", "http://localhost:3000/api"),
+        ),
+        (apiBaseUrl) => {
+          const config = { apiBaseUrl, basePath: "/dashboard", pollingIntervalMs: 15_000 };
+
+          expect(parseDashboardRuntimeConfig(config)).toStrictEqual(config);
+        },
+      ),
     );
   });
 

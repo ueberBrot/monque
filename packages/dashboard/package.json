@@ -89,6 +89,7 @@
     "cmdk": "^1.1.1",
     "cn": "^0.5.2",
     "date-fns": "^4.4.0",
+    "fast-check": "catalog:",
     "jsdom": "catalog:",
     "lucide-react": "^1.94.0",
     "oxc-transform-react": "catalog:",

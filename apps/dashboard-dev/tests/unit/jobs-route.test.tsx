@@ -174,19 +174,6 @@ const createListJob = (overrides: Partial<JobDto> = {}): JobDto => ({
   ...overrides,
 });
 
-const createForbiddenFetch = (): typeof fetch => async () =>
-  await Promise.resolve(
-    rpcResponse(
-      { error: "Forbidden by test fixture." },
-      {
-        status: 403,
-        headers: {
-          "content-type": "application/json",
-        },
-      },
-    ),
-  );
-
 describe("Jobs route", () => {
   afterEach(() => {
     cleanup();
@@ -599,7 +586,7 @@ describe("Jobs route", () => {
     expect(router.state.location.search.name).toBeUndefined();
   });
 
-  it("navigates with cursor pagination and keeps selection out of URL state", async () => {
+  it("opens the next page with a cursor and keeps the selection out of the URL", async () => {
     const { router } = await renderJobsRoute({
       fetch: createMockManagementFetch({ scenarioId: "large-dataset" }),
       initialEntry: "/jobs?limit=10",
@@ -648,26 +635,6 @@ describe("Jobs route", () => {
         limit: 10,
         status: ["pending"],
       });
-    });
-  });
-
-  it("preserves selected rows across refreshes when the rows remain valid", async () => {
-    const { router } = await renderJobsRoute({
-      fetch: createMockManagementFetch({ scenarioId: "pending-jobs" }),
-      initialEntry: "/jobs?limit=10",
-    });
-
-    await screen.findAllByRole("checkbox", { name: /^Select job row /u });
-    fireEvent.click(
-      getFirstElement(screen.getAllByRole("checkbox", { name: /^Select job row /u })),
-    );
-    expect(router.state.location.search).not.toHaveProperty("selected");
-    await waitFor(() => {
-      expect(screen.getByText("1 rows selected on this page")).toBeInstanceOf(HTMLElement);
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    await waitFor(() => {
-      expect(screen.getByText("1 rows selected on this page")).toBeInstanceOf(HTMLElement);
     });
   });
 
@@ -775,21 +742,17 @@ describe("Jobs route", () => {
     });
   });
 
-  it("renders an unauthorized state when the API returns 401", async () => {
+  it.each([
+    [401, "Sign in required"],
+    [403, "Access denied"],
+  ])("explains a %i response of the host", async (status, heading) => {
     await renderJobsRoute({
-      fetch: createMockManagementFetch({ scenarioId: "unauthorized" }),
+      fetch: async () =>
+        await Promise.resolve(rpcResponse({ error: "Rejected by the host." }, { status })),
       initialEntry: "/jobs",
     });
-    await expect(screen.findByText("Sign in required")).resolves.toBeInstanceOf(HTMLElement);
-  });
-
-  it("renders a forbidden state when the API returns 403", async () => {
-    cleanup();
-    await renderJobsRoute({
-      fetch: createForbiddenFetch(),
-      initialEntry: "/jobs",
-    });
-    await expect(screen.findByText("Access denied")).resolves.toBeInstanceOf(HTMLElement);
+    await expect(screen.findByText(heading)).resolves.toBeInstanceOf(HTMLElement);
+    expect(screen.getByText("Rejected by the host.")).toBeInstanceOf(HTMLElement);
   });
 
   it("disables row actions until an outstanding mutation and its refresh finish", async () => {

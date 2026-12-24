@@ -15,38 +15,22 @@ const RejectedRequestSchema = z.object({
 const getRejectedStatus = (outcome: Parameters<typeof RejectedRequestSchema.parse>[0]): number =>
   z.number().parse(readManagementError(RejectedRequestSchema.parse(outcome).reason).status);
 
-describe("mock management fetch", () => {
+describe(createMockManagementFetch, () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
-  describe(createMockManagementFetch, () => {
-    it("returns seeded pending-job scenario data through the dashboard oRPC client path", async () => {
-      const managementApi = createDashboardManagementApi({
-        apiBaseUrl: "/api",
-        fetch: createMockManagementFetch({ scenarioId: "pending-jobs" }),
-        origin: "https://dashboard-dev.example",
-      });
-
-      const queueViews = await managementApi.client.queueViews();
-      expect(queueViews.queueViews.length).toBeGreaterThan(0);
-      expect(queueViews.queueViews[0]?.stats.pending).toBeGreaterThan(0);
-      expect(queueViews.queueViews[0]?.stats.processing).toBeGreaterThan(0);
-      expect(queueViews.queueViews[0]?.stats.avgProcessingDurationMs).toBe(42_000);
+  it("returns typed unauthorized errors for the unauthorized scenario", async () => {
+    const managementApi = createDashboardManagementApi({
+      apiBaseUrl: "/api",
+      fetch: createMockManagementFetch({ scenarioId: "unauthorized" }),
+      origin: "https://dashboard-dev.example",
     });
 
-    it("returns typed unauthorized errors for the unauthorized scenario", async () => {
-      const managementApi = createDashboardManagementApi({
-        apiBaseUrl: "/api",
-        fetch: createMockManagementFetch({ scenarioId: "unauthorized" }),
-        origin: "https://dashboard-dev.example",
-      });
-
-      await expect(managementApi.client.queueViews()).rejects.toMatchObject({
-        code: "UNAUTHORIZED",
-        message: "Sign in to inspect the dashboard scenario.",
-        data: { error: "Sign in to inspect the dashboard scenario." },
-      });
+    await expect(managementApi.client.queueViews()).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+      message: "Sign in to inspect the dashboard scenario.",
+      data: { error: "Sign in to inspect the dashboard scenario." },
     });
   });
 

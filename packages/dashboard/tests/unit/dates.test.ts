@@ -1,3 +1,4 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -8,22 +9,36 @@ import {
   toDateTimeLocalValue,
 } from "@/lib/dates";
 
+const timeZones = ["UTC", "Europe/Berlin", "America/New_York", "Asia/Kolkata"];
+
 describe("Dashboard dates", () => {
-  it("uses the same explicit timezone for display and editing, and sends UTC to the API", () => {
-    const instant = "2026-06-03T12:00:00.000Z";
-    expect(formatDashboardDate(instant, "Europe/Berlin")).toBe("Jun 3, 2026 at 14:00:00");
-    expect(toDateTimeLocalValue(instant, "Europe/Berlin")).toBe("2026-06-03T14:00");
-    expect(fromDateTimeLocalValue("2026-06-03T14:00", "Europe/Berlin")).toBe(instant);
-    expect(toDateTimeLocalValue(instant, "America/New_York")).toBe("2026-06-03T08:00");
-    expect(fromDateTimeLocalValue("2026-06-03T08:00", "America/New_York")).toBe(instant);
+  it.each([
+    ["Europe/Berlin", "2026-01-03T13:00:00.000Z", "2026-01-03T14:00", "Jan 3, 2026 at 14:00:00"],
+    ["Europe/Berlin", "2026-07-03T12:00:00.000Z", "2026-07-03T14:00", "Jul 3, 2026 at 14:00:00"],
+    ["America/New_York", "2026-06-03T12:00:00.000Z", "2026-06-03T08:00", "Jun 3, 2026 at 08:00:00"],
+  ])("shows and edits an instant in the time zone %s", (timeZone, instant, local, text) => {
+    expect(formatDashboardDate(instant, timeZone)).toBe(text);
+    expect(toDateTimeLocalValue(instant, timeZone)).toBe(local);
+    expect(fromDateTimeLocalValue(local, timeZone)).toBe(instant);
   });
 
-  it("uses the correct winter and summer offsets", () => {
-    expect(fromDateTimeLocalValue("2026-01-03T14:00", "Europe/Berlin")).toBe(
-      "2026-01-03T13:00:00.000Z",
-    );
-    expect(fromDateTimeLocalValue("2026-07-03T14:00", "Europe/Berlin")).toBe(
-      "2026-07-03T12:00:00.000Z",
+  it("keeps the local time that the editor shows", async () => {
+    await fc.assert(
+      fc.property(
+        fc.date({
+          min: new Date("1990-01-01T00:00:00Z"),
+          max: new Date("2100-01-01T00:00:00Z"),
+          noInvalidDate: true,
+        }),
+        fc.constantFrom(...timeZones),
+        (date, timeZone) => {
+          const local = toDateTimeLocalValue(date.toISOString(), timeZone);
+
+          expect(toDateTimeLocalValue(fromDateTimeLocalValue(local, timeZone), timeZone)).toBe(
+            local,
+          );
+        },
+      ),
     );
   });
 
