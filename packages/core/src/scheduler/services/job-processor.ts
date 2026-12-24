@@ -19,7 +19,6 @@ import type { WorkerRegistration } from "@/workers";
 import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
-import { JobPersistenceError } from "./job-persistence-error.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
 import type { OperationTelemetry } from "./operation-telemetry.js";
 import type { ResolvedMonqueOptions } from "./types.js";
@@ -48,6 +47,7 @@ interface ProcessingState {
 
 export interface ExecutionDependencies {
   readonly collection: Collection;
+  readonly ownership: JobOwnership;
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
@@ -80,20 +80,17 @@ export class JobProcessor {
   private readonly drainChecks = new Set<() => void>();
   private readonly attempts = new Set<AbortController>();
   private readonly ctx: ExecutionDependencies;
-  private readonly ownership: JobOwnership["Service"];
   private readonly admission: WorkerAdmission["Service"];
   private readonly executionScope: Scope.Scope;
   private readonly telemetry: OperationTelemetry;
   constructor(
     ctx: ExecutionDependencies,
-    ownership: JobOwnership["Service"],
     admission: WorkerAdmission["Service"],
     executionScope: Scope.Scope,
     telemetry = makeOperationTelemetry(),
   ) {
     this.telemetry = telemetry;
     this.ctx = ctx;
-    this.ownership = ownership;
     this.admission = admission;
     this.executionScope = executionScope;
     this.discovery = new JobDiscovery(ctx);
@@ -287,7 +284,9 @@ export class JobProcessor {
                 return;
               }
 
-              const [age, job] = yield* Effect.timed(this.ownership.claimNext(name, claimId));
+              const [age, job] = yield* Effect.timed(
+                fromPromise(async () => await this.ctx.ownership.claimNext(name, claimId)),
+              );
 
               if (!job) {
                 return;
@@ -304,9 +303,6 @@ export class JobProcessor {
                 yield* this.confirmAndDispatch(job, worker, name, isCurrent);
               }
             }).pipe(
-              Effect.mapError((failure) =>
-                failure instanceof JobPersistenceError ? failure.cause : failure,
-              ),
               (body) => this.telemetry.observe("dispatch", body),
               Effect.catchCause((cause) =>
                 attempt(() => {
@@ -340,11 +336,11 @@ export class JobProcessor {
   private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
     this: JobProcessor,
     job: PersistedJob,
-  ): Effect.fn.Return<boolean, JobPersistenceError | ConnectionError> {
+  ): Effect.fn.Return<boolean, unknown> {
     const { leaseDuration, heartbeatInterval } = this.ctx.options;
 
     const [renewalAge, renewed] = yield* Effect.timed(
-      this.ownership.renewClaims([job.claimId ?? ""]),
+      fromPromise(async () => await this.ctx.ownership.renewClaims([job.claimId ?? ""])),
     );
 
     if (renewed === 0) {
@@ -368,7 +364,11 @@ export class JobProcessor {
     isCurrent: () => boolean,
   ): Effect.fn.Return<void, unknown> {
     const confirmed = yield* this.confirmClaim(job).pipe(
-      Effect.tapError(() => this.ownership.releaseOwnedClaim(job).pipe(Effect.ignore)),
+      Effect.tapError(() =>
+        fromPromise(async () => {
+          await this.ctx.ownership.releaseOwnedClaim(job);
+        }).pipe(Effect.ignore),
+      ),
     );
 
     if (confirmed) {
@@ -384,8 +384,9 @@ export class JobProcessor {
     );
   }
   private releaseClaim(job: PersistedJob): Effect.Effect<void, unknown> {
-    return this.ownership.releaseOwnedClaim(job).pipe(
-      Effect.mapError((failure) => failure.cause),
+    return fromPromise(async () => {
+      await this.ctx.ownership.releaseOwnedClaim(job);
+    }).pipe(
       Effect.catchCause((cause) =>
         attempt(() => {
           if (this.admission.running) {
@@ -473,13 +474,9 @@ export class JobProcessor {
         return yield* Effect.void;
       }).pipe(Effect.timed);
 
-      const updatedJob = yield* this.ownership
-        .completeOwned(job)
-        .pipe(
-          Effect.mapError((failure) =>
-            failure instanceof JobPersistenceError ? failure.cause : failure,
-          ),
-        );
+      const updatedJob = yield* fromPromise(
+        async () => await this.ctx.ownership.completeOwned(job),
+      );
 
       if (updatedJob) {
         yield* this.notifyTransition(updatedJob);
@@ -493,9 +490,9 @@ export class JobProcessor {
         Effect.gen({ self: this }, function* handleWorkerFailure() {
           const error = toError(Cause.squash(cause));
 
-          const updatedJob = yield* this.ownership
-            .failOwned(job, error, worker.retryOptions)
-            .pipe(Effect.mapError((failure) => failure.cause));
+          const updatedJob = yield* fromPromise(
+            async () => await this.ctx.ownership.failOwned(job, error, worker.retryOptions),
+          );
 
           if (updatedJob) {
             yield* this.notifyTransition(updatedJob);

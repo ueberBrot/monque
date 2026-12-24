@@ -1,12 +1,8 @@
-import * as Schema from "effect/Schema";
-
 import { MonqueError } from "../errors.js";
 
-const isValidRunAt = Schema.is(Schema.Date);
-
-/** Reject invalid Dates before BSON can turn them into an immediate run. */
+/** The driver would store an invalid Date as a time in the past, so the job would run at once. */
 export const validateJobRunAt = (runAt: Date): void => {
-  if (!isValidRunAt(runAt)) {
+  if (!(runAt instanceof Date) || Number.isNaN(runAt.getTime())) {
     throw new MonqueError("runAt must be a valid Date");
   }
 };

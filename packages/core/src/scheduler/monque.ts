@@ -33,13 +33,14 @@ import { attempt, fromPromise, timeAndRandomServices } from "./effects.js";
 import { makeSchedulerLayer, Processing } from "./runtime.js";
 import { JobIntake } from "./services/job-intake.js";
 import { JobManager } from "./services/job-manager.js";
-import { JobPersistenceError } from "./services/job-persistence-error.js";
+import { JobOwnership } from "./services/job-ownership.js";
 import { JobQueryService } from "./services/job-query.js";
 import { CLEANUP_STATUSES } from "./services/lifecycle-manager.js";
-import { makeOperationTelemetry } from "./services/operation-telemetry.js";
+import { makeOperationObserver, makeOperationTelemetry } from "./services/operation-telemetry.js";
+import type { ObserveOperation } from "./services/operation-telemetry.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmissionState } from "./services/worker-admission.js";
-import { systemClock } from "./system-clock.js";
+import { systemClock, systemRandom } from "./system-clock.js";
 import type {
   MonqueClock,
   MonqueInstrumentation,
@@ -75,6 +76,7 @@ type SchedulerRuntime = ManagedRuntime.ManagedRuntime<
 interface Initialized {
   readonly runtime: SchedulerRuntime;
   readonly processing: Processing["Service"];
+  readonly intake: JobIntake;
   readonly queries: JobQueryService;
   readonly manager: JobManager;
 }
@@ -155,6 +157,8 @@ export class Monque extends EventEmitter {
   readonly #instrumentation: MonqueInstrumentation | undefined;
   readonly #timeAndRandom: Context.Context<never>;
   readonly #clock: MonqueClock;
+  readonly #random: () => number;
+  readonly #observe: ObserveOperation;
   #initialized: Initialized | null = null;
   #initialization: Promise<void> | null = null;
   #disposed = false;
@@ -168,6 +172,8 @@ export class Monque extends EventEmitter {
     this.#instrumentation = options.instrumentation;
     this.#timeAndRandom = timeAndRandomServices(options);
     this.#clock = options.clock ?? systemClock;
+    this.#random = options.random ?? systemRandom;
+    this.#observe = makeOperationObserver(options.instrumentation, this.#clock);
     const leaseDuration = options.leaseDuration ?? DEFAULTS.leaseDuration;
 
     this.options = {
@@ -242,10 +248,19 @@ export class Monque extends EventEmitter {
         queries.clearStatsCache();
       };
 
+      const ownership = new JobOwnership({
+        collection,
+        options: this.options,
+        clock: this.#clock,
+        random: this.#random,
+        observe: this.#observe,
+      });
+
       const runtime: SchedulerRuntime = ManagedRuntime.make(
         makeSchedulerLayer(
           {
             collection,
+            ownership,
             emit,
             clearStatsCache,
             options: this.options,
@@ -260,6 +275,14 @@ export class Monque extends EventEmitter {
       this.#assertLive();
       const processing = Context.get(context, Processing);
 
+      const intake = new JobIntake({
+        collection,
+        options: this.options,
+        clock: this.#clock,
+        notifyPendingJob: processing.notifyPendingJob,
+        observe: this.#observe,
+      });
+
       const manager = new JobManager({
         collection,
         emit,
@@ -268,7 +291,7 @@ export class Monque extends EventEmitter {
         notifyPendingJob: processing.notifyPendingJob,
       });
 
-      this.#initialized = { runtime, processing, queries, manager };
+      this.#initialized = { runtime, processing, intake, queries, manager };
     }).pipe(
       Effect.catchCause((cause) => {
         const error = Cause.squash(cause);
@@ -315,18 +338,6 @@ export class Monque extends EventEmitter {
     } finally {
       this.#pendingPromises.delete(pending);
     }
-  }
-  async #runIntake<A, E>(operation: (intake: JobIntake["Service"]) => Effect.Effect<A, E>) {
-    return await this.#run(
-      async ({ runtime }) =>
-        await runtime.runPromise(
-          JobIntake.use(operation).pipe(
-            Effect.mapError((failure) =>
-              failure instanceof JobPersistenceError ? failure.cause : failure,
-            ),
-          ),
-        ),
-    );
   }
 
   /**
@@ -473,7 +484,7 @@ export class Monque extends EventEmitter {
    * @see {@link JobIntake.enqueue}
    */
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#runIntake((intake) => intake.enqueue(name, data, options));
+    return await this.#run(async ({ intake }) => await intake.enqueue(name, data, options));
   }
   /**
    * Submit a batch with per-job scheduling and deduplication. Input validation finishes before writing.
@@ -485,7 +496,7 @@ export class Monque extends EventEmitter {
     jobs: readonly EnqueueJob[],
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
-    return await this.#runIntake((intake) => intake.enqueueMany(jobs, options));
+    return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));
   }
   /**
    * Enqueue a job for immediate processing.
@@ -519,7 +530,7 @@ export class Monque extends EventEmitter {
    * @see {@link JobIntake.now}
    */
   async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#runIntake((intake) => intake.now(name, data, options));
+    return await this.#run(async ({ intake }) => await intake.now(name, data, options));
   }
   /**
    * Schedule a recurring job with a cron expression.
@@ -577,7 +588,7 @@ export class Monque extends EventEmitter {
     data: T,
     options: ScheduleOptions = {},
   ): Promise<PersistedJob<T>> {
-    return await this.#runIntake((intake) => intake.schedule(cron, name, data, options));
+    return await this.#run(async ({ intake }) => await intake.schedule(cron, name, data, options));
   }
   /**
    * Cancel a pending or scheduled job.

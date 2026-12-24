@@ -8,8 +8,11 @@ import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { JobPersistenceError } from "@/scheduler/services/job-persistence-error.js";
-import { makeOperationTelemetry } from "@/scheduler/services/operation-telemetry.js";
+import {
+  makeOperationObserver,
+  makeOperationTelemetry,
+} from "@/scheduler/services/operation-telemetry.js";
+import { createManualClock } from "@tests/setup/clock.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
 describe("operation telemetry", () => {
@@ -73,16 +76,54 @@ describe("operation telemetry", () => {
     expect(find("intake.enqueue")?.result).toStrictEqual({ outcome: "success", durationMs: 0 });
   });
 
-  it("reports the driver error behind a persistence failure", () => {
+  it("keeps the result of a plain operation when the clock fails", async () => {
     const { find, instrumentation } = recordOperations();
-    const driverError = new Error("database unavailable");
-    const failure = new JobPersistenceError({ cause: driverError });
 
-    const exit = Effect.runSyncExit(
-      makeOperationTelemetry(instrumentation).observe("claim.acquire", Effect.fail(failure)),
+    const observe = makeOperationObserver(instrumentation, {
+      monotonicNow: () => {
+        throw new Error("clock failed");
+      },
+    });
+
+    const result = await observe("intake.enqueue", async () => await Promise.resolve("stored"));
+
+    expect(result).toBe("stored");
+    expect(find("intake.enqueue")?.result).toStrictEqual({ outcome: "success", durationMs: 0 });
+  });
+
+  it("reports the error and the duration of a plain operation, and rejects with that error", async () => {
+    const { find, instrumentation } = recordOperations();
+    const { clock, advance } = createManualClock(0);
+    advance(100);
+    const observe = makeOperationObserver(instrumentation, clock);
+    const error = new Error("not stored");
+
+    const operation = observe("intake.enqueue", async () => {
+      advance(25);
+
+      return await Promise.reject(error);
+    });
+
+    await expect(operation).rejects.toBe(error);
+    expect(find("intake.enqueue")?.result).toStrictEqual({
+      error,
+      outcome: "failure",
+      durationMs: 25,
+    });
+  });
+
+  it("keeps the error of a plain operation that throws at once", async () => {
+    const { find, instrumentation } = recordOperations();
+    const error = new Error("not started");
+
+    const operation = makeOperationObserver(instrumentation, createManualClock(0).clock)(
+      "intake.enqueue",
+      () => {
+        throw error;
+      },
     );
 
-    expect(exit).toStrictEqual(Exit.fail(failure));
-    expect(find("claim.acquire")?.result?.error).toBe(driverError);
+    await expect(operation).rejects.toBe(error);
+    expect(find("intake.enqueue")?.result).toMatchObject({ error, outcome: "failure" });
   });
 });

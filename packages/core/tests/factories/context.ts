@@ -4,9 +4,11 @@ import { vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
 import type { PersistedJob } from "@/jobs";
+import { JobOwnership } from "@/scheduler/services/job-ownership.js";
+import { makeOperationObserver } from "@/scheduler/services/operation-telemetry.js";
 import type { ResolvedMonqueOptions } from "@/scheduler/services/types.js";
 import { WorkerAdmissionState } from "@/scheduler/services/worker-admission.js";
-import { systemClock } from "@/scheduler/system-clock.js";
+import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
 import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerRegistration } from "@/workers";
 import type { MockFunction } from "@tests/setup/mock-function.js";
@@ -98,11 +100,18 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     });
   };
 
-  const ctx = {
-    collection: fromPartial<Collection>(mockCollection),
+  const storage = {
     options,
-    instanceId: "test-instance-id",
+    collection: fromPartial<Collection>(mockCollection),
     clock: systemClock,
+    random: systemRandom,
+    observe: makeOperationObserver(undefined, systemClock),
+  };
+
+  const ctx = {
+    ...storage,
+    ownership: new JobOwnership(storage),
+    instanceId: "test-instance-id",
     clearStatsCache: vi.fn<() => void>(),
     admission,
     registerWorker,

@@ -19,7 +19,6 @@ import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobDiscovery } from "@/scheduler/services/job-discovery.js";
 import { makeJobExecutionLayer, JobExecution } from "@/scheduler/services/job-execution.js";
-import { JobOwnership, makeNativeJobOwnership } from "@/scheduler/services/job-ownership.js";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import type { WorkerRegistration } from "@/workers";
@@ -60,15 +59,7 @@ describe(JobProcessor, () => {
 
   const makeProcessor = Effect.fnUntraced(function* makeProcessorFixture() {
     const context = yield* makeJobExecutionLayer(ctx).pipe(
-      Layer.provide(
-        Layer.mergeAll(
-          Layer.succeed(
-            JobOwnership,
-            makeNativeJobOwnership(ctx.collection, ctx.instanceId, ctx.options),
-          ),
-          Layer.succeed(WorkerAdmission, ctx.admission),
-        ),
-      ),
+      Layer.provide(Layer.succeed(WorkerAdmission, ctx.admission)),
       Layer.build,
     );
 

@@ -3,7 +3,6 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 
-import { JobOwnership } from "./job-ownership.js";
 import { JobProcessor } from "./job-processor.js";
 import type { ExecutionDependencies, ExecutionDrain } from "./job-processor.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
@@ -26,13 +25,7 @@ export const makeJobExecution = Effect.fnUntraced(function* makeJobExecution(
   dependencies: ExecutionDependencies,
   telemetry: OperationTelemetry = makeOperationTelemetry(),
 ) {
-  return new JobProcessor(
-    dependencies,
-    yield* JobOwnership,
-    yield* WorkerAdmission,
-    yield* Scope.Scope,
-    telemetry,
-  );
+  return new JobProcessor(dependencies, yield* WorkerAdmission, yield* Scope.Scope, telemetry);
 });
 
 export const makeJobExecutionLayer = (

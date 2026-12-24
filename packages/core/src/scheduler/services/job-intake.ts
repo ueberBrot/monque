@@ -1,10 +1,5 @@
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import { forEach as forEachEffect } from "effect/Effect";
-import * as Layer from "effect/Layer";
-import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
-import type { BulkWriteResult, ClientSession, Collection, Document, Filter } from "mongodb";
+import { BSON, MongoBulkWriteError, ObjectId } from "mongodb";
+import type { BulkWriteResult, ClientSession, Collection, Document, Filter, WithId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type {
@@ -20,54 +15,147 @@ import type {
 import {
   ConnectionError,
   getNextCronDate,
-  MonqueError,
   PayloadTooLargeError,
   toError,
   validateJobName,
   validateUniqueKey,
 } from "@/shared";
+import { validateJobPriority } from "@/shared/utils/job-priority.js";
+import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
-import { validateJobPriority } from "../../shared/utils/job-priority.js";
-import { validateJobRunAt } from "../../shared/utils/job-run-at.js";
-import { attempt, fromPromise } from "../effects.js";
-import type { MonqueOptions } from "../types.js";
-import { JobPersistenceError } from "./job-persistence-error.js";
-import { makeOperationTelemetry } from "./operation-telemetry.js";
-import { isUniqueJobBulkConflict, isUniqueJobIndexPattern } from "./unique-job-index.js";
+import type { MonqueClock, MonqueOptions } from "../types.js";
+import type { ObserveOperation } from "./operation-telemetry.js";
+import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./unique-job-index.js";
 
-/** Native intake borrows the collection and caller sessions; routing remains synchronous. */
-interface JobIntakeDependencies {
-  readonly collection: Collection;
-  readonly options: Pick<MonqueOptions, "maxPayloadSize">;
-  readonly notifyPendingJob: (name: string, nextRunAt: Date) => void;
+type NewJob<T = unknown> = Omit<Job<T>, "_id">;
+
+interface JobKey {
+  readonly name: string;
+  readonly uniqueKey: string;
 }
 
-const intakeFailure = (cause: unknown) => {
-  if (cause instanceof MonqueError || cause instanceof JobPersistenceError) {
-    return cause;
-  }
+/** The jobs that hold their unique key. */
+const ACTIVE_STATUSES = { $in: [JobStatus.PENDING, JobStatus.PROCESSING] };
 
-  return new JobPersistenceError({ cause });
+export interface JobIntakeDependencies {
+  readonly collection: Collection;
+  readonly options: Pick<MonqueOptions, "maxPayloadSize">;
+  readonly clock: Pick<MonqueClock, "now">;
+  readonly notifyPendingJob: (name: string, nextRunAt: Date) => void;
+  readonly observe: ObserveOperation;
+}
+
+const newJob = <T>(
+  name: string,
+  data: T,
+  { priority = 0, uniqueKey }: Pick<EnqueueOptions, "priority" | "uniqueKey">,
+  now: Date,
+): Omit<NewJob<T>, "nextRunAt"> => ({
+  name,
+  data,
+  priority,
+  status: JobStatus.PENDING,
+  failCount: 0,
+  createdAt: now,
+  updatedAt: now,
+  ...(uniqueKey !== undefined && { uniqueKey }),
+});
+
+/** The unique keys of failed writes, or null if anything else went wrong too. */
+const findConflicts = ({ result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[] | null => {
+  const conflicts = result.getWriteErrors().flatMap((writeError) => {
+    const { name, uniqueKey } = jobs[writeError.index] ?? {};
+
+    return name !== undefined && uniqueKey !== undefined && isUniqueJobBulkConflict(writeError)
+      ? [{ name, uniqueKey }]
+      : [];
+  });
+
+  const accountedFor = result.upsertedCount + result.matchedCount + conflicts.length;
+
+  return accountedFor === jobs.length && !result.getWriteConcernError() ? conflicts : null;
 };
 
-const validateJobIdentifiers = (name: string, uniqueKey?: string): void => {
-  validateJobName(name);
-
-  if (uniqueKey !== undefined) {
-    validateUniqueKey(uniqueKey);
+/** Validates and stores new jobs. */
+export class JobIntake {
+  private readonly ctx: JobIntakeDependencies;
+  constructor(ctx: JobIntakeDependencies) {
+    this.ctx = ctx;
   }
-};
+  async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
+    return await this.ctx.observe("intake.enqueue", async () => {
+      const job = this.createJob(name, data, options);
 
-/** One native intake policy for immediate, delayed, batch and recurring Jobs. @internal */
-export const makeNativeJobIntake = (
-  dependencies: JobIntakeDependencies,
-  telemetry = makeOperationTelemetry(),
-) => {
-  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Job payloads intentionally accept every BSON-serializable value; size validation must not add a payload schema.
-  const validatePayloadSize = (data: unknown): void => {
-    const maxSize = dependencies.options.maxPayloadSize;
+      return await this.persist("enqueue", job, options.session);
+    });
+  }
+  async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
+    return await this.enqueue(name, data, { ...options, runAt: this.currentDate() });
+  }
+  async schedule<T>(
+    cron: string,
+    name: string,
+    data: T,
+    options: ScheduleOptions = {},
+  ): Promise<PersistedJob<T>> {
+    return await this.ctx.observe("intake.schedule", async () => {
+      this.validate(name, data, options);
+      const now = this.currentDate();
 
-    if (maxSize === undefined) {
+      const job: NewJob<T> = {
+        ...newJob(name, data, options, now),
+        nextRunAt: getNextCronDate(cron, now, options.timezone),
+        repeatInterval: cron,
+      };
+
+      if (options.timezone !== undefined) {
+        job.timezone = options.timezone;
+      }
+
+      return await this.persist("schedule", job, options.session);
+    });
+  }
+  async enqueueMany(
+    inputs: readonly EnqueueJob[],
+    options: JobWriteOptions = {},
+  ): Promise<EnqueueManyResult> {
+    return await this.ctx.observe("intake.batch", async () => {
+      const jobs = inputs.map((input) => this.createJob(input.name, input.data, input));
+
+      return jobs.length === 0
+        ? { insertedCount: 0, deduplicatedCount: 0 }
+        : await this.persistMany(jobs, options.session);
+    });
+  }
+  private createJob<T>(name: string, data: T, options: EnqueueOptions): NewJob<T> {
+    this.validate(name, data, options);
+
+    if (options.runAt !== undefined) {
+      validateJobRunAt(options.runAt);
+    }
+
+    const now = this.currentDate();
+
+    return { ...newJob(name, data, options, now), nextRunAt: options.runAt ?? now };
+  }
+  private validate(
+    name: string,
+    data: Job["data"],
+    options: Pick<EnqueueOptions, "priority" | "uniqueKey">,
+  ): void {
+    validateJobName(name);
+
+    if (options.uniqueKey !== undefined) {
+      validateUniqueKey(options.uniqueKey);
+    }
+
+    this.validatePayloadSize(data);
+    validateJobPriority(options.priority);
+  }
+  private validatePayloadSize(data: Job["data"]): void {
+    const { maxPayloadSize } = this.ctx.options;
+
+    if (maxPayloadSize === undefined) {
       return;
     }
 
@@ -81,394 +169,203 @@ export const makeNativeJobIntake = (
       const sizeError = new PayloadTooLargeError(
         `Failed to calculate job payload size: ${cause.message}`,
         -1,
-        maxSize,
+        maxPayloadSize,
       );
 
       sizeError.cause = cause;
       throw sizeError;
     }
 
-    if (size > maxSize) {
+    if (size > maxPayloadSize) {
       throw new PayloadTooLargeError(
-        `Job payload exceeds maximum size: ${size} bytes > ${maxSize} bytes`,
+        `Job payload exceeds maximum size: ${size} bytes > ${maxPayloadSize} bytes`,
         size,
-        maxSize,
+        maxPayloadSize,
       );
     }
-  };
+  }
+  private async persist<T>(
+    operation: "enqueue" | "schedule",
+    job: NewJob<T>,
+    session: ClientSession | undefined,
+  ): Promise<PersistedJob<T>> {
+    try {
+      const persisted =
+        job.uniqueKey === undefined
+          ? await this.insert(job, session)
+          : await this.insertUnique(operation, job, job.uniqueKey, session);
 
-  const recoverDuplicateJob = Effect.fnUntraced(function* recoverDuplicateJobEffect(
-    // oxlint-disable-next-line anti-slop/no-unknown-parameters -- The native driver can reject with any value; reconcile only its known active-key collision.
-    failure: unknown,
+      if (persisted.status === JobStatus.PENDING) {
+        this.notify([persisted], session);
+      }
+
+      return persisted;
+    } catch (error) {
+      // A transaction needs the driver's own error to decide about a retry.
+      if (session?.inTransaction() === true || error instanceof ConnectionError) {
+        throw error;
+      }
+
+      const cause = toError(error);
+      throw new ConnectionError(`Failed to ${operation} job: ${cause.message}`, { cause });
+    }
+  }
+  private async insert<T>(
+    job: NewJob<T>,
+    session: ClientSession | undefined,
+  ): Promise<PersistedJob<T>> {
+    const { insertedId } = await this.ctx.collection.insertOne(
+      job,
+      session ? { session } : undefined,
+    );
+
+    return { ...job, _id: insertedId };
+  }
+  /** Store the job, or return the one that already holds the unique key. */
+  private async insertUnique<T>(
+    operation: "enqueue" | "schedule",
+    job: NewJob<T>,
+    uniqueKey: string,
+    session: ClientSession | undefined,
+  ): Promise<PersistedJob<T>> {
+    const filter = { uniqueKey, name: job.name, status: ACTIVE_STATUSES };
+    let result: WithId<Document> | null;
+
+    try {
+      result = await this.ctx.collection.findOneAndUpdate(
+        filter,
+        { $setOnInsert: job },
+        { upsert: true, returnDocument: "after", ...(session && { session }) },
+      );
+    } catch (error) {
+      // Two upserts can both find no job. The unique index then rejects the later insert.
+      if (session?.inTransaction() === true || !isUniqueJobConflict(error)) {
+        throw error;
+      }
+
+      result = await this.findCompetingJob(filter, session);
+
+      if (!result) {
+        throw error;
+      }
+    }
+
+    if (!result) {
+      throw new ConnectionError(
+        `Failed to ${operation} job: findOneAndUpdate returned no document`,
+      );
+    }
+
+    return documentToPersistedJob<T>(result);
+  }
+  private async findCompetingJob(
     filter: Filter<Document>,
     session: ClientSession | undefined,
-  ) {
-    if (session?.inTransaction() === true) {
-      return yield* Effect.fail(failure);
-    }
+  ): Promise<WithId<Document> | null> {
+    return await this.ctx.collection.findOne(filter, {
+      readPreference: "primary",
+      ...(session && { session }),
+    });
+  }
+  private async persistMany(
+    jobs: NewJob[],
+    session: ClientSession | undefined,
+  ): Promise<EnqueueManyResult> {
+    let result: BulkWriteResult | undefined;
 
-    if (!(failure instanceof MongoServerError) || failure.code !== 11_000) {
-      return yield* Effect.fail(failure);
-    }
-
-    if (!isUniqueJobIndexPattern(failure["keyPattern"])) {
-      return yield* Effect.fail(failure);
-    }
-
-    const existing = yield* fromPromise(
-      async () =>
-        await dependencies.collection.findOne(filter, {
-          readPreference: "primary",
-          ...(session && { session }),
-        }),
-    );
-
-    return existing ?? (yield* Effect.fail(failure));
-  });
-
-  const persistPendingJob = Effect.fnUntraced(function* persistPendingJobEffect<T>(
-    operation: "enqueue" | "schedule",
-    job: Omit<Job<T>, "_id">,
-    options: EnqueueOptions | ScheduleOptions,
-  ): Effect.fn.Return<PersistedJob<T>, unknown> {
-    return yield* Effect.gen(function* writePendingJob() {
-      const { uniqueKey, session } = options;
-
-      if (uniqueKey !== undefined) {
-        const filter = {
-          uniqueKey,
-          name: job.name,
-          status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
-        };
-
-        const result = yield* fromPromise(
-          async () =>
-            await dependencies.collection.findOneAndUpdate(
-              filter,
-              { $setOnInsert: job },
-              {
-                upsert: true,
-                returnDocument: "after",
-                ...(session && { session }),
-              },
-            ),
-        ).pipe(Effect.catch((error) => recoverDuplicateJob(error, filter, session)));
-
-        if (!result) {
-          return yield* Effect.fail(
-            new ConnectionError(
-              `Failed to ${operation} job: findOneAndUpdate returned no document`,
-            ),
-          );
-        }
-
-        const persistedJob = yield* attempt(() => documentToPersistedJob<T>(result));
-
-        if (persistedJob.status === JobStatus.PENDING && session?.inTransaction() !== true) {
-          yield* attempt(() => {
-            dependencies.notifyPendingJob(persistedJob.name, persistedJob.nextRunAt);
-          });
-        }
-
-        return persistedJob;
-      }
-
-      const result = yield* fromPromise(
-        async () => await dependencies.collection.insertOne(job, session ? { session } : undefined),
+    try {
+      result = await this.ctx.collection.bulkWrite(
+        jobs.map((job) => ({
+          updateOne: {
+            filter:
+              job.uniqueKey === undefined
+                ? { _id: new ObjectId() }
+                : { name: job.name, uniqueKey: job.uniqueKey, status: ACTIVE_STATUSES },
+            update: { $setOnInsert: job },
+            upsert: true,
+          },
+        })),
+        { ordered: false, ...(session && { session }) },
       );
 
-      const persistedJob = yield* attempt(() => ({ ...job, _id: result.insertedId }));
-
-      if (session?.inTransaction() !== true) {
-        yield* attempt(() => {
-          dependencies.notifyPendingJob(persistedJob.name, persistedJob.nextRunAt);
-        });
+      return { insertedCount: result.upsertedCount, deduplicatedCount: result.matchedCount };
+    } catch (error) {
+      if (session?.inTransaction() === true) {
+        throw error;
       }
 
-      return persistedJob;
-    }).pipe(
-      Effect.mapError((error) => {
-        if (options.session?.inTransaction() === true || error instanceof ConnectionError) {
-          return error;
+      if (error instanceof MongoBulkWriteError) {
+        ({ result } = error);
+        const reconciled = await this.reconcileConflicts(error, jobs, session);
+
+        if (reconciled) {
+          return reconciled;
         }
+      }
 
-        const cause = toError(error);
-
-        return new ConnectionError(`Failed to ${operation} job: ${cause.message}`, { cause });
-      }),
-    );
-  });
-
-  const schedule = Effect.fnUntraced(
-    function* scheduleJob<T>(
-      cron: string,
-      name: string,
-      data: T,
-      options: ScheduleOptions = {},
-    ): Effect.fn.Return<PersistedJob<T>, unknown> {
-      yield* attempt(() => {
-        validateJobIdentifiers(name, options.uniqueKey);
-        validatePayloadSize(data);
-        validateJobPriority(options.priority);
-      });
-
-      const referenceDate = yield* DateTime.nowAsDate;
-
-      const nextRunAt = yield* attempt(() =>
-        getNextCronDate(cron, referenceDate, options.timezone),
+      const cause = toError(error);
+      throw new ConnectionError(`Failed to enqueue jobs: ${cause.message}`, { cause });
+    } finally {
+      // A batch that fails can still store some of its jobs.
+      const inserted = Object.keys(result?.upsertedIds ?? {});
+      this.notify(
+        inserted.flatMap((index) => jobs[Number(index)] ?? []),
+        session,
       );
+    }
+  }
+  /** Count jobs as duplicates if each failed write lost a race for its unique key. */
+  private async reconcileConflicts(
+    error: MongoBulkWriteError,
+    jobs: NewJob[],
+    session: ClientSession | undefined,
+  ): Promise<EnqueueManyResult | null> {
+    const conflicts = findConflicts(error, jobs);
 
-      const now = yield* DateTime.nowAsDate;
-
-      const job = yield* attempt(() => {
-        const pendingJob: Omit<Job<T>, "_id"> = {
-          name,
-          data,
-          nextRunAt,
-          status: JobStatus.PENDING,
-          priority: options.priority ?? 0,
-          repeatInterval: cron,
-          failCount: 0,
-          createdAt: now,
-          updatedAt: now,
-        };
-
-        if (options.timezone !== undefined) {
-          pendingJob.timezone = options.timezone;
-        }
-
-        if (options.uniqueKey !== undefined) {
-          pendingJob.uniqueKey = options.uniqueKey;
-        }
-
-        return pendingJob;
-      });
-
-      return yield* persistPendingJob("schedule", job, options);
-    },
-    Effect.mapError(intakeFailure),
-    (body) => telemetry.observe("intake.schedule", body),
-  );
-
-  const createEnqueuedJob = Effect.fnUntraced(function* constructEnqueuedJob<T>(
-    name: string,
-    data: T,
-    options: EnqueueOptions,
-  ): Effect.fn.Return<Omit<Job<T>, "_id">, unknown> {
-    yield* attempt(() => {
-      validateJobIdentifiers(name, options.uniqueKey);
-      validatePayloadSize(data);
-      validateJobPriority(options.priority);
-
-      if (options.runAt !== undefined) {
-        validateJobRunAt(options.runAt);
-      }
-    });
-
-    const now = yield* DateTime.nowAsDate;
-
-    const job: Omit<Job<T>, "_id"> = {
-      name,
-      data,
-      status: JobStatus.PENDING,
-      nextRunAt: options.runAt ?? now,
-      priority: options.priority ?? 0,
-      failCount: 0,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    if (options.uniqueKey !== undefined) {
-      job.uniqueKey = options.uniqueKey;
+    if (!conflicts || !(await this.areActive(conflicts, session))) {
+      return null;
     }
 
-    return job;
-  });
+    const { upsertedCount, matchedCount } = error.result;
 
-  const enqueue = Effect.fnUntraced(
-    function* enqueueJob<T>(
-      name: string,
-      data: T,
-      options: EnqueueOptions = {},
-    ): Effect.fn.Return<PersistedJob<T>, unknown> {
-      const job = yield* createEnqueuedJob(name, data, options);
+    return { insertedCount: upsertedCount, deduplicatedCount: matchedCount + conflicts.length };
+  }
+  /** Tell whether each key has an active job. A failed read counts as no. */
+  private async areActive(keys: JobKey[], session: ClientSession | undefined): Promise<boolean> {
+    try {
+      const { collection } = this.ctx;
+      const findJobs = collection.find.bind(collection);
 
-      return yield* persistPendingJob("enqueue", job, options);
-    },
-    Effect.mapError(intakeFailure),
-    (body) => telemetry.observe("intake.enqueue", body),
-  );
-
-  const reconcileBulkConflict = Effect.fnUntraced(function* reconcileConflictingJobs(
-    failure: MongoBulkWriteError,
-    jobs: Omit<Job, "_id">[],
-    options: JobWriteOptions,
-  ): Effect.fn.Return<EnqueueManyResult | undefined, unknown> {
-    const { result } = failure;
-
-    const conflicts = yield* attempt(() => {
-      const writeErrors = result.getWriteErrors();
-
-      const duplicateJobs = writeErrors.flatMap((error) => {
-        const job = jobs[error.index];
-
-        return error.code === 11_000 &&
-          job?.uniqueKey !== undefined &&
-          isUniqueJobBulkConflict(error)
-          ? [{ name: job.name, uniqueKey: job.uniqueKey }]
-          : [];
-      });
-
-      if (failure.code !== 11_000 || duplicateJobs.length === 0) {
-        return null;
-      }
-
-      if (
-        duplicateJobs.length !== writeErrors.length ||
-        result.upsertedCount + result.matchedCount + duplicateJobs.length !== jobs.length ||
-        result.getWriteConcernError()
-      ) {
-        return null;
-      }
-
-      return duplicateJobs;
-    });
-
-    if (!conflicts) {
-      return undefined;
-    }
-
-    const existing = yield* fromPromise(async () => {
-      const { collection } = dependencies;
-
-      const findConflictingJobs = collection.find.bind(collection);
-
-      return await findConflictingJobs(
-        { $or: conflicts, status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] } },
+      const jobs = await findJobs(
+        { $or: keys, status: ACTIVE_STATUSES },
         {
           projection: { name: 1, uniqueKey: 1 },
           readPreference: "primary",
-          ...(options.session && { session: options.session }),
+          ...(session && { session }),
         },
       ).toArray();
-    }).pipe(Effect.orElseSucceed(() => []));
 
-    const activeKeys = new Set(
-      existing.map((job) => JSON.stringify([job["name"], job["uniqueKey"]])),
-    );
+      const active = new Set(jobs.map((job) => JSON.stringify([job["name"], job["uniqueKey"]])));
 
-    if (!conflicts.every((job) => activeKeys.has(JSON.stringify([job.name, job.uniqueKey])))) {
-      return undefined;
+      return keys.every(({ name, uniqueKey }) => active.has(JSON.stringify([name, uniqueKey])));
+    } catch {
+      return false;
+    }
+  }
+  /** Wake the scheduler for stored jobs. Jobs of an open transaction are not visible yet. */
+  private notify(
+    jobs: readonly Pick<Job, "name" | "nextRunAt">[],
+    session: ClientSession | undefined,
+  ): void {
+    if (session?.inTransaction() === true) {
+      return;
     }
 
-    return {
-      insertedCount: result.upsertedCount,
-      deduplicatedCount: result.matchedCount + conflicts.length,
-    };
-  });
-
-  const enqueueMany = Effect.fnUntraced(
-    function* enqueueJobBatch(
-      inputs: readonly EnqueueJob[],
-      options: JobWriteOptions = {},
-    ): Effect.fn.Return<EnqueueManyResult, unknown> {
-      const { session } = options;
-
-      const jobs = yield* forEachEffect(inputs, (input) =>
-        createEnqueuedJob(input.name, input.data, input),
-      );
-
-      if (jobs.length === 0) {
-        return { insertedCount: 0, deduplicatedCount: 0 };
-      }
-
-      let result: BulkWriteResult | undefined;
-
-      const outcome = yield* fromPromise(
-        async () =>
-          await dependencies.collection.bulkWrite(
-            jobs.map((job) => ({
-              updateOne: {
-                filter:
-                  job.uniqueKey === undefined
-                    ? { _id: new ObjectId() }
-                    : {
-                        name: job.name,
-                        uniqueKey: job.uniqueKey,
-                        status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
-                      },
-                update: { $setOnInsert: job },
-                upsert: true,
-              },
-            })),
-            { ordered: false, ...(session && { session }) },
-          ),
-      ).pipe(
-        Effect.map((written) => {
-          result = written;
-
-          return { insertedCount: written.upsertedCount, deduplicatedCount: written.matchedCount };
-        }),
-        Effect.catch((error) =>
-          Effect.gen(function* recoverBulkConflict() {
-            if (session?.inTransaction() === true) {
-              return yield* Effect.fail(error);
-            }
-
-            if (error instanceof MongoBulkWriteError) {
-              ({ result } = error);
-
-              const reconciled = yield* reconcileBulkConflict(error, jobs, options);
-
-              if (reconciled) {
-                return reconciled;
-              }
-            }
-
-            const cause = toError(error);
-
-            return yield* Effect.fail(
-              new ConnectionError(`Failed to enqueue jobs: ${cause.message}`, { cause }),
-            );
-          }),
-        ),
-        Effect.exit,
-      );
-
-      yield* attempt(() => {
-        for (const index of Object.keys(result?.upsertedIds ?? {})) {
-          const job = jobs[Number(index)];
-
-          if (job && session?.inTransaction() !== true) {
-            dependencies.notifyPendingJob(job.name, job.nextRunAt);
-          }
-        }
-      });
-
-      return yield* outcome;
-    },
-    Effect.mapError(intakeFailure),
-    (body) => telemetry.observe("intake.batch", body),
-  );
-
-  const now = Effect.fnUntraced(function* enqueueImmediateJob<T>(
-    name: string,
-    data: T,
-    options: NowOptions = {},
-  ): Effect.fn.Return<PersistedJob<T>, unknown> {
-    const runAt = yield* DateTime.nowAsDate;
-
-    return yield* enqueue(name, data, { ...options, runAt });
-  }, Effect.mapError(intakeFailure));
-
-  return { enqueue, now, enqueueMany, schedule };
-};
-
-export class JobIntake extends Context.Service<JobIntake, ReturnType<typeof makeNativeJobIntake>>()(
-  "@monque/core/scheduler/JobIntake",
-) {}
-
-export const makeNativeJobIntakeLayer = (
-  dependencies: JobIntakeDependencies,
-  telemetry = makeOperationTelemetry(),
-) => Layer.succeed(JobIntake, makeNativeJobIntake(dependencies, telemetry));
+    for (const job of jobs) {
+      this.ctx.notifyPendingJob(job.name, job.nextRunAt);
+    }
+  }
+  private currentDate(): Date {
+    return new Date(this.ctx.clock.now());
+  }
+}
