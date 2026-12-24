@@ -32,7 +32,14 @@ const areaOf = (file: string) => {
 };
 
 const removeInlineSuppressions = async () => {
-  const files = execute(checkout, "git", ["ls-files", "packages", "apps", "examples", "scripts"])
+  const files = execute(checkout, "git", [
+    "ls-files",
+    "vite.config.ts",
+    "packages",
+    "apps",
+    "examples",
+    "scripts",
+  ])
     .split("\n")
     .filter((file) => /\.(?:ts|tsx|mts)$/u.test(file) && !file.includes(".gen."));
 
@@ -52,6 +59,7 @@ const removeInlineSuppressions = async () => {
   );
 };
 
+/** The Vitest preset above the lint block only turns off spacing rules, so it stays as it is. */
 const enableRepositoryRules = async () => {
   const target = path.join(checkout, "vite.config.ts");
   const config = await readFile(target, "utf-8");

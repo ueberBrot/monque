@@ -21,7 +21,7 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
     );
 
     const finished = Promise.withResolvers<undefined>();
-    let started = 0;
+    const started: string[] = [];
     let completed = 0;
     let commands = 0;
 
@@ -42,8 +42,8 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
     monque.on("job:fail", ({ error }) => {
       finished.reject(error);
     });
-    monque.register(jobName, () => {
-      started += 1;
+    monque.register(jobName, ({ _id }) => {
+      started.push(String(_id));
     });
     client.on("commandStarted", countCommand);
     const before = process.cpuUsage();
@@ -51,7 +51,8 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
     await finished.promise;
     const { user, system } = process.cpuUsage(before);
     client.off("commandStarted", countCommand);
-    assert.equal(started, jobs, "Each Job must start exactly once");
+    assert.equal(started.length, jobs, "Each Job must start exactly once");
+    assert.equal(new Set(started).size, jobs, "No Job may start twice");
 
     return { cpuMsPerJob: (user + system) / 1000 / jobs, commandsPerJob: commands / jobs };
   } finally {

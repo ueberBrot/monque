@@ -101,9 +101,9 @@ Some rules contradict a framework, for example Ts.ED decorator names, Express 5 
 - [x] **Change:** Add three commands that later PRs run:
   - `vp run benchmark:footprint` prints install size, import time, heap and bundle size.
   - `vp run benchmark:cpu` prints CPU time and MongoDB commands per job. It can compare two builds.
-  - `vp run lint:audit` counts all lint findings without suppressions.
+  - `vp run lint:audit` counts all lint findings without suppressions. It keeps the Vitest spacing and matcher rules off.
 - [x] **Lint:** Remove two rule exceptions that hide nothing: `sonarjs/no-redundant-optional` and `effecttsgo/global-error-in-effect-failure`.
-- [x] **Live:** The footprint script reports 102 MB for trunk. The lint audit reports 1,087 findings.
+- [x] **Live:** The footprint script reports 102 MB for trunk. The lint audit reports 1,088 findings.
 - [x] **Perf:** Trunk needs 0.88 ms CPU per job (0.78 to 1.29) and 2.72 commands per job (2.68 to 2.78).
 
 ## T1: random-sequence tests
@@ -131,7 +131,7 @@ The mocked collection in `tests/factories/context.ts` also goes. 14 test files, 
   - The update that adds a missing `priority` to old jobs on every `initialize()`.
   - The fallback for a management facade without `getJobSummariesWithCursor`. The method becomes required.
   - These core exports: `applyJitter`, `calculateBackoff`, `calculateBackoffDelay`, the three `DEFAULT_...` constants, `validateJobName` and `validateUniqueKey`. `enqueue()` already rejects invalid names and keys.
-- [ ] **Listing jobs:** Delete `getJobs` and `GetJobsFilter`, and the Ts.ED method that wraps them. `getJobsWithCursor` replaces it. `getJobs` sorts by `nextRunAt` and returns up to 100 jobs, so the migration guide shows both settings on the cursor method. Fix the examples for `CursorPage` and `InvalidCursorError`. They call `listJobs`, which does not exist.
+- [ ] **Listing jobs:** Delete `getJobs` and `GetJobsFilter`, and the Ts.ED method that wraps them. `getJobsWithCursor` replaces it. `getJobs` sorts by `nextRunAt`, returns 100 jobs by default and allows a limit of 1,000. The migration guide shows how to set the sort order and the limit on the cursor method, and how to read more pages. Fix the examples for `CursorPage` and `InvalidCursorError`. They call `listJobs`, which does not exist.
 - [ ] **Document:** `getNextCronDate` and `validateCronExpression` stay public. An app needs them to check a cron expression in a form and to show the next run. They have no guide today.
 - [ ] **Keep:** Reading claims that 1.x wrote. 1.x and 2.0 instances can share a collection during a rolling upgrade.
 - [ ] **Result:** The old options are type errors, and constructing `Monque` prints no deprecation warning.
@@ -177,7 +177,7 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 
   Rewrite the semguard rule `scheduler-clock` so that it rejects global timers and `Date.now()` in `src` outside the default clock. Every timer, deadline and timestamp in core goes through `clock`, and retry jitter goes through `random`. The defaults use Node.js. Until V9, one internal function turns these settings into Effect services. V9 deletes it.
 
-- [ ] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers.
+- [ ] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers. `monque.test.ts` and `shutdown-race.test.ts` use the `clock` option instead of replacing Effect's clock.
 - [ ] **Live:** In the Express consumer app, dispose while a worker waits on a slow HTTP call, with `shutdownTimeout: 500`. Pass: disposal finishes within one second, and the job is `pending` with `failCount: 1`.
 - [ ] **Perf:** CPU per job. Fail: the median is above the top of the trunk range.
 - [ ] **Review:** The maintainer approves the handler signature and the two settings.
@@ -199,7 +199,7 @@ Today, a job that runs longer than 30 minutes can be started a second time while
   | Spans and metrics                         | V5                                                                         |
 
 - [ ] **Setup:** The Layer's `setup` callback receives the service itself, not the plain instance. `monque.effects.register` becomes `scheduler.register`.
-- [ ] **Result:** Native Effect tests pass after changing only imports, `monque.effects` and `monque.on`.
+- [ ] **Result:** Native Effect tests pass after changing only imports, `Monque.scoped`, `monque.effects` and `monque.on`.
 - [ ] **Live:** Run `examples/effect-host` against MongoDB, enqueue a job, open the Dashboard, and send `SIGTERM` during a running worker. Pass: the worker's finalizer runs before the database closes.
 - [ ] **Perf:** CPU per job for an Effect worker, compared with trunk. Fail: more than 20% above the trunk median.
 - [ ] **Review:** The maintainer approves the package name, its exports and the `events` stream.
@@ -241,7 +241,7 @@ Operations use `Effect.tryPromise` with `Effect.uninterruptible`, so a started M
 - [ ] **Core:** `openTelemetry({ tracerProvider, meterProvider })` implements the hook. Remove the `@effect/opentelemetry`, `resources` and `sdk-metrics` peers and the `metricProducer`.
 - [ ] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber.
 - [ ] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
-- [ ] **Result:** Plain users get traces and metrics without installing Effect. Effect users get them from the exporter they already have.
+- [ ] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
 - [ ] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.
 - [ ] **Perf:** CPU per job with telemetry off. Fail: the median is above the top of the V4 range.
 - [ ] **Review:** The maintainer approves the hook and the `openTelemetry` options.
@@ -301,7 +301,7 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
   - One time budget for closing the change stream and draining jobs.
   - A check after each listener call in `start()`, because a listener can stop or restart the instance.
 - [ ] **Delete:** `runtime.ts`, `effects.ts`, `job-execution.ts`, the temporary bridges from V3 and V6, and the `effect` dependency.
-- [ ] **Tests:** `monque.test.ts` and `shutdown-race.test.ts` use only the public API, so they must pass without edits. Only the shared factory imports an internal file.
+- [ ] **Tests:** The assertions in `monque.test.ts` and `shutdown-race.test.ts` must pass without edits. Both files replace Effect's clock today. V3 moves them to the `clock` option.
 - [ ] **Result:** `grep -r "effect/" packages/core/src` finds nothing.
 - [ ] **Live:** Run start, stop, start and dispose in a loop for ten minutes under load, with two instances. Pass: no lost or doubled jobs, and no open handles at the end.
 - [ ] **Perf:** Footprint for core meets the targets table. CPU per job is below the trunk median, five runs each, alternating.
