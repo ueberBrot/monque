@@ -1,7 +1,7 @@
 import { describe, expect, vi, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementOptions } from "@/surface";
+import type { ManagementOptions } from "@/index";
 import {
   createManagementMonque,
   expectJsonResponse,

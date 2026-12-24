@@ -1,13 +1,11 @@
-export { createManagementSurface } from "./surface.js";
+export { createManagementOperations } from "./operations.js";
 
 export type {
   ManagementAction,
   ManagementAuthorizationInput,
   ManagementAuthorize,
   ManagementMonque,
-  ManagementOpenApiContext,
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,
-  ManagementSurface,
 } from "./types.js";

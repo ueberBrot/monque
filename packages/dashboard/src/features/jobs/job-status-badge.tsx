@@ -2,7 +2,8 @@ import type { JobDto } from "@monque/management/contract";
 import { AlertTriangle, CalendarClock, CheckCircle2, CircleX, Clock3 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { JOB_STATUS_META } from "@/features/jobs/job-status";
+
+import { JOB_STATUS_META } from "./job-status.js";
 
 const STATUS_ICONS = {
   pending: CalendarClock,

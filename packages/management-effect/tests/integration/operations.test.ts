@@ -12,6 +12,7 @@ import { Identity, startHost } from "./host";
 
 const rejection = (evaluate: () => Promise<unknown>) =>
   Effect.tryPromise(evaluate).pipe(
+    Effect.asVoid,
     Effect.flip,
     Effect.map(({ cause }) => cause),
   );

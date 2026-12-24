@@ -1,8 +1,7 @@
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementOptions, ManagementPayloadSerializer } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque, ManagementOptions, ManagementPayloadSerializer } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,

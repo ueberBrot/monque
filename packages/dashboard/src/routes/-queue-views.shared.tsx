@@ -10,7 +10,6 @@ import type { ReactElement, ReactNode } from "react";
 
 import { ButtonLink } from "@/components/button-link";
 import { DashboardState, RetryButton } from "@/components/dashboard-state";
-import { JobStatusBadge } from "@/components/job-status-badge";
 import { JobTimestamp } from "@/components/job-timestamp";
 import { RefreshButton } from "@/components/query-freshness";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +24,7 @@ import {
 } from "@/components/ui/table";
 import { formatJobCount } from "@/features/jobs/job-actions";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
+import { JobStatusBadge } from "@/features/jobs/job-status-badge";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
 import { cn } from "@/lib/utils";

@@ -4,6 +4,7 @@ languages = ["typescript"]
 [files]
 exclude = [
   "**/dist/**",
+  "**/*.gen.ts",
   "**/coverage/**",
   "**/node_modules/**",
   "**/playwright-report/**",

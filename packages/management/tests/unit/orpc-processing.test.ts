@@ -3,7 +3,7 @@ import { MongoClient } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementAuthorize } from "@/surface";
+import type { ManagementAuthorize } from "@/index";
 
 import {
   createManagementMonque,

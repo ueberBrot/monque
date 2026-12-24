@@ -101,7 +101,7 @@ const cases = [
   [schemas, 'import type { Job } from "@monque/core";', "management-contract"],
   [schemas, 'export { mapJob } from "../mappers/index.js";', "management-contract"],
   [`${management}/orpc/contract.ts`, 'import "./router.js";', "management-contract"],
-  [`${management}/contract.ts`, 'export * from "./surface/index.js";', "management-contract"],
+  [`${management}/contract.ts`, 'export * from "./operations/index.js";', "management-contract"],
   [schemas, 'import { z } from "zod"; import "./job.js";', null],
   [`${management}/mappers`, 'import "mongodb";', null],
   [`${dashboard}/index.ts`, 'export { App } from "./app.js";', "dashboard-assets"],

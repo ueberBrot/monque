@@ -1,8 +1,8 @@
 import * as fc from "fast-check";
 import { describe, expect, vi, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/surface";
-import type { ManagementMonque } from "@/surface";
+import { createManagementSurface } from "@/index";
+import type { ManagementMonque } from "@/index";
 
 import { createManagementMonque } from "./management-test-utils.js";
 

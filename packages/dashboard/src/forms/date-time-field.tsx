@@ -1,7 +1,7 @@
-import { DateTimePicker } from "@/components/date-time-picker";
 import { Field, FieldLabel } from "@/components/ui/field";
 
 import { useFieldContext } from "./context.js";
+import { DateTimePicker } from "./date-time-picker.js";
 
 export const DateTimeField = ({
   id,

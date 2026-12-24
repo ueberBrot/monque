@@ -1,9 +1,8 @@
 import { ORPCError } from "@orpc/server";
 
 import { mapConcurrently } from "../concurrency.js";
+import type { CapabilitiesDto, CapabilityActionsDto } from "../schemas/index.js";
 import type {
-  CapabilitiesDto,
-  CapabilityActionsDto,
   ManagementAction,
   ManagementAuthorizationInput,
   ManagementMonque,

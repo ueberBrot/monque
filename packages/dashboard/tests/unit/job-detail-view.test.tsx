@@ -3,7 +3,7 @@ import type { JobDto } from "@monque/management/contract";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { JobDetailView } from "@/components/job-detail-view";
+import { JobDetailView } from "@/features/jobs/job-detail-view";
 
 import { createJobDetail } from "../setup/job-detail";
 

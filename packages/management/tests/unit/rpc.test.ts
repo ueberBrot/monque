@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ManagementContract } from "@/contract";
 import { createManagementSurface } from "@/index";
-import type { ManagementOptions, ManagementMonque } from "@/surface";
+import type { ManagementOptions, ManagementMonque } from "@/index";
 
 import {
   createManagementJob,

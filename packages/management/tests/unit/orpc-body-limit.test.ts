@@ -2,7 +2,7 @@ import type { UnderlyingSource } from "node:stream/web";
 import { describe, expect, vi, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque } from "@/index";
 import { createManagementMonque } from "@tests/unit/management-test-utils";
 
 const path = "/api/v1/jobs/507f1f77bcf86cd799439011/actions/cancel";

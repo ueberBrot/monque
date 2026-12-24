@@ -1,19 +1,17 @@
-export {
-  createManagementRouter,
-  generateManagementOpenApiDocument,
-  type ManagementRouter,
-} from "./orpc/index.js";
-
 export type {
   ManagementAction,
   ManagementAuthorizationInput,
   ManagementAuthorize,
   ManagementMonque,
-  ManagementOpenApiContext,
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,
-  ManagementSurface,
-} from "./surface/index.js";
+} from "./operations/index.js";
 
-export { createManagementSurface } from "./surface/index.js";
+export { createManagementRouter, generateManagementOpenApiDocument } from "./orpc/index.js";
+
+export type { ManagementOpenApiContext, ManagementRouter } from "./orpc/index.js";
+
+export { createManagementSurface } from "./surface/surface.js";
+
+export type { ManagementSurface } from "./surface/surface.js";

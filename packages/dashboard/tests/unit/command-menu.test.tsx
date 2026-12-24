@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { describe, afterEach, expect, it, vi } from "vite-plus/test";
 
-import { CommandMenu } from "@/components/command-menu";
+import { CommandMenu } from "@/features/commands/command-menu";
 
 const invalidateQueries = vi.fn<() => Promise<void>>();
 

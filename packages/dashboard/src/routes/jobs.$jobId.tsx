@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { DashboardState, RetryButton } from "@/components/dashboard-state";
-import { JobDetailView } from "@/components/job-detail-view";
 import { QueryFreshness } from "@/components/query-freshness";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -23,6 +22,7 @@ import {
   prepareSingleJobAction,
 } from "@/features/jobs/job-actions";
 import type { JobActionDialogState, JobActionRequest } from "@/features/jobs/job-actions";
+import { JobDetailView } from "@/features/jobs/job-detail-view";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
