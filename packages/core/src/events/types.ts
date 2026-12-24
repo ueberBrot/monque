@@ -2,7 +2,7 @@ import type { Job } from "@/jobs";
 
 /** The events of a scheduler and their payloads. Listeners run synchronously. */
 export interface MonqueEventMap {
-  /** A handler is about to run. */
+  /** An attempt starts. The payload is not validated yet. */
   "job:start": Job;
   /** A job succeeded. */
   "job:complete": {

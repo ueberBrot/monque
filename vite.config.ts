@@ -147,6 +147,11 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
+        files: ["packages/core/src/scheduler/services/*.ts"],
+        // The rule takes the options of a MongoDB `find()` for the `this` of an array method.
+        rules: { "unicorn/no-array-method-this-argument": "off" },
+      },
+      {
         files: ["packages/tsed/src/decorators/*.ts"],
         // Decorators have PascalCase names.
         rules: { "sonarjs/function-name": ["error", { format: "^[_a-zA-Z][a-zA-Z0-9]*$" }] },

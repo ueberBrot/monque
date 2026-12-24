@@ -380,10 +380,7 @@ export class JobManager {
     update: Document[],
     retried: BulkOperationResult,
   ): AsyncGenerator<ObjectId> {
-    const { collection } = this.ctx;
-    const findUniqueJobs = collection.find.bind(collection);
-
-    const cursor = findUniqueJobs<{ _id: ObjectId }>(
+    const cursor = this.ctx.collection.find<{ _id: ObjectId }>(
       { ...query, uniqueKey: { $exists: true } },
       { projection: { _id: 1 }, readPreference: "primary" },
     );
@@ -472,10 +469,7 @@ export class JobManager {
   private async notifyEachRetriedJob(filter: JobSelector, updatedAt: Date): Promise<boolean> {
     const query = { ...buildSelectorQuery(filter), status: JobStatus.PENDING, updatedAt };
 
-    const { collection } = this.ctx;
-    const findNotificationJobs = collection.find.bind(collection);
-
-    const cursor = findNotificationJobs<PendingNotificationDocument>(query, {
+    const cursor = this.ctx.collection.find<PendingNotificationDocument>(query, {
       projection: { name: 1, nextRunAt: 1 },
       readPreference: "primary",
     });

@@ -226,16 +226,15 @@ export class CursorListing {
     let docs: WithId<Document>[];
 
     try {
-      const { collection } = this;
-      const findJobs = collection.find.bind(collection);
-
-      docs = await findJobs(query, {
+      const cursor = this.collection.find(query, {
         sort: mongoSort,
         // One more tells whether there is another page.
         limit: limit + 1,
         maxTimeMS: 30_000,
         ...(projection && { projection }),
-      }).toArray();
+      });
+
+      docs = await cursor.toArray();
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Unknown error during getJobsWithCursor";

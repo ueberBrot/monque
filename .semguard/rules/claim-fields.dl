@@ -4,5 +4,7 @@ File != "packages/core/src/scheduler/services/job-ownership.ts",
 File != "packages/core/src/scheduler/services/job-indexes.ts".
 scheduler(File), ts:identifier(Field, Kind, File, Line), matchesRegex(Kind, "^(name|member)$"),
 matchesRegex(Field, "^(claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$");
+scheduler(File), ts:property(Object, Path, _), ts:expr(Object, _, _, _, File, Line),
+matchesRegex(Path, "[.](claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$");
 scheduler(File), ts:expr(_, _, string, Path, File, Line),
-matchesRegex(Path, "^[$]?(claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$")
+matchesRegex(Path, "^[$]?([a-zA-Z]+[.])*(claimedBy|leaseExpiresAt|lockedAt|lastHeartbeat)$")

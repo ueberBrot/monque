@@ -136,7 +136,7 @@ export class Monque extends EventEmitter {
       const collection = this.db.collection(this.options.collectionName);
 
       if (!this.options.skipIndexCreation) {
-        await this.createIndexes(collection);
+        await collection.createIndexes(jobIndexes(this.options.jobRetention));
       }
 
       const services = this.#createServices(collection);
@@ -216,9 +216,6 @@ export class Monque extends EventEmitter {
     }
   }
 
-  private async createIndexes(collection: Collection): Promise<void> {
-    await collection.createIndexes(jobIndexes(this.options.jobRetention));
-  }
   /**
    * Store a job that runs once, now or at `runAt`.
    *
@@ -447,16 +444,18 @@ export class Monque extends EventEmitter {
    *
    * @template T - Expected type of the payload. Monque does not check it
    * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
-   * @throws {InvalidJobQueryError} If the limit or a date of the filter is not valid
+   * @throws {InvalidJobQueryError} If the limit or the filter is not valid
    * @throws {ConnectionError} If the scheduler is not initialized or the read fails
    *
    * @example Read all pending jobs
    * ```typescript
    * const options: CursorOptions = { limit: 100, filter: { status: 'pending' } };
    * let page = await monque.getJobsWithCursor(options);
+   * const pending = [...page.jobs];
    *
    * while (page.hasNextPage && page.cursor) {
    *   page = await monque.getJobsWithCursor({ ...options, cursor: page.cursor });
+   *   pending.push(...page.jobs);
    * }
    * ```
    */
@@ -470,8 +469,8 @@ export class Monque extends EventEmitter {
   /**
    * Count the jobs per status, of all names or of one.
    *
-   * The result can be up to `statsCacheTtlMs` old. Job actions on this scheduler, such as a retry, clear the
-   * cache.
+   * The result can be up to `statsCacheTtlMs` old. Job actions on this scheduler, such as a retry,
+   * clear the cache.
    *
    * @throws {InvalidJobQueryError} If the filter is not valid
    * @throws {AggregationTimeoutError} If MongoDB needs more than 30 seconds
@@ -654,8 +653,12 @@ export class Monque extends EventEmitter {
    * @example
    * ```typescript
    * app.get('/health', async (req, res) => {
-   *   await db.command({ ping: 1 });
-   *   res.sendStatus(monque.isHealthy() ? 200 : 503);
+   *   try {
+   *     await db.command({ ping: 1 });
+   *     res.sendStatus(monque.isHealthy() ? 200 : 503);
+   *   } catch {
+   *     res.sendStatus(503);
+   *   }
    * });
    * ```
    */

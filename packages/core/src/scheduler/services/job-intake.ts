@@ -334,18 +334,16 @@ export class JobIntake {
   /** Tell whether each key has an active job. A failed read counts as no. */
   private async areActive(keys: JobKey[], session: ClientSession | undefined): Promise<boolean> {
     try {
-      const { collection } = this.ctx;
-      const findJobs = collection.find.bind(collection);
-
-      const jobs = await findJobs(
+      const cursor = this.ctx.collection.find(
         { $or: keys, status: ACTIVE_STATUSES },
         {
           projection: { name: 1, uniqueKey: 1 },
           readPreference: "primary",
           ...(session && { session }),
         },
-      ).toArray();
+      );
 
+      const jobs = await cursor.toArray();
       const active = new Set(jobs.map((job) => JSON.stringify([job["name"], job["uniqueKey"]])));
 
       return keys.every(({ name, uniqueKey }) => active.has(JSON.stringify([name, uniqueKey])));
