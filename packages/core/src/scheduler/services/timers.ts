@@ -10,7 +10,7 @@ export const setRepeatingTimer = (
   delay: number,
   interval: number,
 ): (() => void) => {
-  let cancel: () => void;
+  let cancel: (() => void) | null;
 
   const tick = (): void => {
     cancel = clock.setTimer(tick, interval);
@@ -20,6 +20,7 @@ export const setRepeatingTimer = (
   cancel = clock.setTimer(tick, Math.max(delay, 0));
 
   return () => {
-    cancel();
+    cancel?.();
+    cancel = null;
   };
 };

@@ -27,6 +27,14 @@ describe(setRepeatingTimer, () => {
     expect(pendingTimers()).toBe(0);
   });
 
+  it("cancels its timer once", () => {
+    const cancel = vi.fn<() => void>();
+    const stop = setRepeatingTimer({ setTimer: () => cancel }, () => {}, 100, 100);
+    stop();
+    stop();
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("asks the clock for no delay when the first time has passed", () => {
     const startTimer = vi.fn<MonqueClock["setTimer"]>(() => () => {});
     setRepeatingTimer({ setTimer: startTimer }, () => {}, -5, 100);
