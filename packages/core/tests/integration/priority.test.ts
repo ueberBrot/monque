@@ -69,9 +69,9 @@ describe("Job priorities", () => {
           await monque.dispose();
         }
       }),
-      { numRuns: 6, plugins: [fc.interruptAfterTimeLimit(20_000)] },
+      { numRuns: 6, plugins: [fc.interruptAfterTimeLimit(50_000, { failOnInterrupt: true })] },
     );
-  }, 30_000);
+  }, 60_000);
 
   it("exposes explicit and default priorities through single intake and public reads", async () => {
     const monque = new Monque(db, { collectionName: uniqueCollectionName("priority") });

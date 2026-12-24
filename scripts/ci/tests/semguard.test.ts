@@ -60,6 +60,7 @@ const cases = [
   [unit, 'import "fishery";', "test-generators"],
   [unit, 'import "@faker-js/faker";', "test-generators"],
   [unit, 'import "effect/Arbitrary";', "test-generators"],
+  [unit, 'import "effect/Schema";', "test-generators"],
   [unit, 'import "fast-check";', null],
   [service, 'import { runPromise as run } from "effect/Effect"; run(work)', "core-effect-runtime"],
   [service, `${namespace}Task.runPromise(work)`, "core-effect-runtime"],

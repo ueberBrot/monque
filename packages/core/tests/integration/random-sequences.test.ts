@@ -12,7 +12,7 @@ import { cleanupTestDb, getTestDb, uniqueCollectionName, waitFor } from "@test-u
 
 import { forEachSequential } from "./helpers";
 
-const TIMEOUT = 60_000;
+const TIMEOUT = 180_000;
 
 /** Long enough for a wrong claim or an early shutdown to show up in the next observation. */
 const SETTLE_MS = 25;
@@ -21,6 +21,8 @@ interface Scenario<Action extends string> {
   observe: () => Promise<Record<string, boolean>>;
   /** Each action returns the model step it took, or null when it did not apply. */
   perform: Record<Action, () => Promise<string | null>>;
+  /** ID of each job that a handler received. A handler must receive a job only once. */
+  received?: readonly string[];
   cleanup: () => Promise<void>;
 }
 
@@ -34,7 +36,7 @@ const checkSequences = async <Action extends string>(
 
   await fc.assert(
     fc.property(sequences, async (sequence) => {
-      const { observe, perform, cleanup } = await prepare();
+      const { observe, perform, received = [], cleanup } = await prepare();
 
       try {
         const trace = createTrace(await observe());
@@ -46,6 +48,7 @@ const checkSequences = async <Action extends string>(
           }
         });
         await expect(checkTrace(model, trace)).resolves.toMatchObject({ kind: "matches" });
+        expect(received).toStrictEqual([...new Set(received)]);
       } finally {
         await cleanup();
       }
@@ -53,7 +56,7 @@ const checkSequences = async <Action extends string>(
     {
       numRuns: runs,
       // Stop before Vitest does, so that a failure still prints the sequence that caused it.
-      plugins: [fc.interruptAfterTimeLimit(TIMEOUT - 15_000)],
+      plugins: [fc.interruptAfterTimeLimit(TIMEOUT - 15_000, { failOnInterrupt: true })],
     },
   );
 };
@@ -70,11 +73,12 @@ const act = (step: string, change: () => void) => async () => {
 };
 
 /** Register a worker with one slot whose jobs run until the test releases them. */
-const holdJobs = (monque: Monque) => {
+const holdJobs = (monque: Monque, received: string[]) => {
   const running = new Set<() => void>();
   monque.register(
     "work",
-    async () => {
+    async (job) => {
+      received.push(String(job._id));
       const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
       running.add(resolve);
       await promise;
@@ -107,6 +111,7 @@ describe("random call sequences", () => {
       collectionName,
       pollInterval: 20,
       safetyPollInterval: 20,
+      skipIndexCreation: true,
       ...options,
     });
 
@@ -153,7 +158,8 @@ describe("random call sequences", () => {
   const prepareLifecycle = async () => {
     const collectionName = uniqueCollectionName("lifecycle");
     const monque = await createScheduler(collectionName);
-    const heldJob = holdJobs(monque);
+    const received: string[] = [];
+    const heldJob = holdJobs(monque, received);
     const shutdowns: Promise<void>[] = [];
     let pendingStops = 0;
     let disposed = false;
@@ -176,6 +182,7 @@ describe("random call sequences", () => {
     };
 
     return {
+      received,
       observe: async () =>
         await Promise.resolve({
           running: monque.isHealthy(),
@@ -263,10 +270,10 @@ describe("random call sequences", () => {
         };
       },
       perform: {
-        cancel: async () => ((await monque.cancelJob(id)) ? "cancel" : "missing"),
+        cancel: async () => ((await monque.cancelJob(id)) === null ? "missing" : "cancel"),
         retry: async () => {
           try {
-            return (await monque.retryJob(id)) ? "retry" : "missing";
+            return (await monque.retryJob(id)) === null ? "missing" : "retry";
           } catch (error) {
             return error instanceof JobStateError ? "rejected_retry" : "unexpected_error";
           }
@@ -287,12 +294,13 @@ describe("random call sequences", () => {
       createScheduler(collectionName, { schedulerInstanceId: "second" }),
     ]);
 
-    const firstJob = holdJobs(first);
-    const secondJob = holdJobs(second);
+    const received: string[] = [];
+    const firstJob = holdJobs(first, received);
+    const secondJob = holdJobs(second, received);
     const isClaimed = () => firstJob.isRunning() || secondJob.isRunning();
     const stops: Promise<void>[] = [];
     let done = false;
-    await first.enqueue("work", {});
+    const { _id } = await first.enqueue("work", {});
 
     /** Name the step that the schedulers took after a start or a stop. */
     const nextStep = async () => {
@@ -322,11 +330,16 @@ describe("random call sequences", () => {
     };
 
     return {
-      observe: async () => ({
-        first: firstJob.isRunning(),
-        second: secondJob.isRunning(),
-        done: await isCompleted(collectionName),
-      }),
+      received,
+      observe: async () => {
+        const job = await first.getJob(_id);
+
+        return {
+          first: firstJob.isRunning() && job?.claimedBy === "first",
+          second: secondJob.isRunning() && job?.claimedBy === "second",
+          done: job?.status === JobStatus.COMPLETED,
+        };
+      },
       perform: {
         startFirst: async () => {
           first.start();
@@ -378,12 +391,14 @@ describe("random call sequences", () => {
   const prepareDeduplication = async () => {
     const collectionName = uniqueCollectionName("deduplication");
     const collection = db.collection(collectionName);
-    const monque = await createScheduler(collectionName);
-    const heldJob = holdJobs(monque);
+    const monque = await createScheduler(collectionName, { skipIndexCreation: false });
+    const received: string[] = [];
+    const heldJob = holdJobs(monque, received);
     const job = { name: "work", data: {}, uniqueKey: "shared" };
     const enqueue = async () => await monque.enqueue(job.name, job.data, job);
 
     return {
+      received,
       observe: async () => {
         const count = await collection.countDocuments({
           status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },

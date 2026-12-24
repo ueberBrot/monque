@@ -41,9 +41,9 @@ describe(documentToPersistedJob, () => {
 
   it("maps every populated field and preserves reference identity", async () => {
     const payload = fc.record({
-      orderId: fc.string(),
-      items: fc.array(fc.string()),
-      total: fc.double({ noNaN: true }),
+      orderId: fc.string({ unit: "binary" }),
+      items: fc.array(fc.string({ unit: "binary" })),
+      total: fc.double({ noNaN: true, noDefaultInfinity: true }),
     });
 
     await fc.assert(

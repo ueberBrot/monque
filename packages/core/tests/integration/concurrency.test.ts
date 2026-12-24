@@ -236,12 +236,12 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
         },
       ),
       {
-        numRuns: 6,
+        numRuns: 7,
         examples: [[4, 1]],
-        plugins: [fc.interruptAfterTimeLimit(20_000)],
+        plugins: [fc.interruptAfterTimeLimit(50_000, { failOnInterrupt: true })],
       },
     );
-  }, 30_000);
+  }, 60_000);
 
   it("should process all jobs with instanceConcurrency even when limit is lower than worker concurrency", async () => {
     collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);

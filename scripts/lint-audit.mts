@@ -59,7 +59,7 @@ const removeInlineSuppressions = async () => {
   );
 };
 
-/** The Vitest preset above the lint block only turns off spacing rules, so it stays as it is. */
+/** The Vitest preset above the lint block only turns off spacing and matcher rules, so it stays. */
 const enableRepositoryRules = async () => {
   const target = path.join(checkout, "vite.config.ts");
   const config = await readFile(target, "utf-8");

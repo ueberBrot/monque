@@ -59,7 +59,13 @@
       "groupName": "package testing (non-major)",
       "automerge": true,
       "platformAutomerge": true,
-      "matchPackageNames": ["/^vitest$/", "/^@vitest/", "/^@testcontainers/", "@types/node"]
+      "matchPackageNames": [
+        "/^vitest$/",
+        "/^@vitest/",
+        "/^@testcontainers/",
+        "@types/node",
+        "fast-check"
+      ]
     },
     {
       "description": "Update the Node.js types when the workspace changes Node.js majors",
