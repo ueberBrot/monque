@@ -1,5 +1,6 @@
-% Take time from the scheduler's clock and jitter from its random setting, so an application can replace both.
-core(File) :- ts:file(File), startsWith(File, "packages/core/src/").
+% Take time from the scheduler's clock and jitter from its random setting, so an application can replace both. `system-clock.ts` holds the defaults.
+core(File) :- ts:file(File), startsWith(File, "packages/core/src/"),
+File != "packages/core/src/scheduler/system-clock.ts".
 core(File), ts:import(File, _, Target, _, Line),
 matchesRegex(Target, "^(node:)?(timers(/promises)?|perf_hooks)$");
 core(File), ts:expr(Name, _, name, Global, File, Line), ts:names(Name, Global),

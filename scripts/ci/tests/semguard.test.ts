@@ -7,6 +7,7 @@ import { z } from "zod";
 
 const service = "packages/core/src/scheduler/services";
 const src = "packages/core/src";
+const systemClock = `${src}/scheduler/system-clock.ts`;
 const namespace = 'import * as Task from "effect/Effect";';
 
 const routes = "packages/dashboard/src/routes";
@@ -126,6 +127,8 @@ const checkCases = () => {
 
     mkdirSync(path.join(root, src), { recursive: true });
     writeFileSync(path.join(root, src, "opentelemetry.ts"), 'import "@opentelemetry/api"');
+    mkdirSync(path.join(root, src, "scheduler"), { recursive: true });
+    writeFileSync(path.join(root, systemClock), "Date.now()");
 
     for (const [index, [dir, code]] of cases.entries()) {
       mkdirSync(path.join(root, dir), { recursive: true });
@@ -152,6 +155,9 @@ describe("Semguard rules", () => {
     expect(new Set(report.rules.map(({ name }) => name))).toStrictEqual(
       new Set(cases.flatMap((entry) => (entry[2] ? [entry[2]] : []))),
     );
+  });
+  it("lets the default clock read the time of Node.js", () => {
+    expect(report.violations.filter(({ file }) => file === systemClock)).toStrictEqual([]);
   });
   it.each(
     cases.map(([dir, code, rule], index) => ({

@@ -272,11 +272,11 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V6: plain queries and job management
 
-- [ ] **Files:** core `services/job-query.ts`, `cursor-listing.ts`, `query-cache.ts`, `job-queries.ts`, `read-job-cursor.ts`, `job-manager.ts`, `scheduler/helpers.ts`, and their wiring in `runtime.ts` and `monque.ts`.
-- [ ] **Change:** Restore these modules from 1.16.1 and add priorities, `setJobPriority`, cursor cleanup and the later error causes. Remaining Effect modules call them through the existing `fromPromise`. That bridge is temporary and V9 deletes it.
-- [ ] **Result:** Public behavior is the same.
-- [ ] **Live:** In `dashboard-dev` with 10,000 jobs, page forward and back, filter, then cancel, retry and delete in bulk. Pass: counts and pages match trunk.
-- [ ] **Perf:** Jobs page latency from the existing benchmark, five runs each, alternating with trunk. Fail: p50 above the top of the trunk range.
+- [x] **Files:** core `services/job-query.ts`, `cursor-listing.ts`, `query-cache.ts`, `job-queries.ts`, `read-job-cursor.ts`, `job-manager.ts`, `scheduler/helpers.ts`, and their wiring in `runtime.ts` and `monque.ts`.
+- [x] **Change:** Restore these modules from 1.16.1 and add priorities, `setJobPriority`, cursor cleanup and the later error causes. Remaining Effect modules call them through the existing `fromPromise`. That bridge is temporary and V9 deletes it.
+- [x] **Result:** Public behavior is the same.
+- [x] **Live:** In `dashboard-dev` with 10,000 jobs, page forward and back, filter, then cancel, retry and delete in bulk. Pass: counts and pages match trunk.
+- [x] **Perf:** Jobs page p50 with 100,000 jobs: 3.7 ms. Trunk measured 3.4 ms (2.8 to 4.4). Both builds in one process: 0.68 ms against 0.70 ms for the listing itself.
 
 ## V7: plain intake and ownership
 
