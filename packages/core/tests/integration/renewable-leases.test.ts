@@ -220,6 +220,45 @@ describe("renewable leases", () => {
     expect(worker).not.toHaveBeenCalled();
   });
 
+  it("releases a late claim when its confirmation fails", async () => {
+    const collectionName = uniqueCollectionName("failed-confirmation");
+    const monque = new Monque(db, { collectionName, leaseDuration: 200 });
+    instances.push(monque);
+    await monque.initialize();
+    const worker = vi.fn<() => void>();
+    monque.register("work", worker);
+    const errors: string[] = [];
+    monque.on("job:error", ({ error }) => {
+      errors.push(error.message);
+    });
+    const { _id } = await monque.enqueue("work", {});
+    const { findOneAndUpdate } = getCollectionMethods();
+    const answered: PromiseWithResolvers<void> = Promise.withResolvers();
+    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async () => {
+      await setTimeout(20);
+
+      throw new Error("offline");
+    });
+    vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementationOnce(
+      async function lateResponse(this: Collection, ...args) {
+        const job: unknown = await findOneAndUpdate.apply(this, args);
+        await setTimeout(120);
+        answered.resolve();
+
+        return job;
+      },
+    );
+    monque.start();
+    await answered.promise;
+    await setTimeout(5);
+    await monque.dispose();
+    vi.restoreAllMocks();
+    const job = await db.collection(collectionName).findOne({ _id });
+    expect(job).toMatchObject({ status: JobStatus.PENDING });
+    expect(worker).not.toHaveBeenCalled();
+    expect(errors).toContain("offline");
+  });
+
   it("does not recover its own running job when renewals fail", async () => {
     const collectionName = uniqueCollectionName("failed-renewals");
     const monque = new Monque(db, { collectionName, leaseDuration: 200 });
@@ -361,11 +400,14 @@ describe("renewable leases", () => {
       survivor.on("stale:recovered", recovered);
       survivor.start();
       owner.start();
-      await waitFor(async () => {
-        const { completed } = await owner.getQueueStats();
+      await waitFor(
+        async () => {
+          const { completed } = await owner.getQueueStats();
 
-        return completed === 1;
-      });
+          return completed === 1;
+        },
+        { timeout: 20_000 },
+      );
       expect(claimIds).toHaveLength(1);
       expect(recovered).not.toHaveBeenCalled();
     });

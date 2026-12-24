@@ -346,8 +346,6 @@ export class JobProcessor {
 
     // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
     if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
-      yield* this.ownership.releaseOwnedClaim(job);
-
       return yield* Effect.fail(
         new ConnectionError(`Released job "${job.name}": its lease was renewed too slowly`),
       );
@@ -362,7 +360,11 @@ export class JobProcessor {
     name: string,
     isCurrent: () => boolean,
   ): Effect.fn.Return<void, unknown> {
-    if (yield* this.confirmClaim(job)) {
+    const confirmed = yield* this.confirmClaim(job).pipe(
+      Effect.tapError(() => this.ownership.releaseOwnedClaim(job).pipe(Effect.ignore)),
+    );
+
+    if (confirmed) {
       yield* this.dispatchClaim(job, worker, name, isCurrent);
     }
   });
