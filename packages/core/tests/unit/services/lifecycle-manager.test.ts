@@ -34,7 +34,7 @@ const maintenanceFixture = (ctx: ReturnType<typeof createMockContext>) =>
     options: ctx.options,
     collection: ctx.collection,
     ownership: makeNativeJobOwnership(ctx.collection, ctx.instanceId, ctx.options),
-    activeClaimIds: () => {
+    ownedClaimIds: () => {
       const claimIds: string[] = [];
 
       for (const worker of ctx.workers.values()) {

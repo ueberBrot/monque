@@ -51,7 +51,7 @@ interface MaintenanceDependencies {
   readonly collection: Collection;
   readonly ownership: JobOwnership["Service"];
   /** The execution owner supplies a fresh snapshot; maintenance owns no Claim registry. */
-  readonly activeClaimIds: () => readonly string[];
+  readonly ownedClaimIds: () => readonly string[];
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
 }
@@ -65,7 +65,7 @@ interface MaintenanceDependencies {
 export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedulerMaintenance(
   dependencies: MaintenanceDependencies,
 ): Effect.fn.Return<SchedulerMaintenance, never, Scope.Scope> {
-  const { options, ownership, collection, activeClaimIds, emit, notifyPendingJob } = dependencies;
+  const { options, ownership, collection, ownedClaimIds, emit, notifyPendingJob } = dependencies;
   const instanceScope = yield* Scope.Scope;
   const heartbeatPermit = yield* Semaphore.make(1);
   const cleanupPermit = yield* Semaphore.make(1);
@@ -155,11 +155,11 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     current = run;
 
     const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
-      const claimIds = yield* Effect.sync(activeClaimIds);
+      const claimIds = yield* Effect.sync(ownedClaimIds);
       yield* ownership.updateOwnedHeartbeats(claimIds);
 
       if (recovering) {
-        const count = yield* ownership.recoverStaleJobs;
+        const count = yield* ownership.recoverStaleJobs(ownedClaimIds());
 
         if (count > 0) {
           const now = yield* Clock.currentTimeMillis;

@@ -363,12 +363,7 @@ describe("composed initialization", () => {
         const timers = yield* makeSchedulerMaintenance({
           ...ctx,
           ownership: Context.get(context, JobOwnership),
-          activeClaimIds: () =>
-            ctx.admission
-              .activeJobs()
-              .flatMap((active) =>
-                active.claimId !== undefined && active.claimId !== "" ? [active.claimId] : [],
-              ),
+          ownedClaimIds: () => ctx.admission.ownedClaimIds(),
         });
 
         const queries = Context.get(context, JobQueries);
@@ -789,12 +784,7 @@ describe("composed initialization", () => {
       const timers = yield* makeSchedulerMaintenance({
         ...ctx,
         ownership: Context.get(context, JobOwnership),
-        activeClaimIds: () =>
-          ctx.admission
-            .activeJobs()
-            .flatMap((job) =>
-              job.claimId !== undefined && job.claimId !== "" ? [job.claimId] : [],
-            ),
+        ownedClaimIds: () => ctx.admission.ownedClaimIds(),
       });
 
       const admission = Context.get(context, WorkerAdmission);

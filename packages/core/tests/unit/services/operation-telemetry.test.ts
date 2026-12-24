@@ -421,15 +421,15 @@ describe("operation telemetry", () => {
       Effect.gen(function* persistenceOutcomes() {
         const f = yield* fixture();
         f.ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
-        expect(yield* f.ownership.claimNext("private")).toBeNull();
+        expect(yield* f.ownership.claimNext("private", "claim")).toBeNull();
         expect(yield* f.ownership.completeOwned(JobFactoryHelpers.processing())).toBeNull();
         const original = new Error("native recovery");
         f.ctx.mockCollection.updateMany
           .mockRejectedValueOnce(original)
           .mockResolvedValueOnce(fromPartial({ modifiedCount: 3 }));
-        const failed = yield* f.ownership.recoverStaleJobs.pipe(Effect.exit);
+        const failed = yield* f.ownership.recoverStaleJobs([]).pipe(Effect.exit);
         expect(failed).toStrictEqual(Exit.fail(new JobPersistenceError({ cause: original })));
-        expect(yield* f.ownership.recoverStaleJobs).toBe(3);
+        expect(yield* f.ownership.recoverStaleJobs([])).toBe(3);
 
         const outcomes = f.spans
           .filter((span) => span.name === "monque.recovery")

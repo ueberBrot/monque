@@ -57,9 +57,9 @@ const makeProcessingLayer = ({
     Effect.gen(function* acquireProcessing() {
       const ownership = yield* JobOwnership;
 
-      const count = yield* ownership.recoverStaleJobs.pipe(
-        Effect.mapError((failure) => failure.cause),
-      );
+      const count = yield* ownership
+        .recoverStaleJobs([])
+        .pipe(Effect.mapError((failure) => failure.cause));
 
       if (count > 0) {
         const nextRunAt = yield* DateTime.nowAsDate;
@@ -103,12 +103,7 @@ const makeProcessingLayer = ({
         ownership,
         emit,
         notifyPendingJob,
-        activeClaimIds: () =>
-          admission
-            .activeJobs()
-            .flatMap((job) =>
-              job.claimId !== undefined && job.claimId !== "" ? [job.claimId] : [],
-            ),
+        ownedClaimIds: () => admission.ownedClaimIds(),
       });
 
       const query = yield* JobQueries;

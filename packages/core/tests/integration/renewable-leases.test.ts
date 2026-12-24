@@ -74,6 +74,31 @@ describe("renewable leases", () => {
     }
   });
 
+  it("runs each job once when handlers block the event loop longer than the lease", async () => {
+    const monque = new Monque(db, {
+      collectionName: uniqueCollectionName("blocked"),
+      leaseDuration: 200,
+      workerConcurrency: 5,
+    });
+
+    instances.push(monque);
+    await monque.initialize();
+    const runs: number[] = [];
+    monque.register<number>("work", (job) => {
+      runs.push(job.data);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+    });
+    const orders = [0, 1, 2, 3, 4];
+    await monque.enqueueMany(orders.map((data) => ({ name: "work", data })));
+    monque.start();
+    await waitFor(async () => {
+      const { completed } = await monque.getQueueStats();
+
+      return completed === orders.length;
+    });
+    expect(runs.toSorted((left, right) => left - right)).toStrictEqual(orders);
+  });
+
   it("runs a job that outlives its lease only once", async () => {
     const options = { collectionName: uniqueCollectionName("long-job"), leaseDuration: 5000 };
     const executions: Date[] = [];

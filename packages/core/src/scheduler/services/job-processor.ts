@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -267,21 +268,29 @@ export class JobProcessor {
         yield* forEachEffect(
           Array.from({ length: size }),
           () =>
-            Effect.suspend(() =>
-              canClaim() && !this.admission.isPaused(name)
-                ? this.ownership.claimNext(name).pipe(Effect.mapError((failure) => failure.cause))
-                : Effect.succeed(null),
-            ).pipe(
-              Effect.flatMap((job) => {
-                if (!job) {
-                  return Effect.void;
-                }
+            Effect.suspend(() => {
+              if (!canClaim() || this.admission.isPaused(name)) {
+                return Effect.void;
+              }
 
-                found += 1;
-                this.admission.noteClaim(name);
+              const claimId = randomUUID();
+              const endClaim = this.admission.beginClaim(claimId);
 
-                return this.dispatchClaim(job, worker, name, isCurrent);
-              }),
+              return this.ownership.claimNext(name, claimId).pipe(
+                Effect.mapError((failure) => failure.cause),
+                Effect.flatMap((job) => {
+                  if (!job) {
+                    return Effect.void;
+                  }
+
+                  found += 1;
+                  this.admission.noteClaim(name);
+
+                  return this.dispatchClaim(job, worker, name, isCurrent);
+                }),
+                Effect.ensuring(Effect.sync(endClaim)),
+              );
+            }).pipe(
               (body) => this.telemetry.observe("dispatch", body),
               Effect.catchCause((cause) =>
                 attempt(() => {

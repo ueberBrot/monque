@@ -348,6 +348,7 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
   - Add `@monque/effect` to the packages that the consumer check installs, and run `changeset pre enter next`.
   - Skip the docs deployment for prereleases. Today it runs after every publish, so `next` would replace the 1.x docs.
   - Write one migration guide with a before and after example for each breaking change.
+  - List these lease changes in the guide: every instance looks for expired claims after each heartbeat, also while idle, and records a `recovery` span each time. A handler that outlives `shutdownTimeout` can be repeated after 5 minutes instead of 30. A crashed instance ID is free again after a fifth of the lease, at most 60 seconds.
 - [ ] **Maintainer step:** Set up npm publishing for the new `@monque/effect` package.
 - [ ] **Result:** Nine packages at `2.0.0-next.0` on the `next` tag. `latest` still points to 1.x.
 - [ ] **Live:** Install from npm in four empty projects: plain core, Express with Dashboard, Ts.ED, and Effect. Follow the migration guide from a 1.22 app. Pass: each processes a job, and only the Effect project contains `effect`.

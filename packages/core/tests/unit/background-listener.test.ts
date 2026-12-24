@@ -70,7 +70,7 @@ describe("background listener rejection delivery", () => {
         watch: () => stream,
         deleteMany: vi.fn<Collection["deleteMany"]>().mockRejectedValue(sourceError),
         updateMany: nativeAsyncMock<Collection["updateMany"]>((filter) => {
-          const heartbeat = "claimId" in filter;
+          const heartbeat = !("$or" in filter);
 
           if (heartbeat) {
             heartbeats += 1;

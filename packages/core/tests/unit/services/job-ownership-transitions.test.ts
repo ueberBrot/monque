@@ -29,7 +29,7 @@ describe(makeNativeJobOwnership, () => {
       Effect.gen(function* effectWorkflow1() {
         const pendingJob = JobFactory.build({ name: "email" });
         vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(pendingJob);
-        const job = yield* ownership.claimNext("email");
+        const job = yield* ownership.claimNext("email", "claim");
         expect(job?.name).toBe("email");
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
           objectContainingMatcher({
@@ -83,7 +83,7 @@ describe(makeNativeJobOwnership, () => {
     it.effect("should return null when no jobs available", () =>
       Effect.gen(function* effectWorkflow6() {
         vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(null);
-        const job = yield* ownership.claimNext("test-job");
+        const job = yield* ownership.claimNext("test-job", "claim");
         expect(job).toBeNull();
       }),
     );

@@ -1,8 +1,12 @@
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { TestClock } from "effect/testing";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
+import { JobOwnership, makeNativeJobOwnershipLayer } from "@/scheduler/services/job-ownership.js";
 import { ConnectionError } from "@/shared";
 import { TEST_CONSTANTS } from "@test-utils/constants.js";
 import {
@@ -191,5 +195,46 @@ describe("Instance Collision Detection", () => {
       const [result] = await Promise.allSettled([monque.initialize()]);
       expect(result.status).toBe(active ? "rejected" : "fulfilled");
     },
+  );
+
+  effectIt.effect.each([
+    { lease: "unleased", heartbeat: "application", active: true },
+    { lease: "unleased", heartbeat: "server", active: false },
+    { lease: "leased", heartbeat: "application", active: true },
+    { lease: "leased", heartbeat: "server", active: true },
+  ])(
+    "compares an $lease heartbeat of the $heartbeat clock when the clocks differ",
+    ({ lease, heartbeat, active }) =>
+      Effect.gen(function* skewedClocks() {
+        collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+        const applicationTime = new Date(Date.UTC(2099, 0, 1));
+        const lastHeartbeat = heartbeat === "server" ? new Date() : applicationTime;
+        yield* TestClock.setTime(applicationTime.getTime());
+        yield* Effect.promise(
+          async () =>
+            await db.collection<Job>(collectionName).insertOne(
+              JobFactoryHelpers.processing({
+                name: "claimed",
+                claimedBy: "skewed-id",
+                heartbeatInterval: 30_000,
+                lastHeartbeat,
+                ...(lease === "leased" && { leaseExpiresAt: lastHeartbeat }),
+              }),
+            ),
+        );
+
+        const found = yield* JobOwnership.use((ownership) => ownership.findActiveInstanceJob).pipe(
+          Effect.provide(
+            makeNativeJobOwnershipLayer(db.collection(collectionName), "skewed-id", {
+              leaseDuration: 300_000,
+              heartbeatInterval: 30_000,
+              maxRetries: 10,
+              baseRetryInterval: 1000,
+            }),
+          ),
+        );
+
+        expect(found).toBe(active ? "claimed" : null);
+      }),
   );
 });
