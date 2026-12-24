@@ -52,6 +52,7 @@ export class Processing {
 
     this.processor = new JobProcessor({
       ...ctx,
+      isRunning,
       notifyPendingJob,
       notifyJobFinished: (name) => {
         this.notifyRunnableJob(name);

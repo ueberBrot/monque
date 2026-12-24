@@ -189,11 +189,15 @@ describe(JobProcessor, () => {
       );
       expect({
         executions: handler.mock.calls.length,
-        active: ctx.admission.activeJobs(),
+        active: ctx.admission.activeClaimIds(),
       }).toStrictEqual({ executions: 0, active: [] });
     });
 
-    it("reports nothing when the release of a closed run fails", async () => {
+    it.each([
+      { state: "stopped", running: false, events: [] },
+      { state: "restarted", running: true, events: ["job:error"] },
+    ])("reports a failed release of a closed run if it is $state", async ({ running, events }) => {
+      ctx.isRunning.mockReturnValue(running);
       ctx.admission.register("email", () => {});
       const claim = Promise.withResolvers<PersistedJob>();
       ctx.mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
@@ -204,7 +208,7 @@ describe(JobProcessor, () => {
       claim.resolve(JobFactoryHelpers.processing({ name: "email" }));
       await polling;
       expect(ctx.mockCollection.updateOne).toHaveBeenCalledOnce();
-      expect(ctx.emitHistory).toStrictEqual([]);
+      expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual(events);
     });
 
     it("skips a late claim that another scheduler recovered, without an error", async () => {

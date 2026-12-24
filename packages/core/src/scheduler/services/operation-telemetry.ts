@@ -62,7 +62,9 @@ type Outcome = Omit<MonqueOperationResult, "durationMs">;
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- A worker can throw any value.
 const toFailure = (error: unknown): Outcome => {
-  const aborted = error instanceof Object && "name" in error && error.name === "AbortError";
+  // The error can come from another realm, where `instanceof` does not work.
+  const { name }: { readonly name?: unknown } = new Object(error);
+  const aborted = name === "AbortError";
 
   return { outcome: aborted ? "interrupted" : "failure", error };
 };

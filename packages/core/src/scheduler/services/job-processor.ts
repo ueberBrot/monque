@@ -42,6 +42,7 @@ interface ProcessorDependencies {
   readonly ownership: JobOwnership;
   readonly observe: ObserveOperation;
   readonly emit: EmitEvent;
+  readonly isRunning: () => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
   readonly options: Pick<
@@ -254,7 +255,8 @@ export class JobProcessor {
     try {
       await this.ctx.ownership.releaseOwnedClaim(job);
     } catch (error) {
-      if (!round.signal.aborted) {
+      // After a restart this also reports a claim of the previous run.
+      if (this.ctx.isRunning()) {
         this.ctx.emit("job:error", { error: toError(error), job });
       }
     }
@@ -311,10 +313,15 @@ export class JobProcessor {
       await observe("worker", async () => {
         // The validation can outlast the shutdown timeout.
         controller.signal.throwIfAborted();
-        await worker.handler(input, { signal: controller.signal });
+
+        try {
+          await worker.handler(input, { signal: controller.signal });
+        } finally {
+          // A handler that finished must not abort, also if its result is not stored yet.
+          this.runningHandlers.delete(controller);
+        }
       });
     } finally {
-      // Storing the result can outlast it too, but a finished handler must not abort.
       this.runningHandlers.delete(controller);
     }
   }

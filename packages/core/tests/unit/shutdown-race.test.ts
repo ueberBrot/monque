@@ -9,6 +9,7 @@ import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
+import { recordOperations } from "@tests/setup/telemetry.js";
 
 describe("Monque Shutdown Race Condition", () => {
   let db: NativeMock<Db>;
@@ -122,6 +123,33 @@ describe("Monque Shutdown Race Condition", () => {
       expect(vi.getTimerCount()).toBe(0);
     },
   );
+
+  it("does not abort a handler that a shutdown listener finishes", async () => {
+    monque = new Monque(fromPartial<Db>(db), {
+      clock: systemClock,
+      shutdownTimeout: 10,
+      instrumentation: recordOperations().instrumentation,
+    });
+    await monque.initialize();
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const signals: AbortSignal[] = [];
+    collection.findOneAndUpdate
+      .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
+      .mockResolvedValue(null);
+    monque.register("work", async (_job, { signal }) => {
+      signals.push(signal);
+      await release.promise;
+    });
+    monque.on("job:error", () => {
+      release.resolve();
+    });
+    monque.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const disposing = monque.dispose();
+    await vi.advanceTimersByTimeAsync(10);
+    await disposing;
+    expect(signals.map(({ aborted }) => aborted)).toStrictEqual([false]);
+  });
 
   it("rejects with the error of a listener after the running handler ended", async () => {
     monque = new Monque(fromPartial<Db>(db), { clock: systemClock, shutdownTimeout: 10 });

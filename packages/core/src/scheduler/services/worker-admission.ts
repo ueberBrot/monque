@@ -37,6 +37,7 @@ interface ProcessingScope {
 export class WorkerAdmission {
   private readonly options: AdmissionOptions;
   private readonly registrations = new Map<string, WorkerRegistration>();
+  private readonly runningJobs = new Set<PersistedJob>();
   private readonly heldClaims = new Set<string>();
   private readonly pausedNames = new Set<string>();
   private paused = false;
@@ -159,7 +160,7 @@ export class WorkerAdmission {
 
     return instanceConcurrency === undefined
       ? Infinity
-      : instanceConcurrency - this.activeJobs().length;
+      : instanceConcurrency - this.runningJobs.size;
   }
   /** The next name in the rotation takes its turn, also if this claim is released. */
   noteClaim(name: string): void {
@@ -177,9 +178,11 @@ export class WorkerAdmission {
     const { activeJobs } = worker;
     const key = job.claimId ?? job._id.toString();
     activeJobs.set(key, job);
+    this.runningJobs.add(job);
 
     return () => {
       activeJobs.delete(key);
+      this.runningJobs.delete(job);
     };
   }
   /** Keep a claim among the active ones until its handler starts. Returns the release. */
@@ -191,11 +194,8 @@ export class WorkerAdmission {
     };
   }
   activeClaimIds(): string[] {
-    const running = this.activeJobs().flatMap(({ claimId }) => claimId ?? []);
+    const running = [...this.runningJobs].flatMap(({ claimId }) => claimId ?? []);
 
     return [...this.heldClaims.union(new Set(running))];
-  }
-  activeJobs(): PersistedJob[] {
-    return [...this.registrations.values()].flatMap(({ activeJobs }) => [...activeJobs.values()]);
   }
 }

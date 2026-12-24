@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
 import type { ClientSession, Db } from "mongodb";
@@ -224,9 +225,13 @@ describe("instrumentation", () => {
     },
   );
 
-  it.each([
+  it.each<{ error: unknown; outcome: string }>([
     { error: new DOMException("Stopped", "AbortError"), outcome: "interrupted" },
     { error: { name: "AbortError" }, outcome: "interrupted" },
+    {
+      error: runInNewContext('Object.assign(new Error("Stopped"), { name: "AbortError" })'),
+      outcome: "interrupted",
+    },
     { error: new DOMException("Too slow", "TimeoutError"), outcome: "failure" },
   ])("reports a worker that throws $error.name as $outcome", async ({ error, outcome }) => {
     const { find, instrumentation } = recordOperations();
