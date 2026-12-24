@@ -25,7 +25,7 @@ import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
 import type { MonqueClock, MonqueOptions } from "../types.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
-import { DUPLICATE_KEY, isUniqueJobBulkConflict, isUniqueJobConflict } from "./unique-job-index.js";
+import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./unique-job-index.js";
 
 type NewJob<T = unknown> = Omit<Job<T>, "_id">;
 
@@ -62,27 +62,18 @@ const newJob = <T>(
 });
 
 /** The unique keys of failed writes, or null if a write failed for another reason. */
-const findConflicts = ({ code, result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[] | null => {
-  const writeErrors = result.getWriteErrors();
+const findConflicts = ({ result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[] | null => {
+  const conflicts = result.getWriteErrors().flatMap((writeError) => {
+    const { name, uniqueKey } = jobs[writeError.index] ?? {};
 
-  const conflicts = writeErrors.flatMap((writeError) => {
-    const job = jobs[writeError.index];
-
-    return job?.uniqueKey !== undefined &&
-      writeError.code === DUPLICATE_KEY &&
-      isUniqueJobBulkConflict(writeError)
-      ? [{ name: job.name, uniqueKey: job.uniqueKey }]
+    return name !== undefined && uniqueKey !== undefined && isUniqueJobBulkConflict(writeError)
+      ? [{ name, uniqueKey }]
       : [];
   });
 
-  const written = result.upsertedCount + result.matchedCount;
+  const settled = result.upsertedCount + result.matchedCount + conflicts.length;
 
-  const onlyConflicts =
-    conflicts.length === writeErrors.length && written + conflicts.length === jobs.length;
-
-  return code === DUPLICATE_KEY && onlyConflicts && !result.getWriteConcernError()
-    ? conflicts
-    : null;
+  return settled === jobs.length && !result.getWriteConcernError() ? conflicts : null;
 };
 
 /** Validates and stores new jobs. */

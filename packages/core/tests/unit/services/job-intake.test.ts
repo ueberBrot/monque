@@ -6,6 +6,7 @@ import type {
   BulkWriteOperationError,
   WriteError as NativeWriteError,
   ClientSession,
+  WriteConcernError,
 } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -44,6 +45,31 @@ const { BulkWriteResult: NativeBulkWriteResult, WriteError } = fromAny<
   },
   unknown
 >(nativeBulk);
+
+const uniqueConflict = () =>
+  new MongoServerError({
+    message: "Concurrent upsert lost",
+    code: 11_000,
+    keyPattern: { name: 1, uniqueKey: 1 },
+  });
+
+const conflictingJobs = [{ name: "work", uniqueKey: "shared", data: {} }];
+
+/** The driver's error for a batch in which the first job lost a race for its unique key. */
+const bulkFailure = (writeConcernFailed = false) =>
+  new MongoBulkWriteError(
+    { message: "Concurrent upsert lost", code: 11_000 },
+    fromPartial<BulkWriteResult>({
+      upsertedCount: 0,
+      matchedCount: 0,
+      upsertedIds: {},
+      getWriteErrors: () => [
+        { index: 0, code: 11_000, errInfo: { keyPattern: { name: 1, uniqueKey: 1 } } },
+      ],
+      getWriteConcernError: () =>
+        writeConcernFailed ? fromPartial<WriteConcernError>({ code: 64 }) : undefined,
+    }),
+  );
 
 describe(JobIntake, () => {
   let ctx: ReturnType<typeof createMockContext>;
@@ -244,17 +270,47 @@ describe(JobIntake, () => {
       expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("work", new Date(1000));
     },
   );
+  it("checks bulk conflicts on the primary in the session of the caller", async () => {
+    const session = fromPartial<ClientSession>({ inTransaction: () => false });
+    ctx.mockCollection.bulkWrite.mockRejectedValueOnce(bulkFailure());
+    ctx.mockCollection.find.mockReturnValue(
+      fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+        toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
+      }),
+    );
+    await expect(intake.enqueueMany(conflictingJobs, { session })).resolves.toStrictEqual({
+      insertedCount: 0,
+      deduplicatedCount: 1,
+    });
+    expect(ctx.mockCollection.find.mock.calls[0]?.[1]).toMatchObject({
+      readPreference: "primary",
+      session,
+    });
+  });
+  it.each([
+    { label: "a job was not written", jobCount: 2, active: true, writeConcernFailed: false },
+    { label: "the write concern failed", jobCount: 1, active: true, writeConcernFailed: true },
+    { label: "the other job finished", jobCount: 1, active: false, writeConcernFailed: false },
+  ])(
+    "rejects a batch with a unique key conflict if $label",
+    async ({ jobCount, active, writeConcernFailed }) => {
+      const failure = bulkFailure(writeConcernFailed);
+      ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
+      ctx.mockCollection.find.mockReturnValue(
+        fromPartial<ReturnType<typeof ctx.mockCollection.find>>({
+          toArray: async () =>
+            await Promise.resolve(active ? [{ name: "work", uniqueKey: "shared" }] : []),
+        }),
+      );
+      const jobs = [...conflictingJobs, { name: "work", data: {} }].slice(0, jobCount);
+      await expect(intake.enqueueMany(jobs)).rejects.toMatchObject({ cause: failure });
+    },
+  );
   it.each([JobStatus.PENDING, JobStatus.PROCESSING])(
     "returns the competing %s job after an active-key upsert race",
     async (status) => {
       const existing = JobFactory.build({ name: "work", uniqueKey: "shared", status });
-      vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(
-        new MongoServerError({
-          message: "Concurrent upsert lost",
-          code: 11_000,
-          keyPattern: { name: 1, uniqueKey: 1 },
-        }),
-      );
+      vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(uniqueConflict());
       vi.spyOn(ctx.mockCollection, "findOne").mockResolvedValueOnce(existing);
       const job = await intake.enqueue("work", { replacement: true }, { uniqueKey: "shared" });
       expect(job).toStrictEqual(existing);
@@ -268,6 +324,26 @@ describe(JobIntake, () => {
       );
     },
   );
+  it("reads the competing job in the session of the caller", async () => {
+    const session = fromPartial<ClientSession>({ inTransaction: () => false });
+    const existing = JobFactory.build({ name: "work", uniqueKey: "shared" });
+    ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(uniqueConflict());
+    ctx.mockCollection.findOne.mockResolvedValueOnce(existing);
+    await intake.enqueue("work", {}, { uniqueKey: "shared", session });
+    expect(ctx.mockCollection.findOne.mock.calls[0]?.[1]).toStrictEqual({
+      readPreference: "primary",
+      session,
+    });
+  });
+  it("does not read after a conflict in a transaction, because the conflict aborted it", async () => {
+    const session = fromPartial<ClientSession>({ inTransaction: () => true });
+    const conflict = uniqueConflict();
+    ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(conflict);
+    await expect(intake.enqueue("work", {}, { uniqueKey: "shared", session })).rejects.toBe(
+      conflict,
+    );
+    expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
+  });
   it("preserves a duplicate error from another unique index", async () => {
     const error = new MongoServerError({
       message: "Other index",
@@ -282,11 +358,7 @@ describe(JobIntake, () => {
     expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
   });
   it("preserves the collision when the competing job is no longer active", async () => {
-    const error = new MongoServerError({
-      message: "Concurrent upsert lost",
-      code: 11_000,
-      keyPattern: { name: 1, uniqueKey: 1 },
-    });
+    const error = uniqueConflict();
 
     vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValueOnce(error);
     vi.spyOn(ctx.mockCollection, "findOne").mockResolvedValueOnce(null);
