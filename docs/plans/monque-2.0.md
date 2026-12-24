@@ -362,8 +362,8 @@ The ports kept behavior first. These two PRs improve the code that they left beh
 
 ## V13: `2.0.0-next.0`
 
-- [ ] **Files:** `.changeset/**`, `.github/workflows/publish.yml`, the migration guide, package READMEs, `apps/docs`.
-- [ ] **Change:**
+- [x] **Files:** `.changeset/**`, `.github/workflows/publish.yml`, the migration guide, package READMEs, `apps/docs`.
+- [x] **Change:**
   - Add `@monque/effect` to the packages that the consumer check installs, and run `changeset pre enter next`.
   - Skip the docs deployment for prereleases. Today it runs after every publish, so `next` would replace the 1.x docs.
   - Install `mongodb@7` in every install command. Today most of them install the latest major version, which the peer range does not allow.

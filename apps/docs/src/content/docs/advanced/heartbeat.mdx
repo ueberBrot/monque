@@ -38,7 +38,10 @@ but at least every 30 seconds.
 - With a longer lease, a job survives longer interruptions. A handler that blocks the event loop also
   blocks the heartbeats, and so does a database that does not answer.
 
-Choose a lease that is longer than the longest time that your handlers block the event loop.
+Choose a lease that is longer than the longest time that your handlers block the event loop. If several
+jobs run at once, their blocking times add up.
+
+In 1.x, leases were optional. See [Upgrade to 2.0](/monque/getting-started/upgrade-to-2/#leases).
 
 ## Recovery
 
@@ -50,23 +53,6 @@ can still renew the lease and store the result. After that, its result changes n
 
 The first handler continues to run after the recovery. Write handlers that are
 [safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
-
-## Upgrade from 1.x
-
-In 1.x, leases were optional. Jobs that a 1.x scheduler claimed without `leaseDuration` have
-no lease. A 2.0 scheduler returns them to pending 30 minutes after the claim.
-
-Before you start the first 2.0 scheduler, stop every scheduler older than 1.15, or upgrade it
-to 1.15 or a later 1.x version. Older schedulers ignore leases and only check `lockedAt`, so
-they can start a job that a 2.0 scheduler still runs. Schedulers from 1.15 onwards respect
-leases, and you can upgrade them one by one.
-
-If your jobs run longer than 30 minutes, or you set a longer `lockTimeout`, set
-`leaseDuration` on all 1.x schedulers and let their running jobs finish first.
-
-Handlers that block the event loop also block heartbeats, and several blocking handlers add
-up. If yours keep the event loop busy for more than 5 minutes, set `leaseDuration` above that
-time. Otherwise the jobs can run again while the first runs are still working.
 
 ## Watch leases
 

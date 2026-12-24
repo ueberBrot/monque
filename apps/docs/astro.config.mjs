@@ -92,6 +92,7 @@ export default defineConfig({
           items: [
             { label: "Installation", slug: "getting-started/installation" },
             { label: "Quick start", slug: "getting-started/quick-start" },
+            { label: "Upgrade to 2.0", slug: "getting-started/upgrade-to-2" },
           ],
         },
         {

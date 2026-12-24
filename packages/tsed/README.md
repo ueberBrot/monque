@@ -6,7 +6,7 @@ inject `MonqueService` to add and read jobs. The scheduler starts and stops with
 ## Installation
 
 ```bash
-bun add @monque/tsed @monque/core mongodb
+bun add @monque/tsed @monque/core mongodb@7
 ```
 
 Install the same version of every Monque package. Use `@tsed/core` and `@tsed/di` in the `^8.41.2` range

@@ -12,7 +12,7 @@ The handlers use the Fetch API types `Request` and `Response`. If you use Expres
 ## Installation
 
 ```bash
-bun add @monque/management @monque/core mongodb
+bun add @monque/management @monque/core mongodb@7
 ```
 
 Install the [same version](#compatibility) of every Monque package.

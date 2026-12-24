@@ -1,0 +1,222 @@
+---
+title: Upgrade to 2.0
+description: Upgrade your application from Monque 1.x to 2.0.
+---
+
+In 2.0, `@monque/core` is plain TypeScript and no longer installs Effect. Effect applications
+use the new `@monque/effect` package. Each section below tells you when it applies.
+
+## Before you upgrade
+
+1. Upgrade all Monque packages to their latest 1.x versions and start your application once.
+   Core 1.22 adds a priority to old jobs, and 2.0 no longer does.
+2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, set
+   `leaseDuration` on every 1.x scheduler. Then wait until the jobs that run now are finished.
+   Otherwise 2.0 can start them a second time.
+3. Replace `getJobs()`. See [Read jobs](#read-jobs).
+
+## Install 2.0
+
+All Monque packages have the same version now. Upgrade them together, for example:
+
+```sh
+bun add @monque/core@next mongodb@7
+```
+
+The `next` tag holds the prereleases of 2.0. Monque works with version 7 of the MongoDB driver from
+7.8, and with version 6 from 6.22. Stored jobs keep their format.
+
+You can upgrade one process after the other, if all of them run at least core 1.15. Upgrade or stop
+older schedulers first, because they can run a job of a 2.0 scheduler a second time.
+
+While both versions run, a page cursor of one version can fail in the other with
+`InvalidCursorError`. Load the first page again in that case.
+
+## Scheduler options
+
+2.0 ignores the removed options without a warning in JavaScript. TypeScript reports them.
+
+| 1.x                  | 2.0                                                                |
+| -------------------- | ------------------------------------------------------------------ |
+| `defaultConcurrency` | `workerConcurrency`                                                |
+| `maxConcurrency`     | `instanceConcurrency`                                              |
+| `lockTimeout`        | `leaseDuration`, 5 minutes by default                              |
+| `heartbeatInterval`  | Remove it. A tenth of `leaseDuration`, but at most 30 seconds.     |
+| `recoverStaleJobs`   | Remove it. Every instance recovers the jobs of a crashed instance. |
+
+```ts
+// 1.x
+new Monque(db, { defaultConcurrency: 10, lockTimeout: 600_000, heartbeatInterval: 10_000 });
+
+// 2.0
+new Monque(db, { workerConcurrency: 10, leaseDuration: 600_000 });
+```
+
+## Leases
+
+Every running job now has a lease that the scheduler renews. This changes four things:
+
+- A job can run for hours without a second start, as long as its heartbeats reach MongoDB.
+- The job of a crashed instance runs again after about 5 minutes instead of 30.
+- A handler that outlives `shutdownTimeout` can run again after 5 minutes instead of 30. End it
+  with [`signal`](#job-handlers).
+- A crashed instance frees its `schedulerInstanceId` after a fifth of the lease, at most
+  60 seconds.
+
+If your handlers block the event loop for more than 5 minutes, set `leaseDuration` above that
+time. Heartbeats cannot run while the event loop is blocked.
+
+Jobs that a 1.x scheduler claimed without `leaseDuration` have no lease. 2.0 returns them to pending 30
+minutes after the claim.
+
+Every instance looks for expired leases after each heartbeat, also when it has no jobs. With
+telemetry, each search records a `recovery` span. See
+[Leases and heartbeats](/monque/advanced/heartbeat/).
+
+## Job handlers
+
+A handler receives a second argument with a `signal`. It aborts when `dispose()` reaches
+`shutdownTimeout` while the job still runs. Existing handlers work without a change.
+
+```ts
+monque.register<{ url: string }>("import", async (job, { signal }) => {
+  await fetch(job.data.url, { signal });
+});
+```
+
+If your code calls a `JobHandler` itself, for example in a test, pass the second argument:
+
+```ts
+// 1.x
+await handler(job);
+
+// 2.0
+await handler(job, { signal: new AbortController().signal });
+```
+
+## Read jobs
+
+`getJobs()` and `GetJobsFilter` are gone. Use `getJobsWithCursor()`:
+
+```ts
+// 1.x
+const jobs = await monque.getJobs({ status: "failed", limit: 100, skip: 100 });
+
+// 2.0
+const first = await monque.getJobsWithCursor({ filter: { status: "failed" }, limit: 100 });
+
+if (first.cursor) {
+  const second = await monque.getJobsWithCursor({
+    filter: { status: "failed" },
+    limit: 100,
+    cursor: first.cursor,
+  });
+}
+```
+
+`getJobs()` sorted by `nextRunAt` and returned 100 jobs by default. `getJobsWithCursor()` sorts by
+ID and returns 50. To keep the old order, pass
+`sort: { by: "nextRunAt", direction: "asc" }`.
+
+## Removed exports of core
+
+| Removed                                                                 | Instead                                                |
+| ----------------------------------------------------------------------- | ------------------------------------------------------ |
+| `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*` | Set the [retry options](/monque/core-concepts/retry/). |
+| `validateJobName`, `validateUniqueKey`                                  | `enqueue()` rejects invalid names and keys.            |
+| `@monque/core/effect`, `MonqueEffect`                                   | [`@monque/effect`](#effect-applications)               |
+
+## OpenTelemetry
+
+`openTelemetry()` needs only `@opentelemetry/api`. Remove `@effect/opentelemetry` if you installed it
+for Monque.
+
+```ts
+// 1.x
+const instrumentation = openTelemetry(tracerProvider, { metrics: { resource } });
+new PeriodicExportingMetricReader({ exporter, metricProducers: [instrumentation.metricProducer] });
+
+// 2.0
+const instrumentation = openTelemetry({ tracerProvider, meterProvider });
+```
+
+Without arguments, `openTelemetry()` uses the global providers. All schedulers now report under the
+scope `@monque/core`. In 1.x, the scope contained the scheduler ID, so update dashboards that select
+it.
+
+A custom `instrumentation` is an object with a `start` method and no Effect types. See
+[`MonqueInstrumentation`](/monque/api/interfaces/monqueinstrumentation/).
+
+## Effect applications
+
+Install `@monque/effect` and Effect 4.2.1 or a later 4.2 release. Effect 4.1 is no longer supported.
+
+```sh
+bun add @monque/effect@next @monque/core@next effect@4.2.1 mongodb@7
+```
+
+```ts
+// 1.x
+import { MonqueEffect } from "@monque/core/effect";
+
+MonqueEffect.layer(db, options, (monque) => monque.effects.register("mail", sendMail));
+
+// 2.0
+import { MonqueEffect } from "@monque/effect";
+
+MonqueEffect.layer(db, options, (scheduler) => scheduler.register("mail", sendMail));
+```
+
+- Replace `Monque.scoped(db, options)` with `MonqueEffect.make(db, options)`.
+- Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
+- Replace `monque.on(...)` with [`scheduler.events`](/monque/integrations/effect/#events).
+
+## Management
+
+Import schemas, their types and `managementContract` from the contract entry:
+
+```ts
+// 1.x
+import { managementContract } from "@monque/management";
+
+// 2.0
+import { managementContract } from "@monque/management/contract";
+```
+
+If you pass your own scheduler object instead of a `Monque` instance:
+
+- Implement `getJobSummariesWithCursor()`. The jobs list uses it.
+- Await `isHealthy()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
+  type `ManagementMonque`. They can return a promise now.
+
+With `@monque/management-effect`:
+
+- Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
+- Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`. The
+  functions of `@monque/management` that start with `createNative` are gone.
+- Install `effect` in your application. It is a peer dependency now.
+- Give a custom facade its services when you create it. Its Effects can no longer use the services of
+  a request. The hooks can.
+- `createManagementEffectHandler` and `createManagementEffectRoutes` keep the error type of your
+  `context` Effect. It was `unknown` in 1.x.
+
+## Dashboard
+
+- `dashboardEffectLayer` of `@monque/dashboard-effect` is now `createDashboardEffectLayer`.
+- `@monque/dashboard` no longer exports `getDashboardManifestPath`, `DASHBOARD_RUNTIME_CONFIG_GLOBAL`,
+  `DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID` and `DashboardRuntimeConfigSchema`. The path of the manifest and
+  the names are in the result of `getDashboardAssetMetadata()`. `parseDashboardRuntimeConfig()` checks a
+  configuration.
+- `DashboardAssetMetadata` and `DashboardExpressRouterOptions` are interfaces. If you pass one to a
+  parameter of type `Record<string, unknown>`, spread it first: `{ ...options }`.
+
+## Ts.ED
+
+- The changes to [scheduler options](#scheduler-options) also apply to the `monque` configuration.
+- Replace `MonqueService.getJobs()` with `getJobsWithCursor()`. See [Read jobs](#read-jobs).
+- `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
+- Job methods receive `{ signal }` as a second argument. If a method already has an optional second
+  parameter, remove it.
+- You can no longer add properties to `JobDecoratorOptions` with declaration merging.
+- `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
+  `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.

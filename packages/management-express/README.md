@@ -8,7 +8,7 @@ To add the browser interface, use [@monque/dashboard-express](../dashboard-expre
 ## Installation
 
 ```bash
-bun add @monque/management-express @monque/management @monque/core express mongodb
+bun add @monque/management-express @monque/management @monque/core express mongodb@7
 ```
 
 Install the [same version](../management/README.md#compatibility) of every Monque package. Use `express` in

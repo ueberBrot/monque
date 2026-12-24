@@ -7,7 +7,7 @@ and can reuse your application's connection.
 ## Installation
 
 ```bash
-bun add @monque/core mongodb
+bun add @monque/core mongodb@7
 ```
 
 Core requires Node.js 22.12 or later and MongoDB 4.4 or later.
