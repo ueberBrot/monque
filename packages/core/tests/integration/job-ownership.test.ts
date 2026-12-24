@@ -1,3 +1,4 @@
+import { fromAny } from "@total-typescript/shoehorn";
 import type { Collection, Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
@@ -82,6 +83,13 @@ describe(JobOwnership, () => {
       heartbeat: requireValue(renewed.lastHeartbeat).getTime() >= before,
       deadline: requireValue(renewed.leaseExpiresAt).getTime() >= deadline,
     }).toStrictEqual({ heartbeat: true, deadline: true });
+  });
+
+  it.each([null, ""])("completes a job with %j as its repeat interval", async (repeatInterval) => {
+    const { collection, read } = await insertDueJob(fromAny({ repeatInterval }));
+    const ownership = makeOwnership(collection, { now: () => 0 });
+    await ownership.completeOwned(requireValue(await ownership.claimNext("work", "claim-1")));
+    await expect(read()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
   });
 
   it("recovers an expired claim, and ignores what its holder still writes", async () => {

@@ -280,7 +280,7 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V7: plain intake and ownership
 
-- [x] **Files:** core `services/job-intake.ts`, `job-ownership.ts`, `job-persistence.ts`, `job-persistence-error.ts`, `shared/utils/job-priority.ts`, `job-run-at.ts`, and their wiring.
+- [x] **Files:** core `services/job-intake.ts`, `job-ownership.ts`, `job-persistence-error.ts`, `shared/utils/job-priority.ts`, `job-run-at.ts`, and their wiring.
 - [x] **Change:** Restore `job-intake.ts` and `job-lifecycle.ts` from 1.16.1 and add priorities, date and cron validation, and the batch error details. Time and jitter come from `clock` and `random`.
 - [x] **Result:** Claims, unique keys, transactions and retry delays behave the same.
 - [x] **Live:** Three processes share 1,000 jobs, and one is killed with `SIGKILL`. Pass: every job completes, and no claim completes twice.

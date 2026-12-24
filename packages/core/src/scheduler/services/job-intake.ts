@@ -61,7 +61,7 @@ const newJob = <T>(
   ...(uniqueKey !== undefined && { uniqueKey }),
 });
 
-/** The unique keys of failed writes, or null if a write failed for another reason. */
+/** The unique keys of failed writes, or null if anything else went wrong too. */
 const findConflicts = ({ result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[] | null => {
   const conflicts = result.getWriteErrors().flatMap((writeError) => {
     const { name, uniqueKey } = jobs[writeError.index] ?? {};
@@ -71,9 +71,9 @@ const findConflicts = ({ result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[
       : [];
   });
 
-  const settled = result.upsertedCount + result.matchedCount + conflicts.length;
+  const accountedFor = result.upsertedCount + result.matchedCount + conflicts.length;
 
-  return settled === jobs.length && !result.getWriteConcernError() ? conflicts : null;
+  return accountedFor === jobs.length && !result.getWriteConcernError() ? conflicts : null;
 };
 
 /** Validates and stores new jobs. */
@@ -306,6 +306,7 @@ export class JobIntake {
       const cause = toError(error);
       throw new ConnectionError(`Failed to enqueue jobs: ${cause.message}`, { cause });
     } finally {
+      // A batch that fails can still store some of its jobs.
       const inserted = Object.keys(result?.upsertedIds ?? {});
       this.notify(
         inserted.flatMap((index) => jobs[Number(index)] ?? []),
@@ -329,6 +330,7 @@ export class JobIntake {
 
     return { insertedCount: upsertedCount, deduplicatedCount: matchedCount + conflicts.length };
   }
+  /** Tell whether each key has an active job. A failed read counts as no. */
   private async areActive(keys: JobKey[], session: ClientSession | undefined): Promise<boolean> {
     try {
       const { collection } = this.ctx;

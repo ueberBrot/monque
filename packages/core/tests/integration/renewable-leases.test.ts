@@ -478,11 +478,15 @@ describe("renewable leases", () => {
     const update = vi.spyOn(Collection.prototype, "updateMany");
     await db
       .collection(collectionName)
-      .updateOne({ _id }, { $set: { leaseExpiresAt: later, lastHeartbeat: later } });
+      .updateOne(
+        { _id },
+        { $set: { leaseExpiresAt: later, lastHeartbeat: later, updatedAt: later } },
+      );
     await waitFor(async () => await Promise.resolve(update.mock.calls.length > 2));
     await expect(monque.getJob(_id)).resolves.toMatchObject({
       leaseExpiresAt: later,
       lastHeartbeat: later,
+      updatedAt: later,
     });
     release.resolve();
   });

@@ -108,7 +108,7 @@ export const makeOperationObserver = (
     };
 
     try {
-      const value = await runObserved(observation, body);
+      const value = await runObserved(observation, async () => await body());
       end({ outcome: "success" });
 
       return value;

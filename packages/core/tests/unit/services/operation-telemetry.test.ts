@@ -111,4 +111,19 @@ describe("operation telemetry", () => {
       durationMs: 25,
     });
   });
+
+  it("keeps the error of a plain operation that throws at once", async () => {
+    const { find, instrumentation } = recordOperations();
+    const error = new Error("not started");
+
+    const operation = makeOperationObserver(instrumentation, createManualClock(0).clock)(
+      "intake.enqueue",
+      () => {
+        throw error;
+      },
+    );
+
+    await expect(operation).rejects.toBe(error);
+    expect(find("intake.enqueue")?.result).toMatchObject({ error, outcome: "failure" });
+  });
 });

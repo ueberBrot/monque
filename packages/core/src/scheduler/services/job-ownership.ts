@@ -91,10 +91,11 @@ export class JobOwnership {
       }
 
       const now = this.now();
-      const { repeatInterval } = job;
+      // A stored job can also hold null here.
+      const repeatInterval = job.repeatInterval ?? "";
 
       const completion =
-        repeatInterval === undefined || repeatInterval === ""
+        repeatInterval === ""
           ? { status: JobStatus.COMPLETED }
           : {
               status: JobStatus.PENDING,
@@ -191,7 +192,7 @@ export class JobOwnership {
   }
   /**
    * Recover processing jobs whose claim has expired. A blocked event loop can delay this
-   * instance's own renewals, so the claims of its running handlers stay out.
+   * instance's own renewals, so it does not recover the claims of its running handlers.
    */
   async recoverStaleJobs(activeClaimIds: readonly string[]): Promise<number> {
     return await this.ctx.observe("recovery", async () => {
