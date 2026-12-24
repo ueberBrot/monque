@@ -445,32 +445,34 @@ describe("ownership with controlled Effect services", () => {
             (renewed?.leaseExpiresAt?.getTime() ?? 0) >= claimed.leaseExpiresAt.getTime(),
         }).toStrictEqual({ heartbeatUsesServerTime: true, renewedDeadline: true });
 
-        // Native fixture mutation establishes expiry without a wall-clock wait.
-        yield* Effect.promise(
+        const expire = Effect.promise(
           async () =>
             await collection.updateOne(
               { _id: pending._id },
               { $set: { leaseExpiresAt: new Date(0) } },
             ),
         );
+
+        yield* expire;
         yield* store.updateOwnedHeartbeats([claimed.claimId]);
+        const countAfterRenewal = yield* store.recoverStaleJobs;
+        yield* expire;
+        const countAfterExpiry = yield* store.recoverStaleJobs;
+        const recovered = yield* reads.getJob(pending._id);
+        yield* store.updateOwnedHeartbeats([claimed.claimId]);
+        yield* store.releaseOwnedClaim(claimed);
         expect({
+          countAfterRenewal,
+          countAfterExpiry,
           completion: yield* store.completeOwned(claimed),
           failure: yield* store.failOwned(claimed, new Error("late")),
-        }).toStrictEqual({ completion: null, failure: null });
-        yield* store.releaseOwnedClaim(claimed);
-        const expired = yield* reads.getJob(pending._id);
-        const count = yield* store.recoverStaleJobs;
-        const recovered = yield* reads.getJob(pending._id);
-        expect({ expired, count, recovered }).toMatchObject({
-          expired: {
-            status: JobStatus.PROCESSING,
-            claimId: claimed.claimId,
-            leaseExpiresAt: new Date(0),
-            failCount: 0,
-          },
-          count: 1,
-          recovered: { status: JobStatus.PENDING },
+          afterLateWrites: yield* reads.getJob(pending._id),
+        }).toStrictEqual({
+          countAfterRenewal: 0,
+          countAfterExpiry: 1,
+          completion: null,
+          failure: null,
+          afterLateWrites: recovered,
         });
         const replacement = yield* store.claimNext("work");
 
@@ -488,6 +490,10 @@ describe("ownership with controlled Effect services", () => {
           recoveredClaim: undefined,
           replacementClaim: replacement.claimId,
           status: JobStatus.PROCESSING,
+        });
+        yield* expire;
+        expect(yield* store.completeOwned(replacement)).toMatchObject({
+          status: JobStatus.COMPLETED,
         });
       }).pipe(Effect.provide(layer));
     }),

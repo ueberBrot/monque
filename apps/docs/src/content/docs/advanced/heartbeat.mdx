@@ -10,7 +10,7 @@ and another scheduler runs the job.
 ## Configuration
 
 `leaseDuration` sets how long a lease lasts without a heartbeat. The default is 5 minutes.
-A scheduler sends a heartbeat every tenth of the lease, so every 30 seconds by default.
+A scheduler sends a heartbeat every tenth of the lease, but at least every 30 seconds.
 
 ```typescript
 const monque = new Monque(db, {
@@ -49,8 +49,9 @@ sequenceDiagram
     S->>DB: Claim job
 ```
 
-MongoDB's clock decides when a lease expires. A late heartbeat cannot revive an expired
-lease, and a late handler cannot record its result.
+MongoDB's clock decides when a lease expires. If nobody has recovered the job yet, the
+original scheduler can still renew the lease or record the result. After recovery, it can do
+neither.
 
 A recovered job may repeat side effects from the interrupted run, so workers must be
 [idempotent](/monque/core-concepts/jobs/#idempotent-operations).
@@ -63,6 +64,9 @@ no lease. A 2.0 scheduler returns them to pending 30 minutes after the claim.
 Schedulers from 1.15 onwards respect leases, so you can upgrade instances one by one.
 If your jobs run longer than 30 minutes, or you set a longer `lockTimeout`, set
 `leaseDuration` on all 1.x schedulers and let their running jobs finish first.
+
+If a handler blocks the event loop for more than 5 minutes, set `leaseDuration` above that
+time. Otherwise another scheduler runs the job again while the first run is still working.
 
 ## Monitor Heartbeats
 

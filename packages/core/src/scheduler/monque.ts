@@ -64,6 +64,9 @@ const DEFAULTS = {
   leaseDuration: 300_000,
 } as const;
 
+/** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
+const MAX_HEARTBEAT_INTERVAL = 30_000;
+
 const nativeAttempt = <A, E extends MonqueError>(
   operation: () => A,
   classify: (error: Error) => E,
@@ -200,7 +203,7 @@ export class Monque extends EventEmitter {
       maxBackoffDelay: options.maxBackoffDelay,
       instanceConcurrency: options.instanceConcurrency,
       schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
-      heartbeatInterval: Math.floor(leaseDuration / 10),
+      heartbeatInterval: Math.min(MAX_HEARTBEAT_INTERVAL, Math.floor(leaseDuration / 10)),
       jobRetention: options.jobRetention,
       skipIndexCreation: options.skipIndexCreation ?? false,
       maxPayloadSize: options.maxPayloadSize,

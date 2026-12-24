@@ -13,7 +13,7 @@ export interface ResolvedMonqueOptions
   extends
     Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation">>,
     Pick<MonqueOptions, OptionWithoutDefault> {
-  /** A tenth of `leaseDuration`. */
+  /** A tenth of `leaseDuration`, at most 30 seconds. */
   heartbeatInterval: number;
 }
 

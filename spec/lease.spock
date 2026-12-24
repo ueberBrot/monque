@@ -12,8 +12,8 @@ impl Lease {
     }
 
     action renew(self) -> Lease {
-        require self.processing && !self.expired;
-        self
+        require self.processing;
+        Self { ..self, expired: false }
     }
 
     action expire(self) -> Lease {
@@ -32,13 +32,13 @@ impl Lease {
     }
 
     action late_result(self) -> Lease {
-        require !self.owned || self.expired;
+        require !self.owned;
         self
     }
 
     action complete(self) -> Lease {
-        require self.processing && !self.expired;
-        Self { ..self, processing: false, owned: false, results: self.results + 1 }
+        require self.processing;
+        Lease { processing: false, expired: false, owned: false, results: self.results + 1 }
     }
 
     action next(self) -> Lease {

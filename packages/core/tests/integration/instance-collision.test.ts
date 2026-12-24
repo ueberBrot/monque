@@ -162,11 +162,12 @@ describe("Instance Collision Detection", () => {
   });
 
   it.each([
-    { age: 90, active: true },
-    { age: 150, active: false },
+    { age: 45, claim: { heartbeatInterval: 30_000 }, active: true },
+    { age: 75, claim: { heartbeatInterval: 30_000 }, active: false },
+    { age: 75, claim: {}, active: false },
   ])(
-    "uses the heartbeat interval of the claim, not its own (heartbeat $age s old)",
-    async ({ age, active }) => {
+    "uses the heartbeat interval of the claim (heartbeat $age s old, $claim)",
+    async ({ age, claim, active }) => {
       collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
       const heartbeat = new Date(Date.now() - age * 1000);
 
@@ -175,8 +176,8 @@ describe("Instance Collision Detection", () => {
           claimedBy: "long-lease-id",
           lockedAt: heartbeat,
           lastHeartbeat: heartbeat,
-          heartbeatInterval: 60_000,
-          leaseExpiresAt: new Date(heartbeat.getTime() + 600_000),
+          ...claim,
+          leaseExpiresAt: new Date(heartbeat.getTime() + 300_000),
         }),
       );
 

@@ -27,8 +27,6 @@ const persist = <A>(operation: () => Promise<A>): Effect.Effect<A, JobPersistenc
 /** How long a claim from a 1.x scheduler without `leaseDuration` can stay in processing. */
 const UNLEASED_CLAIM_TIMEOUT = 1_800_000;
 
-const HAS_ACTIVE_LEASE = { $expr: { $gt: ["$leaseExpiresAt", "$$NOW"] } };
-
 export const CLAIM_CLEANUP_FIELDS = {
   lockedAt: "",
   claimedBy: "",
@@ -73,13 +71,14 @@ export const makeNativeJobOwnership = (
 ): JobOwnership["Service"] => {
   /**
    * MongoDB precondition for mutating a job owned by this scheduler.
+   * Recovery removes the claim ID, so a match proves that nobody else took the job,
+   * even when the lease has expired.
    */
   const ownedJobFilter = (job: PersistedJob): Filter<Document> => ({
     _id: job._id,
     status: JobStatus.PROCESSING,
     claimedBy: instanceId,
     claimId: job.claimId ?? null,
-    ...HAS_ACTIVE_LEASE,
   });
 
   const retryDate = Effect.fnUntraced(function* calculateRetryDate(
@@ -278,7 +277,6 @@ export const makeNativeJobOwnership = (
               claimedBy: instanceId,
               claimId: { $in: claimIds },
               status: JobStatus.PROCESSING,
-              ...HAS_ACTIVE_LEASE,
             },
             [
               {
@@ -345,7 +343,17 @@ export const makeNativeJobOwnership = (
             $expr: {
               $gte: [
                 "$lastHeartbeat",
-                { $subtract: ["$$NOW", { $multiply: ["$heartbeatInterval", 2] }] },
+                {
+                  $subtract: [
+                    "$$NOW",
+                    {
+                      $multiply: [
+                        { $ifNull: ["$heartbeatInterval", defaults.heartbeatInterval] },
+                        2,
+                      ],
+                    },
+                  ],
+                },
               ],
             },
           }),

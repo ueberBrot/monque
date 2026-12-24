@@ -12,7 +12,7 @@ import {
   waitFor,
 } from "@test-utils/test-utils";
 
-import { expireLease } from "./helpers";
+import { expireLease, recoverClaim } from "./helpers";
 
 describe("claim ownership", () => {
   let db: Db;
@@ -131,8 +131,7 @@ describe("claim ownership", () => {
       safetyPollInterval: 20,
     });
 
-    const recovery = new Monque(db, { collectionName });
-    instances.push(monque, recovery);
+    instances.push(monque);
     await monque.initialize();
     const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
     const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -153,8 +152,7 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
-      await expireLease(db.collection(collectionName), job._id);
-      await recovery.initialize();
+      await recoverClaim(db.collection(collectionName), job._id);
       await secondStarted.promise;
       const awaitedResult5 = await monque.getQueueViewSummaries();
       expect(awaitedResult5[0]?.worker?.activeCount).toBe(2);
@@ -218,7 +216,7 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
-      await expireLease(db.collection(options.collectionName), job._id);
+      await recoverClaim(db.collection(options.collectionName), job._id);
       await replacement.initialize();
       replacement.start();
       await secondStarted.promise;

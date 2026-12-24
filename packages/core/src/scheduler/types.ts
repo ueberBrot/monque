@@ -78,9 +78,10 @@ export interface MonqueOptions {
   /**
    * How long a claim stays valid without a heartbeat, in milliseconds.
    *
-   * While a worker runs, a heartbeat extends the lease every tenth of this time, so a job can
-   * run longer than the lease. After a crash, another instance runs the job once the lease
-   * expires. Choose a lease longer than any time your workers block the event loop.
+   * While a worker runs, a heartbeat extends the lease every tenth of this time, but at least
+   * every 30 seconds, so a job can run longer than the lease. After a crash, another instance
+   * runs the job once the lease expires. Choose a lease longer than any time your workers
+   * block the event loop.
    *
    * @default 300000 (5 minutes)
    */

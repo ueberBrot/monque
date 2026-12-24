@@ -82,8 +82,8 @@ HTTP clients, with OpenAPI documentation, authorization, and payload redaction.
     the same pending job at once. Handlers must still be safe to retry.
   </Card>
   <Card title="Heartbeat Monitoring" icon="heart">
-    Heartbeats record worker activity. During startup, Monque recovers processing jobs whose locks
-    have expired.
+    Heartbeats keep a running job claimed. When a process crashes, another scheduler recovers its
+    jobs.
   </Card>
   <Card title="Type-Safe" icon="seti:typescript">
     Use TypeScript generics to describe the payload each worker receives.

@@ -39,6 +39,7 @@ describe("heartbeat mechanism", () => {
     it.each([
       { options: {}, lease: 300_000, heartbeat: 30_000 },
       { options: { leaseDuration: 5005 }, lease: 5005, heartbeat: 500 },
+      { options: { leaseDuration: 3_600_000 }, lease: 3_600_000, heartbeat: 30_000 },
     ])("claims a job for $lease ms and renews it every $heartbeat ms", async (expected) => {
       collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
       const release: PromiseWithResolvers<void> = Promise.withResolvers();

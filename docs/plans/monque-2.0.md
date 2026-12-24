@@ -148,13 +148,14 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 
 - [x] **Files:** core `scheduler/types.ts`, `scheduler/monque.ts`, `scheduler/validate-options.ts`, `services/job-ownership.ts`, `services/lifecycle-manager.ts`; `spec/lease.spock`; ADR-0001; `GLOSSARY.md`; the core and Ts.ED READMEs; `apps/docs/src/content/docs/advanced/**`; `apps/dashboard-dev`.
 - [x] **Change:** Every claim gets a lease of 5 minutes, renewed every 30 seconds. After a crash, another instance picks the job up within about 5 minutes instead of 30. Claims without a lease, written by 1.x, still expire after 30 minutes.
-- [x] **Options:** `leaseDuration` is the only recovery setting left. Remove `lockTimeout`, `heartbeatInterval` and `recoverStaleJobs`. The heartbeat runs every tenth of the lease. Every instance recovers abandoned jobs. Job documents keep their `heartbeatInterval` field, because the check for duplicate instance IDs and the Dashboard read it.
+- [x] **Options:** `leaseDuration` is the only recovery setting left. Remove `lockTimeout`, `heartbeatInterval` and `recoverStaleJobs`. The heartbeat runs every tenth of the lease, but at least every 30 seconds. Every instance recovers abandoned jobs. Job documents keep their `heartbeatInterval` field, because the check for duplicate instance IDs and the Dashboard read it.
 - [x] **Why 5 minutes:** A handler that blocks the event loop also blocks its own renewal. A short lease would hand such a job to another instance.
 - [x] **Upgrade:** Schedulers from 1.15 onwards respect leases that others wrote, so a rolling upgrade works from there. Apps with jobs that run longer than 30 minutes, or with a longer `lockTimeout`, must turn on `leaseDuration` in 1.x first.
 - [x] **Model:** Add expiry and recovery to `lease.spock`. It does not cover either today.
 - [x] **Result:** A job that runs longer than the lease completes once, without any option.
-- [x] **Live:** Run 1.22 without leases and 2.0 on one collection. Kill each in turn with `SIGKILL` during a job. Pass: every job completes, and no claim completes twice.
-- [x] **Perf:** Commands per job. Fail: the median is above the top of the V2 range.
+- [x] **Late results:** A result still counts after the lease expired if nobody recovered the job. The claim ID proves that. A handler that blocks the event loop longer than the lease completes once on a single instance.
+- [x] **Live:** Published 1.22.0 without leases and 2.0 shared one collection. Each was killed with `SIGKILL` during jobs. All 60 jobs completed, and no claim completed twice.
+- [x] **Perf:** 2.65 commands per job (2.62 to 2.67). V2 measured 2.63 to 2.67.
 - [ ] **Review:** The maintainer approves the lease length.
 
 ## V3: abort signal and the adapter contract

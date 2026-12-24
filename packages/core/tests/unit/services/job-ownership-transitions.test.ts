@@ -15,7 +15,6 @@ const ownedJobFilter = (job: PersistedJob) => ({
   status: JobStatus.PROCESSING,
   claimedBy: "test-instance-id",
   claimId: null,
-  $expr: { $gt: ["$leaseExpiresAt", "$$NOW"] },
 });
 
 describe(makeNativeJobOwnership, () => {

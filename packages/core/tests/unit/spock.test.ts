@@ -43,12 +43,12 @@ describe("scheduler counterexamples", () => {
     },
   );
 
-  it("rejects a result from an expired claim that nobody recovered yet", async () => {
+  it("accepts a result after the lease expires, as long as nobody recovered the job", async () => {
     const claimed = { processing: true, expired: false, owned: true, results: 0 };
     const trace = createTrace(claimed);
     trace.step("expire", { ...claimed, expired: true });
     trace.step("complete", { processing: false, expired: false, owned: false, results: 1 });
-    await expect(checkTrace("lease", trace)).resolves.toMatchObject({ kind: "diverges", line: 3 });
+    await expect(checkTrace("lease", trace)).resolves.toMatchObject({ kind: "matches" });
   });
 
   it.each(["start", "rejected_start", "stop"])(
