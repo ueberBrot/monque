@@ -1,29 +1,22 @@
 # @monque/tsed
 
-Register Monque workers with Ts.ED decorators and inject `MonqueService` to submit or
-inspect jobs. `MonqueModule` starts and stops the scheduler with your application.
-Each handler execution gets its own context for request-scoped dependencies.
+This package adds a Monque scheduler to a Ts.ED application. Decorators register the workers, and you
+inject `MonqueService` to add and read jobs. The scheduler starts and stops with the application.
 
 ## Installation
-
-In an existing Ts.ED application:
 
 ```bash
 bun add @monque/tsed @monque/core mongodb
 ```
 
-Install the same version of every Monque package. Install `@tsed/core` and `@tsed/di`
-in the `^8.41.2` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
-If you use Mongoose, install `@tsed/mongoose` in the `^8.41.2` range too.
+Install the same version of every Monque package. Use `@tsed/core` and `@tsed/di` in the `^8.41.2` range
+and `mongodb` in the `^6.22.0` or `^7.8.0` range. If you use Mongoose, install `@tsed/mongoose` in the
+`^8.41.2` range too.
 
 ## Configure the database
 
-Import `MonqueModule` and provide one of `db`, `dbFactory`, or `dbToken` in your
-application's `monque` configuration. For an application using `@tsed/mongoose`:
-
-```bash
-bun add @tsed/mongoose mongoose
-```
+Import `MonqueModule` and set one of `db`, `dbFactory` or `dbToken` in the `monque` configuration. With
+`@tsed/mongoose`, use `MongooseService` as `dbToken`:
 
 ```typescript
 import { MonqueModule } from "@monque/tsed";
@@ -42,16 +35,19 @@ import { MongooseService } from "@tsed/mongoose";
 export class Server {}
 ```
 
-Add this configuration to your existing Ts.ED server. `mongooseConnectionId` selects
-which connection to use; `dbToken: MongooseService` provides that connection to Monque.
+With the MongoDB driver, use a connected `Db`:
 
-For the native driver, pass an already connected `Db` as `db`, return it from
-`dbFactory`, or supply its DI provider through `dbToken`. Your application owns the
-connection and must close it after the scheduler stops.
+- `db` takes the `Db` itself.
+- `dbFactory` takes a function that returns it. The function can be async.
+- `dbToken` takes the token of a provider that returns it.
+
+Monque does not close the connection. Close it after the application stopped the scheduler.
+
+The `monque` configuration also accepts the
+[scheduler options](https://ueberBrot.github.io/monque/api/interfaces/monqueoptions/), for example
+`pollInterval` and `leaseDuration`.
 
 ## Register workers
-
-Ensure your application imports the job controller so Ts.ED can discover it:
 
 ```typescript
 import type { Job as MonqueJob, JobHandlerContext } from "@monque/core";
@@ -71,15 +67,19 @@ export class LogJobs {
 }
 ```
 
-The registered job names are `logs.message` and `logs.daily`. `signal` aborts when the
-application shuts down and the job outlasts `shutdownTimeout`. `@Job()` accepts worker
-concurrency, retry settings, and a Standard Schema compatible `schema`. `@Cron()`
-accepts the same options, a job name, and schedule options such as `priority`, `timezone`, and `uniqueKey`.
-Scheduler settings such as `pollInterval` and `leaseDuration` belong in `monque` configuration.
+Import the file in your application. Ts.ED finds only controllers that are imported.
 
-## Submit and inspect jobs
+The Job Names are `logs.message` and `logs.daily`. `signal` aborts when the application stops and the job
+takes longer than `shutdownTimeout`.
 
-Inject `MonqueService` and use fully qualified job names:
+`@Job()` accepts the worker options. `@Cron()` accepts the worker options, the schedule options and
+`name`. Without `name`, the name of the method is used.
+
+Each job runs in its own Ts.ED context, so a controller can have the scope `request`.
+
+## Add and read jobs
+
+Use the full Job Name:
 
 ```typescript
 import { MonqueService } from "@monque/tsed";
@@ -90,41 +90,27 @@ export class LogService {
   constructor(@Inject(MonqueService) private readonly monque: MonqueService) {}
 
   async log(message: string) {
-    return this.monque.enqueue("logs.message", { message });
+    return await this.monque.enqueue("logs.message", { message });
   }
 }
 ```
 
-`MonqueService.now(name, data, { priority, session })` accepts immediate creation options.
-`enqueue()` and `schedule()` accept `priority` in their options, and `enqueueMany()` accepts
-it per Job. Priorities are signed safe integers (default `0`) and survive retries,
-rescheduling, recovery, and recurring runs. Submitting an active unique key again keeps
-the Job's original priority, payload, and schedule. Upgrade core on all producers and Scheduler Instances
-for consistent priority ordering. Use `MonqueService.setJobPriority(id, priority)` to change
-the priority of a pending Job.
+`MonqueService` has the methods of [Monque](../core/README.md) that add, read, change and pause jobs. To
+write jobs in your own MongoDB transaction, pass its `session` in the options.
 
-`MonqueService` also exposes batch submission, recurring schedules, cursor queries,
-queue statistics, job actions, and local pause/resume controls. Pass `{ session }` to
-`enqueue()`, `now()`, `enqueueMany()`, or `schedule()` to join a transaction owned by your application.
-The session must come from the same MongoDB client as the configured database.
+If an application must only add jobs, set `disableJobProcessing: true`. It then runs no workers.
 
-Set `disableJobProcessing: true` in the `monque` configuration for a producer-only
-application. It can submit and inspect jobs without registering or running workers.
-
-For HTTP access, you can pass `MonqueService` as the Management API's `monque` option.
-See [@monque/management](../management) for authorization and available operations.
+You can also pass `MonqueService` as `monque` to the [Management API](../management).
 
 ## Documentation
 
-- [Ts.ED setup and payload validation](https://ueberBrot.github.io/monque/integrations/tsed/)
+- [Ts.ED guide](https://ueberBrot.github.io/monque/integrations/tsed/)
 - [Ts.ED API reference](https://ueberBrot.github.io/monque/api-tsed/readme/)
-- [Core scheduling and execution](../core/README.md)
 
 ## Development
 
-Run `vp run test` from this package directory. Integration tests use the repository's
-MongoDB Testcontainers setup and require Docker. See the
-[repository README](../../README.md#development) for workspace commands.
+`vp run test` in this directory runs all tests. The integration tests start MongoDB in Docker. See the
+[repository README](../../README.md#development) for the other commands.
 
 ## License
 

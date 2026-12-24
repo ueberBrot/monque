@@ -1,12 +1,13 @@
 # @monque/management
 
-Inspect jobs, read queue counts, and run job actions over HTTP. This package provides
-RPC and HTTP handlers, an OpenAPI document, and Zod schemas with TypeScript types.
-The route contract is also available to oRPC clients.
+This package puts an HTTP API and an RPC API in front of a Monque scheduler. Clients can read jobs and
+queue counts, run job actions and pause processing. The package also contains the OpenAPI document,
+the Zod schemas and the route contract for oRPC clients.
 
-Use it with your own HTTP server. Express applications can mount the API with
-`@monque/management-express` and add the browser interface with `@monque/dashboard-express`.
-Effect applications can use [@monque/management-effect](../management-effect).
+The handlers use the Fetch API types `Request` and `Response`. If you use Express, install
+[@monque/management-express](../management-express). If you use Effect, install
+[@monque/management-effect](../management-effect). To add the browser interface, use
+[@monque/dashboard-express](../dashboard-express) or [@monque/dashboard-effect](../dashboard-effect).
 
 ## Installation
 
@@ -14,168 +15,141 @@ Effect applications can use [@monque/management-effect](../management-effect).
 bun add @monque/management @monque/core mongodb
 ```
 
-`@monque/core` and `mongodb` are peer dependencies. Use the same `Monque` instance that owns
-the scheduler you want to expose.
-
 Install the [same version](#compatibility) of every Monque package.
 
 ## Usage
 
 ```typescript
 import { Monque } from "@monque/core";
-import { createManagementSurface, generateManagementOpenApiDocument } from "@monque/management";
+import { createManagementSurface } from "@monque/management";
 import { MongoClient } from "mongodb";
 
-const client = new MongoClient("mongodb://localhost:27017");
-await client.connect();
-
+const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("monque"));
 await monque.initialize();
 
-const management = createManagementSurface({
+const management = createManagementSurface<{ role: string }>({
   monque,
-  readOnly: true,
-  authorize: ({ action }) => action === "read",
+  authorize: ({ action, context }) => action === "read" || context.role === "operator",
 });
 
-const result = await management.openApiHandler.handle(
-  new Request("https://example.com/api/v1/health", { method: "GET" }),
-);
+export async function handleRequest(request: Request, session: { role: string }) {
+  const { matched, response } = await management.openApiHandler.handle(request, {
+    context: { managementContext: session },
+  });
 
-const openApiDocument = await generateManagementOpenApiDocument();
-
-console.log(result.matched, openApiDocument.openapi);
+  return matched ? response : new Response("Not found", { status: 404 });
+}
 ```
 
-Pass information from your authenticated session to `openApiHandler.handle()` as
-`managementContext`:
+The API does not authenticate requests. Authenticate each request before you call `handle()`, and pass
+the identity as `managementContext`. The hooks receive it as `context`.
 
-```typescript
-await management.openApiHandler.handle(request, {
-  context: {
-    managementContext: { userId: "operator-1" },
-  },
-});
-```
+| Option                      | Effect                                                                                                |
+| --------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `authorize`                 | Runs before every read and action, except the health check. If it returns `false`, clients get `403`. |
+| `readOnly`                  | If `true`, every action returns `403`. Reads still work.                                              |
+| `serializePayload`          | Changes the payload of each returned job, for example to remove secrets.                              |
+| `serializePayloadByJobName` | The same for single job names. It takes precedence over `serializePayload`.                           |
+| `trustedOrigins`            | Other origins from which a browser can send requests.                                                 |
+| `maxBodySize`               | Largest request body in bytes. The default is 65,536.                                                 |
+| `parallelCapabilityChecks`  | If `true`, the capabilities endpoint calls `authorize` for all actions at once.                       |
 
-## API
+The [Management API guide](https://ueberBrot.github.io/monque/management/surface/) has examples for each
+option.
 
-The API uses the `/api/v1` prefix:
+## HTTP endpoints
 
-| Method   | Path                                                 | Operation            |
-| -------- | ---------------------------------------------------- | -------------------- |
-| `GET`    | `/health`                                            | `getSchedulerHealth` |
-| `GET`    | `/capabilities`                                      | `getCapabilities`    |
-| `GET`    | `/processing?name=...` (optional job name)           | `getProcessingState` |
-| `POST`   | `/processing/actions/pause`                          | `pauseProcessing`    |
-| `POST`   | `/processing/actions/resume`                         | `resumeProcessing`   |
-| `GET`    | `/queue-views?name=...` (optional exact name filter) | `listQueueViews`     |
-| `GET`    | `/jobs`                                              | `listJobs`           |
-| `GET`    | `/jobs/stats`                                        | `getJobStats`        |
-| `GET`    | `/jobs/{id}`                                         | `getJob`             |
-| `POST`   | `/jobs/{id}/actions/cancel`                          | `cancelJob`          |
-| `POST`   | `/jobs/{id}/actions/retry`                           | `retryJob`           |
-| `POST`   | `/jobs/{id}/actions/reschedule`                      | `rescheduleJob`      |
-| `POST`   | `/jobs/{id}/actions/priority`                        | `setJobPriority`     |
-| `DELETE` | `/jobs/{id}`                                         | `deleteJob`          |
-| `POST`   | `/jobs/actions/cancel`                               | `cancelJobs`         |
-| `POST`   | `/jobs/actions/retry`                                | `retryJobs`          |
-| `POST`   | `/jobs/actions/delete`                               | `deleteJobs`         |
-| `POST`   | `/jobs/actions/selected`                             | `selectedJobActions` |
+All paths start with `/api/v1`.
 
-Actions the scheduler does not support return `403`. They still appear in the OpenAPI document.
-`readOnly: true` also keeps read endpoints available while write actions return `403`.
+| Method   | Path                            | Operation            |
+| -------- | ------------------------------- | -------------------- |
+| `GET`    | `/health`                       | `getSchedulerHealth` |
+| `GET`    | `/capabilities`                 | `getCapabilities`    |
+| `GET`    | `/processing`                   | `getProcessingState` |
+| `POST`   | `/processing/actions/pause`     | `pauseProcessing`    |
+| `POST`   | `/processing/actions/resume`    | `resumeProcessing`   |
+| `GET`    | `/queue-views`                  | `listQueueViews`     |
+| `GET`    | `/jobs`                         | `listJobs`           |
+| `GET`    | `/jobs/stats`                   | `getJobStats`        |
+| `GET`    | `/jobs/{id}`                    | `getJob`             |
+| `POST`   | `/jobs/{id}/actions/cancel`     | `cancelJob`          |
+| `POST`   | `/jobs/{id}/actions/retry`      | `retryJob`           |
+| `POST`   | `/jobs/{id}/actions/reschedule` | `rescheduleJob`      |
+| `POST`   | `/jobs/{id}/actions/priority`   | `setJobPriority`     |
+| `DELETE` | `/jobs/{id}`                    | `deleteJob`          |
+| `POST`   | `/jobs/actions/cancel`          | `cancelJobs`         |
+| `POST`   | `/jobs/actions/retry`           | `retryJobs`          |
+| `POST`   | `/jobs/actions/delete`          | `deleteJobs`         |
+| `POST`   | `/jobs/actions/selected`        | `selectedJobActions` |
 
-`GET /jobs?view=summary` returns job metadata with `payload: null`, without reading payloads
-from MongoDB when supported by the scheduler. The default `view=full` and job detail retain
-payload serialization and redaction.
+`/capabilities`, `/processing`, `/queue-views` and `/jobs/stats` accept a job name as `?name=`.
 
-For selected jobs, post `{ action: 'retry', ids: ['<MongoDB ObjectId>', ...] }` to
-`/jobs/actions/selected`. Supports cancel, retry, delete, reschedule, and priority changes.
-Reschedule requires `nextRunAt` as an ISO timestamp. For priority, send
-`{ action: 'priority', ids: [...], priority: 10 }` to apply one signed safe integer to
-every selected pending Job. At most 100 IDs are accepted before deduplication. Duplicate
-IDs are handled once, with up to five actions at a time.
+Dates are ISO strings. Errors have the body `{ "error": "Message" }`. An action that the scheduler does
+not have returns `403`.
 
-The API checks the bulk permission and then each Job's individual permission. The bulk
-authorization input includes `ids`; per-Job checks include `job`. Reschedule and priority
-changes use their individual permissions (`reschedule` and `setJobPriority`) for both checks.
-The response contains `{ count, errors }`, with a status for every failed ID.
-Successful changes remain even when another selected Job fails. Priority changes target
-only the supplied IDs; filters and other pages never widen the selection.
+`GET /jobs?view=summary` returns jobs with `payload: null`. If the scheduler supports it, MongoDB does not
+read the payloads.
 
-Send `{ priority: 10 }` to `/jobs/{id}/actions/priority` to change one pending Job.
-The operation keeps its scheduled time and returns the updated Job. Processing and
-terminal Jobs return `409`; read-only mode, denied permission, or an unsupported scheduler
-returns `403`. Check `actions.setJobPriority` in the capabilities response. See
-[priority actions](https://ueberBrot.github.io/monque/management/surface/#change-one-jobs-priority)
-for request examples, authorization, and partial results.
+### Change selected jobs
 
-## Local processing controls
-
-Read `/api/v1/processing`, then send its `instanceId` to the pause or resume endpoint:
+Send up to 100 job IDs to `/jobs/actions/selected`:
 
 ```json
-{ "instanceId": "scheduler-id-from-the-state-response", "name": "send-email" }
+{ "action": "priority", "ids": ["665f1c0e8f1b2a0012345678"], "priority": 10 }
 ```
 
-Omit `name` to control the whole attached scheduler. Running jobs continue and other
-scheduler instances are unaffected. Resuming the instance preserves individual worker
-pauses. A mismatched instance ID returns `409`; use instance-specific or sticky routing
-when your application runs multiple schedulers.
+`action` is `cancel`, `retry`, `delete`, `reschedule` or `priority`. `reschedule` needs `nextRunAt` as an
+ISO string.
 
-The `pause` and `resume` authorization actions receive `name` and `instanceId`.
-Read-only mode denies both. Query `/api/v1/capabilities?name=send-email` to check
-permissions for one worker. Pauses are lost when the scheduler process exits.
+The API calls `authorize` once for the whole request with `ids`, and once for each job with `job`. The
+response is `{ count, errors }`. If one job fails, the changes to the other jobs stay.
 
-Queue Views include effective local worker retry settings, pause state, and schema
-presence. Processing jobs include their `leaseExpiresAt` deadline.
+### Pause and resume
 
-## Request cost and permissions
-
-Core caches queue counts for `statsCacheTtlMs` (default 5 seconds), including Queue Views.
-Concurrent reads share a query. Job actions clear the affected cached counts, while worker
-registration and activity are read fresh. Set the core option to `0` to disable the cache.
-
-Resolve shared permissions once in your adapter's request context, then reuse them in
-`authorize`. For independent asynchronous permission checks, opt in to
-`parallelCapabilityChecks: true` on the Management handler or Express router. The default checks
-capabilities sequentially; authorization results are never shared between requests.
-
-## OpenAPI
-
-Use `generateManagementOpenApiDocument()` to generate an OpenAPI 3.1 document from the oRPC
-contract. It includes every v1 route, even actions the configured scheduler does not support.
-API errors use this response body:
+Read `/processing` first. Then send its `instanceId` to the pause or resume endpoint:
 
 ```json
-{ "error": "Message" }
+{ "instanceId": "the-id-from-the-response", "name": "send-email" }
 ```
 
-## RPC and HTTP
+Without `name`, the action applies to all workers of this Scheduler Instance. Active jobs continue, and
+other instances do not change. If the request reaches another instance, the API returns `409`. If you run
+more than one instance, route these requests to one instance.
 
-`createManagementSurface()` creates one router for `rpcHandler` and `openApiHandler`.
-Mount RPC under a distinct `/rpc` path, passing that path as `prefix`:
+A pause ends when the process exits.
+
+## RPC
+
+The Dashboard and other oRPC clients use `rpcHandler`. Give it the path of the mount as `prefix`:
 
 ```ts
 await management.rpcHandler.handle(request, {
   prefix: "/ops/rpc",
-  context: { managementContext: authenticatedSession },
+  context: { managementContext: session },
 });
 ```
 
-Both handlers share request protections and policy. Authenticate both mounts.
-RPC errors use the oRPC error format; HTTP errors use `{ error: string }`.
-DTO dates are ISO strings. RPC reads and writes use POST, including browser origin checks.
-Express mounts `/rpc` beneath its Management mount.
+Both handlers use the same options. RPC sends reads as POST requests too, so the origin check applies to
+them. RPC errors use the oRPC error format.
 
-oRPC 2 is still in beta. Exports that use its types, such as `createManagementSurface` and
-`managementContract`, can change in a minor release until it is stable.
+A client can import the contract without server code:
+
+```ts
+import type { ManagementContract } from "@monque/management/contract";
+```
+
+oRPC 2 is still in beta. Exports that use its types, for example `createManagementSurface` and
+`managementContract`, can change in a minor release.
+
+## OpenAPI
+
+`generateManagementOpenApiDocument()` returns the OpenAPI 3.1 document. It contains every endpoint, also
+those that your scheduler does not support.
 
 ## Compatibility
 
-All `@monque/*` packages share one version. Upgrade them together.
+All `@monque/*` packages have one version. Upgrade them together.
 
-Both Effect adapters support Effect 4.2.1 and later 4.2.x releases.
-
-Use the MongoDB driver in the `^6.22.0` or `^7.8.0` range.
+Use the MongoDB driver in the `^6.22.0` or `^7.8.0` range. The Effect packages need Effect 4.2.1 or a later
+4.2.x release.

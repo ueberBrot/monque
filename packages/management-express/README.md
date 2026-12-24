@@ -1,10 +1,9 @@
 # @monque/management-express
 
-Mount the Monque Management API in Express. Inspect jobs, perform job actions, and
-control local processing through the scheduler already running in your application.
-The router also serves an OpenAPI document.
+This package serves the [Management API](../management) of a Monque scheduler from an Express application.
+Clients can read jobs, run job actions and pause processing.
 
-To add the browser dashboard, use [@monque/dashboard-express](../dashboard-express).
+To add the browser interface, use [@monque/dashboard-express](../dashboard-express).
 
 ## Installation
 
@@ -12,13 +11,12 @@ To add the browser dashboard, use [@monque/dashboard-express](../dashboard-expre
 bun add @monque/management-express @monque/management @monque/core express mongodb
 ```
 
-Your application supplies Core, Management, Express and the MongoDB driver.
-Install the [same version](../management/README.md#compatibility) of every Monque package
-with `express` in the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
+Install the [same version](../management/README.md#compatibility) of every Monque package. Use `express` in
+the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
 
 ## Mount the API
 
-Use your Express app and initialized `Monque` instance:
+`app` is your Express application, and `monque` is your initialized scheduler:
 
 ```typescript
 import { createManagementExpressRouter } from "@monque/management-express";
@@ -26,33 +24,41 @@ import { createManagementExpressRouter } from "@monque/management-express";
 app.use("/ops", createManagementExpressRouter({ monque, readOnly: true }));
 ```
 
-The router serves RPC at `/ops/rpc`, HTTP endpoints under `/ops/api/v1`, and
-OpenAPI at `/ops/openapi.json`. `readOnly: true` rejects mutations, including pause and resume.
-Omit it to enable supported actions.
+The router serves these paths below its mount path:
+
+| Path            | Content              |
+| --------------- | -------------------- |
+| `/api/v1`       | HTTP API             |
+| `/rpc`          | RPC API              |
+| `/openapi.json` | The OpenAPI document |
+
+With `readOnly: true`, all actions return `403`. Remove the option to allow actions.
 
 ## Authentication and authorization
 
-The router does not authenticate requests. Mount your application's authentication
-middleware before it, including when using read-only mode:
+The router does not authenticate requests. Mount your authentication middleware before it:
 
 ```typescript
 app.use("/ops", requireOperator);
-app.use("/ops", createManagementExpressRouter({ monque }));
+app.use(
+  "/ops",
+  createManagementExpressRouter<{ role: string }>({
+    monque,
+    context: ({ res }) => ({ role: String(res.locals["role"]) }),
+    authorize: ({ action, context }) => action === "read" || context.role === "operator",
+  }),
+);
 ```
 
-`requireOperator` is middleware supplied by your application. The `/ops` mount also
-protects the OpenAPI document and a Dashboard mounted under `/ops/dashboard`.
+`requireOperator` is your own middleware. In this example it stores the role of the user in `res.locals`.
+Do not read the role from a request header, because a client can set it.
 
-For per-action permissions, use `context` to pass authenticated request data into the
-Management `authorize` callback. Derive identity and roles from your trusted session or
-authentication middleware, not unchecked request headers. Job authorization receives
-the relevant job or selector; processing controls receive the target instance ID and
-optional job name. See [Management authorization](https://ueberBrot.github.io/monque/management/surface/).
+The router accepts all options of the [Management API](../management/README.md#usage).
 
 ## OpenAPI
 
-The router serves `/openapi.json` relative to its mount path by default. With the example
-above, open `/ops/openapi.json`. The document includes the mount URL in `servers`.
+The document names the mount path as the server URL. To change the path of the document or the server URL,
+use `openApi`:
 
 ```typescript
 app.use(
@@ -67,8 +73,4 @@ app.use(
 );
 ```
 
-Set `openApi: false` to disable that route. You can load the document into an API viewer
-such as Scalar, installed separately.
-
-See [@monque/management](../management) for routes, response formats, processing-control
-semantics, and authorization options.
+`openApi: false` removes the route.

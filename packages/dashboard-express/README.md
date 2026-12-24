@@ -1,28 +1,21 @@
 # @monque/dashboard-express
 
-Serve the Monque dashboard from your Express application alongside its Management API.
-The router serves the built dashboard, including nested mount paths and direct job links.
-Mount the Management API separately; this package serves the UI and its assets.
-
-For a separate UI deployment, use the
-[Nginx Docker image](https://ueberbrot.github.io/monque/dashboard/docker/).
+This package serves the [Monque Dashboard](../dashboard) from an Express application. It includes the
+built files, so you do not need a frontend build or React.
 
 [View screenshots](../dashboard/README.md#screenshots).
 
 ## Installation
 
-Requires Node.js 22.12 or newer and Express 5.2.1 or newer within version 5.
-
 ```bash
 bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb
 ```
 
-No frontend build, React installation, or separate dashboard server is required.
+You need Node.js 22.12 or later and Express in the `^5.2.1` range.
 
 ## Usage
 
-Add the routers to your existing Express app and reuse its initialized `Monque` instance.
-For a new application, the following is a complete server entrypoint:
+The Dashboard needs the Management API, so mount both routers:
 
 ```typescript
 import { Monque } from "@monque/core";
@@ -50,55 +43,39 @@ app.use(
 app.listen(3000);
 ```
 
-Open **http://localhost:3000/ops/dashboard**. Register your application's workers before
-`monque.start()` and enqueue or schedule jobs through Monque. On application shutdown,
-call `await monque.dispose()` before closing the MongoDB client.
-See the [core README](../core/README.md) for workers and scheduling.
+Open `http://localhost:3000/ops/dashboard`.
 
-## Configuration
+See the [core README](../core/README.md) to register workers and to stop the scheduler.
 
-Pass your settings to `createDashboardExpressRouter()` in server code. The router supplies
-the browser configuration automatically.
+## Authentication
 
-| Setting             | Example                        | Meaning                                                                                                              |
-| ------------------- | ------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
-| Dashboard mount     | `app.use('/ops/dashboard', …)` | URL where the dashboard is served; its base path is inferred automatically.                                          |
-| `apiBaseUrl`        | `'/ops'`                       | Required Management router mount URL. The dashboard appends `/rpc`.                                                  |
-| `pollingIntervalMs` | `15_000`                       | Base job refresh interval while visible. Statistics and health refresh less often. Omit to disable periodic polling. |
-
-With `apiBaseUrl: "/ops"`, Dashboard requests use `/ops/rpc`.
-The API and Dashboard can use different mount paths.
-
-`apiBaseUrl` also accepts a sync or async `({ req, res }) => string` resolver for
-request-dependent URLs. Router options can come from your application's environment configuration;
-no dashboard-specific environment variables are required.
-
-The Management API exposes OpenAPI JSON at `/ops/openapi.json` in this example.
-Pass `openApi: false` to `createManagementExpressRouter()` to disable it.
-
-## Authentication and permissions
-
-The example allows unauthenticated access. To require your application's login or session,
-mount its middleware **before both routers**:
+The example lets everybody in. Mount your authentication middleware before both routers:
 
 ```typescript
 app.use("/ops", requireOperator);
 ```
 
-`requireOperator` is middleware supplied by your application. This mount protects the dashboard,
-assets, API, and OpenAPI document. Browser API requests include credentials, so same-origin
-session cookies work automatically. If you use separate mount prefixes, protect both.
+`requireOperator` is your own middleware. Here it protects the Dashboard, the API and the OpenAPI document,
+because all of them are below `/ops`. If you use two separate paths, protect both. The browser sends the
+session cookie with each request.
 
-Pass the authenticated principal through the Management router's `context` callback and check
-permissions in `authorize`, including `pause` and `resume` for local processing controls.
-For a read-only dashboard, pass `readOnly: true` to the Management
-router. Permissions are enforced by the API and reflected in available dashboard actions.
+To control which actions a user can run, use the `context` and `authorize` options of the
+[Management router](../management-express/README.md#authentication-and-authorization). For a Dashboard
+without actions, set `readOnly: true` there.
 
-See [Management Express](../management-express/README.md) for API configuration and
-[Management](../management/README.md) for authorization options.
+## Options
 
-## Serving assets
+| Option              | Meaning                                                                                                                                |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiBaseUrl`        | Mount path or URL of the Management router. If it depends on the request, pass a function `({ req, res }) => string`. It can be async. |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it.                        |
 
-Enable gzip or Brotli at your reverse proxy or through Express compression middleware mounted
-before the routers. The adapter sets cache headers for fingerprinted assets; keep HTML and
-runtime configuration uncached so configuration changes take effect on reload.
+The Dashboard reads its own path from the Express mount.
+
+## Compression
+
+The router does not compress files. Use gzip or Brotli in your reverse proxy, or mount a compression
+middleware before the router.
+
+The router sets the cache headers. Browsers keep the fingerprinted files and load the HTML again for each
+visit. Do not cache the HTML in a proxy.
