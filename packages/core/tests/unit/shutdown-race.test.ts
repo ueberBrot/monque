@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
+import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
-import { globalTimerClock } from "@tests/setup/clock.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 
@@ -50,7 +50,7 @@ describe("Monque Shutdown Race Condition", () => {
         .mockReturnValue(fromPartial<Collection>(collection)),
     });
     monque = new Monque(fromPartial<Db>(db), {
-      clock: globalTimerClock,
+      clock: systemClock,
       pollInterval: 1000,
       // Must exceed one to exercise continuation of the claim loop.
       workerConcurrency: 5,
@@ -70,7 +70,7 @@ describe("Monque Shutdown Race Condition", () => {
     "disposes active work (timeout: $timeout, concurrent stop: $concurrentStop)",
     async ({ timeout, concurrentStop }) => {
       monque = new Monque(fromPartial<Db>(db), {
-        clock: globalTimerClock,
+        clock: systemClock,
         workerConcurrency: 1,
         shutdownTimeout: 10,
       });
@@ -126,7 +126,7 @@ describe("Monque Shutdown Race Condition", () => {
   it.each([false, true])(
     "clears the shutdown deadline when a handler drains (failure: %s)",
     async (fail) => {
-      monque = new Monque(fromPartial<Db>(db), { clock: globalTimerClock, workerConcurrency: 1 });
+      monque = new Monque(fromPartial<Db>(db), { clock: systemClock, workerConcurrency: 1 });
       await monque.initialize();
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -154,7 +154,7 @@ describe("Monque Shutdown Race Condition", () => {
 
   it("drains workers and stops lease renewal when a change stream closed listener throws", async () => {
     monque = new Monque(fromPartial<Db>(db), {
-      clock: globalTimerClock,
+      clock: systemClock,
       workerConcurrency: 1,
       leaseDuration: 1000,
     });
@@ -278,7 +278,7 @@ describe("Monque Shutdown Race Condition", () => {
   });
 
   it("applies synchronous pause and inspection while a Claim is pending", async () => {
-    monque = new Monque(fromPartial<Db>(db), { clock: globalTimerClock });
+    monque = new Monque(fromPartial<Db>(db), { clock: systemClock });
     await monque.initialize();
     const claim = Promise.withResolvers<WithId<Document> | null>();
     const handler = vi.fn<() => void>();
@@ -323,7 +323,7 @@ describe("Monque Shutdown Race Condition", () => {
 
   it("releases capacity when a synchronous start listener changes the delivered Claim", async () => {
     monque = new Monque(fromPartial<Db>(db), {
-      clock: globalTimerClock,
+      clock: systemClock,
       workerConcurrency: 1,
       shutdownTimeout: 0,
     });

@@ -5,24 +5,19 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { Collection } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
 import { ConnectionError, ShutdownTimeoutError } from "@/shared";
 
 import { attempt } from "./effects.js";
 import { makeChangeStreamHandler } from "./services/change-stream-handler.js";
 import { JobExecution, makeJobExecutionLayer } from "./services/job-execution.js";
 import { makeNativeJobIntakeLayer } from "./services/job-intake.js";
-import { makeJobManagementLayer } from "./services/job-manager.js";
 import { JobOwnership, makeNativeJobOwnershipLayer } from "./services/job-ownership.js";
-import { makeNativeJobPersistenceLayer } from "./services/job-persistence.js";
-import type { JobPersistence } from "./services/job-persistence.js";
-import { JobQueries, makeJobQueriesLayer } from "./services/job-queries.js";
 import { makeSchedulerMaintenance } from "./services/lifecycle-manager.js";
 import type { MaintenanceRun } from "./services/lifecycle-manager.js";
 import { makeOperationTelemetry } from "./services/operation-telemetry.js";
 import { makePendingNotificationRouter } from "./services/pending-notification-router.js";
 import type { PendingNotificationRouter } from "./services/pending-notification-router.js";
-import type { ResolvedMonqueOptions } from "./services/types.js";
+import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmission } from "./services/worker-admission.js";
 
 /** Borrowed native inputs and the constructor-owned admission state. */
@@ -30,7 +25,8 @@ interface SchedulerDependencies {
   readonly collection: Collection;
   readonly options: ResolvedMonqueOptions;
   readonly admission: WorkerAdmission["Service"];
-  readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
+  readonly emit: EmitEvent;
+  readonly clearStatsCache: () => void;
 }
 
 export class Processing extends Context.Service<
@@ -41,6 +37,7 @@ export class Processing extends Context.Service<
     /** Abort the signal of every running handler. */
     readonly abortRunning: () => void;
     readonly notifyRunnableJob: (name?: string) => void;
+    readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   }
 >()("@monque/core/scheduler/Processing") {}
 
@@ -48,9 +45,10 @@ const makeProcessingLayer = ({
   collection,
   options,
   emit,
+  clearStatsCache,
   notifyPendingJob,
   publishRouter,
-}: Pick<SchedulerDependencies, "collection" | "options" | "emit"> & {
+}: Pick<SchedulerDependencies, "collection" | "options" | "emit" | "clearStatsCache"> & {
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly publishRouter: (router: PendingNotificationRouter) => void;
 }) =>
@@ -108,7 +106,6 @@ const makeProcessingLayer = ({
         activeClaimIds: () => admission.activeClaimIds(),
       });
 
-      const query = yield* JobQueries;
       const runSync = Effect.runSyncWith(yield* Effect.context());
       let maintenanceRun: MaintenanceRun | undefined;
       publishRouter(notifications);
@@ -160,7 +157,7 @@ const makeProcessingLayer = ({
         admission.stop();
         const drain = processing.captureDrain();
         notifications.close();
-        query.clearStatsCache();
+        clearStatsCache();
 
         if (capturedMaintenance) {
           yield* capturedMaintenance.beginDrain;
@@ -194,6 +191,7 @@ const makeProcessingLayer = ({
       return {
         start,
         stop,
+        notifyPendingJob,
         abortRunning: processing.abortRunning,
         notifyRunnableJob: (name?: string) => {
           notifications.notifyRunnableJob(name);
@@ -204,8 +202,7 @@ const makeProcessingLayer = ({
 
 /** Instance composition acquires owners without starting a processing generation. */
 export const makeSchedulerLayer = (
-  { collection, options, admission, emit }: SchedulerDependencies,
-  persistence: Layer.Layer<JobPersistence, unknown> = makeNativeJobPersistenceLayer(collection),
+  { collection, options, admission, emit, clearStatsCache }: SchedulerDependencies,
   telemetry = makeOperationTelemetry(),
 ) =>
   Layer.unwrap(
@@ -230,13 +227,12 @@ export const makeSchedulerLayer = (
           collection,
           options,
           emit,
+          clearStatsCache,
           notifyPendingJob,
           publishRouter: (acquired) => {
             router = acquired;
           },
         }),
-        persistence,
-        makeJobManagementLayer({ collection, emit, notifyPendingJob }),
         makeNativeJobIntakeLayer({ collection, options, notifyPendingJob }, telemetry),
       ).pipe(
         Layer.provideMerge(
@@ -254,11 +250,6 @@ export const makeSchedulerLayer = (
               options,
               telemetry,
             ),
-            makeJobQueriesLayer({
-              collection,
-              options,
-              workerObservations: (name) => admission.workerObservations(name),
-            }),
           ),
         ),
         Layer.tap(() =>

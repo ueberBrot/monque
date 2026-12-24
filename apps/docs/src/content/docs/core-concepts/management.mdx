@@ -93,7 +93,8 @@ const cancelled = await monque.cancelJob(id);
 
 Cancel, retry, reschedule, and priority changes return the updated job or `null` if it is missing. An
 incompatible state raises `JobStateError`. Repeated cancellation does not emit a second
-`job:cancelled` event. Deletion returns `true` when a document was removed, otherwise `false`.
+`job:cancelled` event. Retrying a job also raises `JobStateError` while another pending or processing
+job has the same unique key. Deletion returns `true` when a document was removed, otherwise `false`.
 Deleting a processing job does not interrupt a handler that is already running.
 
 ```typescript
@@ -144,7 +145,9 @@ date bounds must be valid `Date` objects. Invalid filters throw `InvalidJobQuery
 before database execution. MongoDB operator objects and regular expressions are not
 accepted as filter values. These rules also apply to job listings and name-scoped statistics.
 
-Each method returns `{ count, errors }` and emits its corresponding bulk event. See
+Each method returns `{ count, errors }` and emits its corresponding bulk event. If the unique key
+of a failed or cancelled job is in use by a pending or processing job, `retryJobs()` retries the
+other jobs and reports this job in `errors`. See
 [`JobSelector`](/monque/api/interfaces/jobselector/) for selector fields.
 
 ## Queue Statistics

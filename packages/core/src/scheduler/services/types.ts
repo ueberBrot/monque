@@ -1,3 +1,4 @@
+import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 
 import type { MonqueOptions } from "../types.js";
@@ -7,6 +8,12 @@ type OptionWithoutDefault =
   | "jobRetention"
   | "instanceConcurrency"
   | "maxPayloadSize";
+
+/** Deliver an event to every listener before it returns. */
+export type EmitEvent = <K extends keyof MonqueEventMap>(
+  event: K,
+  payload: MonqueEventMap[K],
+) => boolean;
 
 /** Monque options after defaults apply. Options without a default stay optional. */
 export interface ResolvedMonqueOptions
@@ -18,5 +25,3 @@ export interface ResolvedMonqueOptions
 }
 
 export const RETRYABLE_JOB_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED] as const;
-
-export type RetryableJobStatusType = (typeof RETRYABLE_JOB_STATUSES)[number];

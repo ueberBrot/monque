@@ -12,14 +12,9 @@ import { z } from "zod";
 
 import { JobStatus, Monque, NonRetryableError, ShutdownTimeoutError } from "@/index";
 import type { MonqueEventMap } from "@/index";
+import { documentToPersistedJob } from "@/jobs";
 import { JobIntake, makeNativeJobIntakeLayer } from "@/scheduler/services/job-intake.js";
-import { JobManagement, makeJobManagementLayer } from "@/scheduler/services/job-manager.js";
 import { JobOwnership, makeNativeJobOwnershipLayer } from "@/scheduler/services/job-ownership.js";
-import {
-  JobPersistence,
-  makeNativeJobPersistenceLayer,
-} from "@/scheduler/services/job-persistence.js";
-import { JobQueries, makeJobQueriesLayer } from "@/scheduler/services/job-queries.js";
 import { ConnectionError } from "@/shared";
 import {
   cleanupTestDb,
@@ -30,6 +25,13 @@ import {
 } from "@test-utils/test-utils";
 import { JobFactoryHelpers } from "@tests/factories";
 import { getMongoClient } from "@tests/setup/mongodb";
+
+const readJob = (collection: Collection, id: ObjectId) =>
+  Effect.promise(async () => {
+    const doc = await collection.findOne({ _id: id });
+
+    return doc ? documentToPersistedJob(doc) : null;
+  });
 
 class DeliveryError extends Error {
   override name = "DeliveryError";
@@ -260,157 +262,16 @@ describe("ownership with controlled Effect services", () => {
     await cleanupTestDb(db);
   });
 
-  effectIt.effect(
-    "preserves management retry dates, jitter, priority and synchronous notification order",
-    () =>
-      Effect.gen(function* managementRetryClock() {
-        const collection = db.collection(uniqueCollectionName("management-clock"));
-        const past = new Date("2025-01-01T00:00:00.000Z");
-
-        const jobs = [-7, 0, 19].map((priority) =>
-          JobFactoryHelpers.failed({
-            priority,
-            name: "retry",
-            createdAt: past,
-            updatedAt: past,
-            claimId: "old-claim",
-            claimedBy: "old-owner",
-            lockedAt: past,
-            lastHeartbeat: past,
-            leaseExpiresAt: past,
-          }),
-        );
-
-        yield* Effect.promise(async () => await collection.insertMany(jobs));
-        const order: string[] = [];
-        const notifications: { name: string | undefined; nextRunAt: Date }[] = [];
-
-        const fixture = Layer.merge(
-          makeJobManagementLayer({
-            collection,
-            emit: (event) => {
-              order.push(event);
-
-              return true;
-            },
-            notifyPendingJob: (name, nextRunAt) => {
-              order.push("pending");
-              notifications.push({ name, nextRunAt });
-            },
-          }),
-          makeNativeJobPersistenceLayer(collection),
-        ).pipe(
-          Layer.provideMerge(
-            makeJobQueriesLayer({
-              collection,
-              options: { ...ownershipOptions, statsCacheTtlMs: 60_000 },
-              workerObservations: () => [],
-            }),
-          ),
-        );
-
-        yield* Effect.gen(function* retryManagement() {
-          const management = yield* JobManagement;
-          const reads = yield* JobQueries;
-          const store = yield* JobPersistence;
-          yield* TestClock.setTime(Date.UTC(2030, 0, 1));
-          const [first] = jobs;
-
-          if (!first) {
-            throw new Error("Expected retry fixture");
-          }
-
-          const single = yield* management.retryJob(first._id.toHexString());
-          expect({ single, order }).toMatchObject({
-            single: {
-              status: JobStatus.PENDING,
-              priority: -7,
-              nextRunAt: new Date("2030-01-01T00:00:00.000Z"),
-              failCount: 0,
-            },
-            order: ["pending", "job:retried"],
-          });
-          yield* TestClock.adjust(60_000);
-          const result = yield* management.retryJobs({ name: "retry", status: JobStatus.FAILED });
-
-          const { jobs: retried } = yield* reads.getJobsWithCursor({
-            filter: { name: "retry", status: JobStatus.PENDING },
-          });
-
-          const bulk = retried.filter((job) => !job._id.equals(first._id));
-          expect({
-            result,
-            order,
-            priorities: retried.map((job) => job.priority ?? 0).toSorted((a, b) => a - b),
-          }).toStrictEqual({
-            result: { count: 2, errors: [] },
-            order: ["pending", "job:retried", "jobs:retried", "pending", "pending"],
-            priorities: [-7, 0, 19],
-          });
-          const dates = bulk.map((job) => job.nextRunAt.getTime());
-          expect({
-            jitterInWindow: dates.every(
-              (date) => date >= Date.UTC(2030, 0, 1, 0, 1) && date < Date.UTC(2030, 0, 1, 0, 1, 30),
-            ),
-            notifications: notifications
-              .map(({ nextRunAt }) => nextRunAt.getTime())
-              .toSorted((a, b) => a - b),
-            metadata: retried.map(
-              ({
-                claimId,
-                claimedBy,
-                lockedAt,
-                lastHeartbeat,
-                leaseExpiresAt,
-                failReason,
-                failCount,
-              }) => ({
-                claimId,
-                claimedBy,
-                lockedAt,
-                lastHeartbeat,
-                leaseExpiresAt,
-                failReason,
-                failCount,
-              }),
-            ),
-          }).toMatchObject({
-            jitterInWindow: true,
-            metadata: [0, 1, 2].map(() => ({
-              claimId: undefined,
-              claimedBy: undefined,
-              lockedAt: undefined,
-              lastHeartbeat: undefined,
-              leaseExpiresAt: undefined,
-              failReason: undefined,
-              failCount: 0,
-            })),
-            notifications: retried
-              .map(({ nextRunAt }) => nextRunAt.getTime())
-              .toSorted((a, b) => a - b),
-          });
-          expect(yield* store.getJob(first._id)).toMatchObject({
-            nextRunAt: single?.nextRunAt,
-            priority: -7,
-          });
-        }).pipe(Effect.provide(fixture));
-      }),
-  );
-
   effectIt.effect("uses server time for renewable authority despite local clock changes", () =>
     Effect.gen(function* serverAuthority() {
       const collection = db.collection(uniqueCollectionName("clock-skew"));
       const pending = JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0) });
       yield* Effect.promise(async () => await collection.insertOne(pending));
 
-      const layer = Layer.merge(
-        makeNativeJobOwnershipLayer(collection, "$clock-owner", ownershipOptions),
-        makeNativeJobPersistenceLayer(collection),
-      );
+      const layer = makeNativeJobOwnershipLayer(collection, "$clock-owner", ownershipOptions);
 
       yield* Effect.gen(function* renewableTransitions() {
         const store = yield* JobOwnership;
-        const reads = yield* JobPersistence;
         yield* TestClock.setTime(Date.UTC(2099, 0, 1));
 
         // Docker’s MongoDB clock may differ from the host wall clock. Bound server
@@ -438,7 +299,7 @@ describe("ownership with controlled Effect services", () => {
         });
         yield* TestClock.setTime(0);
         yield* store.renewClaims([claimed.claimId]);
-        const renewed = yield* reads.getJob(pending._id);
+        const renewed = yield* readJob(collection, pending._id);
         expect({
           heartbeatUsesServerTime: (renewed?.lastHeartbeat?.getTime() ?? 0) >= before.getTime(),
           renewedDeadline:
@@ -458,7 +319,7 @@ describe("ownership with controlled Effect services", () => {
         const countAfterRenewal = yield* store.recoverStaleJobs([]);
         yield* expire;
         const countAfterExpiry = yield* store.recoverStaleJobs([]);
-        const recovered = yield* reads.getJob(pending._id);
+        const recovered = yield* readJob(collection, pending._id);
         yield* store.renewClaims([claimed.claimId]);
         yield* store.releaseOwnedClaim(claimed);
         expect({
@@ -466,7 +327,7 @@ describe("ownership with controlled Effect services", () => {
           countAfterExpiry,
           completion: yield* store.completeOwned(claimed),
           failure: yield* store.failOwned(claimed, new Error("late")),
-          afterLateWrites: yield* reads.getJob(pending._id),
+          afterLateWrites: yield* readJob(collection, pending._id),
         }).toStrictEqual({
           countAfterRenewal: 0,
           countAfterExpiry: 1,
@@ -481,7 +342,7 @@ describe("ownership with controlled Effect services", () => {
         }
 
         yield* store.releaseOwnedClaim(claimed);
-        const afterLateRelease = yield* reads.getJob(pending._id);
+        const afterLateRelease = yield* readJob(collection, pending._id);
         expect({
           recoveredClaim: recovered?.claimId,
           replacementClaim: afterLateRelease?.claimId,
@@ -603,7 +464,6 @@ const fixture = Layer.unwrap(
           notifications.push([name, due]);
         },
       }),
-      makeNativeJobPersistenceLayer(collection),
     );
   }),
 );
@@ -612,8 +472,7 @@ describe("native intake with controlled Effect time", () => {
   effectIt.effect("persists BSON, initial metadata and due dates across all intake paths", () =>
     Effect.gen(function* nativeIntakeTime() {
       const intake = yield* JobIntake;
-      const reads = yield* JobPersistence;
-      const { notifications } = yield* IntakeFixture;
+      const { collection, notifications } = yield* IntakeFixture;
       yield* TestClock.setTime(Date.UTC(2026, 2, 28, 12));
       const createdAt = new Date("2026-03-28T12:00:00.000Z");
 
@@ -660,7 +519,7 @@ describe("native intake with controlled Effect time", () => {
       });
 
       for (const job of [immediate, delayed, recurring]) {
-        const stored = yield* reads.getJob(job._id);
+        const stored = yield* readJob(collection, job._id);
         expect(stored).toMatchObject({ data, status: JobStatus.PENDING, failCount: 0 });
         expect(stored).not.toHaveProperty("claimId");
       }
@@ -678,7 +537,6 @@ describe("native intake with controlled Effect time", () => {
     () =>
       Effect.gen(function* nativeTransactionIntake() {
         const intake = yield* JobIntake;
-        const reads = yield* JobPersistence;
         const { collection, notifications } = yield* IntakeFixture;
         const client = yield* Effect.promise(async () => await getMongoClient());
 
@@ -703,7 +561,7 @@ describe("native intake with controlled Effect time", () => {
         expect({
           inSession,
           notifications,
-          visible: yield* reads.getJob(first._id),
+          visible: yield* readJob(collection, first._id),
           active: session.inTransaction(),
           ended: session.hasEnded,
         }).toStrictEqual({
@@ -717,7 +575,10 @@ describe("native intake with controlled Effect time", () => {
         yield* Effect.promise(async () => {
           await session.commitTransaction();
         });
-        expect(yield* reads.getJob(first._id)).toMatchObject({ name: "work", uniqueKey: "one" });
+        expect(yield* readJob(collection, first._id)).toMatchObject({
+          name: "work",
+          uniqueKey: "one",
+        });
         yield* intake.enqueue("outside", {}, { session });
         expect({ ended: session.hasEnded, notifications }).toStrictEqual({
           ended: false,

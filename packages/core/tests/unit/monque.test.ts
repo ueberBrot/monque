@@ -21,6 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import type { MonqueEventMap } from "@/events";
 import type { BulkOperationResult, JobHandler } from "@/jobs";
 import { Monque } from "@/scheduler/monque.js";
+import { systemClock } from "@/scheduler/system-clock.js";
 import {
   ConnectionError,
   InvalidCronError,
@@ -32,7 +33,6 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
-import { globalTimerClock } from "@tests/setup/clock.js";
 import { objectContainingMatcher, arrayContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { renewals } from "@tests/setup/renewals.js";
@@ -731,7 +731,7 @@ describe(Monque, () => {
         }),
       );
       monque = new Monque(fromPartial<Db>(mockDb), {
-        clock: globalTimerClock,
+        clock: systemClock,
         workerConcurrency: 5,
       });
     });
@@ -805,7 +805,7 @@ describe(Monque, () => {
             .mockReturnValue(fromPartial<ChangeStream>(stream)),
         });
         monque = new Monque(fromPartial<Db>(mockDb), {
-          clock: globalTimerClock,
+          clock: systemClock,
           shutdownTimeout: timeout,
         });
         const errors = vi.fn<(payload: MonqueEventMap["job:error"]) => void>();
@@ -875,7 +875,7 @@ describe(Monque, () => {
             await Promise.resolve(filter["status"] === "pending" ? (claims.shift() ?? null) : null),
         );
         monque = new Monque(fromPartial<Db>(mockDb), {
-          clock: globalTimerClock,
+          clock: systemClock,
           workerConcurrency: 1,
           leaseDuration: 10_000,
           shutdownTimeout: 3000,
@@ -1038,7 +1038,7 @@ describe(Monque, () => {
           .mockReturnValue(fromPartial<ChangeStream>(replacement)),
       });
       monque = new Monque(fromPartial<Db>(mockDb), {
-        clock: globalTimerClock,
+        clock: systemClock,
         leaseDuration: 10_000,
         jobRetention: { completed: 0, interval: 1000 },
       });

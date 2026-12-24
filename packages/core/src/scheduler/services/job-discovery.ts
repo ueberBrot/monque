@@ -3,12 +3,11 @@ import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import type { Collection } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import { toError } from "@/shared";
 
-import { fromPromise } from "../effects.js";
-import { readJobCursor } from "./read-job-cursor.js";
+import { attempt, fromPromise } from "../effects.js";
+import type { EmitEvent } from "./types.js";
 
 const DISCOVERY_READ_OPTIONS = {
   readPreference: "primary",
@@ -17,7 +16,7 @@ const DISCOVERY_READ_OPTIONS = {
 
 interface DiscoveryContext {
   readonly collection: Collection;
-  readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
+  readonly emit: EmitEvent;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
 }
 
@@ -57,8 +56,9 @@ export class JobDiscovery {
     }
 
     return yield* Effect.gen({ self: this }, function* queryDueJobNames() {
-      const pending = yield* readJobCursor(
-        () =>
+      // An interrupted run closes its cursor, so that a slow read does not hold up the next run.
+      const pending = yield* Effect.acquireUseRelease(
+        attempt(() =>
           this.ctx.collection.aggregate<{
             _id: string;
             nextRunAt: Date;
@@ -70,8 +70,13 @@ export class JobDiscovery {
             ],
             DISCOVERY_READ_OPTIONS,
           ),
-        async (cursor) => await cursor.toArray(),
-      ).pipe(Effect.mapError((failure) => failure.cause));
+        ),
+        (cursor) => fromPromise(async () => await cursor.toArray()),
+        (cursor) =>
+          fromPromise(async () => {
+            await cursor.close();
+          }).pipe(Effect.ignoreCause),
+      );
 
       const dueNames = new Set<string>();
 

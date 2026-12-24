@@ -4,14 +4,7 @@ import * as Effect from "effect/Effect";
 import { forEach as forEachEffect } from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
-import type {
-  BulkWriteResult,
-  ClientSession,
-  Collection,
-  Document,
-  Filter,
-  WriteError,
-} from "mongodb";
+import type { BulkWriteResult, ClientSession, Collection, Document, Filter } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type {
@@ -40,31 +33,7 @@ import { attempt, fromPromise } from "../effects.js";
 import type { MonqueOptions } from "../types.js";
 import { JobPersistenceError } from "./job-persistence-error.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
-
-const isUniqueJobIndexPattern = (value: unknown): value is { name: 1; uniqueKey: 1 } => {
-  if (typeof value !== "object" || value === null || !("name" in value)) {
-    return false;
-  }
-
-  return (
-    value.name === 1 &&
-    "uniqueKey" in value &&
-    value.uniqueKey === 1 &&
-    Object.keys(value).length === 2
-  );
-};
-
-const isUniqueJobBulkConflict = (error: WriteError): boolean => {
-  const pattern: unknown = error.errInfo?.["keyPattern"];
-
-  if (pattern !== undefined) {
-    return isUniqueJobIndexPattern(pattern);
-  }
-
-  const [description, key] = error.errmsg?.split(" dup key: ", 2) ?? [];
-
-  return key !== undefined && description?.endsWith(" index: name_1_uniqueKey_1") === true;
-};
+import { isUniqueJobBulkConflict, isUniqueJobIndexPattern } from "./unique-job-index.js";
 
 /** Native intake borrows the collection and caller sessions; routing remains synchronous. */
 interface JobIntakeDependencies {

@@ -205,7 +205,7 @@ export class MonqueService {
    * Retry multiple jobs matching the given filter.
    *
    * @param filter - Selector for which jobs to retry
-   * @returns Result with count of retried jobs
+   * @returns The number of retried jobs, and the jobs whose unique key is in use in `errors`
    */
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.monque.retryJobs(filter);

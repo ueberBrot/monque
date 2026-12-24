@@ -5,11 +5,15 @@ import { JobStatus, Monque } from "@/index";
 import {
   cleanupTestDb,
   getTestDb,
+  listJobs,
   stopMonqueInstances,
   uniqueCollectionName,
   waitFor,
 } from "@test-utils/test-utils";
+import { JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+
+import { requireValue } from "./helpers";
 
 const START = Date.UTC(2030, 0, 1);
 const HOUR = 3_600_000;
@@ -55,6 +59,57 @@ describe("clock and random settings", () => {
       return runs.length === 2;
     });
     expect(runs[1]).toBeGreaterThanOrEqual(START + HOUR);
+  });
+
+  it("retries a single job at once, and spreads a bulk retry over 30 seconds", async () => {
+    const { clock, advance } = createManualClock(START);
+    const collectionName = uniqueCollectionName("bulk-retry");
+    const monque = new Monque(db, { collectionName, clock });
+    instances.push(monque);
+    await monque.initialize();
+    const past = new Date(START - HOUR);
+
+    const priorities = Array.from({ length: 50 }, (_, index) => index - 7);
+
+    const failed = priorities.map((priority) =>
+      JobFactoryHelpers.failed({
+        priority,
+        name: "retry",
+        claimId: "old-claim",
+        claimedBy: "old-owner",
+        lockedAt: past,
+        lastHeartbeat: past,
+        leaseExpiresAt: past,
+      }),
+    );
+
+    await db.collection(collectionName).insertMany(failed);
+    const first = requireValue(failed[0]);
+    await expect(monque.retryJob(first._id.toHexString())).resolves.toMatchObject({
+      priority: -7,
+      failCount: 0,
+      nextRunAt: new Date(START),
+    });
+    advance(60_000);
+    await expect(
+      monque.retryJobs({ name: "retry", status: JobStatus.FAILED }),
+    ).resolves.toStrictEqual({ count: 49, errors: [] });
+
+    const jobs = await listJobs(monque, { name: "retry", status: JobStatus.PENDING });
+    expect(jobs.map(({ priority }) => priority)).toStrictEqual(priorities);
+    expect(
+      jobs.flatMap((job) =>
+        Object.keys(job).filter((key) => /claim|lock|lease|heartbeat|reason/iu.test(key)),
+      ),
+    ).toStrictEqual([]);
+    const delays = jobs.slice(1).map((job) => job.nextRunAt.getTime() - clock.now());
+    const [shortest, longest] = [Math.min(...delays), Math.max(...delays)];
+
+    // The chance that 49 random delays lie within 15 seconds is below one in a billion.
+    expect({
+      inRange: shortest >= 0 && longest < 30_000,
+      spread: longest - shortest > 15_000,
+    }).toStrictEqual({ inRange: true, spread: true });
   });
 
   it("uses the clock for cron dates, and both settings for retry dates", async () => {

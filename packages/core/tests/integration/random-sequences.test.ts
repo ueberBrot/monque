@@ -1,6 +1,5 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
 import * as fc from "fast-check";
-import { MongoServerError } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createTrace } from "vitest-spock";
@@ -465,12 +464,7 @@ describe("random call sequences", () => {
 
             return "retry";
           } catch (error) {
-            const isDuplicate =
-              error instanceof ConnectionError &&
-              error.cause instanceof MongoServerError &&
-              error.cause.code === 11_000;
-
-            return isDuplicate ? "rejected_retry" : "unexpected_error";
+            return error instanceof JobStateError ? "rejected_retry" : "unexpected_error";
           }
         },
       },

@@ -32,15 +32,20 @@ import type { WorkerOptions } from "@/workers";
 import { attempt, fromPromise, timeAndRandomServices } from "./effects.js";
 import { makeSchedulerLayer, Processing } from "./runtime.js";
 import { JobIntake } from "./services/job-intake.js";
-import { JobManagement } from "./services/job-manager.js";
+import { JobManager } from "./services/job-manager.js";
 import { JobPersistenceError } from "./services/job-persistence-error.js";
-import { JobQueries } from "./services/job-queries.js";
-import { readJob } from "./services/job-query.js";
+import { JobQueryService } from "./services/job-query.js";
 import { CLEANUP_STATUSES } from "./services/lifecycle-manager.js";
 import { makeOperationTelemetry } from "./services/operation-telemetry.js";
-import type { ResolvedMonqueOptions } from "./services/types.js";
+import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmissionState } from "./services/worker-admission.js";
-import type { MonqueInstrumentation, MonqueOptions, ProcessingState } from "./types.js";
+import { systemClock } from "./system-clock.js";
+import type {
+  MonqueClock,
+  MonqueInstrumentation,
+  MonqueOptions,
+  ProcessingState,
+} from "./types.js";
 import { validateOptions } from "./validate-options.js";
 
 /**
@@ -65,6 +70,14 @@ type SchedulerRuntime = ManagedRuntime.ManagedRuntime<
   Layer.Success<ReturnType<typeof makeSchedulerLayer>>,
   never
 >;
+
+/** Published together after initialization succeeds. */
+interface Initialized {
+  readonly runtime: SchedulerRuntime;
+  readonly processing: Processing["Service"];
+  readonly queries: JobQueryService;
+  readonly manager: JobManager;
+}
 
 const isRetentionUnset = (duration: number | null | undefined): duration is null | undefined =>
   duration === null || duration === undefined;
@@ -141,11 +154,8 @@ export class Monque extends EventEmitter {
   readonly #admission: WorkerAdmissionState;
   readonly #instrumentation: MonqueInstrumentation | undefined;
   readonly #timeAndRandom: Context.Context<never>;
-  /** Published together after initialization succeeds. */
-  #initialized: {
-    runtime: SchedulerRuntime;
-    processing: Processing["Service"];
-  } | null = null;
+  readonly #clock: MonqueClock;
+  #initialized: Initialized | null = null;
   #initialization: Promise<void> | null = null;
   #disposed = false;
   #disposal: Promise<void> | null = null;
@@ -157,6 +167,7 @@ export class Monque extends EventEmitter {
     this.db = db;
     this.#instrumentation = options.instrumentation;
     this.#timeAndRandom = timeAndRandomServices(options);
+    this.#clock = options.clock ?? systemClock;
     const leaseDuration = options.leaseDuration ?? DEFAULTS.leaseDuration;
 
     this.options = {
@@ -218,15 +229,28 @@ export class Monque extends EventEmitter {
         yield* this.createIndexes();
       }
 
+      const emit: EmitEvent = (event, payload) => this.emit(event, payload);
+
+      const queries = new JobQueryService({
+        collection,
+        options: this.options,
+        clock: this.#clock,
+        workerObservations: (name) => this.#admission.workerObservations(name),
+      });
+
+      const clearStatsCache = () => {
+        queries.clearStatsCache();
+      };
+
       const runtime: SchedulerRuntime = ManagedRuntime.make(
         makeSchedulerLayer(
           {
             collection,
+            emit,
+            clearStatsCache,
             options: this.options,
             admission: this.#admission,
-            emit: (event, payload) => this.emit(event, payload),
           },
-          undefined,
           makeOperationTelemetry(this.#instrumentation),
         ).pipe(Layer.provideMerge(Layer.succeedContext(this.#timeAndRandom)), Layer.orDie),
       );
@@ -234,7 +258,17 @@ export class Monque extends EventEmitter {
       candidate = runtime;
       const context = yield* runtime.contextEffect;
       this.#assertLive();
-      this.#initialized = { runtime, processing: Context.get(context, Processing) };
+      const processing = Context.get(context, Processing);
+
+      const manager = new JobManager({
+        collection,
+        emit,
+        clearStatsCache,
+        clock: this.#clock,
+        notifyPendingJob: processing.notifyPendingJob,
+      });
+
+      this.#initialized = { runtime, processing, queries, manager };
     }).pipe(
       Effect.catchCause((cause) => {
         const error = Cause.squash(cause);
@@ -264,16 +298,15 @@ export class Monque extends EventEmitter {
       throw new ConnectionError("Monque is disposed. Create a new instance.");
     }
   }
-  async #runPromise<A, E>(
-    operation: Effect.Effect<A, E, Layer.Success<ReturnType<typeof makeSchedulerLayer>>>,
-  ): Promise<A> {
+  /** Run an operation that `dispose()` waits for. */
+  async #run<A>(operation: (initialized: Initialized) => Promise<A>): Promise<A> {
     this.#assertLive();
 
     if (!this.#initialized) {
       throw new ConnectionError("Monque not initialized. Call initialize() first.");
     }
 
-    const pending = this.#initialized.runtime.runPromise(operation);
+    const pending = operation(this.#initialized);
 
     this.#pendingPromises.add(pending);
 
@@ -283,52 +316,18 @@ export class Monque extends EventEmitter {
       this.#pendingPromises.delete(pending);
     }
   }
-
-  readonly #jobs = {
-    enqueue: <T>(name: string, data: T, options: EnqueueOptions = {}) =>
-      JobIntake.use((intake) => intake.enqueue(name, data, options)).pipe(
-        Effect.mapError((failure) =>
-          failure instanceof JobPersistenceError ? failure.cause : failure,
+  async #runIntake<A, E>(operation: (intake: JobIntake["Service"]) => Effect.Effect<A, E>) {
+    return await this.#run(
+      async ({ runtime }) =>
+        await runtime.runPromise(
+          JobIntake.use(operation).pipe(
+            Effect.mapError((failure) =>
+              failure instanceof JobPersistenceError ? failure.cause : failure,
+            ),
+          ),
         ),
-      ),
-    enqueueMany: (jobs: readonly EnqueueJob[], options: JobWriteOptions = {}) =>
-      JobIntake.use((intake) => intake.enqueueMany(jobs, options)).pipe(
-        Effect.mapError((failure) =>
-          failure instanceof JobPersistenceError ? failure.cause : failure,
-        ),
-      ),
-    now: <T>(name: string, data: T, options: NowOptions = {}) =>
-      JobIntake.use((intake) => intake.now(name, data, options)).pipe(
-        Effect.mapError((failure) =>
-          failure instanceof JobPersistenceError ? failure.cause : failure,
-        ),
-      ),
-    schedule: <T>(cron: string, name: string, data: T, options: ScheduleOptions = {}) =>
-      JobIntake.use((intake) => intake.schedule(cron, name, data, options)).pipe(
-        Effect.mapError((failure) =>
-          failure instanceof JobPersistenceError ? failure.cause : failure,
-        ),
-      ),
-    cancelJob: (jobId: string) => JobManagement.use((manager) => manager.cancelJob(jobId)),
-    retryJob: (jobId: string) => JobManagement.use((manager) => manager.retryJob(jobId)),
-    rescheduleJob: (jobId: string, runAt: Date) =>
-      JobManagement.use((manager) => manager.rescheduleJob(jobId, runAt)),
-    setJobPriority: (jobId: string, priority: number) =>
-      JobManagement.use((manager) => manager.setJobPriority(jobId, priority)),
-    deleteJob: (jobId: string) => JobManagement.use((manager) => manager.deleteJob(jobId)),
-    cancelJobs: (filter: JobSelector) => JobManagement.use((manager) => manager.cancelJobs(filter)),
-    retryJobs: (filter: JobSelector) => JobManagement.use((manager) => manager.retryJobs(filter)),
-    deleteJobs: (filter: JobSelector) => JobManagement.use((manager) => manager.deleteJobs(filter)),
-    getJob: <T = unknown>(id: ObjectId | string) => readJob<T>(id),
-    getJobsWithCursor: <T = unknown>(options: CursorOptions = {}) =>
-      JobQueries.use((query) => query.getJobsWithCursor<T>(options)),
-    getJobSummariesWithCursor: (options: CursorOptions = {}) =>
-      JobQueries.use((query) => query.getJobSummariesWithCursor(options)),
-    getQueueStats: (filter?: Pick<JobSelector, "name">) =>
-      JobQueries.use((query) => query.getQueueStats(filter)),
-    getQueueViewSummaries: (filter?: Pick<JobSelector, "name">) =>
-      JobQueries.use((query) => query.getQueueViewSummaries(filter)),
-  };
+    );
+  }
 
   /**
    * Create required MongoDB indexes for efficient job processing.
@@ -474,7 +473,7 @@ export class Monque extends EventEmitter {
    * @see {@link JobIntake.enqueue}
    */
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#runPromise(this.#jobs.enqueue(name, data, options));
+    return await this.#runIntake((intake) => intake.enqueue(name, data, options));
   }
   /**
    * Submit a batch with per-job scheduling and deduplication. Input validation finishes before writing.
@@ -486,7 +485,7 @@ export class Monque extends EventEmitter {
     jobs: readonly EnqueueJob[],
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
-    return await this.#runPromise(this.#jobs.enqueueMany(jobs, options));
+    return await this.#runIntake((intake) => intake.enqueueMany(jobs, options));
   }
   /**
    * Enqueue a job for immediate processing.
@@ -520,7 +519,7 @@ export class Monque extends EventEmitter {
    * @see {@link JobIntake.now}
    */
   async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#runPromise(this.#jobs.now(name, data, options));
+    return await this.#runIntake((intake) => intake.now(name, data, options));
   }
   /**
    * Schedule a recurring job with a cron expression.
@@ -578,7 +577,7 @@ export class Monque extends EventEmitter {
     data: T,
     options: ScheduleOptions = {},
   ): Promise<PersistedJob<T>> {
-    return await this.#runPromise(this.#jobs.schedule(cron, name, data, options));
+    return await this.#runIntake((intake) => intake.schedule(cron, name, data, options));
   }
   /**
    * Cancel a pending or scheduled job.
@@ -599,7 +598,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async cancelJob(jobId: string): Promise<PersistedJob | null> {
-    return await this.#runPromise(this.#jobs.cancelJob(jobId));
+    return await this.#run(async ({ manager }) => await manager.cancelJob(jobId));
   }
   /**
    * Retry a failed or cancelled job.
@@ -609,7 +608,8 @@ export class Monque extends EventEmitter {
    *
    * @param jobId - The ID of the job to retry
    * @returns The updated job, or null if not found
-   * @throws {JobStateError} If job is in an invalid state for retry (must be failed or cancelled)
+   * @throws {JobStateError} If the job is not failed or cancelled, or if another pending or
+   * processing job has the same unique key
    *
    * @example Retry a failed job
    * ```typescript
@@ -620,7 +620,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async retryJob(jobId: string): Promise<PersistedJob | null> {
-    return await this.#runPromise(this.#jobs.retryJob(jobId));
+    return await this.#run(async ({ manager }) => await manager.retryJob(jobId));
   }
   /**
    * Reschedule a pending job to run at a different time.
@@ -639,7 +639,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
-    return await this.#runPromise(this.#jobs.rescheduleJob(jobId, runAt));
+    return await this.#run(async ({ manager }) => await manager.rescheduleJob(jobId, runAt));
   }
   /**
    * Change a pending Job's priority without changing its scheduled time.
@@ -654,7 +654,7 @@ export class Monque extends EventEmitter {
    * @throws {JobStateError} If the Job is no longer pending, including a lost claim race
    */
   async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
-    return await this.#runPromise(this.#jobs.setJobPriority(jobId, priority));
+    return await this.#run(async ({ manager }) => await manager.setJobPriority(jobId, priority));
   }
   /**
    * Permanently delete a job.
@@ -674,7 +674,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async deleteJob(jobId: string): Promise<boolean> {
-    return await this.#runPromise(this.#jobs.deleteJob(jobId));
+    return await this.#run(async ({ manager }) => await manager.deleteJob(jobId));
   }
   /**
    * Cancel multiple jobs matching the given filter via a single updateMany call.
@@ -697,18 +697,20 @@ export class Monque extends EventEmitter {
    * ```
    */
   async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    return await this.#runPromise(this.#jobs.cancelJobs(filter));
+    return await this.#run(async ({ manager }) => await manager.cancelJobs(filter));
   }
   /**
-   * Retry multiple jobs matching the given filter via a single pipeline-style updateMany call.
+   * Retry multiple jobs matching the given filter.
    *
    * Only retries jobs in 'failed' or 'cancelled' status — the status guard is applied
    * regardless of what the filter specifies. Jobs in other states are silently skipped.
    * Uses `$rand` for per-document staggered `nextRunAt` to avoid thundering herd on retry.
+   * A job whose unique key is in use by another pending or processing job stays as it is, and
+   * the result reports it in `errors`.
    * Emits a 'jobs:retried' event with the count of successfully retried jobs.
    *
    * @param filter - Selector for which jobs to retry (name, status, date range)
-   * @returns Result with count of retried jobs (errors array always empty for bulk ops)
+   * @returns The number of retried jobs, and one error for each job that could not be retried
    *
    * @example Retry all failed jobs
    * ```typescript
@@ -719,7 +721,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    return await this.#runPromise(this.#jobs.retryJobs(filter));
+    return await this.#run(async ({ manager }) => await manager.retryJobs(filter));
   }
   /**
    * Delete multiple jobs matching the given filter.
@@ -742,7 +744,7 @@ export class Monque extends EventEmitter {
    * ```
    */
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
-    return await this.#runPromise(this.#jobs.deleteJobs(filter));
+    return await this.#run(async ({ manager }) => await manager.deleteJobs(filter));
   }
   // ─────────────────────────────────────────────────────────────────────────────
   // Public API - Job Queries (delegates to JobQueryService)
@@ -780,7 +782,7 @@ export class Monque extends EventEmitter {
    *
    */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
-    return await this.#runPromise(this.#jobs.getJob<T>(id));
+    return await this.#run(async ({ queries }) => await queries.getJob<T>(id));
   }
   /**
    * Get a paginated list of jobs using opaque cursors.
@@ -814,11 +816,11 @@ export class Monque extends EventEmitter {
    * @see {@link JobQueryService.getJobsWithCursor}
    */
   async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
-    return await this.#runPromise(this.#jobs.getJobsWithCursor<T>(options));
+    return await this.#run(async ({ queries }) => await queries.getJobsWithCursor<T>(options));
   }
   /** List job metadata without reading payloads; shares the full listing cursor format. */
   async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    return await this.#runPromise(this.#jobs.getJobSummariesWithCursor(options));
+    return await this.#run(async ({ queries }) => await queries.getJobSummariesWithCursor(options));
   }
   /**
    * Get aggregate statistics for the job queue.
@@ -849,7 +851,7 @@ export class Monque extends EventEmitter {
    * @see {@link JobQueryService.getQueueStats}
    */
   async getQueueStats(filter?: Pick<JobSelector, "name">): Promise<QueueStats> {
-    return await this.#runPromise(this.#jobs.getQueueStats(filter));
+    return await this.#run(async ({ queries }) => await queries.getQueueStats(filter));
   }
   /**
    * Get operator-facing Queue View summaries grouped by Job Name.
@@ -875,7 +877,7 @@ export class Monque extends EventEmitter {
   async getQueueViewSummaries(
     filter?: Pick<JobSelector, "name">,
   ): Promise<readonly QueueViewSummary[]> {
-    return await this.#runPromise(this.#jobs.getQueueViewSummaries(filter));
+    return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   // ─────────────────────────────────────────────────────────────────────────────
   // Public API - Worker Registration

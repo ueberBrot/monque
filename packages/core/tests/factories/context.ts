@@ -6,6 +6,7 @@ import type { MonqueEventMap } from "@/events";
 import type { PersistedJob } from "@/jobs";
 import type { ResolvedMonqueOptions } from "@/scheduler/services/types.js";
 import { WorkerAdmissionState } from "@/scheduler/services/worker-admission.js";
+import { systemClock } from "@/scheduler/system-clock.js";
 import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerRegistration } from "@/workers";
 import type { MockFunction } from "@tests/setup/mock-function.js";
@@ -101,6 +102,8 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     collection: fromPartial<Collection>(mockCollection),
     options,
     instanceId: "test-instance-id",
+    clock: systemClock,
+    clearStatsCache: vi.fn<() => void>(),
     admission,
     registerWorker,
     workerObservations: (name?: string) => admission.workerObservations(name),

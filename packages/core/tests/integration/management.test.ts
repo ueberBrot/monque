@@ -121,6 +121,25 @@ describe("Management APIs: Single Job", () => {
       expect(result?.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
     });
 
+    it("cannot retry a job whose unique key is in use", async () => {
+      monque = new Monque(db, { collectionName: uniqueCollectionName("retry_unique_key") });
+      monqueInstances.push(monque);
+      await monque.initialize();
+      const first = await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
+      const jobId = first._id.toHexString();
+      await monque.cancelJob(jobId);
+      await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
+
+      await expect(monque.retryJob(jobId)).rejects.toMatchObject({
+        jobId,
+        name: "JobStateError",
+        message: "Cannot retry job: another job holds the same unique key",
+        currentStatus: JobStatus.CANCELLED,
+        attemptedAction: "retry",
+      });
+      await expect(monque.getJob(jobId)).resolves.toMatchObject({ status: JobStatus.CANCELLED });
+    });
+
     it("cannot retry a pending job", async () => {
       const collectionName = uniqueCollectionName("retry_pending");
       monque = new Monque(db, { collectionName });

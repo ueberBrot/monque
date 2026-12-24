@@ -203,6 +203,12 @@ describe("Native Job intake", () => {
       message:
         "E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 dup key: { name: work, uniqueKey: shared }",
     },
+    {
+      label: "native index name of a collection with a collation",
+      metadata: {},
+      message:
+        'E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 collation: { locale: "en", strength: 2 } dup key: { name: "CollationKey(0x51)", uniqueKey: "CollationKey(0x4d)" }',
+    },
   ])(
     "reconciles a bulk conflict attributed to the active Unique Key by $label",
     ({ metadata, message }) =>
