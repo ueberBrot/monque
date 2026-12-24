@@ -13,9 +13,8 @@ import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import { toError } from "@/shared";
 
-import { attempt, observeBackgroundFailure } from "../effects.js";
+import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
 import type { JobOwnership } from "./job-ownership.js";
-import { JobPersistenceError } from "./job-persistence-error.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
@@ -39,13 +38,13 @@ export interface MaintenanceRun {
 
 export interface SchedulerMaintenance {
   readonly start: Effect.Effect<MaintenanceRun>;
-  readonly cleanupJobs: Effect.Effect<void, JobPersistenceError>;
+  readonly cleanupJobs: Effect.Effect<void, unknown>;
 }
 
 interface MaintenanceDependencies {
   readonly options: Pick<ResolvedMonqueOptions, "heartbeatInterval" | "jobRetention">;
   readonly collection: Collection;
-  readonly ownership: JobOwnership["Service"];
+  readonly ownership: Pick<JobOwnership, "renewClaims" | "recoverStaleJobs">;
   /** The execution owner supplies a fresh snapshot; maintenance owns no Claim registry. */
   readonly activeClaimIds: () => readonly string[];
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
@@ -81,9 +80,6 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
 
   const reportFailure = <A, E>(operation: Effect.Effect<A, E>) =>
     operation.pipe(
-      Effect.mapError((failure) =>
-        failure instanceof JobPersistenceError ? failure.cause : failure,
-      ),
       Effect.catchCause((cause) =>
         Effect.sync(() => {
           emit("job:error", { error: toError(Cause.squash(cause)) });
@@ -112,11 +108,10 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
       return age === null || age === undefined
         ? []
         : [
-            Effect.tryPromise({
-              try: async () =>
+            fromPromise(
+              async () =>
                 await collection.deleteMany({ status, updatedAt: { $lt: new Date(now - age) } }),
-              catch: (cause) => new JobPersistenceError({ cause }),
-            }),
+            ),
           ];
     });
 
@@ -163,7 +158,9 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     current = run;
 
     const recovery = Effect.gen(function* recoverExpiredClaims() {
-      const count = yield* ownership.recoverStaleJobs(activeClaimIds());
+      const count = yield* fromPromise(
+        async () => await ownership.recoverStaleJobs(activeClaimIds()),
+      );
 
       if (count > 0) {
         const now = yield* Clock.currentTimeMillis;
@@ -173,7 +170,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
 
     const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
       lastHeartbeatAt = yield* Clock.monotonicTimeNanos;
-      yield* ownership.renewClaims(activeClaimIds());
+      yield* fromPromise(async () => await ownership.renewClaims(activeClaimIds()));
 
       if (recovering) {
         // A slow recovery must not hold up the next renewal.

@@ -8,7 +8,6 @@ import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import { makeNativeJobOwnership } from "@/scheduler/services/job-ownership.js";
 import { makeSchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
 import type {
   MaintenanceRun,
@@ -34,7 +33,7 @@ const maintenanceFixture = (ctx: ReturnType<typeof createMockContext>) =>
   makeSchedulerMaintenance({
     options: ctx.options,
     collection: ctx.collection,
-    ownership: makeNativeJobOwnership(ctx.collection, ctx.instanceId, ctx.options),
+    ownership: ctx.ownership,
     activeClaimIds: () => {
       const claimIds: string[] = [];
 

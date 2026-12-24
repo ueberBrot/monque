@@ -151,7 +151,7 @@ describe(Monque, () => {
     }
   });
 
-  it("preserves the decoding failures for malformed cursors and priorities", async () => {
+  it("rejects malformed cursors with the cause, and priorities that are not integers", async () => {
     const cursor = `F${Buffer.from("{}").toString("base64url")}`;
     await monque.initialize();
 
@@ -160,9 +160,8 @@ describe(Monque, () => {
         (error: InvalidCursorError) =>
           error instanceof InvalidCursorError && error.cause instanceof Error,
       );
-      await expect(monque.now("mail", {}, { priority: 1.5 })).rejects.toSatisfy(
-        (error: InvalidJobPriorityError) =>
-          error instanceof InvalidJobPriorityError && error.cause instanceof Error,
+      await expect(monque.now("mail", {}, { priority: 1.5 })).rejects.toBeInstanceOf(
+        InvalidJobPriorityError,
       );
     } finally {
       await monque.dispose();

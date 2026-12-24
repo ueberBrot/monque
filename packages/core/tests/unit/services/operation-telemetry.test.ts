@@ -8,7 +8,6 @@ import * as Fiber from "effect/Fiber";
 import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vite-plus/test";
 
-import { JobPersistenceError } from "@/scheduler/services/job-persistence-error.js";
 import { makeOperationTelemetry } from "@/scheduler/services/operation-telemetry.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
@@ -71,18 +70,5 @@ describe("operation telemetry", () => {
 
     expect(result).toBe("stored");
     expect(find("intake.enqueue")?.result).toStrictEqual({ outcome: "success", durationMs: 0 });
-  });
-
-  it("reports the driver error behind a persistence failure", () => {
-    const { find, instrumentation } = recordOperations();
-    const driverError = new Error("database unavailable");
-    const failure = new JobPersistenceError({ cause: driverError });
-
-    const exit = Effect.runSyncExit(
-      makeOperationTelemetry(instrumentation).observe("claim.acquire", Effect.fail(failure)),
-    );
-
-    expect(exit).toStrictEqual(Exit.fail(failure));
-    expect(find("claim.acquire")?.result?.error).toBe(driverError);
   });
 });

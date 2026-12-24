@@ -7,11 +7,10 @@ import type { Collection } from "mongodb";
 
 import { ConnectionError, ShutdownTimeoutError } from "@/shared";
 
-import { attempt } from "./effects.js";
+import { attempt, fromPromise } from "./effects.js";
 import { makeChangeStreamHandler } from "./services/change-stream-handler.js";
 import { JobExecution, makeJobExecutionLayer } from "./services/job-execution.js";
-import { makeNativeJobIntakeLayer } from "./services/job-intake.js";
-import { JobOwnership, makeNativeJobOwnershipLayer } from "./services/job-ownership.js";
+import type { JobOwnership } from "./services/job-ownership.js";
 import { makeSchedulerMaintenance } from "./services/lifecycle-manager.js";
 import type { MaintenanceRun } from "./services/lifecycle-manager.js";
 import { makeOperationTelemetry } from "./services/operation-telemetry.js";
@@ -25,6 +24,7 @@ interface SchedulerDependencies {
   readonly collection: Collection;
   readonly options: ResolvedMonqueOptions;
   readonly admission: WorkerAdmission["Service"];
+  readonly ownership: JobOwnership;
   readonly emit: EmitEvent;
   readonly clearStatsCache: () => void;
 }
@@ -44,22 +44,19 @@ export class Processing extends Context.Service<
 const makeProcessingLayer = ({
   collection,
   options,
+  ownership,
   emit,
   clearStatsCache,
   notifyPendingJob,
   publishRouter,
-}: Pick<SchedulerDependencies, "collection" | "options" | "emit" | "clearStatsCache"> & {
+}: Omit<SchedulerDependencies, "admission"> & {
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly publishRouter: (router: PendingNotificationRouter) => void;
 }) =>
   Layer.effect(
     Processing,
     Effect.gen(function* acquireProcessing() {
-      const ownership = yield* JobOwnership;
-
-      const count = yield* ownership
-        .recoverStaleJobs([])
-        .pipe(Effect.mapError((failure) => failure.cause));
+      const count = yield* fromPromise(async () => await ownership.recoverStaleJobs([]));
 
       if (count > 0) {
         const nextRunAt = yield* DateTime.nowAsDate;
@@ -69,9 +66,7 @@ const makeProcessingLayer = ({
         });
       }
 
-      const activeName = yield* ownership.findActiveInstanceJob.pipe(
-        Effect.mapError((failure) => failure.cause),
-      );
+      const activeName = yield* fromPromise(async () => await ownership.findActiveInstanceJob());
 
       yield* attempt(() => {
         if (activeName !== null) {
@@ -202,7 +197,7 @@ const makeProcessingLayer = ({
 
 /** Instance composition acquires owners without starting a processing generation. */
 export const makeSchedulerLayer = (
-  { collection, options, admission, emit, clearStatsCache }: SchedulerDependencies,
+  { collection, options, admission, ownership, emit, clearStatsCache }: SchedulerDependencies,
   telemetry = makeOperationTelemetry(),
 ) =>
   Layer.unwrap(
@@ -222,36 +217,24 @@ export const makeSchedulerLayer = (
         }
       };
 
-      return Layer.mergeAll(
-        makeProcessingLayer({
-          collection,
-          options,
-          emit,
-          clearStatsCache,
-          notifyPendingJob,
-          publishRouter: (acquired) => {
-            router = acquired;
-          },
-        }),
-        makeNativeJobIntakeLayer({ collection, options, notifyPendingJob }, telemetry),
-      ).pipe(
+      return makeProcessingLayer({
+        collection,
+        options,
+        ownership,
+        emit,
+        clearStatsCache,
+        notifyPendingJob,
+        publishRouter: (acquired) => {
+          router = acquired;
+        },
+      }).pipe(
         Layer.provideMerge(
           makeJobExecutionLayer(
-            { collection, options, emit, notifyPendingJob, notifyJobFinished },
+            { collection, options, ownership, emit, notifyPendingJob, notifyJobFinished },
             telemetry,
           ),
         ),
-        Layer.provideMerge(
-          Layer.mergeAll(
-            Layer.succeed(WorkerAdmission, admission),
-            makeNativeJobOwnershipLayer(
-              collection,
-              options.schedulerInstanceId,
-              options,
-              telemetry,
-            ),
-          ),
-        ),
+        Layer.provideMerge(Layer.succeed(WorkerAdmission, admission)),
         Layer.tap(() =>
           Effect.sync(() => {
             ready = true;

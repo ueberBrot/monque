@@ -12,3 +12,5 @@ export const systemClock: MonqueClock = {
     };
   },
 };
+
+export const systemRandom = (): number => Math.random();

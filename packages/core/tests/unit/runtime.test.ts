@@ -11,7 +11,6 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
-import { ObjectId } from "mongodb";
 import type { ChangeStream } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -19,8 +18,6 @@ import { JobStatus } from "@/jobs";
 import { makeSchedulerLayer, Processing } from "@/scheduler/runtime.js";
 import { makeChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import { JobExecution, makeJobExecution } from "@/scheduler/services/job-execution.js";
-import { JobIntake } from "@/scheduler/services/job-intake.js";
-import { JobOwnership, makeNativeJobOwnershipLayer } from "@/scheduler/services/job-ownership.js";
 import { JobQueryService } from "@/scheduler/services/job-query.js";
 import { makeSchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
 import { makePendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
@@ -157,14 +154,9 @@ describe("composed initialization", () => {
       const first = yield* layer.pipe(Layer.buildWithScope(firstOwner));
       yield* layer.pipe(Layer.buildWithScope(secondOwner));
       yield* Scope.close(secondOwner, Exit.void);
-      ctx.mockCollection.insertOne.mockResolvedValue({
-        acknowledged: true,
-        insertedId: new ObjectId(),
-      });
-      yield* Context.get(first, JobIntake).enqueue("email", {});
+      Context.get(first, Processing).notifyPendingJob("email", new Date(0));
       yield* TestClock.adjust(100);
       expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
-      expect(ctx.mockCollection.insertOne).toHaveBeenCalledOnce();
     }),
   );
 
@@ -298,14 +290,7 @@ describe("composed initialization", () => {
             }),
           );
 
-        const context = yield* makeNativeJobOwnershipLayer(
-          ctx.collection,
-          ctx.options.schedulerInstanceId,
-          ctx.options,
-        ).pipe(Layer.build);
-
         const execution = yield* makeJobExecution(ctx).pipe(
-          Effect.provideService(JobOwnership, Context.get(context, JobOwnership)),
           Effect.provideService(WorkerAdmission, ctx.admission),
         );
 
@@ -317,7 +302,6 @@ describe("composed initialization", () => {
 
         const timers = yield* makeSchedulerMaintenance({
           ...ctx,
-          ownership: Context.get(context, JobOwnership),
           activeClaimIds: () => ctx.admission.activeClaimIds(),
         });
 
@@ -736,7 +720,6 @@ describe("composed initialization", () => {
 
       const timers = yield* makeSchedulerMaintenance({
         ...ctx,
-        ownership: Context.get(context, JobOwnership),
         activeClaimIds: () => ctx.admission.activeClaimIds(),
       });
 

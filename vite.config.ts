@@ -187,11 +187,7 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
-        files: [
-          "packages/core/tests/unit/services/job-intake.test.ts",
-          "packages/core/tests/unit/services/job-ownership-transitions.test.ts",
-          "packages/core/tests/unit/services/job-processor.test.ts",
-        ],
+        files: ["packages/core/tests/unit/services/job-processor.test.ts"],
         // SonarJS's fixed test-call list does not recognize @effect/vitest's it.effect.
         rules: { "sonarjs/no-empty-test-file": "off" },
       },
