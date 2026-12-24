@@ -18,22 +18,12 @@ import type { JobOwnership } from "./job-ownership.js";
 import { JobPersistenceError } from "./job-persistence-error.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 
-const monotonicFixed = (interval: number): Schedule.Schedule<number> =>
-  Schedule.fromStep(
-    Effect.gen(function* advanceMonotonicInterval() {
-      const clock = yield* Clock.Clock;
-      const step = yield* Schedule.toStep(Schedule.fixed(interval));
-
-      return (_now: number, input: Parameters<typeof step>[1]) =>
-        step(Number(clock.monotonicTimeNanosUnsafe()) / 1_000_000, input);
-    }),
-  );
-
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
 
 /**
  * A heartbeat does not wait for the previous one, because a slow response must not leave newer
- * claims without a renewal. The limit keeps an unresponsive database from piling up writes.
+ * claims without a renewal. The limit keeps an unresponsive database from piling up writes. Ten
+ * intervals are a full lease, or 5 minutes for longer leases.
  */
 const MAX_CONCURRENT_HEARTBEATS = 10;
 
@@ -182,7 +172,8 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     yield* Effect.forkIn(
       Effect.sleep(options.heartbeatInterval).pipe(
         Effect.andThen(
-          dispatch(heartbeat).pipe(Effect.repeat(monotonicFixed(options.heartbeatInterval))),
+          // `Schedule.fixed` runs twice when a timer fires a fraction of a millisecond early.
+          dispatch(heartbeat).pipe(Effect.repeat(Schedule.spaced(options.heartbeatInterval))),
         ),
       ),
       heartbeatScope,
@@ -193,7 +184,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
       yield* Effect.forkIn(
         dispatch(reportFailure(cleanupJobs)).pipe(
           Effect.repeat(
-            monotonicFixed(options.jobRetention.interval ?? DEFAULT_RETENTION_INTERVAL),
+            Schedule.spaced(options.jobRetention.interval ?? DEFAULT_RETENTION_INTERVAL),
           ),
         ),
         cleanupScope,

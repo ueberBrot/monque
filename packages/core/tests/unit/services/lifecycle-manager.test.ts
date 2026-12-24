@@ -20,6 +20,7 @@ import { anyMatcher, anythingMatcher, objectContainingMatcher } from "@tests/set
 import { renewals } from "@tests/setup/renewals.js";
 
 const readMonotonicNanos = (): bigint => BigInt(Math.round(performance.now() * 1_000_000));
+const readSlowMonotonicNanos = (): bigint => (readMonotonicNanos() * 999n) / 1000n;
 
 const writeResult = {
   acknowledged: true,
@@ -164,6 +165,15 @@ describe("scheduler maintenance", () => {
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(9);
       expect(ctx.emitHistory).toContainEqual({ event: "stale:recovered", payload: { count: 2 } });
       expect(ctx.notifyPendingJob).toHaveBeenCalledWith(undefined, anyMatcher(Date));
+    });
+
+    it("sends one heartbeat per interval when timers fire early", async () => {
+      vi.spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe").mockImplementation(
+        readSlowMonotonicNanos,
+      );
+      run = Effect.runSync(manager.start);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(5);
     });
 
     it("keeps sending heartbeats while earlier ones wait for a response, up to a limit", async () => {
