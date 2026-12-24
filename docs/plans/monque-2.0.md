@@ -375,7 +375,7 @@ The ports kept behavior first. These two PRs improve the code that they left beh
 - [ ] **Perf:** All targets in the table hold for the published packages.
 - [ ] **Review:** The maintainer merges the release PR.
 
-`2.0.0` follows after `next` has run in a real application. Leave prerelease mode with `changeset pre exit`.
+`2.0.0` follows after `next` has run in a real application. Leave prerelease mode with `changeset pre exit`, and remove `@next` from the install commands of the upgrade guide.
 
 ## Not proven yet
 

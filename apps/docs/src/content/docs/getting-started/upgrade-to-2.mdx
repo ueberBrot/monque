@@ -8,12 +8,12 @@ use the new `@monque/effect` package. Each section below tells you when it appli
 
 ## Before you upgrade
 
-1. Upgrade all Monque packages to their latest stable versions, for example `@monque/core` 1.22.
-   When no process runs a core version below 1.18 anymore, start your application once more. Core
-   1.22 then adds a priority to old jobs. 2.0 no longer does.
+1. Upgrade `@monque/core` and `@monque/tsed` to their last 1.x versions (`@1`), and the other Monque
+   packages to their last 0.x versions (`@0`). When no process runs a core version below 1.18 anymore,
+   start your application once more. Core 1.22 then adds a priority to old jobs. 2.0 no longer does.
 2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, set
-   `leaseDuration: 300_000` on every 1.x scheduler. Then wait until the jobs that run now are finished.
-   Otherwise 2.0 can start them a second time.
+   `leaseDuration: 300_000` on every 1.x scheduler and remove `heartbeatInterval` there. Then wait
+   until the jobs that run now are finished. Otherwise 2.0 can start them a second time.
 3. Replace `getJobs()`. See [Read jobs](#read-jobs).
 
 ## Install 2.0
@@ -36,7 +36,8 @@ While both versions run, a page cursor of one version can fail in the other with
 
 ## Scheduler options
 
-2.0 ignores the removed options without a warning in JavaScript. TypeScript reports them.
+2.0 ignores the removed options without a warning, and TypeScript does not always report them. Search
+your code for each name in the first column.
 
 | 1.x                  | 2.0                                                                |
 | -------------------- | ------------------------------------------------------------------ |
@@ -182,12 +183,24 @@ MonqueEffect.layer(db, options, (scheduler) => scheduler.register("mail", sendMa
 - Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `now()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
   `dispose` and `isHealthy` also lose their parentheses: `yield* scheduler.start`.
-- Return an Effect from each Worker instead of a Promise.
+- Return an Effect from each Worker instead of a Promise. Use `Effect.promise`, not
+  `Effect.tryPromise(() => ...)`. The second one replaces the error, so Monque retries a job that
+  failed with a `NonRetryableError`:
+
+  ```ts
+  // 1.x
+  monque.register("mail", async (job) => await sendMail(job));
+
+  // 2.0
+  scheduler.register("mail", (job) => Effect.promise(async () => await sendMail(job)));
+  ```
+
 - Replace `monque.on(...)` with [`scheduler.events`](/monque/integrations/effect/#events).
 - Remove the `instrumentation` option. 2.0 ignores it, and TypeScript does not always report it. The
   scheduler uses the tracer and the metrics of your Effect application. To export them, follow
   [OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications). `@effect/opentelemetry`
-  needs OpenTelemetry SDK 3.
+  needs OpenTelemetry SDK 3. It also sets the scope name, so update dashboards that select the old
+  scope `@monque/core/<scheduler ID>`.
 
 ## Management
 
@@ -217,8 +230,9 @@ With `@monque/management-effect`:
 - Give a custom facade its services when you create it. Its Effects can no longer use the services of
   a request. The hooks can.
 - `createManagementEffectHandler` and `createManagementEffectRoutes` keep the error type of your
-  `context` Effect. It was `unknown` in 1.x. If you write their type arguments yourself, pass the
-  error type as the third one.
+  `context` Effect. It was `unknown` in 1.x. If your `context` can fail and you write the type
+  arguments of these functions or of `ManagementEffectOptions` yourself, pass the error type as the
+  third one.
 
 ## Dashboard
 
