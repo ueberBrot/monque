@@ -34,14 +34,14 @@ describe("published packages without Effect in their name", () => {
     ["fx", "npm:effect@4.2.1", true],
     ["fx", "npm:@effect/platform@1.0.0", true],
     ["fx", "catalog:", true],
-    ["fx", "catalog:runtime", true],
+    ["platform", "catalog:runtime", true],
     ["mongodb", "catalog:", false],
     ["@radix-ui/react-use-layout-effect", "^1.0.0", false],
     ["@monque/core", "workspace:^", false],
   ])("%s at %s needs Effect: %s", (name, range, expected) => {
     const catalogs = {
       "": { fx: "npm:effect@4.2.1", mongodb: "^7.8.0" },
-      runtime: { fx: "npm:@effect/platform@1.0.0" },
+      runtime: { platform: "npm:@effect/platform@1.0.0" },
     };
 
     expect(isEffectPackage(resolveAlias(name, range, catalogs))).toBe(expected);
