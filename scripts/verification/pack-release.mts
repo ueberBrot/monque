@@ -156,19 +156,11 @@ export const stagePackages = async (
   return stages;
 };
 
-/**
- * Pack projected Changesets versions without changing the workspace.
- * Dist files are copied, not rebuilt, so archives check compatibility, not embedded
- * version metadata or byte-equivalence. Release builds run after versioning.
- */
-export const packRelease = async (root: string, names: string[], directory: string) => {
-  const plan = await readReleasePlan(root, directory);
-  const stages = await stagePackages(root, names, directory, plan.releases);
+export const packStages = (stages: Record<string, string>, directory: string) => {
   const archives: Record<string, string> = {};
 
   for (const [packageName, stage] of Object.entries(stages)) {
-    const name = path.basename(stage);
-    const archive = path.join(directory, `${name}.tgz`);
+    const archive = path.join(directory, `${path.basename(stage)}.tgz`);
     execFileSync("bun", ["pm", "pack", "--filename", archive, "--ignore-scripts", "--quiet"], {
       cwd: stage,
       stdio: "pipe",
@@ -177,4 +169,15 @@ export const packRelease = async (root: string, names: string[], directory: stri
   }
 
   return archives;
+};
+
+/**
+ * Pack projected Changesets versions without changing the workspace.
+ * Dist files are copied, not rebuilt, so archives check compatibility, not embedded
+ * version metadata or byte-equivalence. Release builds run after versioning.
+ */
+export const packRelease = async (root: string, names: string[], directory: string) => {
+  const plan = await readReleasePlan(root, directory);
+
+  return packStages(await stagePackages(root, names, directory, plan.releases), directory);
 };

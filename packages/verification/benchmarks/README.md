@@ -42,6 +42,28 @@ The output records resolved options, revision, dirty status, host/runtime inform
 MongoDB build and topology, setup time, dataset preparation time, and each repetition.
 Keep raw reports outside the repository. [baseline.md](baseline.md) records measured results.
 
+## Install size and CPU time
+
+These commands need Node.js, Bun and, for the CPU measurement, Docker.
+
+```sh
+vp run benchmark:footprint
+vp run benchmark:cpu
+```
+
+`benchmark:footprint` installs the built packages in an empty project. It prints the
+install size, import time, heap use and bundle size. To measure a published Core
+version, run `node packages/verification/benchmarks/footprint.mts 1.22.0`.
+
+`benchmark:cpu` prints the CPU time and MongoDB commands per Job. It runs ten rounds of
+2,000 empty Jobs, which takes about 11 minutes for each build. To compare two builds,
+pass both entry files:
+
+```sh
+node packages/verification/benchmarks/cpu.mts \
+  "$PWD/packages/core/dist/index.mjs" /path/to/trunk/packages/core/dist/index.mjs
+```
+
 ## Measurements
 
 Initialization creates the normal scheduler indexes. Each processing repetition starts

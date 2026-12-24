@@ -175,20 +175,6 @@ export default defineConfig({
       },
       {
         files: [
-          schedulerSource,
-          "packages/core/src/scheduler/types.ts",
-          "packages/dashboard/src/components/processing-controls.tsx",
-          "packages/dashboard/src/components/ui/calendar.tsx",
-          "packages/dashboard/src/routes/-queue-views.shared.tsx",
-          "packages/management/src/surface/action-policy.ts",
-          "packages/management/src/surface/types.ts",
-          "packages/management/tests/unit/management-test-utils.ts",
-        ],
-        // Explicit undefined remains assignable for consumers using exactOptionalPropertyTypes.
-        rules: { "sonarjs/no-redundant-optional": "off" },
-      },
-      {
-        files: [
           "packages/core/src/scheduler/services/job-processor.ts",
           "packages/core/src/scheduler/services/pending-notification-router.ts",
           "packages/dashboard/src/features/jobs/job-action-dialog.tsx",
@@ -246,19 +232,6 @@ export default defineConfig({
         },
       },
       {
-        files: [
-          schedulerSource,
-          "packages/core/src/scheduler/services/cursor-listing.ts",
-          "packages/core/src/scheduler/services/job-intake.ts",
-          "packages/core/src/scheduler/services/job-query.ts",
-          "packages/core/tests/unit/services/job-processor.test.ts",
-        ],
-        rules: {
-          // Preserve the existing public native error classes at the API boundary.
-          "effecttsgo/global-error-in-effect-failure": "off",
-        },
-      },
-      {
         files: ["packages/dashboard/src/**/*.{ts,tsx}", "apps/dashboard-dev/src/**/*.{ts,tsx}"],
         excludeFiles: ["**/components/ui/**", "**/routeTree.gen.ts"],
         jsPlugins: ["@shadcn/lint"],
@@ -289,6 +262,11 @@ export default defineConfig({
         cache: false,
       },
       benchmark: { command: "vp run @monque/verification#benchmark", cache: false },
+      "benchmark:footprint": {
+        command: "vp run @monque/verification#benchmark:footprint",
+        cache: false,
+      },
+      "benchmark:cpu": { command: "vp run @monque/verification#benchmark:cpu", cache: false },
       "test:benchmark": { command: "vp run @monque/verification#test:benchmark", cache: false },
       "release:publish": {
         // Build publishable packages only when Changesets takes its publish path.
@@ -304,6 +282,7 @@ export default defineConfig({
         command: "bun scripts/renovate-generate-changeset.ts",
         cache: false,
       },
+      "lint:audit": { command: "node scripts/lint-audit.mts", cache: false },
       "lint:api-links": {
         command: "bun scripts/validate-api-links.ts",
         cache: false,

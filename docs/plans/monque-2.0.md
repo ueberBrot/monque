@@ -1,0 +1,376 @@
+# Monque 2.0: plain TypeScript core, separate Effect packages
+
+## What changes
+
+- Only packages with `effect` in their name depend on Effect. `@monque/core` and `@monque/management` become plain async TypeScript.
+- A new package, `@monque/effect`, replaces `@monque/core/effect`, `monque.effects` and `Monque.scoped`. It feels native: the app's `Clock`, `Random`, `Tracer` and metrics drive the scheduler.
+- Core offers a small plain contract for adapters: an abort signal, a clock, a random source and a telemetry hook.
+- Workers receive an `AbortSignal`, so any worker can react to shutdown.
+- Core's OpenTelemetry support needs only `@opentelemetry/api`, as an optional peer. `@monque/effect` has no OpenTelemetry dependency.
+- Deprecated options and compatibility code are deleted.
+- Renewable leases become the default, so a long job is no longer started twice. `leaseDuration` is the only recovery setting left.
+- `getJobsWithCursor` replaces `getJobs`.
+- Every package exports only what apps use.
+- Random-sequence tests, checked against the Spock models, guard the ports. Tests built on a mocked collection go away.
+- Lint suppressions are reviewed in every file that a PR touches.
+- All published packages share one version, starting at `2.0.0`.
+
+| Plain TypeScript                                                          | Effect version              |
+| ------------------------------------------------------------------------- | --------------------------- |
+| `@monque/core`                                                            | `@monque/effect` (new)      |
+| `@monque/management`                                                      | `@monque/management-effect` |
+| `@monque/dashboard`                                                       | `@monque/dashboard-effect`  |
+| `@monque/management-express`, `@monque/dashboard-express`, `@monque/tsed` | none                        |
+
+### Targets
+
+Trunk is `762ac1e`. Install and load numbers come from the published `1.22.0` and `1.16.1`, the last version without Effect.
+
+| Measure                                         | 1.16.1       | 1.22.0      | 2.0 fails above                        |
+| ----------------------------------------------- | ------------ | ----------- | -------------------------------------- |
+| `node_modules` for core and `mongodb`           | 14 MB        | 102 MB      | 20 MB                                  |
+| `node_modules` for the Express management stack | not measured | 120 MB      | 40 MB                                  |
+| Import of core after `mongodb`                  | about 8 ms   | about 95 ms | 20 ms                                  |
+| Heap added by that import                       | 1.6 MB       | 12.4 MB     | 3 MB                                   |
+| Bundled and gzipped, without `mongodb`          | 44 KB        | 95 KB       | 60 KB                                  |
+| Scheduler CPU per job                           | 0.58 ms      | 0.88 ms     | the trunk median from the same session |
+
+CPU per job is the median of ten alternating rounds with 2,000 empty jobs each. The ranges were 0.49 to 0.85 ms and 0.78 to 1.29 ms. Some of the added CPU may come from features added after 1.16.1, not from Effect.
+
+## Landing order
+
+| PR  | Change                                                      | Waits for           | Maintainer review |
+| --- | ----------------------------------------------------------- | ------------------- | ----------------- |
+| V1  | Measurement scripts and ADR                                 | none                | no                |
+| T1  | Random-sequence tests, and no Effect in core's test data    | V1                  | no                |
+| V2  | Remove 1.x leftovers                                        | V1, release PR #726 | no                |
+| L1  | Renewable leases by default                                 | V2, T1              | yes               |
+| V3  | Abort signal and the adapter contract                       | V1                  | yes               |
+| V4  | Native `@monque/effect`, and no Effect in core's public API | V3                  | yes               |
+| V5  | One telemetry hook, for OpenTelemetry and for Effect        | V4                  | yes               |
+| V6  | Plain queries and job management                            | V2, V4, T1          | no                |
+| V7  | Plain intake and ownership                                  | V5, L1              | no                |
+| V8  | Plain wakeups and maintenance                               | V4, L1              | no                |
+| V9  | Plain execution and lifecycle, `effect` leaves core         | V6, V7, V8          | yes               |
+| V10 | Plain management                                            | V2, V4              | yes               |
+| V11 | Lint review of packages that no other PR touches            | V1                  | no                |
+| V12 | Dependency rule and final lint configuration                | V9, V10, V11        | no                |
+| V13 | `2.0.0-next.0`                                              | V12                 | yes               |
+
+```mermaid
+graph LR
+  V1 --> T1 & V2 & V3 & V11
+  V2 & T1 --> L1
+  T1 --> V6
+  L1 --> V7 & V8
+  V3 --> V4
+  V4 --> V5 & V6 & V8 & V10
+  V2 --> V6 & V10
+  V5 --> V7
+  V6 & V7 & V8 --> V9
+  V9 & V10 & V11 --> V12 --> V13
+```
+
+T1, V2, V3 and V11 can run at the same time after V1. V5, V6, V8 and V10 can run at the same time after V4, once their other prerequisites have landed. V6, V7 and V8 each edit a few wiring lines in `runtime.ts` and `monque.ts`. The later PR rebases.
+
+### Release rules while this runs
+
+- Merge release PR #726 before V2, so that 1.x ends cleanly.
+- `main` holds 2.0 work from V2 onwards. Do not merge the automatic "chore: update versions" PR until V13.
+- If 1.x needs a fix, branch `1.x` from the last tag and add that branch to `publish.yml`. Do not create it in advance.
+
+## Boxes that apply to every PR
+
+These boxes are part of each section below.
+
+- [ ] **Unit.** `vp run check` and `vp run test:unit` pass. `test:integration` passes for each package whose database or adapter behavior changed.
+- [ ] **Tests.** Tests for a ported module drive the public `Monque` API where they can. Delete tests that only check Effect internals. Before deleting any other test, break the code it covers and confirm that a remaining test fails. Name every deleted test in the PR, with the test that now covers its behavior.
+- [ ] **Lint.** For each file the PR edits:
+  1. Delete every inline suppression, and every `vite.config.ts` override that names the file.
+  2. Run `vp exec effect-tsgo vp lint`.
+  3. Fix the code.
+  4. Restore a suppression only for a false positive or a public contract that the rule contradicts. List each one with its reason in the PR.
+- [ ] **Leftovers.** The edited files contain no compatibility branch for a 1.x API.
+- [ ] **Changeset.** User-facing changes have a `major` changeset that includes the migration step.
+
+Some rules contradict a framework, for example Ts.ED decorator names, Express 5 async handlers, or the public `EventEmitter`. Configure those once, by folder, with a reason.
+
+## V1: measurement scripts and ADR
+
+- [x] **Files:** `packages/verification/benchmarks/**`, `scripts/lint-audit.mts`, `vite.config.ts`, `docs/adr/0010-plain-core-effect-adapters.md`.
+- [x] **Change:** Add three commands that later PRs run:
+  - `vp run benchmark:footprint` prints install size, import time, heap and bundle size.
+  - `vp run benchmark:cpu` prints CPU time and MongoDB commands per job. It can compare two builds.
+  - `vp run lint:audit` counts all lint findings without suppressions. It keeps the Vitest spacing and matcher rules off.
+- [x] **Lint:** Remove two rule exceptions that hide nothing: `sonarjs/no-redundant-optional` and `effecttsgo/global-error-in-effect-failure`.
+- [x] **Live:** The footprint script reports 102 MB for trunk. The lint audit reports 1,088 findings.
+- [x] **Perf:** Trunk needs 0.88 ms CPU per job (0.78 to 1.29) and 2.72 commands per job (2.68 to 2.78).
+
+## T1: random-sequence tests
+
+Today's tests miss bugs that depend on the order of calls. We made `pause("email")` do nothing while the whole scheduler is paused, and all 1,129 core tests still passed. A random-sequence test found the bug and reduced it to `pause_all, pause_worker, resume_all`.
+
+The test generates actions with fast-check, runs them on a real `Monque` instance, and checks each step against `spec/admission.spock`.
+
+- [ ] **Files:** `package.json` (catalog), `packages/core/package.json`, core `tests/**`, `spec/*.spock`, `.semguard/rules/test-generators.dl`, `scripts/ci/tests/semguard.test.ts`.
+- [ ] **Test data:** Plain packages use `fast-check` directly. Effect packages keep `it.effect.prop` from `@effect/vitest`. Move core's four property test files off Effect's `Schema`, and delete `arbitrary-seed.ts`. Otherwise core keeps `effect` as a test dependency after V9.
+- [ ] **Sequences:** Add one random-sequence test for each model that has more than one path: admission, lifecycle, management, ownership and deduplication. Keep the fixed examples only where they check something that a model cannot express.
+- [ ] **Models:** `lifecycle.spock` has no draining state. Add one, so that V9 is checked against "a running job survives `stop()`, and `dispose()` waits for it".
+- [ ] **Result:** Each sequence test fails when its matching bug is planted. The PR lists the bugs.
+- [ ] **Live:** Run the sequence tests with ten different seeds. Pass: no failure.
+- [ ] **Perf:** Duration of core's test suite. Fail: more than 15 seconds slower than trunk.
+
+The mocked collection in `tests/factories/context.ts` also goes. 14 test files, about 9,600 lines, depend on it. Each port PR replaces its share with tests of the public API. `JobFactory` stays.
+
+## V2: remove 1.x leftovers
+
+- [ ] **Files:** core `scheduler/types.ts`, `scheduler/monque.ts`, `services/types.ts`, `services/cursor-listing.ts`; `jobs/types.ts`, `services/job-query.ts`; management `surface/types.ts`, `orpc/operations.ts`, `compatibility.ts`; tsed `services/monque-service.ts`; `apps/docs/src/content/docs/core-concepts/**`; the tests that call `getJobs`.
+- [ ] **Change:** Delete the following:
+  - The `defaultConcurrency` and `maxConcurrency` options, their warnings, and `LegacyConcurrencyOptions`.
+  - The 12-byte cursor format in `cursor-listing.ts`.
+  - The update that adds a missing `priority` to old jobs on every `initialize()`.
+  - The fallback for a management facade without `getJobSummariesWithCursor`. The method becomes required.
+  - These core exports: `applyJitter`, `calculateBackoff`, `calculateBackoffDelay`, the three `DEFAULT_...` constants, `validateJobName` and `validateUniqueKey`. `enqueue()` already rejects invalid names and keys.
+- [ ] **Listing jobs:** Delete `getJobs` and `GetJobsFilter`, and the Ts.ED method that wraps them. `getJobsWithCursor` replaces it. `getJobs` sorts by `nextRunAt`, returns 100 jobs by default and allows a limit of 1,000. The migration guide shows how to set the sort order and the limit on the cursor method, and how to read more pages. Fix the examples for `CursorPage` and `InvalidCursorError`. They call `listJobs`, which does not exist.
+- [ ] **Document:** `getNextCronDate` and `validateCronExpression` stay public. An app needs them to check a cron expression in a form and to show the next run. They have no guide today.
+- [ ] **Keep:** Reading claims that 1.x wrote. 1.x and 2.0 instances can share a collection during a rolling upgrade.
+- [ ] **Result:** The old options are type errors, and constructing `Monque` prints no deprecation warning.
+- [ ] **Live:** Create jobs with published `1.22.0`, including one in `processing` with an expired lock. Start 2.0 on the same collection. Pass: every job completes once, and the stale job recovers.
+- [ ] **Perf:** Commands per job. Trunk measured 2.68 to 2.78. Fail: median above 2.78.
+
+Users who skip 1.18 to 1.22 have jobs without `priority`, which sort after every other job. The migration guide tells them to start `1.22.0` once first.
+
+## L1: renewable leases by default
+
+Today, a job that runs longer than 30 minutes can be started a second time while the first run is still active, unless the app sets `leaseDuration`.
+
+- [ ] **Files:** core `scheduler/types.ts`, `scheduler/monque.ts`, `scheduler/validate-options.ts`, `services/job-ownership.ts`, `services/lifecycle-manager.ts`; `spec/lease.spock`; ADR-0001; `GLOSSARY.md`; the core and Ts.ED READMEs; `apps/docs/src/content/docs/advanced/**`; `apps/dashboard-dev`.
+- [ ] **Change:** Every claim gets a lease of 5 minutes, renewed every 30 seconds. After a crash, another instance picks the job up within about 5 minutes instead of 30. Claims without a lease, written by 1.x, still expire after 30 minutes.
+- [ ] **Options:** `leaseDuration` is the only recovery setting left. Remove `lockTimeout`, `heartbeatInterval` and `recoverStaleJobs`. The heartbeat runs every tenth of the lease. Every instance recovers abandoned jobs. Job documents keep their `heartbeatInterval` field, because the check for duplicate instance IDs and the Dashboard read it.
+- [ ] **Why 5 minutes:** A handler that blocks the event loop also blocks its own renewal. A short lease would hand such a job to another instance.
+- [ ] **Upgrade:** Schedulers from 1.15 onwards respect leases that others wrote, so a rolling upgrade works from there. Apps with jobs that run longer than 30 minutes, or with a longer `lockTimeout`, must turn on `leaseDuration` in 1.x first.
+- [ ] **Model:** Add expiry and recovery to `lease.spock`. It does not cover either today.
+- [ ] **Result:** A job that runs longer than the lease completes once, without any option.
+- [ ] **Live:** Run 1.22 without leases and 2.0 on one collection. Kill each in turn with `SIGKILL` during a job. Pass: every job completes, and no claim completes twice.
+- [ ] **Perf:** Commands per job. Fail: the median is above the top of the V2 range.
+- [ ] **Review:** The maintainer approves the lease length.
+
+## V3: abort signal and the adapter contract
+
+- [ ] **Files:** core `jobs/types.ts`, `scheduler/types.ts`, `scheduler/monque.ts`, `services/worker-admission-state.ts`, `services/job-processor.ts`, `services/operation-telemetry.ts`; tsed `monque-module.ts`; worker docs.
+- [ ] **Signal:** A handler becomes `(job, { signal }) => Promise<void> | void`. `dispose()` aborts the signal after the drain timeout, then waits for the handler to settle. `stop()` never aborts, because the instance can restart. Ts.ED job methods receive the same second argument: `myJob(job, { signal })`.
+- [ ] **Interruption:** A worker that rejects with an error named `AbortError` counts as `interrupted` in telemetry. Retries stay the same.
+- [ ] **Clock and random:** Add two optional settings with plain types:
+
+  ```ts
+  interface MonqueClock {
+    now(): number;
+    monotonicNow(): number;
+    setTimer(callback: () => void, ms: number): () => void;
+  }
+
+  interface MonqueOptions {
+    clock?: MonqueClock;
+    random?: () => number;
+  }
+  ```
+
+  Rewrite the semguard rule `scheduler-clock` so that it rejects global timers and `Date.now()` in `src` outside the default clock. Every timer, deadline and timestamp in core goes through `clock`, and retry jitter goes through `random`. The defaults use Node.js. Until V9, one internal function turns these settings into Effect services. V9 deletes it.
+
+- [ ] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers. `monque.test.ts` and `shutdown-race.test.ts` use the `clock` option instead of replacing Effect's clock.
+- [ ] **Live:** In the Express consumer app, dispose while a worker waits on a slow HTTP call, with `shutdownTimeout: 500`. Pass: disposal finishes within one second, and the job is `pending` with `failCount: 1`.
+- [ ] **Perf:** CPU per job. Fail: the median is above the top of the trunk range.
+- [ ] **Review:** The maintainer approves the handler signature and the two settings.
+
+## V4: `@monque/effect`
+
+- [ ] **Files:** new `packages/effect/**`; core `effect.ts`, `index.ts`, `package.json`, `scheduler/effect-service.ts`, `scheduler/native-failure.ts`, `scheduler/monque.ts`, `workers/types.ts`, `services/worker-admission-state.ts`, `services/job-processor.ts`; the tests, examples and docs that import `@monque/core/effect`.
+- [ ] **Change:** Move the Effect API to `@monque/effect`, built only on core's public methods and the V3 contract. In the same PR, delete it from core: `effects`, `Monque.scoped`, `MonqueEffect`, the `./effect` entry and native worker registration. `effect` is a peer dependency of the new package.
+- [ ] **Native behavior:** An Effect app never touches the plain instance. This is what each feature uses:
+
+  | Effect app expects                        | What the adapter does                                                      |
+  | ----------------------------------------- | -------------------------------------------------------------------------- |
+  | `yield* MonqueEffect` with a scoped Layer | Initializes on acquire, disposes on release                                |
+  | Typed errors for each operation           | Moves `native-failure.ts` here. Core errors already have a `_tag`          |
+  | Services and scopes inside workers        | Captures the context at registration, and opens one scope for each attempt |
+  | Interruption and finalizers               | Connects the worker's fiber to `signal`                                    |
+  | `TestClock` and a custom `Random`         | Passes the Layer's `Clock` and `Random` through `clock` and `random`       |
+  | Events without `monque.on`                | Adds `events`, a `Stream` of the typed event map (new)                     |
+  | Spans and metrics                         | V5                                                                         |
+
+- [ ] **Setup:** The Layer's `setup` callback receives the service itself, not the plain instance. `monque.effects.register` becomes `scheduler.register`.
+- [ ] **Result:** Native Effect tests pass after changing only imports, `Monque.scoped`, `monque.effects` and `monque.on`.
+- [ ] **Live:** Run `examples/effect-host` against MongoDB, enqueue a job, open the Dashboard, and send `SIGTERM` during a running worker. Pass: the worker's finalizer runs before the database closes.
+- [ ] **Perf:** CPU per job for an Effect worker, compared with trunk. Fail: more than 20% above the trunk median.
+- [ ] **Review:** The maintainer approves the package name, its exports and the `events` stream.
+
+The prototype proved everything in the table except the `events` stream. The adapter registers a worker like this:
+
+```ts
+monque.register(
+  name,
+  async (job, { signal }) => {
+    const exit = await Effect.runPromiseExitWith(services)(
+      Effect.scoped(Effect.suspend(() => handler(job))),
+      { signal },
+    );
+    if (Exit.isSuccess(exit)) return;
+    if (Cause.hasInterruptsOnly(exit.cause)) {
+      throw new DOMException("Worker interrupted", "AbortError");
+    }
+    throw Cause.squash(exit.cause);
+  },
+  options,
+);
+```
+
+Operations use `Effect.tryPromise` with `Effect.uninterruptible`, so a started MongoDB write settles before the caller sees an interruption.
+
+## V5: one telemetry hook, two implementations
+
+- [ ] **Files:** core `opentelemetry.ts`, `services/operation-telemetry.ts`, `scheduler/types.ts`, `package.json`; `packages/effect/src/**`; telemetry tests and docs.
+- [ ] **Hook:** Core calls `telemetry.start(operation)`, which returns `{ run(body), end({ outcome, error, durationMs }) }`. Core guarantees that `body` runs exactly once and that a throwing observer cannot change a job's result. The hook has no OpenTelemetry or Effect types.
+- [ ] **Ts.ED:** It passes its configuration on to core, so `openTelemetry(...)` works there without new code. Add one test that a span created in a job method is a child of `monque.worker`.
+- [ ] **Dependencies:**
+
+  | Package          | OpenTelemetry dependency                                                                                                            |
+  | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+  | `@monque/core`   | `@opentelemetry/api` as an optional peer, `>=1.9.0 <2`. The app chooses its SDK version.                                            |
+  | `@monque/effect` | none. It uses Effect's own `Tracer` and `Metric`. The app adds an exporter, usually `@effect/opentelemetry` 4.2, which needs SDK 3. |
+
+- [ ] **Core:** `openTelemetry({ tracerProvider, meterProvider })` implements the hook. Remove the `@effect/opentelemetry`, `resources` and `sdk-metrics` peers and the `metricProducer`.
+- [ ] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber.
+- [ ] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
+- [ ] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
+- [ ] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.
+- [ ] **Perf:** CPU per job with telemetry off. Fail: the median is above the top of the V4 range.
+- [ ] **Review:** The maintainer approves the hook and the `openTelemetry` options.
+
+## How V6 to V9 port the code
+
+`@monque/core@1.16.1` was complete, plain TypeScript. Start each port from its files instead of translating the Effect code:
+
+1. Restore the module from 1.16.1.
+2. Run today's tests and add back what came later.
+3. Remove the matching Effect module and its bridge.
+
+We ran today's lifecycle and integration tests against the unchanged 1.16.1 source. 432 of 534 passed. All 534 pass on trunk. Two more files, for telemetry and Effect internals, could not load. This is what the other 102 need:
+
+| Missing in 1.16.1                                                                                                                  | Tests | PR         |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----- | ---------- |
+| Job priorities and `setJobPriority`                                                                                                | 36    | V6, V7     |
+| `dispose()`                                                                                                                        | 26    | V9         |
+| Effect API                                                                                                                         | 8     | done in V4 |
+| One shutdown budget for change stream and drain, and safe restarts inside a listener                                               | 9     | V9         |
+| Closing cursors when a query fails                                                                                                 | 8     | V6         |
+| Other, such as blank cron, invalid dates, batch errors and original error causes. Concurrency and pagination (3) still need a look | 15    | V6 to V9   |
+
+Intervals, durations and cache expiry must keep using monotonic time, which 1.17 introduced.
+
+## V6: plain queries and job management
+
+- [ ] **Files:** core `services/job-query.ts`, `cursor-listing.ts`, `query-cache.ts`, `job-queries.ts`, `read-job-cursor.ts`, `job-manager.ts`, `scheduler/helpers.ts`, and their wiring in `runtime.ts` and `monque.ts`.
+- [ ] **Change:** Restore these modules from 1.16.1 and add priorities, `setJobPriority`, cursor cleanup and the later error causes. Remaining Effect modules call them through the existing `fromPromise`. That bridge is temporary and V9 deletes it.
+- [ ] **Result:** Public behavior is the same.
+- [ ] **Live:** In `dashboard-dev` with 10,000 jobs, page forward and back, filter, then cancel, retry and delete in bulk. Pass: counts and pages match trunk.
+- [ ] **Perf:** Jobs page latency from the existing benchmark, five runs each, alternating with trunk. Fail: p50 above the top of the trunk range.
+
+## V7: plain intake and ownership
+
+- [ ] **Files:** core `services/job-intake.ts`, `job-ownership.ts`, `job-persistence.ts`, `job-persistence-error.ts`, `shared/utils/job-priority.ts`, `job-run-at.ts`, and their wiring.
+- [ ] **Change:** Restore `job-intake.ts` and `job-lifecycle.ts` from 1.16.1 and add priorities, date and cron validation, and the batch error details. Time and jitter come from `clock` and `random`.
+- [ ] **Result:** Claims, unique keys, transactions and retry delays behave the same.
+- [ ] **Live:** Three processes share 1,000 jobs, and one is killed with `SIGKILL`. Pass: every job completes, and no claim completes twice.
+- [ ] **Perf:** CPU and commands per job. Fail: either median is above the top of the V5 range.
+
+## V8: plain wakeups and maintenance
+
+- [ ] **Files:** core `services/job-discovery.ts`, `pending-notification-router.ts`, `change-stream-handler.ts`, `lifecycle-manager.ts`, and their wiring.
+- [ ] **Change:** Restore these modules from 1.16.1, with `clock.setTimer` instead of the global timers. Add the 1.17 to 1.20 fixes: monotonic intervals, no overlapping retention runs, and closing a cursor when setup fails.
+- [ ] **Result:** Polling, change streams, heartbeats and retention behave the same.
+- [ ] **Live:** Restart MongoDB while jobs arrive. Pass: the change stream reconnects, polling covers the gap, and the process exits without open handles after `dispose()`.
+- [ ] **Perf:** Commands per minute while idle. Fail: more than trunk.
+
+## V9: plain execution and lifecycle
+
+1.16.1 already coordinated restarts, draining and shutdown in plain TypeScript, with a run counter and one drain check for each `stop()`. This PR brings that back and adds what came later.
+
+- [ ] **Files:** core `services/job-processor.ts`, `job-execution.ts`, `worker-admission-state.ts`, `worker-admission.ts`, `scheduler/runtime.ts`, `effects.ts`, `validate-options.ts`, `monque.ts`, `package.json`; `tests/factories/context.ts`.
+- [ ] **Change:** Restore the lifecycle from 1.16.1. Add three things:
+  - `dispose()`: it closes admission at once, waits for started writes and workers, and returns the same promise on every call.
+  - One time budget for closing the change stream and draining jobs.
+  - A check after each listener call in `start()`, because a listener can stop or restart the instance.
+- [ ] **Delete:** `runtime.ts`, `effects.ts`, `job-execution.ts`, the temporary bridges from V3 and V6, and the `effect` dependency.
+- [ ] **Tests:** The assertions in `monque.test.ts` and `shutdown-race.test.ts` must pass without edits. Both files replace Effect's clock today. V3 moves them to the `clock` option.
+- [ ] **Result:** `grep -r "effect/" packages/core/src` finds nothing.
+- [ ] **Live:** Run start, stop, start and dispose in a loop for ten minutes under load, with two instances. Pass: no lost or doubled jobs, and no open handles at the end.
+- [ ] **Perf:** Footprint for core meets the targets table. CPU per job is below the trunk median, five runs each, alternating.
+- [ ] **Review:** The maintainer reviews the lifecycle code.
+
+## V10: plain management
+
+- [ ] **Files:** `packages/management/**`, `packages/management-effect/**`, and the consumer tests in `packages/verification`.
+- [ ] **Change:** Rewrite operations, policy and router as async code with standard oRPC handlers. Delete `native.ts`, `effects.ts`, `compatibility.ts` and every `createNative...` export. Drop `effect` and `@orpc/effect`. `management-effect` wraps `createManagementSurface` and runs the Effect hooks in the request's own context.
+- [ ] **Exports:** Export the API schemas only from `@monque/management/contract`. Today `@monque/management` exports them too.
+- [ ] **Security rule:** An Effect defect becomes an opaque internal error. The first prototype returned a defect's message to the client with status 403. The existing test "keeps defects internal" caught it and must stay.
+- [ ] **oRPC:** It is pinned to a `2.0.0-beta` release. Mark the exports that expose oRPC types as unstable, unless oRPC is stable by then.
+- [ ] **Result:** HTTP and RPC responses and the generated OpenAPI document match trunk.
+- [ ] **Live:** Mount the Express and Effect hosts. Run each Dashboard action as an allowed and as a denied user. Pass: status codes and bodies match trunk.
+- [ ] **Perf:** Footprint of the Express stack. Fail: above 40 MB.
+- [ ] **Review:** The maintainer approves the removed exports. A custom Effect scheduler that needs services per request is no longer supported.
+
+## V11: lint review of untouched packages
+
+- [ ] **Files:** `packages/dashboard`, `dashboard-express`, `management-express`, `dashboard-effect`, `tsed` (without the lines V3 changes), `apps/dashboard-dev`, `scripts`.
+- [ ] **Change:** Apply the lint box to each package, with one commit per package. Replace the public type aliases that exist only for 1.x assignability with interfaces.
+- [ ] **Ts.ED exports:** Remove `collectJobMetadata`, `getJobToken`, `buildJobName`, `resolveDatabase`, `validateDatabaseConfig` and `InjectorFn`.
+- [ ] **Adapter names:** Use one pattern, `create<Package><Host>...`, for example `createDashboardEffectLayer` instead of `dashboardEffectLayer`.
+- [ ] **Result:** The PR lists every remaining suppression with its reason.
+- [ ] **Live:** Run the Dashboard end-to-end tests and the Ts.ED consumer app. Pass: both succeed.
+- [ ] **Perf:** Dashboard asset size. Fail: larger than trunk by more than 1 KB.
+
+## V12: dependency rule and final lint configuration
+
+- [ ] **Files:** `vite.config.ts`, `scripts/ci/**`, `.github/workflows/ci.yml`, package `vite.config.ts` files, `AGENTS.md`, `knip.json`.
+- [ ] **Change:** Add a CI check that fails when a package without `effect` in its name has `effect` or an `@effect/*` package in any dependency field, or in its installed tree. Add a semguard rule that rejects `effect` imports there, and delete `core-effect-runtime`. Turn on semguard's `structure` and `spock` packs. Apply the Effect lint preset only to the Effect packages, and turn `any-unknown-in-error-context` on there. Delete overrides for files that no longer exist. Delete `scripts/lint-audit.mts` and its `lint:audit` task.
+- [ ] **Semguard packs:** Fix the 13 circular imports that `structure` reports. Turn off its rules about folder width, type size and file names. Leave the `anti-slop` pack off, because the linter already runs those rules.
+- [ ] **Result:** The rule protects itself, and `AGENTS.md` describes the new layout.
+- [ ] **Live:** Add `effect` to `@monque/core` on a scratch branch. Pass: CI fails and names the package.
+- [ ] **Perf:** Lint duration. Fail: slower than trunk.
+
+## V13: `2.0.0-next.0`
+
+- [ ] **Files:** `.changeset/config.json`, all package manifests, `.github/workflows/publish.yml`, the migration guide, package READMEs, `apps/docs`.
+- [ ] **Change:**
+  - Set `"fixed": [["@monque/*"]]` and run `changeset pre enter next`.
+  - Set internal peer ranges to `^2.0.0-next.0`. Do not let Changesets rewrite `>=0.12.0 <0.14.0`. A dry run turned it into `>=2.0.0-next.0 <2.0.0`, which excludes `2.0.0`.
+  - Skip the docs deployment for prereleases. Today it runs after every publish, so `next` would replace the 1.x docs.
+  - Write one migration guide with a before and after example for each breaking change.
+- [ ] **Maintainer step:** Set up npm publishing for the new `@monque/effect` package.
+- [ ] **Result:** Nine packages at `2.0.0-next.0` on the `next` tag. `latest` still points to 1.x.
+- [ ] **Live:** Install from npm in four empty projects: plain core, Express with Dashboard, Ts.ED, and Effect. Follow the migration guide from a 1.22 app. Pass: each processes a job, and only the Effect project contains `effect`.
+- [ ] **Perf:** All targets in the table hold for the published packages.
+- [ ] **Review:** The maintainer merges the release PR.
+
+`2.0.0` follows after `next` has run in a real application. Leave prerelease mode with `changeset pre exit`.
+
+## Not proven yet
+
+- `dispose()` in plain TypeScript. It did not exist in 1.16.1.
+- The telemetry hook inside the real core. The prototype used a small stand-in for core.
+- Running plain and Effect code side by side with that hook, between V5 and V9.
+- The `events` stream.
+
+## After 2.0
+
+- Delete `benchmark:footprint` and `benchmark:cpu` after the final check of the published 2.0 packages.
+- `monque.use(...)`, a hook around every worker, for logging context, error reporting or a tenant context. It breaks nothing, so it can come in 2.1. The `(job, { signal })` signature leaves room for it.
+- A public test helper with a manual clock, so apps can test their own workers. V3 creates the parts.
+
+## Not in this plan
+
+- A plugin system. Priorities, retention, cron and leases share one atomic claim query and its indexes. A missing or badly ordered plugin could run a job twice.
+- `monque.jobs.cancel(...)` and similar groups. They would change every call in every app and add nothing.
+
+- CommonJS output stays. It is half of core's 1.4 MB build, but dropping it would break TypeScript projects that use older module resolution.
+- The MongoDB driver range, the Node.js version and the stored job format stay the same.
