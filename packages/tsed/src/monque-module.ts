@@ -175,6 +175,9 @@ export class MonqueModule implements OnInit, OnDestroy {
                 });
               }
 
+              // Resolving a request-scoped controller can outlast the shutdown timeout.
+              context.signal.throwIfAborted();
+
               /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get -- Runtime DI instances and decorator method names form this dynamic invocation boundary; preserve the method receiver. */
               if (
                 targetInstance !== null &&

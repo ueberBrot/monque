@@ -22,6 +22,7 @@ class TestableMonqueModule extends MonqueModule {
 const createModule = function createModule<TController extends object>(
   controllerType: new () => TController,
   instance: TController,
+  resolve?: () => Promise<TController>,
 ) {
   const register = vi.fn<Monque["register"]>();
   const schedule = vi.fn<Monque["schedule"]>().mockResolvedValue(fromPartial({}));
@@ -34,11 +35,12 @@ const createModule = function createModule<TController extends object>(
             token: controllerType,
             name: controllerType.name,
             useClass: controllerType,
-            scope: ProviderScope.SINGLETON,
+            scope: resolve ? ProviderScope.REQUEST : ProviderScope.SINGLETON,
           },
         ],
       },
       get: vi.fn<InjectorService["get"]>().mockReturnValue(instance),
+      invoke: vi.fn<InjectorService["invoke"]>().mockImplementation(async () => await resolve?.()),
     }),
     new MonqueService(),
     fromPartial<LOGGER>({
@@ -104,5 +106,31 @@ describe("decorated job execution", () => {
     expect(schedule.mock.calls).toStrictEqual(
       kind === "cron" ? [["@daily", "symbols.Symbol(run)", {}, {}]] : [],
     );
+  });
+
+  it("does not call the method when the signal aborts while the controller resolves", async () => {
+    const run = vi.fn<() => void>();
+
+    @JobController("slow")
+    class SlowJobs {
+      readonly run = run;
+
+      @Job("run")
+      work(): void {
+        this.run();
+      }
+    }
+
+    const controller = new AbortController();
+
+    const { module, execute } = createModule(SlowJobs, new SlowJobs(), async () => {
+      controller.abort();
+
+      return await Promise.resolve(new SlowJobs());
+    });
+
+    await module.registerDecoratedJobs();
+    await expect(execute(fromPartial({ data: {} }), controller)).rejects.toThrow("aborted");
+    expect(run).not.toHaveBeenCalled();
   });
 });

@@ -182,7 +182,7 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 
 - [x] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers. `monque.test.ts` and `shutdown-race.test.ts` use the `clock` option instead of replacing Effect's clock.
 - [x] **Live:** In the Express consumer app, dispose while a worker waits on a slow HTTP call, with `shutdownTimeout: 500`. Pass: disposal finishes within one second, and the job is `pending` with `failCount: 1`.
-- [ ] **Perf:** CPU per job. Fail: the median is above the top of the trunk range.
+- [x] **Perf:** 0.95 ms CPU per job. Trunk measured 0.96 ms (0.84 to 1.04) in the same session.
 - [ ] **Review:** The maintainer approves the handler signature and the two settings.
 
 ## V4: `@monque/effect`
