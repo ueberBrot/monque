@@ -115,10 +115,12 @@ describe("local db lifecycle", () => {
       const starting = server.start();
       let closed = false;
 
-      // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-      const closing = server.close().then(() => {
+      const close = async () => {
+        await server.close();
         closed = true;
-      });
+      };
+
+      const closing = close();
 
       await forEachSequential(
         Array.from({ length: 5 }, (_, index) => index),

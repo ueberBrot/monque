@@ -58,6 +58,29 @@ const createFetchRequest = async (request: IncomingMessage): Promise<Request> =>
   );
 };
 
+const sendResponse = async (
+  request: IncomingMessage,
+  response: ServerResponse,
+  result: Response,
+): Promise<void> => {
+  const body = request.method === "HEAD" ? undefined : Buffer.from(await result.arrayBuffer());
+  response.statusCode = result.status;
+
+  for (const [name, value] of result.headers) {
+    if (name !== "set-cookie") {
+      response.setHeader(name, value);
+    }
+  }
+
+  const cookies = result.headers.getSetCookie();
+
+  if (cookies.length) {
+    response.setHeader("set-cookie", cookies);
+  }
+
+  response.end(body);
+};
+
 /** Adapts a mounted Management handler to Vite's Connect middleware. */
 const createManagementMiddleware =
   (handle: ManagementRequestHandler): ManagementMiddleware =>
@@ -71,32 +94,18 @@ const createManagementMiddleware =
     try {
       const result = await handle(await createFetchRequest(request));
 
-      if (!result) {
-        next();
+      if (result) {
+        await sendResponse(request, response, result);
 
         return;
       }
-
-      const body = request.method === "HEAD" ? undefined : Buffer.from(await result.arrayBuffer());
-      response.statusCode = result.status;
-
-      for (const [name, value] of result.headers) {
-        if (name !== "set-cookie") {
-          response.setHeader(name, value);
-        }
-      }
-
-      const cookies = result.headers.getSetCookie();
-
-      if (cookies.length) {
-        response.setHeader("set-cookie", cookies);
-      }
-
-      response.end(body);
     } catch (error) {
-      // oxlint-disable-next-line node/callback-return -- This catch is the final path in the async handler.
       next(error);
+
+      return;
     }
+
+    next();
   };
 
 export { createManagementMiddleware, MANAGEMENT_MOUNT_PATH };

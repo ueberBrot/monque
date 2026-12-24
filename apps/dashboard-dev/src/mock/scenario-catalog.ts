@@ -149,18 +149,15 @@ const createScenario = (options: {
   queueViews: buildQueueViews(options.jobs, options.workerNames ?? []),
 });
 
-const createMulberry32 = (seed: number): (() => number) => {
+/** Park-Miller generator, so a seed always produces the same jobs. */
+const createSeededRandom = (seed: number): (() => number) => {
+  const modulus = 2_147_483_647;
   let current = seed;
 
   return () => {
-    /* oxlint-disable eslint/no-bitwise, unicorn/prefer-math-trunc -- Mulberry32 uses exact signed 32-bit wrapping, XOR, and unsigned shifts. */
-    current |= 0;
-    current = (current + 1_831_565_813) | 0;
-    let mixed = Math.imul(current ^ (current >>> 15), current | 1);
-    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    current = (current * 48_271) % modulus;
 
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-    /* oxlint-enable eslint/no-bitwise, unicorn/prefer-math-trunc */
+    return current / modulus;
   };
 };
 
@@ -180,7 +177,7 @@ const createGeneratedJobs = (options: {
   readonly queueNames: readonly string[];
   readonly statuses: readonly JobDto["status"][];
 }): readonly JobDto[] => {
-  const random = createMulberry32(options.seed);
+  const random = createSeededRandom(options.seed);
   const baseTime = Date.parse("2026-06-01T08:00:00.000Z");
   const jobs: JobDto[] = [];
 

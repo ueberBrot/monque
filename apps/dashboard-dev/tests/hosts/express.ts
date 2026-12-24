@@ -4,6 +4,7 @@ import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
 import express from "express";
 import { MongoClient } from "mongodb";
+import { z } from "zod";
 
 const client = new MongoClient(
   process.env["MONGO_URI"] ?? "mongodb://127.0.0.1:27018/?directConnection=true",
@@ -68,14 +69,9 @@ const server = app.listen(Number(process.env["PORT"] ?? 0), "127.0.0.1");
 
 await once(server, "listening");
 
-const address = server.address();
+const { port } = z.object({ port: z.number() }).parse(server.address());
 
-// oxlint-disable-next-line anti-slop/no-runtime-typeof -- Node returns a TCP address or a pipe name; this host requires TCP.
-if (address === null || typeof address === "string") {
-  throw new Error("Missing listener");
-}
-
-console.log(`Dashboard: http://127.0.0.1:${address.port}/ui; Job: none`);
+console.log(`Dashboard: http://127.0.0.1:${port}/ui; Job: none`);
 
 let closing: Promise<void> | undefined;
 
@@ -86,18 +82,9 @@ const stop = async () => {
 
 const release = async () => {
   server.closeAllConnections();
-  const closed: PromiseWithResolvers<void> = Promise.withResolvers();
-  // oxlint-disable-next-line promise/prefer-await-to-callbacks -- Node listener closure is callback-based.
-  server.close((error) => {
-    if (error) {
-      closed.reject(error);
-    } else {
-      closed.resolve();
-    }
-  });
 
   try {
-    await closed.promise;
+    await server[Symbol.asyncDispose]();
   } finally {
     try {
       await monque.dispose();

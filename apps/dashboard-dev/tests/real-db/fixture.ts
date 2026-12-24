@@ -243,7 +243,7 @@ const test = base.extend<
 >({
   authenticated: [false, { option: true }],
   server: [
-    // oxlint-disable-next-line no-empty-pattern -- Playwright requires destructuring fixture dependencies.
+    // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
     async ({}, provide) => {
       const server = await createApp();
 
