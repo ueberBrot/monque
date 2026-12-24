@@ -1,4 +1,3 @@
-import type { JobSelector, PersistedJob } from "@monque/core";
 import { ORPCError } from "@orpc/server";
 
 import { mapConcurrently } from "../concurrency.js";
@@ -41,13 +40,21 @@ const MANAGEMENT_ACTIONS = [
   "resume",
 ] as const satisfies readonly ManagementAction[];
 
-interface ManagementActionTarget {
-  name?: string | undefined;
-  instanceId?: string | undefined;
-  job?: PersistedJob | undefined;
-  selector?: JobSelector | undefined;
-  ids?: readonly string[] | undefined;
-}
+/** Scheduler method that runs each action. */
+export const ACTION_METHODS = {
+  cancel: "cancelJob",
+  cancelBulk: "cancelJobs",
+  retry: "retryJob",
+  retryBulk: "retryJobs",
+  reschedule: "rescheduleJob",
+  setJobPriority: "setJobPriority",
+  delete: "deleteJob",
+  deleteBulk: "deleteJobs",
+  pause: "pause",
+  resume: "resume",
+} as const satisfies Record<Exclude<ManagementAction, "read">, keyof ManagementMonque>;
+
+type ManagementActionTarget = Omit<ManagementAuthorizationInput, "action" | "context">;
 
 const forbidden = (message: string) => new ORPCError("FORBIDDEN", { message });
 
@@ -61,52 +68,16 @@ const isManagementActionSupported = function isManagementActionSupported(
   monque: ManagementMonque,
   action: ManagementAction,
 ): boolean {
-  switch (action) {
-    case "read": {
-      return true;
-    }
-
-    case "pause":
-    case "resume": {
-      return monque.getProcessingState !== undefined && monque[action] !== undefined;
-    }
-
-    case "cancel": {
-      return monque.cancelJob !== undefined;
-    }
-
-    case "cancelBulk": {
-      return monque.cancelJobs !== undefined;
-    }
-
-    case "retry": {
-      return monque.retryJob !== undefined;
-    }
-
-    case "retryBulk": {
-      return monque.retryJobs !== undefined;
-    }
-
-    case "setJobPriority": {
-      return monque.setJobPriority !== undefined;
-    }
-
-    case "reschedule": {
-      return monque.rescheduleJob !== undefined;
-    }
-
-    case "delete": {
-      return monque.deleteJob !== undefined;
-    }
-
-    case "deleteBulk": {
-      return monque.deleteJobs !== undefined;
-    }
-
-    default: {
-      return false;
-    }
+  if (action === "read") {
+    return true;
   }
+
+  const controlsProcessing = action === "pause" || action === "resume";
+
+  return (
+    monque[ACTION_METHODS[action]] !== undefined &&
+    (!controlsProcessing || monque.getProcessingState !== undefined)
+  );
 };
 
 /** Shares capability decisions and enforcement for one mounted Management Surface. */
@@ -136,23 +107,7 @@ export const createManagementActionPolicy = function createManagementActionPolic
       return denial;
     }
 
-    const input: ManagementAuthorizationInput<TContext> = {
-      action,
-      context,
-      job: target.job,
-      selector: target.selector,
-      ids: target.ids,
-    };
-
-    if (target.name !== undefined) {
-      input.name = target.name;
-    }
-
-    if (target.instanceId !== undefined) {
-      input.instanceId = target.instanceId;
-    }
-
-    if (await options.authorize(input)) {
+    if (await options.authorize({ ...target, action, context })) {
       return undefined;
     }
 

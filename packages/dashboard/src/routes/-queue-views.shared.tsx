@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { formatJobCount } from "@/features/jobs/job-actions";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
@@ -128,7 +129,7 @@ const QueueViewDetailLoadingState = (): ReactElement => (
 const QueueViewsEmptyState = (): ReactElement => (
   <QueueViewsStatePanel
     title="Queue Views"
-    description="No Queue Views are available yet. Persisted jobs and registered workers will appear here."
+    description="There are no jobs and no workers yet. A Queue View appears here for each job name."
   />
 );
 
@@ -154,7 +155,7 @@ const QueueViewsErrorState = ({
 
 const getWorkerSummary = (view: QueueViewSummaryDto): string => {
   if (!view.hasRegisteredWorker) {
-    return "Historical only · No registered worker";
+    return "No registered worker";
   }
 
   const paused = view.worker?.paused === true ? "Paused · " : "";
@@ -167,14 +168,14 @@ const QueueViewsOverview = ({
   queueViews,
 }: {
   readonly queueViews: readonly QueueViewSummaryDto[];
-  readonly refresh?: ReactNode;
+  readonly refresh: ReactNode;
 }): ReactElement => (
   <section className="grid min-w-0 gap-6">
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h1 className="text-2xl font-semibold">Queue Views</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Jobs grouped by name. Open a view to investigate.
+          Jobs grouped by name. Open a name to see its jobs.
         </p>
       </div>
       <div className="grid gap-2 sm:justify-items-end">
@@ -225,9 +226,6 @@ const QueueViewsOverview = ({
         </Link>
       ))}
     </div>
-    <p className="text-xs text-muted-foreground">
-      Includes registered workers and historical jobs.
-    </p>
   </section>
 );
 
@@ -302,7 +300,7 @@ const QueueViewDetailHeader = ({
         </p>
       </div>
       <div className="grid gap-1 text-right text-sm text-muted-foreground">
-        <span>Persisted jobs: {queueView?.hasPersistedJobs === true ? "Yes" : "No"}</span>
+        <span>Stored jobs: {queueView?.hasPersistedJobs === true ? "Yes" : "No"}</span>
         {queueView?.hasRegisteredWorker === true ? null : <span>No registered worker</span>}
       </div>
     </div>
@@ -353,7 +351,7 @@ const QueueViewJobRow = ({
     <TableCell>
       <JobStatusBadge status={job.status} />
     </TableCell>
-    <TableCell className="font-mono text-xs tabular-nums">{job.priority ?? 0}</TableCell>
+    <TableCell className="font-mono text-xs tabular-nums">{job.priority}</TableCell>
     <TableCell className="font-mono text-xs">
       <Link
         to="/jobs/$jobId"
@@ -387,93 +385,86 @@ const QueueViewJobsTable = ({
   onRefresh,
 }: {
   readonly jobsPage: JobCursorPageDto;
-  readonly freshness?: ReactNode;
-  readonly search?: {
+  readonly freshness: ReactNode;
+  readonly search: {
     readonly cursor?: string | undefined;
     readonly limit?: number | undefined;
   };
   readonly name: string;
   readonly onRefresh: () => void;
-}): ReactElement => {
-  const nextPageCursor = jobsPage.cursor;
-
-  const hasNextCursor =
-    nextPageCursor !== undefined && nextPageCursor !== null && nextPageCursor !== "";
-
-  return (
-    <section className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="grid gap-1">
-          <h2 className="text-lg font-semibold">Filtered jobs</h2>
-          <p className="text-sm text-muted-foreground">
-            Showing jobs for <span className="font-medium text-foreground">{name}</span>. Times in{" "}
-            {getOperatorTimeZoneLabel()}.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {freshness}
-          <RefreshButton onRefresh={onRefresh} />
-          {jobsPage.hasPreviousPage ? (
-            <ButtonLink
-              to="/queue-views/$name"
-              params={{ name }}
-              search={{ limit: search?.limit }}
-              variant="outline"
-            >
-              Back to first page
-            </ButtonLink>
-          ) : null}
-        </div>
-      </div>
-      {jobsPage.jobs.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border px-4 py-8 text-sm text-muted-foreground">
-          No persisted jobs match this Queue View right now.
-        </div>
-      ) : (
-        <div className="min-w-0 overflow-x-auto">
-          <Table className="min-w-3xl table-fixed">
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-28">Status</TableHead>
-                <TableHead className="w-24">Priority</TableHead>
-                <TableHead className="w-56">Job ID</TableHead>
-                <TableHead className="w-56">Next run</TableHead>
-                <TableHead className="w-56">Updated</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {jobsPage.jobs.map((job) => (
-                <QueueViewJobRow
-                  key={job.id}
-                  job={job}
-                  queueCursor={search?.cursor}
-                  queueLimit={search?.limit}
-                />
-              ))}
-            </TableBody>
-          </Table>
-        </div>
-      )}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+}): ReactElement => (
+  <section className="grid min-w-0 gap-4">
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="grid gap-1">
+        <h2 className="text-lg font-semibold">Filtered jobs</h2>
         <p className="text-sm text-muted-foreground">
-          {jobsPage.jobs.length} job{jobsPage.jobs.length === 1 ? "" : "s"} on this page
+          Showing jobs for <span className="font-medium text-foreground">{name}</span>. Times in{" "}
+          {getOperatorTimeZoneLabel()}.
         </p>
-        <div className="flex gap-2">
-          {jobsPage.hasNextPage && hasNextCursor ? (
-            <ButtonLink
-              to="/queue-views/$name"
-              params={{ name }}
-              search={{ limit: search?.limit, cursor: nextPageCursor }}
-              variant="outline"
-            >
-              Next page
-            </ButtonLink>
-          ) : null}
-        </div>
       </div>
-    </section>
-  );
-};
+      <div className="flex flex-wrap items-center gap-2">
+        {freshness}
+        <RefreshButton onRefresh={onRefresh} />
+        {jobsPage.hasPreviousPage ? (
+          <ButtonLink
+            to="/queue-views/$name"
+            params={{ name }}
+            search={{ limit: search.limit }}
+            variant="outline"
+          >
+            Back to first page
+          </ButtonLink>
+        ) : null}
+      </div>
+    </div>
+    {jobsPage.jobs.length === 0 ? (
+      <div className="rounded-lg border border-dashed border-border px-4 py-8 text-sm text-muted-foreground">
+        This Queue View has no jobs.
+      </div>
+    ) : (
+      <div className="min-w-0 overflow-x-auto">
+        <Table className="min-w-3xl table-fixed">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-28">Status</TableHead>
+              <TableHead className="w-24">Priority</TableHead>
+              <TableHead className="w-56">Job ID</TableHead>
+              <TableHead className="w-56">Next run</TableHead>
+              <TableHead className="w-56">Updated</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {jobsPage.jobs.map((job) => (
+              <QueueViewJobRow
+                key={job.id}
+                job={job}
+                queueCursor={search.cursor}
+                queueLimit={search.limit}
+              />
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    )}
+    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+      <p className="text-sm text-muted-foreground">
+        {formatJobCount(jobsPage.jobs.length)} on this page
+      </p>
+      <div className="flex gap-2">
+        {jobsPage.hasNextPage && jobsPage.cursor !== null ? (
+          <ButtonLink
+            to="/queue-views/$name"
+            params={{ name }}
+            search={{ limit: search.limit, cursor: jobsPage.cursor }}
+            variant="outline"
+          >
+            Next page
+          </ButtonLink>
+        ) : null}
+      </div>
+    </div>
+  </section>
+);
 
 export {
   QueueViewDetailHeader,

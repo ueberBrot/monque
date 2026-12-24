@@ -44,7 +44,7 @@ const getClockSnapshot = (reference?: number): number => {
 /** Relative labels tick locally without refetching jobs. */
 const useNow = (reference?: number): Date => {
   const snapshot = useCallback(() => getClockSnapshot(reference), [reference]);
-  const timestamp = useSyncExternalStore(subscribeToClock, snapshot, () => 0);
+  const timestamp = useSyncExternalStore(subscribeToClock, snapshot);
 
   return new Date(timestamp);
 };

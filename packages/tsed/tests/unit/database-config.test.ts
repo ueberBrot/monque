@@ -2,6 +2,7 @@ import { ConnectionError, MonqueError } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
 import { Db } from "mongodb";
+import { createConnection } from "mongoose";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueTsedConfig } from "@/index";
@@ -101,7 +102,7 @@ describe("database configuration", () => {
     { databaseName: "jobs" },
     { collection: "jobs" },
     { get: "connection" },
-    { get: () => ({}) },
+    { get: () => createConnection() },
     { db: null },
     { db: "jobs" },
     { db: {} },

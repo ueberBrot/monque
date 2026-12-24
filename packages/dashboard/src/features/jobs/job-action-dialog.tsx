@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { useAppForm } from "@/forms";
 import { fromDateTimeLocalValue } from "@/lib/dates";
 
-import { getJobActionLabels } from "./job-actions.js";
+import { formatJobCount, getJobActionLabels } from "./job-actions.js";
 import type { JobActionDialogState, RunJobActionsInput } from "./job-actions.js";
 
 interface JobActionDialogProps {
@@ -41,7 +41,8 @@ const parsePriority = (value: string): ParsePriorityResult => {
 };
 
 const getDialogDescription = (state: JobActionDialogState, priority?: number): string => {
-  const scopeText = state.scope === "single" ? "this job" : `${state.jobIds.length} selected jobs`;
+  const scopeText =
+    state.scope === "single" ? "this job" : formatJobCount(state.jobIds.length, "selected ");
 
   switch (state.action) {
     case "cancel": {
@@ -90,19 +91,15 @@ const JobActionDialogForm = ({
       if (state.action === "reschedule") {
         const nextRunAt = fromDateTimeLocalValue(value.nextRunAt);
 
-        if (nextRunAt === undefined || nextRunAt === null || nextRunAt === "") {
-          return;
+        if (nextRunAt !== undefined) {
+          onConfirm({ action: "reschedule", jobIds: state.jobIds, nextRunAt });
         }
-
-        onConfirm({ action: "reschedule", jobIds: state.jobIds, nextRunAt });
       } else if (state.action === "priority") {
         const { priority } = parsePriority(value.priority);
 
-        if (priority === undefined) {
-          return;
+        if (priority !== undefined) {
+          onConfirm({ action: "priority", jobIds: state.jobIds, priority });
         }
-
-        onConfirm({ action: "priority", jobIds: state.jobIds, priority });
       } else {
         onConfirm({ action: state.action, jobIds: state.jobIds });
       }
@@ -117,8 +114,7 @@ const JobActionDialogForm = ({
   const nextRunAt = requiresDate ? fromDateTimeLocalValue(date) : undefined;
   const { actionLabel, confirmationLabel } = getJobActionLabels(state.action, state.scope);
 
-  const dateMissing =
-    requiresDate && (nextRunAt === undefined || nextRunAt === null || nextRunAt === "");
+  const dateMissing = requiresDate && nextRunAt === undefined;
 
   return (
     <form.AppForm>
@@ -232,5 +228,3 @@ const JobActionDialog = ({ state, ...props }: JobActionDialogProps) => (
 );
 
 export { JobActionDialog };
-
-export type { JobActionDialogState } from "./job-actions.js";

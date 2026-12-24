@@ -1,12 +1,5 @@
-/**
- * MonqueModule - Main Integration Module
- *
- * Orchestrates the integration between Monque and Ts.ED.
- * Handles lifecycle hooks, configuration resolution, and job registration.
- */
-
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
-import type { JobHandler, MonqueOptions } from "@monque/core";
+import type { JobHandler } from "@monque/core";
 import {
   Configuration,
   DIContext,
@@ -19,7 +12,6 @@ import {
 } from "@tsed/di";
 import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 
-import { validateDatabaseConfig } from "@/config";
 import type { MonqueTsedConfig } from "@/config";
 import { ProviderTypes } from "@/constants";
 import { MonqueService } from "@/services";
@@ -51,22 +43,16 @@ export class MonqueModule implements OnInit, OnDestroy {
   async $onInit(): Promise<void> {
     const config = this.monqueConfig;
 
-    if (config?.enabled === false) {
+    if (config.enabled === false) {
       this.logger.info("Monque integration is disabled");
 
       return;
     }
 
-    validateDatabaseConfig(config);
-
     try {
       const db = await resolveDatabase(config, this.injector);
 
-      // We construct the options object carefully to match MonqueOptions
-      const { db: _db, ...restConfig } = config;
-      const options: MonqueOptions = restConfig;
-
-      this.monque = new Monque(db, options);
+      this.monque = new Monque(db, config);
       this.monqueService._setMonque(this.monque);
 
       this.logger.info("Monque: Connecting to MongoDB...");
@@ -100,42 +86,35 @@ export class MonqueModule implements OnInit, OnDestroy {
     }
   }
 
-  /**
-   * Discover and register all jobs from @JobController providers
-   */
+  /** Register the jobs of every `@JobController` provider. */
   protected async registerJobs(): Promise<void> {
     if (!this.monque) {
       throw new MonqueError("Monque instance not initialized");
     }
 
-    const { monque } = this;
+    const { injector, logger, monque } = this;
 
-    const jobControllers: Provider<unknown>[] = this.injector.providers.getMany(
+    const jobControllers: Provider<unknown>[] = injector.providers.getMany(
       ProviderTypes.JOB_CONTROLLER,
     );
 
     const registeredJobs = new Set<string>();
 
-    this.logger.info(`Monque: Found ${jobControllers.length} job controllers`);
+    logger.info(`Monque: Found ${jobControllers.length} job controllers`);
 
     for (const provider of jobControllers) {
-      const { useClass } = provider;
-      const jobs = collectJobMetadata(useClass);
-      // Try to resolve singleton instance immediately
-      const instance: unknown = this.injector.get(provider.token);
+      const requestScoped = provider.scope === ProviderScope.REQUEST;
+      const singleton: unknown = injector.get(provider.token);
 
-      if (
-        (instance === null || instance === undefined) &&
-        provider.scope !== ProviderScope.REQUEST
-      ) {
-        this.logger.warn(
+      if (!requestScoped && (singleton === null || singleton === undefined)) {
+        logger.warn(
           `Monque: Could not resolve instance for controller ${provider.name}. Skipping.`,
         );
 
         continue;
       }
 
-      for (const metadata of jobs) {
+      for (const metadata of collectJobMetadata(provider.useClass)) {
         const { fullName, method } = metadata;
 
         if (registeredJobs.has(fullName)) {
@@ -148,52 +127,37 @@ export class MonqueModule implements OnInit, OnDestroy {
         registeredJobs.add(fullName);
 
         const handler: JobHandler = async (job, context) => {
-          const $ctx = new DIContext({
-            injector: this.injector,
-            id: job._id?.toString() ?? "unknown",
-          });
+          const $ctx = new DIContext({ injector, id: job._id.toString() });
 
           $ctx.set("MONQUE_JOB", job);
           $ctx.container.set(DIContext, $ctx);
 
           await runInContext($ctx, async () => {
             try {
-              let targetInstance: unknown = instance;
-
-              if (
-                provider.scope === ProviderScope.REQUEST ||
-                targetInstance === null ||
-                targetInstance === undefined
-              ) {
-                // oxlint-disable-next-line typescript/no-unsafe-argument -- TsED types Provider.token as any; forward the same registered DI token unchanged.
-                targetInstance = await this.injector.invoke<unknown>(provider.token, {
-                  locals: $ctx.container,
-                });
-              }
+              const controller: unknown = requestScoped
+                ? // oxlint-disable-next-line typescript/no-unsafe-argument -- TsED types Provider.token as any; forward the same registered DI token unchanged.
+                  await injector.invoke<unknown>(provider.token, { locals: $ctx.container })
+                : singleton;
 
               // Resolving a request-scoped controller can outlast the shutdown timeout.
               context.signal.throwIfAborted();
 
-              /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get -- Runtime DI instances and decorator method names form this dynamic invocation boundary; preserve the method receiver. */
-              if (
-                targetInstance !== null &&
-                (typeof targetInstance === "object" || typeof targetInstance === "function")
-              ) {
-                const jobMethod: unknown = Reflect.get(targetInstance, method);
+              /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get -- The container returns an unknown instance, and the decorator stored the name of its method. */
+              const jobMethod: unknown =
+                typeof controller === "object" && controller !== null
+                  ? Reflect.get(controller, method)
+                  : undefined;
 
-                if (typeof jobMethod === "function") {
-                  await jobMethod.call(targetInstance, job, context);
-
-                  return;
-                }
+              if (typeof jobMethod !== "function") {
+                throw new MonqueError(
+                  `Monque: Handler "${String(method)}" for job "${fullName}" is not callable`,
+                );
               }
               /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get */
 
-              throw new MonqueError(
-                `Monque: Handler "${String(method)}" for job "${fullName}" is not callable`,
-              );
+              await jobMethod.call(controller, job, context);
             } catch (error) {
-              this.logger.error({
+              logger.error({
                 event: "MONQUE_JOB_ERROR",
                 jobName: fullName,
                 jobId: job._id,
@@ -207,20 +171,20 @@ export class MonqueModule implements OnInit, OnDestroy {
           });
         };
 
-        if (metadata.isCron) {
-          const { cronPattern, opts } = metadata;
-          this.logger.debug(`Monque: Registering cron job "${fullName}" (${cronPattern})`);
+        if ("pattern" in metadata) {
+          const { pattern, opts } = metadata;
+          logger.debug(`Monque: Registering cron job "${fullName}" (${pattern})`);
 
           monque.register(fullName, handler, opts);
           // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
-          await monque.schedule(cronPattern, fullName, {}, opts);
+          await monque.schedule(pattern, fullName, {}, opts);
         } else {
-          this.logger.debug(`Monque: Registering job "${fullName}"`);
+          logger.debug(`Monque: Registering job "${fullName}"`);
           monque.register(fullName, handler, metadata.opts);
         }
       }
     }
 
-    this.logger.info(`Monque: Registered ${registeredJobs.size} jobs`);
+    logger.info(`Monque: Registered ${registeredJobs.size} jobs`);
   }
 }

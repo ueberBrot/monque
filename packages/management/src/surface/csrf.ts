@@ -20,31 +20,24 @@ export const parseTrustedOrigins = function parseTrustedOrigins(
   return new Set(origins);
 };
 
-interface MutationRequest {
-  method: string;
-  url: URL;
-  headers: Record<string, string | string[] | undefined>;
-}
-
 export const isTrustedMutationRequest = function isTrustedMutationRequest(
-  request: MutationRequest,
+  request: Request,
   trustedOrigins: ReadonlySet<string>,
 ): boolean {
   if (["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     return true;
   }
 
-  const { origin } = request.headers;
+  const origin = request.headers.get("origin");
 
-  if (origin !== undefined) {
+  if (origin !== null) {
     return (
-      !Array.isArray(origin) &&
       isCanonicalOrigin(origin) &&
-      (origin === request.url.origin || trustedOrigins.has(origin))
+      (origin === new URL(request.url).origin || trustedOrigins.has(origin))
     );
   }
 
-  const fetchSite = request.headers["sec-fetch-site"];
+  const fetchSite = request.headers.get("sec-fetch-site");
 
-  return fetchSite === undefined || fetchSite === "same-origin" || fetchSite === "none";
+  return fetchSite === null || fetchSite === "same-origin" || fetchSite === "none";
 };

@@ -1,12 +1,11 @@
 ---
-title: Express API setup
-description: Serve the Monque Management API from an Express application.
+title: Express adapter
+description: Serve the Management API from an Express application.
 ---
 
-Use `@monque/management-express` to inspect and manage jobs over HTTP from your Express
-application. It includes the Management routes and an OpenAPI document.
-
-For the browser dashboard, follow [Dashboard setup](/monque/dashboard/express/).
+`@monque/management-express` serves the [Management API](/monque/management/surface/) and its OpenAPI
+document from an Express router. For the browser interface, continue with
+[Dashboard setup](/monque/dashboard/express/).
 
 ## Install
 
@@ -14,11 +13,12 @@ For the browser dashboard, follow [Dashboard setup](/monque/dashboard/express/).
 bun add @monque/management-express @monque/management @monque/core express mongodb
 ```
 
-Requires Node.js 22.12 or newer and Express 5.2.1 or newer within version 5.
+You need Node.js 22.12 or later and Express in the `^5.2.1` range.
 
 ## Mount the API
 
-Reuse your application's initialized `Monque` instance:
+`app` is your Express application. `monque` is your initialized scheduler, see the
+[Quick start](/monque/getting-started/quick-start/):
 
 ```typescript
 import { createManagementExpressRouter } from "@monque/management-express";
@@ -26,48 +26,43 @@ import { createManagementExpressRouter } from "@monque/management-express";
 app.use("/ops", createManagementExpressRouter({ monque }));
 ```
 
-The API is available under `/ops/api/v1`, with OpenAPI JSON at `/ops/openapi.json`.
-The router does not initialize or start the scheduler. See the
-[Quick Start](/monque/getting-started/quick-start/) if you have not configured Monque yet.
+The HTTP API starts at `/ops/api/v1`, the RPC API at `/ops/rpc`, and the OpenAPI document is at
+`/ops/openapi.json`.
 
 ## Authentication and request context
 
-Mount your application's authentication middleware before the router. It should reject
-unauthenticated requests and make the authenticated principal available to later middleware.
-For example, if it sets `res.locals.operator`:
+The router does not authenticate requests. Mount your own middleware before it. In this example,
+`requireOperator` rejects requests without a session and stores the role of the user in `res.locals`:
 
 ```typescript
 app.use("/ops", requireOperator);
 app.use(
   "/ops",
-  createManagementExpressRouter<{ canManageJobs: boolean }>({
+  createManagementExpressRouter<{ role: string }>({
     monque,
-    context: ({ res }) => ({
-      canManageJobs: res.locals.operator.canManageJobs === true,
-    }),
-    authorize: ({ action, context }) => action === "read" || context.canManageJobs,
+    context: ({ res }) => ({ role: String(res.locals["role"]) }),
+    authorize: ({ action, context }) => action === "read" || context.role === "operator",
   }),
 );
 ```
 
-`requireOperator` and the principal stored in `res.locals` belong to your application.
-Do not treat a user ID supplied in an HTTP header as authenticated identity.
-The middleware also protects the OpenAPI document.
+`context` returns a value or a promise. `authorize` and the payload serializers receive it. Do not read the
+identity from a request header that a client can set.
 
-The `context` callback can return a value or a promise. The value is available to
-`authorize`, `serializePayload`, and `serializePayloadByJobName`. See
-[Management authorization](/monque/management/surface/#authorization) for permission details.
+See [Authorization](/monque/management/surface/#authorization) for the names of the actions.
 
-Browser mutations use the Management handler's
-[origin protection](/monque/management/surface/#browser-mutation-protection). Same-origin
-Dashboard requests work by default; pass `trustedOrigins: ["https://dashboard.example.com"]`
-to allow a separate Dashboard origin. Express constructs the request URL from `req.protocol`
-and the `Host` header. Behind a reverse proxy, preserve the public host and configure
-Express proxy trust for the public protocol, or explicitly trust the public Dashboard origin.
+## Reverse proxy
+
+The API accepts actions only from its own origin and from `trustedOrigins`. Express takes this origin from
+`req.protocol` and the `Host` header. Behind a reverse proxy, keep the public `Host` header and set
+[`trust proxy`](https://expressjs.com/en/guide/behind-proxies.html), or add the public origin to
+`trustedOrigins`. See
+[Browser mutation protection](/monque/management/surface/#browser-mutation-protection).
 
 ## OpenAPI
 
-Customize the document path and the public server URL:
+By default, the document names the mount path as its server URL. You can change the path of the document and
+the server URL:
 
 ```typescript
 app.use(
@@ -82,17 +77,10 @@ app.use(
 );
 ```
 
-This serves the document at `/internal/management/docs/openapi.json`. Set `serverUrl` to the
-public Management mount URL when a reverse proxy changes the externally visible address.
-By default it uses the Express mount path.
+The document is now at `/internal/management/docs/openapi.json`. `openApi: false` removes the route.
 
-Set `openApi: false` to disable this route. The JSON document can be used with OpenAPI client
-generators or an API documentation viewer of your choice.
+## Options
 
-## Router options
-
-The router accepts [Management options](/monque/management/surface/), including `readOnly`,
-`authorize`, payload serializers, and `parallelCapabilityChecks`, plus `context` and `openApi`.
-
-See [`ManagementExpressRouterOptions`](/monque/api-management-express/interfaces/managementexpressrouteroptions/)
-for the full type reference.
+The router accepts `context`, `openApi` and all options of the
+[Management API](/monque/management/surface/). See
+[`ManagementExpressRouterOptions`](/monque/api-management-express/interfaces/managementexpressrouteroptions/).

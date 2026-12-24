@@ -13,9 +13,9 @@ import {
   getJobAttemptCount,
   getJobRunLabel,
   isEmptyPayload,
-  isStructuredPayload,
   serializePayloadForClipboard,
 } from "@/lib/job-detail";
+import { isObject } from "@/lib/type-guards";
 import { cn } from "@/lib/utils";
 
 interface JobDetailViewProps {
@@ -73,7 +73,7 @@ const getLifecycleMetadataItems = (job: JobDto): readonly MetadataItem[] => [
   ["Updated", <JobTimestamp key="updatedAt" value={job.updatedAt} />],
   ["Locked", <JobTimestamp key="lockedAt" value={job.lockedAt} />],
   ["Last heartbeat", <JobTimestamp key="lastHeartbeat" value={job.lastHeartbeat} />],
-  ...(job.leaseExpiresAt === undefined || job.leaseExpiresAt === null || job.leaseExpiresAt === ""
+  ...(job.leaseExpiresAt === undefined
     ? []
     : [
         [
@@ -83,25 +83,20 @@ const getLifecycleMetadataItems = (job: JobDto): readonly MetadataItem[] => [
       ]),
   [
     "Heartbeat interval",
-    Number.isFinite(job.heartbeatInterval) && job.heartbeatInterval !== 0
-      ? `${job.heartbeatInterval} ms`
-      : "Not set",
+    job.heartbeatInterval === undefined || job.heartbeatInterval === 0
+      ? "Not set"
+      : `${job.heartbeatInterval} ms`,
   ],
 ];
 
-const getSchedulingMetadataItems = (job: JobDto): readonly MetadataItem[] => {
-  const hasRepeatInterval =
-    job.repeatInterval !== undefined && job.repeatInterval !== null && job.repeatInterval !== "";
-
-  return [
-    ["Claimed by", job.claimedBy ?? "Unclaimed"],
-    ["Repeat interval", job.repeatInterval ?? "One-time job"],
-    ...(hasRepeatInterval
-      ? [["Schedule timezone", job.timezone ?? "Server local timezone"] satisfies MetadataItem]
-      : []),
-    ["Unique key", job.uniqueKey ?? "Not set"],
-  ];
-};
+const getSchedulingMetadataItems = (job: JobDto): readonly MetadataItem[] => [
+  ["Claimed by", job.claimedBy ?? "Unclaimed"],
+  ["Repeat interval", job.repeatInterval ?? "One-time job"],
+  ...(job.repeatInterval === undefined
+    ? []
+    : [["Schedule timezone", job.timezone ?? "Server local timezone"] satisfies MetadataItem]),
+  ["Unique key", job.uniqueKey ?? "Not set"],
+];
 
 const CopyButton = ({
   label,
@@ -149,7 +144,7 @@ const renderPayload = (payload: JobDto["payload"]): ReactElement => {
     );
   }
 
-  if (isStructuredPayload(payload)) {
+  if (isObject(payload)) {
     return (
       <div className="max-w-full overflow-x-auto rounded-lg border border-border bg-background/70 p-3">
         <JsonView
@@ -196,7 +191,7 @@ const JobDetailView = ({ actions, job }: JobDetailViewProps): ReactElement => {
           <dl className="text-sm">
             <div className="flex items-center gap-2">
               <dt className="text-muted-foreground">Priority</dt>
-              <dd className="font-mono tabular-nums">{job.priority ?? 0}</dd>
+              <dd className="font-mono tabular-nums">{job.priority}</dd>
             </div>
           </dl>
         </div>
@@ -205,9 +200,7 @@ const JobDetailView = ({ actions, job }: JobDetailViewProps): ReactElement => {
           <CopyButton label="Copy job ID" getText={() => job.id} />
           <CopyButton label="Copy shareable URL" getText={() => window.location.href} />
         </div>
-        {job.failureReason === undefined ||
-        job.failureReason === null ||
-        job.failureReason === "" ? null : (
+        {job.failureReason === null || job.failureReason === "" ? null : (
           <section className="grid gap-2 rounded-xl border border-destructive/25 bg-destructive/8 p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold text-destructive">
               <AlertTriangle className="size-4" />

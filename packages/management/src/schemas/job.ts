@@ -36,7 +36,9 @@ export const JobDtoSchema = z
     leaseExpiresAt: z.iso
       .datetime()
       .optional()
-      .describe("Claim deadline measured by MongoDB; absent on 1.x claims without a lease."),
+      .describe(
+        "Time at which another scheduler can take over the job. Only processing jobs have it.",
+      ),
     heartbeatInterval: z.number().int().nonnegative().optional(),
     failCount: z.number().int().nonnegative(),
     failureReason: z.string().nullable(),

@@ -1,16 +1,16 @@
 # @monque/dashboard-dev
 
-Run the Dashboard locally with mock data, a MongoDB scheduler, or your own Management API.
-Use [Node.js 24, Bun and Vite+](../../README.md#development).
-MongoDB mode and browser tests also require Docker Compose.
+Use this application to work on the Dashboard. It runs the Dashboard with mock data, with a scheduler on
+a local MongoDB, or with your own Management API.
 
-To add the dashboard to your own application, use
-[`@monque/dashboard-express`](../../packages/dashboard-express/README.md).
-[View dashboard screenshots](../../packages/dashboard/README.md#screenshots).
+To add the Dashboard to your application, use
+[`@monque/dashboard-express`](../../packages/dashboard-express/README.md) or
+[`@monque/dashboard-effect`](../../packages/dashboard-effect/README.md).
 
-## Getting started
+## Mock data
 
-From the repository root:
+Install the tools from the [repository README](../../README.md#development). Then run these commands in
+the repository root:
 
 ```bash
 vp install
@@ -18,86 +18,69 @@ vp run @monque/dashboard-dev#build
 vp run @monque/dashboard-dev#dev
 ```
 
-Open the URL printed by Vite, normally **http://localhost:3400**. This starts mock mode
-without MongoDB. The Development selector provides populated, empty, read-only, and error scenarios.
+Open the URL that Vite prints, normally `http://localhost:3400`. Select the test data in the Development
+menu of the page. Your changes are lost when the server restarts.
 
 ## Local MongoDB
 
-From the repository root:
+You need Docker Compose. From the repository root:
 
 ```bash
 docker compose -f apps/dashboard-dev/compose.yml up -d --wait
 vp run @monque/dashboard-dev#dev:db
 ```
 
-The demo starts a scheduler and workers. Every 15 seconds it creates jobs that
-succeed, retry once or exhaust their retries. It simulates external calls.
-The demo adds 170 sample jobs to a fresh database. It keeps existing data
-and runs due jobs that have a registered worker.
+The server starts a scheduler with demo Workers. It adds 170 sample jobs to a new database, and new demo
+jobs every 15 seconds. Some of them fail so that you can see retries. The scheduler stops with the server.
 
-If MongoDB cannot elect a primary after you reuse a volume, find the original
-hostname under `localConfigSetName` in the MongoDB logs. Set `MONQUE_ATLAS_HOSTNAME`
-to that hostname before starting Compose. Keep this setting while you use the volume.
+To delete the data, stop the server and run:
 
-The database defaults to `monque_dashboard_dev`, with jobs in `monque_dashboard_jobs`.
-The scheduler stops with the dev server.
+```bash
+docker compose -f apps/dashboard-dev/compose.yml down -v
+```
 
-## Configuration
+If MongoDB elects no primary with an old volume, the container has another hostname than before. Find the
+old name under `localConfigSetName` in the MongoDB logs. Set `MONQUE_ATLAS_HOSTNAME` to this name before
+you start Compose.
 
-The commands above work without an environment file. To change their settings, copy the
-[example file](.env.example) from the repository root:
+## Your own Management API
+
+Copy the [example file](.env.example) from the repository root:
 
 ```bash
 cp apps/dashboard-dev/.env.example apps/dashboard-dev/.env.local
 ```
 
-Edit `apps/dashboard-dev/.env.local` and restart the dev server. This local file is
-ignored by Git and loaded automatically by the development app. You can also set variables
-in your shell. These settings apply only to this development app; applications using
-`@monque/dashboard-express` configure the router in their own server code.
-
-| Variable                                 | Default / purpose                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `MONQUE_DASHBOARD_DEV_MODE`              | `mock`; also supports `db` and `live`. The `vp run @monque/dashboard-dev#dev:db` command selects `db`. |
-| `MONQUE_DASHBOARD_DEV_SCENARIO`          | `pending-jobs`; initial mock scenario.                                                                 |
-| `MONQUE_DASHBOARD_DEV_MONGO_URI`         | `mongodb://127.0.0.1:27018/?directConnection=true`                                                     |
-| `MONQUE_DASHBOARD_DEV_DATABASE_NAME`     | `monque_dashboard_dev`                                                                                 |
-| `MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL` | Required in `live` mode; the existing Management router's mount URL.                                   |
-
-Mock scenarios: `pending-jobs`, `failed-jobs`, `large-dataset`, `empty-state`, `unauthorized`,
-`forbidden`, `read-only`, `api-error`, and `mutation-conflict`.
-Mock changes remain in memory until the server restarts.
-
-To connect to a Management API mounted at `http://localhost:3000/ops`, set these values
-in `apps/dashboard-dev/.env.local`:
+Set the mode and the mount URL of your Management API in `apps/dashboard-dev/.env.local`. Do not add
+`/rpc` to the URL:
 
 ```dotenv
 MONQUE_DASHBOARD_DEV_MODE=live
 MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL=http://localhost:3000/ops
 ```
 
-Then run `vp run @monque/dashboard-dev#dev` from the root. The development server proxies API requests
-to that URL; do not append `/api/v1` or `/rpc`. Actions affect that API's data.
+Start the server with `vp run @monque/dashboard-dev#dev`. It forwards the requests of the browser to this
+URL, so actions change your data. Add `http://localhost:3400` to the `trustedOrigins` of your Management
+API. Without it, the API rejects the requests.
 
-The Dashboard sends RPC requests to `/api/rpc`. Live mode forwards them to the
-Management mount's `/rpc` endpoint, including browser Origin headers. Configure
-Management to trust the development origin, such as `http://localhost:3400`,
-including for POST reads.
+## Configuration
 
-Automatic refresh is one second in MongoDB mode and ten seconds in mock/live mode.
-Applications using the Express package set their own `pollingIntervalMs`.
+Set these variables in `apps/dashboard-dev/.env.local` or in your shell. Then restart the server.
 
-To reset the local Compose database, stop the dev server and run the following from the root.
-This deletes all data in its MongoDB volumes:
+| Variable                                 | Default                                            | Meaning                                                 |
+| ---------------------------------------- | -------------------------------------------------- | ------------------------------------------------------- |
+| `MONQUE_DASHBOARD_DEV_MODE`              | `mock`                                             | `mock`, `db` or `live`. The task `dev:db` selects `db`. |
+| `MONQUE_DASHBOARD_DEV_SCENARIO`          | `pending-jobs`                                     | Mock data at the start                                  |
+| `MONQUE_DASHBOARD_DEV_MONGO_URI`         | `mongodb://127.0.0.1:27018/?directConnection=true` | MongoDB of the `db` mode                                |
+| `MONQUE_DASHBOARD_DEV_DATABASE_NAME`     | `monque_dashboard_dev`                             | Database of the `db` mode                               |
+| `MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL` | required for `live`                                | Mount URL of your Management API                        |
 
-```bash
-docker compose -f apps/dashboard-dev/compose.yml down -v
-docker compose -f apps/dashboard-dev/compose.yml up -d --wait
-```
+The scenarios are `pending-jobs`, `failed-jobs`, `large-dataset`, `empty-state`, `unauthorized`,
+`forbidden`, `read-only`, `api-error` and `mutation-conflict`.
 
 ## Effect host
 
-Run the built Dashboard with the Bun Effect host:
+This command runs the built Dashboard in the [Effect host example](../../examples/effect-host/README.md):
 
 ```sh
 MONGO_URI='mongodb://127.0.0.1:27018/?directConnection=true' \
@@ -106,11 +89,10 @@ vp run @monque/dashboard-dev#start:effect
 ```
 
 Open `http://127.0.0.1:3000/ops/dashboard` and sign in as `operator` or `viewer`.
-See the [Effect host example](../../examples/effect-host/README.md) for configuration.
 
 ## Tests
 
-Run from `apps/dashboard-dev`:
+Run these commands in `apps/dashboard-dev`:
 
 ```bash
 vp run test:unit
@@ -120,15 +102,12 @@ vp exec playwright install chromium
 vp run test:e2e
 ```
 
-Browser tests exercise the Dashboard through Express and MongoDB on desktop and mobile,
-with and without authentication. They use isolated databases and leave development data
-untouched. Set `MONQUE_DASHBOARD_TEST_MONGO_URI` to use a different MongoDB instance.
+The browser tests use the Dashboard through Express, Effect and MongoDB, on desktop and mobile. Each test
+has its own database. To use another MongoDB, set `MONQUE_DASHBOARD_TEST_MONGO_URI`.
 
 ```bash
 vp run test:e2e --project=mongo-desktop-auth
-vp run test:e2e --workers=4
 vp exec playwright show-report
 ```
 
-The default is four workers. Reports are in `playwright-report`; failure screenshots and traces
-are in `test-results`. Both directories are ignored by Git.
+The report is in `playwright-report`. The screenshots and traces of failed tests are in `test-results`.

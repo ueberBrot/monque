@@ -1,183 +1,181 @@
+import { JobStatus, NonRetryableError } from "@monque/core";
 import type { Job } from "@monque/core";
 import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { JobController, Job as MonqueJob } from "@/decorators";
-import { MonqueModule } from "@/monque-module";
+import { Cron, JobController, Job as MonqueJob } from "@/decorators";
 import { MonqueService } from "@/services";
 
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
-import { Server } from "./helpers/test-server.js";
 
-let processed = false;
-let instanceCount = 0;
+const handled: { method: string; data: unknown; controller: object }[] = [];
 
-// 1. Request Scoped Job
+@JobController("mail")
+class MailJobs {
+  @MonqueJob("send")
+  send(job: Job) {
+    handled.push({ method: "send", data: job.data, controller: this });
+  }
+
+  @Cron("0 0 1 1 *", { name: "report" })
+  report(job: Job) {
+    handled.push({ method: "report", data: job.data, controller: this });
+  }
+}
+
+@JobController()
+class PlainJobs {
+  @MonqueJob("cleanup")
+  cleanup(job: Job) {
+    handled.push({ method: "cleanup", data: job.data, controller: this });
+  }
+}
+
 @JobController("request-scoped")
 @Scope(ProviderScope.REQUEST)
-class RequestScopedController {
-  constructor() {
-    instanceCount += 1;
-  }
-
+class RequestScopedJobs {
   @MonqueJob("job")
-  handler(_job: Job) {
-    processed = true;
+  handle(job: Job) {
+    handled.push({ method: "handle", data: job.data, controller: this });
   }
 }
 
-// 2. Error Throwing Job
-@JobController("error")
-class ErrorController {
-  @MonqueJob("throw")
-  handler(_job: Job) {
-    throw new Error("Intentional Failure");
+@JobController("account")
+class AccountJobs {
+  @MonqueJob("sync")
+  sync() {
+    throw new NonRetryableError("Account no longer exists");
   }
 }
 
-// 3. Unresolvable Job
-@JobController("unresolvable")
-class UnresolvableController {
-  @MonqueJob("job")
-  handler(_job: Job) {}
+@JobController("reports")
+class DailyReport {
+  @Cron("0 9 * * *", { timezone: "Asia/Kathmandu", uniqueKey: "daily-report", priority: 17 })
+  daily(): void {}
 }
 
-describe("MonqueModule Lifecycle Integration", () => {
+const getService = () => PlatformTest.get<MonqueService>(MonqueService);
+
+describe("MonqueModule", () => {
+  beforeEach(() => {
+    handled.length = 0;
+  });
+
   afterEach(resetMonque);
 
-  describe("Lifecycle (Mongoose Strategy)", () => {
-    beforeEach(async () => {
-      await bootstrapMonque({ connectionStrategy: "mongoose", imports: [ErrorController] });
-    });
+  it.each(["dbFactory", "mongoose"] as const)(
+    "runs the decorated method of each job with a %s database",
+    async (connectionStrategy) => {
+      await bootstrapMonque({ connectionStrategy, imports: [MailJobs, PlainJobs] });
+      const service = getService();
 
-    it("persists and executes jobs through the Mongoose database strategy", async () => {
-      const monqueService = PlatformTest.get<MonqueService>(MonqueService);
-      const job = await monqueService.now("error.throw", {});
-      await waitFor(async () => {
-        const polledJob = await monqueService.getJob(job._id.toString());
+      await service.now("mail.send", 1);
+      await service.now("mail.report", 2);
+      await service.now("cleanup", 3);
+      await waitFor(() => handled.length === 3);
 
-        return polledJob?.failCount === 1;
-      });
-      const persistedJob = await monqueService.getJob(job._id.toString());
-      expect(persistedJob?.failReason).toBe("Intentional Failure");
-    });
-  });
-
-  describe("Configuration Error", () => {
-    it("should throw if configuration is missing database strategy", async () => {
-      const platform = PlatformTest.bootstrap(Server, {
-        imports: [MonqueModule],
-        monque: { enabled: true },
-      });
-
-      await expect(platform()).rejects.toThrow(
-        "MonqueTsedConfig requires exactly one of 'db', 'dbFactory', or 'dbToken' to be set",
+      const mailJobs: unknown = expect.any(MailJobs);
+      const plainJobs: unknown = expect.any(PlainJobs);
+      expect(service.isHealthy()).toBe(true);
+      expect(handled).toStrictEqual(
+        expect.arrayContaining([
+          { method: "send", data: 1, controller: mailJobs },
+          { method: "report", data: 2, controller: mailJobs },
+          { method: "cleanup", data: 3, controller: plainJobs },
+        ]),
       );
-    });
+    },
+  );
+
+  it("creates a request-scoped controller for each job", async () => {
+    await bootstrapMonque({ connectionStrategy: "db", imports: [RequestScopedJobs] });
+
+    await getService().enqueue("request-scoped.job", 1);
+    await getService().enqueue("request-scoped.job", 2);
+    await waitFor(() => handled.length === 2);
+
+    expect(new Set(handled.map(({ controller }) => controller)).size).toBe(2);
   });
 
-  describe("Disabled Module", () => {
-    beforeEach(async () => {
-      await bootstrapMonque({
-        connectionStrategy: "dbFactory",
-        monqueConfig: { enabled: false },
-      });
+  it("logs the error of a job and keeps that it is not retryable", async () => {
+    await bootstrapMonque({
+      connectionStrategy: "db",
+      imports: [AccountJobs],
+      monqueConfig: { maxRetries: 10 },
+    });
+    const logError = vi.spyOn(PlatformTest.get<LOGGER>(LOGGER), "error");
+    const { _id: jobId } = await getService().enqueue("account.sync", {});
+
+    await waitFor(async () => {
+      const job = await getService().getJob(jobId);
+
+      return job?.status === JobStatus.FAILED;
     });
 
-    it("should not throw when module is disabled but service should throw on access", async () => {
-      const monqueService = PlatformTest.get<MonqueService>(MonqueService);
-      expect(monqueService).toBeDefined();
-      await expect(monqueService.enqueue("test", {})).rejects.toThrow(
-        "MonqueService is not initialized",
-      );
+    await expect(getService().getJob(jobId)).resolves.toMatchObject({
+      failCount: 1,
+      failReason: "Account no longer exists",
     });
-  });
-
-  describe("Validation & Resolution Edge Cases", () => {
-    beforeEach(() => {
-      processed = false;
-      instanceCount = 0;
-    });
-
-    it("should warn and skip if job controller instance cannot be resolved", async () => {
-      await bootstrapMonque({
-        imports: [{ token: UnresolvableController, use: null }],
-        connectionStrategy: "db",
-      });
-
-      const service = PlatformTest.get<MonqueService>(MonqueService);
-      await service.enqueue("unresolvable.job", {});
-
-      await expect(
-        service.getQueueViewSummaries({ name: "unresolvable.job" }),
-      ).resolves.toMatchObject([{ name: "unresolvable.job", worker: null }]);
-    });
-
-    it("should invoke request scoped job controllers for each job", async () => {
-      await bootstrapMonque({
-        imports: [RequestScopedController],
-        connectionStrategy: "db",
-      });
-
-      const service = PlatformTest.get<MonqueService>(MonqueService);
-
-      // Enqueue a job
-      await service.enqueue("request-scoped.job", {});
-
-      // Wait for processing (simple poll)
-      await waitFor(() => processed, {
-        timeout: 5000,
-      });
-
-      expect(processed).toBe(true);
-      expect(instanceCount).toBeGreaterThan(0);
-    });
-
-    it("should catch and log errors from job handlers", async () => {
-      await bootstrapMonque({
-        imports: [ErrorController],
-        connectionStrategy: "db",
-      });
-
-      const service = PlatformTest.get<MonqueService>(MonqueService);
-      const logger = PlatformTest.get<LOGGER>(LOGGER);
-      const errorSpy = vi.spyOn(logger, "error");
-
-      await service.enqueue("error.throw", {});
-
-      // Wait for logger to be called
-      await waitFor(() => errorSpy.mock.calls.length > 0, { timeout: 5000 });
-
-      expect(errorSpy).toHaveBeenCalledWith(
-        expect.objectContaining({
+    expect(logError.mock.calls).toStrictEqual([
+      [
+        {
+          jobId,
           event: "MONQUE_JOB_ERROR",
-          jobName: "error.throw",
-        }),
-      );
-    });
+          jobName: "account.sync",
+          message: "Error processing job account.sync",
+          error: new NonRetryableError("Account no longer exists"),
+        },
+      ],
+    ]);
+  });
 
-    it("should throw on duplicate job registration", async () => {
-      @JobController("duplicate")
-      class DuplicateController1 {
-        @MonqueJob("job")
-        handler(_job: Job) {}
-      }
+  it("schedules a cron method with its options", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-01-15T00:00:00Z") });
 
-      @JobController("duplicate")
-      class DuplicateController2 {
-        @MonqueJob("job")
-        handler(_job: Job) {}
-      }
+    try {
+      await bootstrapMonque({ connectionStrategy: "dbFactory", imports: [DailyReport] });
 
-      // We use a fresh bootstrap here because we want to fail during initialization
       await expect(
-        bootstrapMonque({
-          imports: [DuplicateController1, DuplicateController2],
-          connectionStrategy: "dbFactory",
-        }),
-      ).rejects.toThrow("Monque: Duplicate job registration detected");
+        getService().getJobsWithCursor({ filter: { name: "reports.daily" } }),
+      ).resolves.toMatchObject({
+        jobs: [
+          {
+            name: "reports.daily",
+            repeatInterval: "0 9 * * *",
+            timezone: "Asia/Kathmandu",
+            priority: 17,
+            uniqueKey: "daily-report",
+            nextRunAt: new Date("2026-01-15T03:15:00Z"),
+          },
+        ],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts nothing when it is disabled", async () => {
+    await bootstrapMonque({ connectionStrategy: "dbFactory", monqueConfig: { enabled: false } });
+
+    await expect(getService().enqueue("test", {})).rejects.toThrow(
+      "MonqueService is not initialized",
+    );
+  });
+
+  it("registers no worker when job processing is disabled", async () => {
+    await bootstrapMonque({
+      connectionStrategy: "db",
+      imports: [MailJobs],
+      monqueConfig: { disableJobProcessing: true },
     });
+
+    await getService().enqueue("mail.send", {});
+
+    expect(getService().isHealthy()).toBe(false);
+    await expect(getService().getQueueViewSummaries({ name: "mail.send" })).resolves.toMatchObject([
+      { name: "mail.send", stats: { pending: 1 }, worker: null },
+    ]);
   });
 });

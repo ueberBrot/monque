@@ -1,13 +1,12 @@
 # Effect host example
 
-Run a native Effect Worker, Management and Dashboard with BunRuntime,
-BunHttpServer, `@monque/effect`, `@monque/management-effect` and
-`@monque/dashboard-effect`. Workers and Management share one scoped scheduler.
+This application runs a Monque Worker, the Management API and the Dashboard in one Effect application on
+Bun. All three use one scheduler.
 
 ## Run
 
-Use the repository's pinned Bun and Vite+ versions. Start MongoDB, then run from the
-repository root:
+Install the tools from the [repository README](../../README.md#development) and start MongoDB. Then run
+these commands in the repository root:
 
 ```sh
 vp install --frozen-lockfile
@@ -17,55 +16,41 @@ VIEWER_PASSWORD=choose-a-viewer-password \
 vp run @monque/effect-host#start
 ```
 
-Open `http://127.0.0.1:3000/ops/dashboard`. Sign in with HTTP Basic authentication
-as `operator` or `viewer` and the corresponding password. The listener binds to
-loopback. Use HTTPS and your application's identity/session system when adapting
-this example for remote access. Do not put credentials in URLs.
+Open `http://127.0.0.1:3000/ops/dashboard`. Sign in as `operator` or `viewer` with the password that you
+chose. A viewer can only read. An operator can run all actions except delete.
 
-Each startup enqueues a `receipt` Job. The native Worker captures an application
-`Receipts` service, which upserts a receipt keyed by Job ID in the application's
-`receipts` collection. MongoDB's unique `_id` makes that write safe to repeat.
-Other external effects need their own idempotency policy.
+At each start the application adds one `receipt` Job. Its Worker writes a document with the ID of the Job
+to the `receipts` collection. If the Worker runs twice for one Job, it writes the same document again.
 
-Configuration:
+The server listens only on `127.0.0.1` and uses HTTP Basic authentication. For remote access, use HTTPS
+and the login of your own application.
 
-| Variable            | Default                                            | Meaning                                     |
-| ------------------- | -------------------------------------------------- | ------------------------------------------- |
-| `MONGO_URI`         | `mongodb://127.0.0.1:27017/?directConnection=true` | Application connection                      |
-| `MONGO_DATABASE`    | `monque_effect_example`                            | Application database                        |
-| `PORT`              | `3000`                                             | Loopback HTTP port                          |
-| `MANAGEMENT_PATH`   | `/ops/control`                                     | Management mount                            |
-| `DASHBOARD_PATH`    | `/ops/dashboard`                                   | Dashboard mount                             |
-| `OPERATOR_PASSWORD` | required                                           | Operator password                           |
-| `VIEWER_PASSWORD`   | required                                           | Viewer password                             |
-| `READ_ONLY`         | `false`                                            | Set `true` to deny all Management mutations |
-| `MONQUE_TRACING`    | `false`                                            | Set `true` for explicit console tracing     |
+## Configuration
 
-Mount paths must be distinct, non-overlapping absolute paths without trailing
-slashes. Dashboard injects both mounts at request time, so changing them needs no
-rebuild. Deep links such as `/ops/dashboard/jobs/<id>` use the same assets.
+| Variable            | Default                                            | Meaning                                |
+| ------------------- | -------------------------------------------------- | -------------------------------------- |
+| `MONGO_URI`         | `mongodb://127.0.0.1:27017/?directConnection=true` | MongoDB connection string              |
+| `MONGO_DATABASE`    | `monque_effect_example`                            | Name of the database                   |
+| `PORT`              | `3000`                                             | HTTP port                              |
+| `MANAGEMENT_PATH`   | `/ops/control`                                     | Mount path of the Management API       |
+| `DASHBOARD_PATH`    | `/ops/dashboard`                                   | Mount path of the Dashboard            |
+| `OPERATOR_PASSWORD` | required                                           | Password of `operator`                 |
+| `VIEWER_PASSWORD`   | required                                           | Password of `viewer`                   |
+| `READ_ONLY`         | `false`                                            | `true` rejects all actions             |
+| `MONQUE_TRACING`    | `false`                                            | `true` prints the spans to the console |
 
-Authentication covers both mounts, including assets, HTML deep links, RPC, HTTP
-and OpenAPI. Host middleware supplies a request-local Identity for native context
-and authorization hooks. Viewers can read; operators can mutate except for deletion.
-Read-only mode denies operator mutations. Capabilities report these permissions.
-No body parser or permissive CORS middleware bypasses the adapters' validation,
-body limits or origin checks. Both mounts use the same Basic realm. If Management prompts separately,
-use the same credentials.
+A mount path starts with a slash and does not end with one. One path must not contain the other.
 
-## Optional tracing
+## Where to look
 
-Set `MONQUE_TRACING=true` to print the spans of HTTP requests and Monque operations.
-`src/tracing.ts` configures the sampler, resource and exporters as an
-`@effect/opentelemetry` Layer. Monque uses the `Tracer` that this Layer provides.
-The example does not export metrics.
+- `src/host.ts` connects the scheduler, the authentication middleware, the routes and the server.
+- `src/options.ts` reads the configuration.
+- `src/tracing.ts` sets up `@effect/opentelemetry`. Monque uses the tracer that this Layer provides.
 
 ## Shutdown
 
-BunRuntime handles SIGINT and SIGTERM. Shutdown stops HTTP requests, disposes
-Monque, closes MongoDB, then releases the optional tracing Layer.
+SIGINT and SIGTERM stop the application. It finishes the HTTP requests, then stops Monque, then closes
+MongoDB and then exports the last spans.
 
-Monque waits up to five seconds for active work before interrupting native
-Workers. Finalizers and uninterruptible work can delay shutdown. Cancellation
-cannot undo MongoDB writes or external effects; incomplete Jobs remain subject
-to retry and Stale Job recovery.
+Monque waits up to five seconds for active Jobs and then interrupts their Workers. Another scheduler can
+run an interrupted Job again.

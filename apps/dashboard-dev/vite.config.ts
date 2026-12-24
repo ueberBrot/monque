@@ -13,7 +13,6 @@ const hostBuilds = [...expressBuilds, ...effectBuilds];
 const config = defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "MONQUE_DASHBOARD_");
   const { environment, liveApiBaseUrl } = readDashboardDevServerEnvironment(env);
-  const devMode = environment.mode;
 
   return {
     run: {
@@ -133,7 +132,7 @@ const config = defineConfig(({ mode }) => {
       emptyOutDir: true,
     },
     server:
-      devMode === "live" && liveApiBaseUrl !== undefined && liveApiBaseUrl.length > 0
+      environment.mode === "live" && liveApiBaseUrl !== undefined
         ? {
             port: 3400,
             proxy: {

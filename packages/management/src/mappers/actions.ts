@@ -1,10 +1,6 @@
 import type { BulkOperationResult } from "@monque/core";
 
-import type { BulkActionResultDto, DeleteJobDto } from "../schemas/index.js";
-
-export const toDeleteJobDto = function toDeleteJobDto(): DeleteJobDto {
-  return { deleted: true };
-};
+import type { BulkActionResultDto } from "../schemas/index.js";
 
 export const toBulkActionResultDto = function toBulkActionResultDto(
   result: BulkOperationResult,

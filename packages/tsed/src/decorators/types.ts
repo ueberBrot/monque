@@ -1,128 +1,58 @@
-/**
- * `@monque/tsed` - Decorator Types
- */
-
 import type { ScheduleOptions, WorkerOptions } from "@monque/core";
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Decorator Options
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Options for the @Job method decorator.
- *
- * Maps to @monque/core WorkerOptions. All standard Monque worker options
- * are exposed here for decorator-based configuration.
- */
+/** Options of `@Job`. */
 export type JobDecoratorOptions = WorkerOptions;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Metadata
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Metadata for a single @Job decorated method.
- *
- * Stored in the JobStore and used by MonqueModule to register workers.
- */
+/** A method with `@Job`. */
 export interface JobMetadata {
-  /**
-   * Job name (without namespace prefix).
-   * Combined with controller namespace to form full job name.
-   */
+  /** Job name without the namespace of the controller. */
   name: string;
 
-  /**
-   * Method name on the controller class.
-   */
+  /** Name of the method. */
   method: string | symbol;
 
-  /**
-   * Job options forwarded to Monque.register().
-   */
   opts: JobDecoratorOptions;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Cron Decorator Options
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Options for the @Cron method decorator: when the job runs, and how its worker runs it. */
+/** Options of `@Cron`: when the job runs, and how its worker runs it. */
 export interface CronDecoratorOptions extends ScheduleOptions, WorkerOptions {
   /**
-   * Override job name (defaults to method name).
+   * Job name without the namespace of the controller.
+   * @default the name of the method
    */
   name?: string;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Cron Metadata
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Metadata for a single @Cron decorated method.
- *
- * Stored in the JobStore and used by MonqueModule to schedule cron jobs.
- */
+/** A method with `@Cron`. */
 export interface CronMetadata {
-  /**
-   * Cron expression (5-field standard or predefined like @daily).
-   */
+  /** Cron expression. */
   pattern: string;
 
-  /**
-   * Job name (defaults to method name if not specified in options).
-   */
+  /** Job name without the namespace of the controller. */
   name: string;
 
-  /**
-   * Method name on the controller class.
-   */
+  /** Name of the method. */
   method: string | symbol;
 
-  /**
-   * Options forwarded to Monque.schedule() and Monque.register().
-   */
   opts: CronDecoratorOptions;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Store
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
- * Complete metadata structure stored on @JobController classes.
- *
- * Accessed via `Store.from(Class).get(MONQUE)`.
+ * What the decorators store on a controller class.
  *
  * @example
  * ```typescript
- * const store = Store.from(EmailJobs).get<JobStore>(MONQUE);
- * console.log(store.namespace); // "email"
- * console.log(store.jobs); // [{ name: "send", method: "sendEmail", opts: {} }]
+ * const { namespace, jobs } = Store.from(EmailJobs).get<JobStore>(MONQUE);
  * ```
  */
 export interface JobStore {
-  /**
-   * Type identifier for the store.
-   * Always "controller" for JobController.
-   */
   type: "controller";
 
-  /**
-   * Optional namespace prefix for all jobs in this controller.
-   * When set, job names become "{namespace}.{name}".
-   */
+  /** Argument of `@JobController`. It becomes the first part of each job name. */
   namespace?: string;
 
-  /**
-   * Job method registrations from @Job decorators.
-   */
   jobs: JobMetadata[];
 
-  /**
-   * Cron job registrations from @Cron decorators.
-   */
   cronJobs: CronMetadata[];
 }
 

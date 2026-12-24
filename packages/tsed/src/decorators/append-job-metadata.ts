@@ -10,7 +10,7 @@ export const appendJobMetadata = function appendJobMetadata(
 ): void {
   const store = Store.from(target.constructor);
 
-  const existing = store.get<Partial<JobStore> | undefined>(MONQUE) ?? {
+  const existing = store.get<JobStore | undefined>(MONQUE) ?? {
     type: "controller",
     jobs: [],
     cronJobs: [],
@@ -18,8 +18,8 @@ export const appendJobMetadata = function appendJobMetadata(
 
   const registrations =
     "pattern" in metadata
-      ? { cronJobs: [...(existing.cronJobs ?? []), metadata] }
-      : { jobs: [...(existing.jobs ?? []), metadata] };
+      ? { cronJobs: [...existing.cronJobs, metadata] }
+      : { jobs: [...existing.jobs, metadata] };
 
   store.set(MONQUE, { ...existing, ...registrations });
 };

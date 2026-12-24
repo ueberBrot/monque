@@ -1,26 +1,20 @@
-/**
- * `@monque/tsed` - Database Resolution Utility
- *
- * Multi-strategy database resolution for flexible MongoDB connection handling.
- */
-
-import { ConnectionError } from "@monque/core";
+import { ConnectionError, MonqueError } from "@monque/core";
 import { nameOf } from "@tsed/core";
 import type { InjectorService } from "@tsed/di";
 import type { Db } from "mongodb";
 
 import type { MonqueTsedConfig } from "@/config";
 
-import type { MongooseService } from "./guards.js";
 import { isDatabase, isMongooseConnection, isMongooseService } from "./guards.js";
+import type { MongooseConnection, MongooseService } from "./guards.js";
 
 const describeToken = (token: MonqueTsedConfig["dbToken"]) =>
   nameOf(token) || "a token without a name";
 
-const resolveMongooseDatabase = (
+const findMongooseConnection = (
   service: MongooseService,
   config: MonqueTsedConfig,
-): Db | undefined => {
+): MongooseConnection => {
   const connectionId =
     config.mongooseConnectionId === undefined || config.mongooseConnectionId === ""
       ? "default"
@@ -35,26 +29,20 @@ const resolveMongooseDatabase = (
     );
   }
 
-  return connection.db ?? undefined;
+  return connection;
 };
 
-/**
- * Resolve the MongoDB database instance from the configuration.
- *
- * Supports three resolution strategies:
- * 1. **Direct `db`**: Returns the provided Db instance directly
- * 2. **Factory `dbFactory`**: Calls the factory function (supports async)
- * 3. **DI Token `dbToken`**: Resolves the Db from the DI container
- *
- * @param config - The Monque configuration containing database settings
- * @param injector - Container that resolves `dbToken`
- * @returns The resolved MongoDB Db instance
- * @throws {ConnectionError} if no database strategy is provided or if DI resolution fails
- */
+/** Find the database of the configuration. The container resolves `dbToken`. */
 export const resolveDatabase = async function resolveDatabase(
   config: MonqueTsedConfig,
   injector: Pick<InjectorService, "get">,
 ): Promise<Db> {
+  if ([config.db, config.dbFactory, config.dbToken].filter(Boolean).length > 1) {
+    throw new MonqueError(
+      "MonqueTsedConfig accepts only one of 'db', 'dbFactory', or 'dbToken' - multiple were provided",
+    );
+  }
+
   if (config.db) {
     return config.db;
   }
@@ -64,8 +52,8 @@ export const resolveDatabase = async function resolveDatabase(
   }
 
   if (config.dbToken === undefined || config.dbToken === "") {
-    throw new ConnectionError(
-      "MonqueTsedConfig requires 'db', 'dbFactory', or 'dbToken' to be set",
+    throw new MonqueError(
+      "MonqueTsedConfig requires exactly one of 'db', 'dbFactory', or 'dbToken' to be set",
     );
   }
 
@@ -78,24 +66,20 @@ export const resolveDatabase = async function resolveDatabase(
     );
   }
 
-  // A connection also has a `get` method, which reads its options.
+  let db = resolved;
+
+  // A Mongoose connection also has a `get` method, so it looks like a MongooseService.
   if (isMongooseConnection(resolved)) {
-    return resolved.db;
+    ({ db } = resolved);
+  } else if (isMongooseService(resolved)) {
+    ({ db } = findMongooseConnection(resolved, config));
   }
 
-  if (isMongooseService(resolved)) {
-    const db = resolveMongooseDatabase(resolved, config);
-
-    if (db !== undefined) {
-      return db;
-    }
-  }
-
-  if (!isDatabase(resolved)) {
+  if (!isDatabase(db)) {
     throw new ConnectionError(
       `Resolved value from token "${describeToken(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
     );
   }
 
-  return resolved;
+  return db;
 };

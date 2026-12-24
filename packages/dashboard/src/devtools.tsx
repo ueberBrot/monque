@@ -12,9 +12,8 @@ interface DashboardDevtoolsProps {
   readonly router: ReturnType<typeof getRouter>;
 }
 
-const DashboardDevtools = ({ queryClient, router }: DashboardDevtoolsProps) => [
+const DashboardDevtools = ({ queryClient, router }: DashboardDevtoolsProps) => (
   <TanStackDevtools
-    key="tanstack-devtools"
     config={{
       hideUntilHover: true,
       panelLocation: "bottom",
@@ -37,7 +36,7 @@ const DashboardDevtools = ({ queryClient, router }: DashboardDevtoolsProps) => [
         render: <TanStackRouterDevtoolsPanel router={router} />,
       },
     ]}
-  />,
-];
+  />
+);
 
 export { DashboardDevtools };

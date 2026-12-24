@@ -19,7 +19,7 @@ const createJob = (overrides: Partial<Job> = {}): WithId<Job> => ({
   _id: new ObjectId(),
 });
 
-/** Stable, reusable datasets; IDs are unique each time a worker resets its database. */
+/** The same jobs on every call, but with new IDs. */
 const createScenario = (name: ScenarioName): WithId<Job>[] => {
   if (name === "pagination") {
     return Array.from({ length: 125 }, (_, index) => createJob({ data: { index } }));
@@ -71,20 +71,17 @@ const createScenario = (name: ScenarioName): WithId<Job>[] => {
           });
         }
 
-        if (index === 2) {
-          Object.assign(overrides, {
-            repeatInterval: "*/5 * * * *",
-            timezone: "Europe/Berlin",
-            uniqueKey: `${queue}-${status}-recurring`,
-          });
-        }
-
         if (index === 1) {
           overrides.data = { nested: { values: [null, true, 42, "Unicode: café 日本語"] } };
         }
 
         if (index === 2) {
-          overrides.data = { text: "payload-".repeat(200) };
+          Object.assign(overrides, {
+            data: { text: "payload-".repeat(200) },
+            repeatInterval: "*/5 * * * *",
+            timezone: "Europe/Berlin",
+            uniqueKey: `${queue}-${status}-recurring`,
+          });
         }
 
         return createJob(overrides);
@@ -93,9 +90,8 @@ const createScenario = (name: ScenarioName): WithId<Job>[] => {
   );
 };
 
-/** Actual job handlers record observable attempts/effects in MongoDB. */
+/** Workers that record their attempts and effects in MongoDB, where the browser tests read them. */
 const registerScenarioWorkers = (monque: Monque, db: Db): void => {
-  // Retain the original development queue names when loading an existing seed database.
   for (const name of [
     "email",
     "send-email",

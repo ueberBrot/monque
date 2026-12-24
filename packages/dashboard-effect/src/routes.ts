@@ -8,16 +8,23 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
 import type { DashboardEffectOptions } from "./options.js";
 
-/** Portable routes only. The host supplies platform services, authentication and listener. */
+const ASSETS_PREFIX = "/assets/";
+
+/**
+ * Creates a Layer that adds the Dashboard to the `HttpRouter` of your application.
+ *
+ * It does not serve the Management API and does not authenticate requests. Provide `FileSystem`,
+ * `Path` and `HttpPlatform` for each request.
+ */
 export const createDashboardEffectLayer = <E = never, R = never>(
   options: DashboardEffectOptions<E, R>,
 ) => {
   const config = parseDashboardRuntimeConfig({ ...options, apiBaseUrl: "/" });
-  const mount = config.basePath === "/" ? "" : config.basePath;
 
   const handler = Effect.gen(function* serveDashboard() {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -26,28 +33,24 @@ export const createDashboardEffectLayer = <E = never, R = never>(
       return HttpServerResponse.empty({ status: 404 });
     }
 
-    const rawPath = request.url.split("?")[0] ?? "/";
-
-    const decoded = yield* Effect.try(() => decodeURIComponent(rawPath)).pipe(
-      Effect.orElseSucceed(() => "\0"),
+    // The router can match a path without decoding all of it, for example after a semicolon.
+    const decoded = yield* Effect.option(
+      Effect.try(() => decodeURIComponent(request.url.replace(/\?.*/u, ""))),
     );
 
-    if (
-      /[\\\0]/u.test(decoded) ||
-      decoded.split("/").some((part) => part === "." || part === "..")
-    ) {
+    if (Option.isNone(decoded)) {
       return HttpServerResponse.empty({ status: 404 });
     }
 
-    const pathname = decoded || "/";
+    const pathname = decoded.value;
 
-    if (pathname.startsWith("/assets/")) {
+    if (pathname.startsWith(ASSETS_PREFIX)) {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
       return yield* Effect.gen(function* serveAsset() {
         const root = yield* fs.realPath(path.join(getDashboardAssetDirectory(), "assets"));
-        const target = yield* fs.realPath(path.join(root, pathname.slice(8)));
+        const target = yield* fs.realPath(path.join(root, pathname.slice(ASSETS_PREFIX.length)));
         const relative = path.relative(root, target);
 
         if (relative.startsWith("..") || path.isAbsolute(relative) || relative === "") {
@@ -82,5 +85,5 @@ export const createDashboardEffectLayer = <E = never, R = never>(
     });
   });
 
-  return HttpRouter.addAll([HttpRouter.route("*", "/*", handler)], { prefix: mount });
+  return HttpRouter.addAll([HttpRouter.route("*", "/*", handler)], { prefix: config.basePath });
 };

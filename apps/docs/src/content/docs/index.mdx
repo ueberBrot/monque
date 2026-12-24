@@ -1,13 +1,13 @@
 ---
 title: Monque
-description: A MongoDB-backed job scheduler with atomic locking, exponential backoff, cron scheduling, and event-driven observability.
+description: Run background jobs in Node.js and store them in MongoDB.
 template: splash
 hero:
-  tagline: Type-safe, reliable job scheduling powered by MongoDB
+  tagline: Run background jobs in Node.js and store them in MongoDB.
   image:
     file: ../../../../../assets/logo.svg
   actions:
-    - text: Get Started
+    - text: Get started
       link: /monque/getting-started/installation/
       icon: right-arrow
     - text: View on GitHub
@@ -18,7 +18,7 @@ hero:
 
 import { Card, CardGrid, Tabs, TabItem } from "@astrojs/starlight/components";
 
-## Quick Example
+## Example
 
 ```typescript
 import { Monque } from "@monque/core";
@@ -36,8 +36,7 @@ monque.start();
 await monque.now("print-message", { message: "Hello from Monque" });
 ```
 
-See the [Quick Start](/monque/getting-started/quick-start/) for events, recurring jobs,
-and graceful shutdown.
+The [Quick start](/monque/getting-started/quick-start/) adds events, recurring jobs and shutdown.
 
 ## Installation
 
@@ -63,73 +62,57 @@ and graceful shutdown.
     ```
 
   </TabItem>
+  <TabItem label="yarn">
+
+    ```bash
+    yarn add @monque/core mongodb
+    ```
+
+  </TabItem>
 </Tabs>
+
+## What Monque does
+
+<CardGrid>
+  <Card title="Many processes, one collection" icon="seti:lock">
+    Several schedulers can share one collection. Only one of them claims a job. [Atomic
+    claims](/monque/advanced/atomic-claim/)
+  </Card>
+  <Card title="Recovery after a crash" icon="heart">
+    A running job has a lease. After a crash the lease expires, and another scheduler runs the job.
+    [Leases and heartbeats](/monque/advanced/heartbeat/)
+  </Card>
+  <Card title="Retries" icon="seti:clock">
+    A failed job runs again after a delay that grows with each failure.
+    [Retries](/monque/core-concepts/retry/)
+  </Card>
+  <Card title="Cron schedules" icon="seti:clock">
+    A recurring job uses a cron expression and a timezone.
+    [Scheduling](/monque/core-concepts/scheduling/)
+  </Card>
+  <Card title="Fast pickup" icon="rss">
+    MongoDB Change Streams report new jobs. Without them, the scheduler polls every second. [Change
+    Streams](/monque/advanced/change-streams/)
+  </Card>
+  <Card title="Your own transactions" icon="document">
+    You can add jobs in the same MongoDB transaction as your other data.
+    [Transactions](/monque/core-concepts/jobs/#enqueue-in-a-transaction)
+  </Card>
+</CardGrid>
+
+A job can run more than once, for example after a crash. Write handlers that are
+[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
 
 ## Dashboard and HTTP API
 
-Add the [dashboard](/monque/dashboard/express/) to inspect jobs, filter and share views,
-and retry, cancel, reschedule, or delete jobs from your Express application. It includes
-Queue Views, Jobs, and Health pages with light and dark themes.
+The [Dashboard](/monque/dashboard/express/) shows jobs, queues and the state of the scheduler in a
+browser. You can retry, cancel, reschedule and delete jobs there.
 
-The [Management API](/monque/management/surface/) exposes the same queries and actions to
-HTTP clients, with OpenAPI documentation, authorization, and payload redaction.
+The [Management API](/monque/management/surface/) offers the same operations over HTTP, with an OpenAPI
+document. Your application decides who can use it.
 
-## Why Monque?
+## Inspired by
 
-<CardGrid stagger>
-  <Card title="Atomic Locking" icon="seti:lock">
-    Multiple schedulers can share a jobs collection. Atomic claims prevent two workers from claiming
-    the same pending job at once. Handlers must still be safe to retry.
-  </Card>
-  <Card title="Heartbeat Monitoring" icon="heart">
-    Heartbeats keep a running job claimed. When a process crashes, another scheduler recovers its
-    jobs.
-  </Card>
-  <Card title="Type-Safe" icon="seti:typescript">
-    Use TypeScript generics to describe the payload each worker receives.
-  </Card>
-  <Card title="Framework Agnostic" icon="puzzle">
-    Works with any Node.js framework and runs wherever you can connect to MongoDB.
-  </Card>
-  <Card title="Event-Driven" icon="comment">
-    Record job starts, completions, and failures through event listeners.
-  </Card>
-  <Card title="Change Streams" icon="rss">
-    Real-time job notifications via MongoDB Change Streams, while polling continues as a safety net.
-  </Card>
-  <Card title="Cron Scheduling" icon="seti:clock">
-    Schedule recurring jobs with standard 5-field cron expressions. Automatic rescheduling after
-    successful completion.
-  </Card>
-  <Card title="Exponential Backoff" icon="seti:clock">
-    Automatic retries with configurable exponential backoff. Set retry limits and maximum delays for
-    failed jobs.
-  </Card>
-</CardGrid>
-
-## Next Steps
-
-<CardGrid>
-  <Card title="Installation Guide" icon="document">
-    Check requirements and install the packages.
-    [Installation](/monque/getting-started/installation/)
-  </Card>
-  <Card title="Quick Start Tutorial" icon="rocket">
-    Register a worker and process your first job. [Quick
-    start](/monque/getting-started/quick-start/)
-  </Card>
-  <Card title="Core Concepts" icon="open-book">
-    Understand jobs, workers, and the processing lifecycle. [Jobs](/monque/core-concepts/jobs/)
-  </Card>
-  <Card title="API Reference" icon="list-format">
-    Look up methods, options, and TypeScript types. [API reference](/monque/api/readme/)
-  </Card>
-</CardGrid>
-
-## Inspiration
-
-Related job queue libraries:
-
-- [Agenda](https://github.com/agenda/agenda) & [Pulse](https://github.com/pulsecron/pulse) (MongoDB)
-- [BullMQ](https://github.com/taskforcesh/bullmq) (Redis)
-- [pg-boss](https://github.com/timgit/pg-boss) & [graphile-worker](https://github.com/graphile/worker) (PostgreSQL)
+- [Agenda](https://github.com/agenda/agenda) and [Pulse](https://github.com/pulsecron/pulse) for MongoDB
+- [BullMQ](https://github.com/taskforcesh/bullmq) for Redis
+- [pg-boss](https://github.com/timgit/pg-boss) and [Graphile Worker](https://github.com/graphile/worker) for PostgreSQL

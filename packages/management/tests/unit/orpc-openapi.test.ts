@@ -2,355 +2,83 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { generateManagementOpenApiDocument } from "@/index";
 
-describe("oRPC Management OpenAPI contract", () => {
+const reference = (schema: string) => ({
+  content: { "application/json": { schema: { $ref: `#/components/schemas/${schema}` } } },
+});
+
+const mutationErrors = ["400", "403", "409", "500"] as const;
+const jobErrors = ["400", "403", "404", "409", "500"] as const;
+
+const safeInteger = {
+  type: "integer",
+  minimum: -9_007_199_254_740_991,
+  maximum: 9_007_199_254_740_991,
+};
+
+describe("OpenAPI document", () => {
   let document: Awaited<ReturnType<typeof generateManagementOpenApiDocument>>;
 
   beforeAll(async () => {
     document = await generateManagementOpenApiDocument();
   });
 
-  it("includes stable reusable schema names", () => {
-    expect(Object.keys(document.components?.schemas ?? {})).toStrictEqual(
-      expect.arrayContaining([
-        "BulkActionResult",
-        "Capabilities",
-        "DeleteJob",
-        "Job",
-        "JobCursorPage",
-        "JobSelector",
-        "ManagementError",
-        "QueueStats",
-        "QueueViewSummaryList",
-        "RescheduleJobRequest",
-        "SchedulerHealth",
-      ]),
-    );
-  });
-
-  it("publishes stable document metadata", () => {
+  it("names the API and its version", () => {
+    expect(document.openapi).toBe("3.1.1");
     expect(document.info.title).toBe("Monque Management API");
     expect(document.info.version).toMatch(/^\d+\.\d+\.\d+(?:[-+].+)?$/u);
   });
 
-  it("publishes effective priority as required signed safe integer Job metadata", () => {
-    const required: unknown = expect.arrayContaining(["priority"]);
-    expect(document.components?.schemas?.["Job"]).toMatchObject({
-      properties: {
-        priority: {
-          type: "integer",
-          minimum: -9_007_199_254_740_991,
-          maximum: 9_007_199_254_740_991,
-        },
-      },
-      required,
-    });
-  });
+  it.each([
+    ["get", "/health", "getSchedulerHealth", "SchedulerHealth", []],
+    ["get", "/capabilities", "getCapabilities", "Capabilities", []],
+    ["get", "/queue-views", "listQueueViews", "QueueViewSummaryList", []],
+    ["get", "/jobs/stats", "getJobStats", "QueueStats", []],
+    ["get", "/jobs", "listJobs", "JobCursorPage", []],
+    ["get", "/jobs/{id}", "getJob", "Job", []],
+    ["post", "/jobs/{id}/actions/cancel", "cancelJob", "Job", jobErrors],
+    ["post", "/jobs/{id}/actions/retry", "retryJob", "Job", jobErrors],
+    ["post", "/jobs/{id}/actions/reschedule", "rescheduleJob", "Job", jobErrors],
+    ["post", "/jobs/{id}/actions/priority", "setJobPriority", "Job", jobErrors],
+    ["delete", "/jobs/{id}", "deleteJob", "DeleteJob", jobErrors],
+    ["post", "/jobs/actions/cancel", "cancelJobs", "BulkActionResult", mutationErrors],
+    ["post", "/jobs/actions/retry", "retryJobs", "BulkActionResult", mutationErrors],
+    ["post", "/jobs/actions/delete", "deleteJobs", "BulkActionResult", mutationErrors],
+    ["post", "/jobs/actions/selected", "selectedJobActions", "BulkActionResult", ["400", "403"]],
+  ] as const)("describes %s %s as %s", (method, path, operationId, response, errors) => {
+    const operation = document.paths?.[`/api/v1${path}`]?.[method];
 
-  it("publishes selected priority input limits and per-Job outcome responses", () => {
-    const route = document.paths?.["/api/v1/jobs/actions/selected"]?.post;
-
-    const priority: unknown = expect.objectContaining({
-      type: "integer",
-      minimum: -9_007_199_254_740_991,
-      maximum: 9_007_199_254_740_991,
-    });
-
-    const oneOf: unknown = expect.arrayContaining([
-      expect.objectContaining({
-        properties: {
-          action: { type: "string", const: "priority" },
-          ids: { type: "array", minItems: 1, maxItems: 100, items: { type: "string" } },
-          priority,
-        },
-        required: ["action", "ids", "priority"],
-        additionalProperties: false,
-      }),
-    ]);
-
-    expect(route).toMatchObject({
-      operationId: "selectedJobActions",
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": {
-            schema: {
-              oneOf,
-            },
-          },
-        },
-      },
-      responses: {
-        "200": {
-          content: {
-            "application/json": { schema: { $ref: "#/components/schemas/BulkActionResult" } },
-          },
-        },
-      },
-    });
-    expect(route?.responses).toHaveProperty("400");
-    expect(route?.responses).toHaveProperty("403");
-  });
-
-  it("publishes schedule timezone as optional Job metadata", () => {
-    const job = document.components?.schemas?.["Job"];
-    expect(job).toMatchObject({ properties: { timezone: { type: "string" } } });
-
-    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- OpenAPI 3.1 schemas may be booleans; narrow to an object before inspecting required fields.
-    if (job === undefined || typeof job !== "object" || !("required" in job)) {
-      throw new Error("Expected the Job object schema");
-    }
-
-    expect(job.required).not.toContain("timezone");
-  });
-
-  it("derives the health path and response schema from the oRPC contract", () => {
-    expect(document.openapi).toBe("3.1.1");
-    expect(document.paths?.["/api/v1/health"]?.get?.operationId).toBe("getSchedulerHealth");
-    expect(document.paths?.["/api/v1/health"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/SchedulerHealth" },
-        },
-      },
-    });
-    expect(document.components?.schemas?.["SchedulerHealth"]).toMatchObject({
-      type: "object",
-      properties: {
-        status: {
-          enum: ["ok", "unavailable"],
-          type: "string",
-        },
-        scheduler: {
-          type: "object",
-          properties: {
-            healthy: { type: "boolean" },
-          },
-          required: ["healthy"],
-          additionalProperties: false,
-        },
-      },
-      required: ["status", "scheduler"],
-      additionalProperties: false,
-    });
-  });
-
-  it("derives the capabilities path and response schema from the oRPC contract", () => {
-    expect(document.paths?.["/api/v1/capabilities"]?.get?.operationId).toBe("getCapabilities");
-    expect(document.paths?.["/api/v1/capabilities"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/Capabilities" },
-        },
-      },
-    });
-    expect(document.components?.schemas?.["Capabilities"]).toMatchObject({
-      type: "object",
-      properties: {
-        readOnly: { type: "boolean" },
-        actions: {
-          type: "object",
-          properties: {
-            read: { type: "boolean" },
-            cancel: { type: "boolean" },
-            cancelBulk: { type: "boolean" },
-            retry: { type: "boolean" },
-            retryBulk: { type: "boolean" },
-            reschedule: { type: "boolean" },
-            delete: { type: "boolean" },
-            deleteBulk: { type: "boolean" },
-          },
-          required: [
-            "read",
-            "cancel",
-            "cancelBulk",
-            "retry",
-            "retryBulk",
-            "reschedule",
-            "delete",
-            "deleteBulk",
-          ],
-          additionalProperties: false,
-        },
-      },
-      required: ["readOnly", "actions"],
-      additionalProperties: false,
-    });
-  });
-
-  it("derives Queue View and Job stats paths from the oRPC contract - 1", () => {
-    expect(document.paths?.["/api/v1/queue-views"]?.get?.operationId).toBe("listQueueViews");
-    expect(document.paths?.["/api/v1/queue-views"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/QueueViewSummaryList" },
-        },
-      },
-    });
-    expect(document.paths?.["/api/v1/jobs/stats"]?.get?.operationId).toBe("getJobStats");
-    expect(document.paths?.["/api/v1/jobs/stats"]?.get?.parameters).toStrictEqual([
-      expect.objectContaining({
-        name: "name",
-        in: "query",
-        schema: { type: "string", minLength: 1 },
-      }),
-    ]);
-    expect(document.paths?.["/api/v1/jobs/stats"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/QueueStats" },
-        },
-      },
-    });
-  });
-
-  it("derives Queue View and Job stats paths from the oRPC contract - 2", () => {
-    expect(document.components?.schemas?.["QueueViewSummaryList"]).toMatchObject({
-      type: "object",
-      required: ["queueViews"],
-      additionalProperties: false,
-    });
-    expect(document.components?.schemas?.["QueueStats"]).toMatchObject({
-      type: "object",
-      required: ["pending", "processing", "completed", "failed", "cancelled", "total"],
-      additionalProperties: false,
-    });
-  });
-
-  it("derives Job list and detail paths from the oRPC contract - 1", () => {
-    const dateTimeSchema: unknown = expect.objectContaining({
-      type: "string",
-      format: "date-time",
-    });
-
-    expect(document.paths?.["/api/v1/jobs"]?.get?.operationId).toBe("listJobs");
-    expect(document.paths?.["/api/v1/jobs"]?.get?.parameters).toStrictEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: "cursor",
-          in: "query",
-          schema: { type: "string" },
-        }),
-        expect.objectContaining({
-          name: "limit",
-          in: "query",
-          schema: { type: "string" },
-        }),
-        expect.objectContaining({
-          name: "name",
-          in: "query",
-          schema: { type: "string", minLength: 1 },
-        }),
-        expect.objectContaining({
-          name: "status",
-          in: "query",
-        }),
-        expect.objectContaining({
-          name: "createdAtFrom",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "createdAtTo",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "updatedAtFrom",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "updatedAtTo",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "nextRunAtFrom",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "nextRunAtTo",
-          in: "query",
-          schema: dateTimeSchema,
-        }),
-        expect.objectContaining({
-          name: "sortBy",
-          in: "query",
-          schema: {
-            type: "string",
-            enum: ["identifier", "createdAt", "updatedAt", "nextRunAt"],
-          },
-        }),
-        expect.objectContaining({
-          name: "sortDirection",
-          in: "query",
-          schema: {
-            type: "string",
-            enum: ["asc", "desc"],
-          },
-        }),
-      ]),
+    expect(operation?.operationId).toBe(operationId);
+    expect(operation?.responses?.["200"]).toMatchObject(reference(response));
+    expect(
+      (operation?.parameters ?? []).flatMap((entry) =>
+        "in" in entry && entry.in === "path" ? [entry.name] : [],
+      ),
+    ).toStrictEqual(path.includes("{id}") ? ["id"] : []);
+    expect(errors.map((status) => operation?.responses?.[status])).toMatchObject(
+      errors.map(() => reference("ManagementError")),
     );
-    expect(document.paths?.["/api/v1/jobs"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/JobCursorPage" },
-        },
-      },
-    });
-    expect(document.paths?.["/api/v1/jobs/{id}"]?.get?.operationId).toBe("getJob");
-    expect(document.paths?.["/api/v1/jobs/{id}"]?.get?.parameters).toStrictEqual([
-      expect.objectContaining({
-        name: "id",
-        in: "path",
-        required: true,
-        schema: { type: "string" },
-      }),
-    ]);
   });
 
-  it("derives Job list and detail paths from the oRPC contract - 2", () => {
-    expect(document.paths?.["/api/v1/jobs/{id}"]?.get?.responses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/Job" },
-        },
-      },
+  it.each([
+    ["/jobs/actions/cancel", "JobSelector"],
+    ["/jobs/actions/retry", "JobSelector"],
+    ["/jobs/actions/delete", "JobSelector"],
+    ["/jobs/{id}/actions/reschedule", "RescheduleJobRequest"],
+    ["/jobs/{id}/actions/priority", "SetJobPriorityRequest"],
+  ])("describes the required body of %s as %s", (path, schema) => {
+    expect(document.paths?.[`/api/v1${path}`]?.post?.requestBody).toMatchObject({
+      required: true,
+      ...reference(schema),
     });
-    expect(document.components?.schemas?.["Job"]).toMatchObject({
-      type: "object",
-      properties: {
-        id: { type: "string" },
-        name: { type: "string" },
-        status: {
-          enum: ["pending", "processing", "completed", "failed", "cancelled"],
-          type: "string",
-        },
-        nextRunAt: { type: "string", format: "date-time" },
-        lockedAt: {
-          anyOf: [{ type: "string", format: "date-time" }, { type: "null" }],
-        },
-        claimedBy: {
-          type: ["string", "null"],
-        },
-        lastHeartbeat: {
-          anyOf: [{ type: "string", format: "date-time" }, { type: "null" }],
-        },
-        failCount: { type: "integer" },
-        failureReason: {
-          type: ["string", "null"],
-        },
-        createdAt: { type: "string", format: "date-time" },
-        updatedAt: { type: "string", format: "date-time" },
-      },
-      required: [
+  });
+
+  it.each([
+    ["BulkActionResult", ["count", "errors"]],
+    ["Capabilities", ["readOnly", "actions"]],
+    ["DeleteJob", ["deleted"]],
+    [
+      "Job",
+      [
         "id",
         "name",
         "status",
@@ -365,190 +93,85 @@ describe("oRPC Management OpenAPI contract", () => {
         "createdAt",
         "updatedAt",
       ],
-      additionalProperties: false,
-    });
-    expect(document.components?.schemas?.["JobCursorPage"]).toMatchObject({
-      type: "object",
-      required: ["jobs", "cursor", "hasNextPage", "hasPreviousPage"],
-      additionalProperties: false,
-    });
+    ],
+    ["JobCursorPage", ["jobs", "cursor", "hasNextPage", "hasPreviousPage"]],
+    ["JobSelector", undefined],
+    ["ManagementError", ["error"]],
+    ["QueueStats", ["pending", "processing", "completed", "failed", "cancelled", "total"]],
+    ["QueueViewSummaryList", ["queueViews"]],
+    ["RescheduleJobRequest", ["nextRunAt"]],
+    ["SchedulerHealth", ["status", "scheduler"]],
+    ["SetJobPriorityRequest", ["priority"]],
+  ])("closes the schema %s and requires %j", (name, required) => {
+    const schema = document.components?.schemas?.[name];
+    expect(schema).toMatchObject({ type: "object", additionalProperties: false });
+    expect(schema).toHaveProperty("properties");
+    expect(Object.entries(schema ?? {}).find(([key]) => key === "required")?.[1]).toStrictEqual(
+      required,
+    );
   });
 
-  it("derives bulk action paths, schemas, and error statuses from the oRPC contract - 1", () => {
-    const paths = [
-      ["/api/v1/jobs/actions/cancel", "cancelJobs"],
-      ["/api/v1/jobs/actions/retry", "retryJobs"],
-      ["/api/v1/jobs/actions/delete", "deleteJobs"],
-    ] as const;
+  it("describes dates, limits and nullable fields of a job", () => {
+    const dateTime = { type: "string", format: "date-time" };
+    const nullableDateTime = { anyOf: [dateTime, { type: "null" }] };
 
-    for (const [path, operationId] of paths) {
-      const operation = document.paths?.[path]?.post;
-
-      expect(operation?.operationId).toBe(operationId);
-      expect(operation?.requestBody).toMatchObject({
-        required: true,
-        content: {
-          "application/json": {
-            schema: { $ref: "#/components/schemas/JobSelector" },
-          },
-        },
-      });
-      expect(operation?.responses?.["200"]).toMatchObject({
-        description: "Successful response",
-        content: {
-          "application/json": {
-            schema: { $ref: "#/components/schemas/BulkActionResult" },
-          },
-        },
-      });
-
-      for (const status of ["400", "403", "409", "500"] as const) {
-        expect(operation?.responses?.[status]).toMatchObject({
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/ManagementError" },
-            },
-          },
-        });
-      }
-    }
-
-    expect(document.components?.schemas?.["JobSelector"]).toMatchObject({
-      type: "object",
+    expect(document.components?.schemas?.["Job"]).toMatchObject({
       properties: {
-        name: { type: "string" },
-        status: {
-          anyOf: [
-            {
-              enum: ["pending", "processing", "completed", "failed", "cancelled"],
-              type: "string",
-            },
-            {
-              type: "array",
-              minItems: 1,
-              items: {
-                enum: ["pending", "processing", "completed", "failed", "cancelled"],
-                type: "string",
-              },
-            },
-          ],
-        },
-        olderThan: { type: "string", format: "date-time" },
-        newerThan: { type: "string", format: "date-time" },
+        status: { enum: ["pending", "processing", "completed", "failed", "cancelled"] },
+        priority: safeInteger,
+        nextRunAt: dateTime,
+        lockedAt: nullableDateTime,
+        claimedBy: { type: ["string", "null"] },
+        lastHeartbeat: nullableDateTime,
+        leaseExpiresAt: dateTime,
+        timezone: { type: "string" },
       },
-      additionalProperties: false,
     });
   });
 
-  it("derives bulk action paths, schemas, and error statuses from the oRPC contract - 2", () => {
-    expect(document.components?.schemas?.["BulkActionResult"]).toMatchObject({
-      type: "object",
-      properties: {
-        count: { type: "integer" },
-      },
-      required: ["count", "errors"],
-      additionalProperties: false,
-    });
-    expect(document.components?.schemas?.["ManagementError"]).toMatchObject({
-      type: "object",
-      required: ["error"],
-      additionalProperties: false,
-    });
-  });
+  it("describes the limits of a selected priority change", () => {
+    const priority: unknown = expect.objectContaining(safeInteger);
 
-  it("derives single Job action paths, schemas, and error statuses from the oRPC contract - 1", () => {
-    const jobResponseRoutes = [
-      ["/api/v1/jobs/{id}/actions/cancel", "cancelJob"],
-      ["/api/v1/jobs/{id}/actions/retry", "retryJob"],
-      ["/api/v1/jobs/{id}/actions/reschedule", "rescheduleJob"],
-    ] as const;
-
-    for (const [path, operationId] of jobResponseRoutes) {
-      const operation = document.paths?.[path]?.post;
-
-      expect(operation?.operationId).toBe(operationId);
-      expect(operation?.parameters).toStrictEqual([
-        expect.objectContaining({
-          name: "id",
-          in: "path",
-          required: true,
-          schema: { type: "string" },
-        }),
-      ]);
-      expect(operation?.responses?.["200"]).toMatchObject({
-        description: "Successful response",
-        content: {
-          "application/json": {
-            schema: { $ref: "#/components/schemas/Job" },
-          },
-        },
-      });
-
-      for (const status of ["400", "403", "404", "409", "500"] as const) {
-        expect(operation?.responses?.[status]).toMatchObject({
-          content: {
-            "application/json": {
-              schema: { $ref: "#/components/schemas/ManagementError" },
-            },
-          },
-        });
-      }
-    }
-
-    expect(document.paths?.["/api/v1/jobs/{id}"]?.delete?.parameters).toStrictEqual([
+    const variants: unknown = expect.arrayContaining([
       expect.objectContaining({
-        name: "id",
-        in: "path",
-        required: true,
-        schema: { type: "string" },
+        properties: {
+          action: { type: "string", const: "priority" },
+          ids: { type: "array", minItems: 1, maxItems: 100, items: { type: "string" } },
+          priority,
+        },
+        required: ["action", "ids", "priority"],
+        additionalProperties: false,
       }),
     ]);
-  });
 
-  it("derives single Job action paths, schemas, and error statuses from the oRPC contract - 2", () => {
-    const deleteResponses = document.paths?.["/api/v1/jobs/{id}"]?.delete?.responses;
-    expect(
-      document.paths?.["/api/v1/jobs/{id}/actions/reschedule"]?.post?.requestBody,
-    ).toMatchObject({
+    expect(document.paths?.["/api/v1/jobs/actions/selected"]?.post?.requestBody).toMatchObject({
       required: true,
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/RescheduleJobRequest" },
-        },
-      },
-    });
-    expect(document.paths?.["/api/v1/jobs/{id}"]?.delete?.operationId).toBe("deleteJob");
-    expect(deleteResponses?.["200"]).toMatchObject({
-      description: "Successful response",
-      content: {
-        "application/json": {
-          schema: { $ref: "#/components/schemas/DeleteJob" },
-        },
-      },
-    });
-
-    for (const status of ["400", "403", "404", "409", "500"] as const) {
-      expect(deleteResponses?.[status]).toMatchObject({
-        content: {
-          "application/json": {
-            schema: { $ref: "#/components/schemas/ManagementError" },
-          },
-        },
-      });
-    }
-
-    expect(document.components?.schemas?.["RescheduleJobRequest"]).toMatchObject({
-      type: "object",
-      required: ["nextRunAt"],
-      additionalProperties: false,
+      content: { "application/json": { schema: { oneOf: variants } } },
     });
   });
 
-  it("derives single Job action paths, schemas, and error statuses from the oRPC contract - 3", () => {
-    expect(document.components?.schemas?.["DeleteJob"]).toMatchObject({
-      type: "object",
-      required: ["deleted"],
-      additionalProperties: false,
+  it("describes every query parameter of the job list", () => {
+    const parameters = document.paths?.["/api/v1/jobs"]?.get?.parameters ?? [];
+    const dateTime = { type: "string", format: "date-time" };
+
+    expect(
+      Object.fromEntries(
+        parameters.flatMap((entry) => ("name" in entry ? [[entry.name, entry.schema]] : [])),
+      ),
+    ).toMatchObject({
+      cursor: { type: "string" },
+      limit: { type: "string" },
+      view: { enum: ["full", "summary"] },
+      name: { type: "string", minLength: 1 },
+      status: { anyOf: [{ type: "string" }, { type: "array", minItems: 1 }] },
+      createdAtFrom: dateTime,
+      createdAtTo: dateTime,
+      updatedAtFrom: dateTime,
+      updatedAtTo: dateTime,
+      nextRunAtFrom: dateTime,
+      nextRunAtTo: dateTime,
+      sortBy: { enum: ["identifier", "createdAt", "updatedAt", "nextRunAt"] },
+      sortDirection: { enum: ["asc", "desc"] },
     });
   });
 });

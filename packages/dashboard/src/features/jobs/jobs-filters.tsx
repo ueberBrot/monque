@@ -1,3 +1,4 @@
+import { JobStatusDtoSchema } from "@monque/management/contract";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -6,8 +7,8 @@ import { useAppForm } from "@/forms";
 import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
 import { useMediaQuery } from "@/lib/use-media-query";
 
-import { getStatusLabel, JOB_STATUS_ORDER } from "./job-list-search.js";
 import type { JobsRouteSearch } from "./job-list-search.js";
+import { JOB_STATUS_META } from "./job-status.js";
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
 
@@ -18,21 +19,7 @@ const JOB_DATE_FILTERS = [
   { field: "updatedAtTo", id: "jobs-updated-to-filter", label: "Updated to" },
   { field: "nextRunAtFrom", id: "jobs-next-run-from-filter", label: "Next run from" },
   { field: "nextRunAtTo", id: "jobs-next-run-to-filter", label: "Next run to" },
-] as const satisfies readonly {
-  readonly field: JobDateFilterField;
-  readonly id: string;
-  readonly label: string;
-}[];
-
-type JobDateFilterField = keyof Pick<
-  JobsRouteSearch,
-  | "createdAtFrom"
-  | "createdAtTo"
-  | "updatedAtFrom"
-  | "updatedAtTo"
-  | "nextRunAtFrom"
-  | "nextRunAtTo"
->;
+] as const;
 
 const getFilterValues = (search: JobsRouteSearch) => ({
   name: search.name ?? "",
@@ -57,7 +44,7 @@ const selectedStatuses = (
   status: JobsRouteSearch["status"][number],
   selected: boolean,
 ): JobsRouteSearch["status"] =>
-  JOB_STATUS_ORDER.filter((candidate) =>
+  JobStatusDtoSchema.options.filter((candidate) =>
     candidate === status ? selected : current.includes(candidate),
   );
 
@@ -70,7 +57,7 @@ const JobsFilters = ({
 }) => {
   const compact = useMediaQuery("(max-width: 767px)");
   const form = useAppForm({ defaultValues: getFilterValues(search) });
-  // Router history remains authoritative when filters change outside this form.
+  // The URL also changes outside this form, for example through browser history.
   useEffect(() => {
     form.reset(getFilterValues(search));
   }, [form, search]);
@@ -163,9 +150,7 @@ const JobsFilters = ({
               render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}
             >
               Date filters
-              {JOB_DATE_FILTERS.some(({ field }) => (search[field] ?? "") !== "")
-                ? " · Active"
-                : ""}
+              {JOB_DATE_FILTERS.some(({ field }) => search[field] !== undefined) ? " · Active" : ""}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -192,7 +177,7 @@ const JobsFilters = ({
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <span className="text-xs font-medium text-muted-foreground">Status</span>
           <div className="flex flex-wrap gap-3">
-            {JOB_STATUS_ORDER.map((status) => (
+            {JobStatusDtoSchema.options.map((status) => (
               <div key={status} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
                 <form.AppField
                   name={status}
@@ -205,9 +190,9 @@ const JobsFilters = ({
                     },
                   }}
                 >
-                  {(field) => <field.CheckboxField label={getStatusLabel(status)} bare />}
+                  {(field) => <field.CheckboxField label={JOB_STATUS_META[status].label} />}
                 </form.AppField>
-                <span>{getStatusLabel(status)}</span>
+                <span>{JOB_STATUS_META[status].label}</span>
               </div>
             ))}
           </div>

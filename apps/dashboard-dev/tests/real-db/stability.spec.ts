@@ -67,7 +67,7 @@ test("deleting a job returns to its originating queue view", async ({ page, app 
   await page.getByRole("button", { name: "Delete job", exact: true }).click();
   await page.getByRole("button", { name: "Confirm delete job", exact: true }).click();
   await expect(page).toHaveURL(/\/queue-views\/email\?limit=10$/u);
-  await expect(page.getByText("No persisted jobs match this Queue View right now.")).toBeVisible();
+  await expect(page.getByText("This Queue View has no jobs.")).toBeVisible();
 });
 
 test("job detail polls its record without polling the hidden jobs list", async ({ page, app }) => {

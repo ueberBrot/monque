@@ -1,6 +1,6 @@
 import * as Data from "effect/Data";
 
-/** A failure converting or dispatching the transport; domain errors retain their protocol encoding. */
+/** The adapter could not convert or answer the request. Errors of the API are responses instead. */
 export class ManagementTransportError extends Data.TaggedError("ManagementTransportError")<{
   cause: unknown;
 }> {}

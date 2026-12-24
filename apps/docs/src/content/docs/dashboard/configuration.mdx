@@ -1,9 +1,11 @@
 ---
 title: Dashboard configuration
-description: Configure dashboard URLs, refresh intervals, authentication, and deployment.
+description: Set the URLs and the refresh interval, and find out why data is missing.
 ---
 
-Pass options to `createDashboardExpressRouter()` in your server code:
+Pass the options to the adapter in your server code. This example uses Express. The
+[Effect adapter](/monque/dashboard/effect/) has the same options and `basePath`, and the
+[Docker image](/monque/dashboard/docker/) reads them from environment variables.
 
 ```typescript
 app.use(
@@ -15,108 +17,76 @@ app.use(
 );
 ```
 
-| Option              | Required | Meaning                                                                |
-| ------------------- | -------- | ---------------------------------------------------------------------- |
-| `apiBaseUrl`        | Yes      | Management router mount URL, such as `/ops`. Do not include `/api/v1`. |
-| `pollingIntervalMs` | No       | Positive integer in milliseconds. Omit to disable periodic refresh.    |
+| Option              | Meaning                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `apiBaseUrl`        | Mount path or URL of the Management API, without `/api/v1`. Required.                   |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone. |
 
-The dashboard base path is inferred from its Express mount. Keep the public dashboard path
-and the path Express receives consistent when configuring a reverse proxy.
+The browser sends requests to `apiBaseUrl`, so the browser must be able to reach it. Everybody who can open
+the Dashboard can read these options. Do not put secrets in them.
 
-## Request-dependent API URLs
+The Express adapter finds the path of the Dashboard from its mount. If a reverse proxy changes this path,
+links do not work. Use the same path outside and inside.
 
-`apiBaseUrl` also accepts a synchronous or asynchronous `({ req, res }) => string`
-resolver. Use it when the public API URL depends on the request. Resolve the URL from
-trusted application configuration or authenticated request context.
+## API URL for each request
 
-The URL must be reachable by the browser, not just by the server hosting the dashboard.
-Never include credentials or secrets in it.
+If the URL depends on the request, pass a function. It can be async:
+
+```typescript
+createDashboardExpressRouter({
+  apiBaseUrl: ({ res }) => `/tenants/${String(res.locals["tenant"])}/ops`,
+});
+```
+
+Do not build the URL from input that the client controls.
 
 ## Automatic refresh
 
-With `pollingIntervalMs: 15_000`:
+| Data                                 | Refresh with `pollingIntervalMs: 15_000` |
+| ------------------------------------ | ---------------------------------------- |
+| Job lists and job details            | every 15 seconds                         |
+| Queue counts, health and pause state | every 45 seconds                         |
+| Which actions the user can run       | every 45 or 90 seconds                   |
 
-| Data                                                     | Base interval                                            |
-| -------------------------------------------------------- | -------------------------------------------------------- |
-| Job lists and job details                                | 15 seconds                                               |
-| Queue statistics, scheduler health, and processing state | 45 seconds                                               |
-| Permissions                                              | 45 seconds for processing controls; 90 seconds elsewhere |
+The Dashboard adds up to 10% to each interval, so that many open tabs do not ask at the same time. It waits
+longer after errors, and it stops in hidden tabs. After a `401` or `403` it stops until a request succeeds.
+An action refreshes its data at once.
 
-Each interval adds up to 10% random delay to spread requests across clients. Requests back
-off after errors, and periodic polling pauses while the tab is hidden. Job actions refresh
-the affected data when they finish. Responses with status 401 or 403 stop automatic polling
-until access is restored and a request succeeds.
+The API returns [cached counts](/monque/core-concepts/management/#stats-caching) for up to 5 seconds. A
+shorter refresh interval than that shows the same counts again.
 
-Omitting `pollingIntervalMs` disables periodic polling. Pages still fetch data when opened,
-and the Refresh button and job actions can request updated data.
+These settings do not change how fast [the scheduler finds jobs](/monque/advanced/change-streams/).
 
-Relative timestamps such as "6 minutes ago" update using the browser clock, without API
-or MongoDB requests. Dates are displayed in the browser's timezone, shown
-beside job lists; API timestamps use ISO 8601 UTC strings.
+## Dates
 
-For recurring jobs, Job detail shows **Schedule timezone** beside the repeat interval.
-This is the job's configured IANA timezone, or **Server local timezone** when none is
-specified. It is separate from the browser timezone used to display timestamps and edit
-the next run time. One-time jobs have no schedule timezone.
+The Dashboard shows dates in the timezone of the browser. The cron expression of a recurring job uses the
+timezone of the job. The job page shows it as "Schedule timezone".
 
-The dashboard's polling is separate from Monque's scheduler. The scheduler uses
-[Change Streams and polling](/monque/advanced/change-streams/) to discover jobs. Changing
-the dashboard refresh interval does not change when workers process jobs.
+## Several schedulers
 
-## Non-retryable failures
+The jobs and their counts come from the database and include all processes. The health, the workers and the
+pause buttons belong to the one scheduler that you passed to the Management API. The Dashboard shows its
+ID.
 
-When a worker throws core's `NonRetryableError`, the job appears as Failed with its reason
-and actual attempt count. Retry remains available when permitted by the Management API;
-fix the cause before retrying. This also applies to recurring jobs, which stop until
-manually retried. Existing Dashboard and serving adapters support these failed jobs.
+If you run the API in several processes behind a load balancer, each request can reach another scheduler.
+A pause then fails with "409" if it reaches the wrong one. Route the Management API to one process.
 
-## Local processing and worker policies
+## Cache and compression
 
-Open a Queue View to inspect the worker's concurrency, retry settings, and whether it uses
-Standard Schema payload validation. Pause or resume that local worker beside its processing
-state. Health provides the corresponding whole-instance control. Running jobs continue;
-other scheduler instances are unaffected. Resuming the instance preserves individual worker
-pauses. If a worker is paused by the whole instance, resume the instance from Health first.
+The adapters set the cache headers. Browsers keep the files with a hash in their name and load the HTML
+again for each visit. Do not cache the HTML in a proxy, because it contains the configuration.
 
-Controls show the scheduler identity and respect Management permissions and read-only mode.
-If the instance changes between reading state and sending a control request, the action fails
-with a conflict. Check the displayed instance before retrying. Custom facades that omit
-processing controls show an unavailable message while job browsing remains usable.
-
-For processing jobs, job details show the lease deadline under Lifecycle.
-Worker policies describe new executions on this instance; they do not change a job already
-running. Queue counts still include jobs processed by other instances.
-
-## Statistics freshness
-
-Core caches queue counts for `statsCacheTtlMs`, which defaults to 5 seconds. Dashboard
-polling reads these counts through the Management API. Worker activity reflects the local
-scheduler instance at the time of the request.
-
-Use [statistics caching options](/monque/core-concepts/management/#stats-caching) to balance
-query load and freshness. Lowering the dashboard polling interval below the cache TTL may
-return the same counts several times.
-
-## Assets and compression
-
-The Express adapter serves the built dashboard and sets cache headers for fingerprinted
-assets. Enable gzip or Brotli at your reverse proxy or with Express compression middleware
-mounted before the dashboard router. Keep HTML and runtime configuration uncached so URL
-and refresh changes take effect on reload.
-
-For a custom server adapter, `@monque/dashboard` exports `getDashboardAssetMetadata()` and
-runtime configuration types. See the [Dashboard API reference](/monque/api-dashboard/readme/).
-Express applications only need the router options above.
+The adapters do not compress. Use gzip or Brotli in your reverse proxy, or mount a compression middleware
+before the Dashboard.
 
 ## Troubleshooting
 
-| Symptom                                                   | Check                                                                                                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| API requests return 404                                   | `apiBaseUrl` must point to the Management mount, without `/api/v1`.                                                                              |
-| Direct job links fail after reload                        | Serve dashboard paths through the dashboard router and preserve the mount path at the proxy.                                                     |
-| API requests return 401 or 403                            | Check session middleware, cookies, `readOnly`, and `authorize`.                                                                                  |
-| Jobs remain pending                                       | Register a worker for the exact job name and call `monque.start()` after initialization. Check the job's scheduled time.                         |
-| Scheduler is unavailable but jobs are visible             | Health describes the `Monque` instance passed to the API. An initialized instance that has not been started can read jobs but reports unhealthy. |
-| Worker activity is zero despite jobs processing elsewhere | Worker registration and activity describe the local instance, not every process using the collection.                                            |
-| A recent status change is not visible yet                 | Wait for the next refresh or use Refresh. Statistics also have a cache TTL.                                                                      |
-| Relative times appear in the future                       | Compare browser and server clocks. A future scheduled run is expected; future creation or update times can indicate clock skew.                  |
+| Problem                                      | What to check                                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| API requests return `404`                    | Is `apiBaseUrl` the mount path of the Management API, without `/api/v1`?                       |
+| API requests return `401` or `403`           | Does your middleware accept the cookie? Do `readOnly` or `authorize` deny the request?         |
+| A link to a job fails after a reload         | Does the proxy send all paths below the mount to the Dashboard, and does it keep the path?     |
+| Jobs stay pending                            | Is a worker registered for exactly this name? Did you call `start()`? Is the date in the past? |
+| Health shows that the scheduler does not run | Did you call `start()` on the instance that you passed to the API? A producer only adds jobs.  |
+| A worker shows no active jobs                | The jobs probably run in another process.                                                      |
+| A date that passed is shown as "in …"        | Are the clocks of the server and of your computer synchronized?                                |

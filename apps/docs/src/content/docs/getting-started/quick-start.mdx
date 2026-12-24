@@ -1,10 +1,10 @@
 ---
-title: Quick Start
-description: Register a worker, enqueue a job, and start processing with Monque.
+title: Quick start
+description: Register a worker, add a job and start the scheduler.
 ---
 
-After [installing Monque and MongoDB](/monque/getting-started/installation/), create a server
-entrypoint with a worker and an initial job:
+[Install Monque and start MongoDB](/monque/getting-started/installation/) first. This program registers a
+worker, starts the scheduler and adds one job:
 
 ```typescript
 import { Monque } from "@monque/core";
@@ -18,10 +18,10 @@ monque.register<{ message: string }>("print-message", async (job) => {
 });
 
 monque.on("job:complete", ({ job, duration }) => {
-  console.log(`${job.name} completed in ${duration}ms`);
+  console.log(`${job.name} completed in ${duration} ms`);
 });
 monque.on("job:fail", ({ job, error, willRetry }) => {
-  console.error(job._id, error.message, { willRetry });
+  console.error(job.name, error.message, { willRetry });
 });
 monque.on("job:error", ({ error }) => {
   console.error("Scheduler error:", error.message);
@@ -41,19 +41,12 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 ```
 
-`initialize()` creates indexes and prepares the scheduler. `start()` begins processing.
-The handler receives the persisted job, including its MongoDB `_id` and `data` payload.
-Replace `console.log` with the work your application needs to perform.
+`initialize()` creates the indexes. `start()` begins to run jobs. The handler gets the stored
+[job](/monque/api/interfaces/job/), with your payload in `data`.
 
-## Worker failures
-
-If a handler throws or returns a rejected promise, Monque applies its retry policy.
-Successful one-time jobs become `completed`; jobs that exhaust retries become `failed`.
-See [Retry & Backoff](/monque/core-concepts/retry/) to configure delays and limits.
-
-Jobs may run more than once after retries or crash recovery. Make workers idempotent:
-repeating a job should not repeat an unwanted side effect, such as charging an order twice.
-See [Idempotent operations](/monque/core-concepts/jobs/#idempotent-operations).
+If a handler throws, Monque [runs the job again](/monque/core-concepts/retry/) after a delay. A job can
+also run twice after a crash, so write handlers that are
+[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
 
 ## Delay a job
 
@@ -61,17 +54,14 @@ See [Idempotent operations](/monque/core-concepts/jobs/#idempotent-operations).
 await monque.enqueue(
   "print-message",
   { message: "One minute later" },
-  {
-    runAt: new Date(Date.now() + 60_000),
-    uniqueKey: "delayed-message",
-  },
+  { runAt: new Date(Date.now() + 60_000), uniqueKey: "delayed-message" },
 );
 ```
 
-`uniqueKey` prevents another pending or processing job with the same name and key from
-being created. It does not prevent a later job after the earlier one completes or fails.
+While a job with this name and `uniqueKey` is pending or processing, `enqueue()` returns that job and
+does not add a second one.
 
-## Schedule recurring work
+## Repeat a job
 
 ```typescript
 await monque.schedule(
@@ -82,11 +72,10 @@ await monque.schedule(
 );
 ```
 
-The same registered worker handles recurring jobs. After a successful run, the job returns
-to pending with the next cron time. See [Scheduling](/monque/core-concepts/scheduling/) for
-cron expressions, timezone behavior, and cancellation.
+The same worker runs recurring jobs. See [Scheduling](/monque/core-concepts/scheduling/) for cron
+expressions and timezones.
 
-## Inspect jobs
+## Read jobs
 
 ```typescript
 const page = await monque.getJobSummariesWithCursor({
@@ -96,33 +85,23 @@ const page = await monque.getJobSummariesWithCursor({
 console.log(page.jobs);
 ```
 
-Use [Job Management](/monque/core-concepts/management/) for queries and actions in server
-code, or add the [dashboard](/monque/dashboard/express/) to your Express application.
+See [Job management](/monque/core-concepts/management/) for more queries and actions, or add the
+[Dashboard](/monque/dashboard/express/).
 
-## Handle Graceful Shutdown
+## Handle graceful shutdown
 
-Call `dispose()` for final shutdown, then close your MongoDB client. Monque leaves the
-application's connection open. Repeated disposal calls share completion, including for
-instances that never started processing. A disposed instance cannot initialize or restart;
-its database operations fail with `ConnectionError`.
+Call `dispose()` before you close the MongoDB client. Monque does not close the client. After `dispose()`,
+you cannot start this instance again, and its operations throw a `ConnectionError`.
 
-Use `stop()` to drain processing and restart it later with `start()`. Both operations use
-`shutdownTimeout` and report incomplete jobs through `job:error`. After the timeout,
-`dispose()` aborts the [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown)
-of every handler that still runs. It then waits for these handlers and for started writes, so
-a handler that ignores its signal delays shutdown. Aborting cannot undo writes or external
-side effects.
+1. The scheduler claims no more jobs.
+2. It waits up to `shutdownTimeout` (30 seconds by default) for running handlers.
+3. Then it aborts the [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the
+   handlers that still run, and waits until they end.
 
-Set scheduler options in your application's code:
+A handler that ignores its signal delays the shutdown. An abort does not undo writes or calls to other
+systems.
 
-```typescript
-const monque = new Monque(db, {
-  workerConcurrency: 5,
-  instanceConcurrency: 20,
-  maxRetries: 10,
-  shutdownTimeout: 30_000,
-});
-```
+To stop only for a time, call `stop()`. It waits in the same way but aborts nothing, and you can call
+`start()` again. Both methods report jobs that did not finish in time with a `job:error` event.
 
-See [`MonqueOptions`](/monque/api/interfaces/monqueoptions/) for all options and defaults,
-and the [Production Checklist](/monque/advanced/production-checklist/) before deployment.
+Read the [Production checklist](/monque/advanced/production-checklist/) before you deploy.

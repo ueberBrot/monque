@@ -1,25 +1,3 @@
-/**
- * MonqueService - Injectable wrapper for Monque
- *
- * Provides a DI-friendly interface to the Monque job queue.
- * All methods delegate to the underlying Monque instance.
- *
- * @example
- * ```typescript
- * @Service()
- * export class OrderService {
- *   @Inject()
- *   private monque: MonqueService;
- *
- *   async createOrder(data: CreateOrderDto) {
- *     const order = await this.save(data);
- *     await this.monque.enqueue("order.process", { orderId: order.id });
- *     return order;
- *   }
- * }
- * ```
- */
-
 import type {
   BulkOperationResult,
   CursorOptions,
@@ -40,24 +18,30 @@ import type {
 } from "@monque/core";
 import { MonqueError } from "@monque/core";
 import { Injectable } from "@tsed/di";
-import { ObjectId } from "mongodb";
+import type { ObjectId } from "mongodb";
 
 /**
- * Injectable service that wraps the Monque instance.
+ * Adds, reads and changes jobs with the scheduler of the application. Use the full job name, for
+ * example `email.send`.
  *
- * Exposes the full Monque public API through dependency injection.
+ * @example
+ * ```typescript
+ * @Service()
+ * export class OrderService {
+ *   constructor(@Inject(MonqueService) private readonly monque: MonqueService) {}
+ *
+ *   async placeOrder(orderId: string) {
+ *     await this.monque.enqueue("order.process", { orderId });
+ *   }
+ * }
+ * ```
  */
 @Injectable()
 export class MonqueService {
-  /**
-   * Internal Monque instance (set by MonqueModule)
-   * @internal
-   */
   private _monque: Monque | null = null;
 
   /**
-   * Set the internal Monque instance.
-   * Called by MonqueModule during initialization.
+   * `MonqueModule` calls this when the application starts.
    * @internal
    */
   _setMonque(monque: Monque): void {
@@ -65,8 +49,8 @@ export class MonqueService {
   }
 
   /**
-   * Access the underlying Monque instance.
-   * @throws {MonqueError} if MonqueModule is not initialized
+   * The scheduler of the application.
+   * @throws {MonqueError} If the module is disabled or did not start yet
    */
   get monque(): Monque {
     if (!this._monque) {
@@ -78,23 +62,15 @@ export class MonqueService {
     return this._monque;
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Scheduling
-  // ─────────────────────────────────────────────────────────────────────────────
-
   /**
-   * Enqueue a job for processing.
-   *
-   * @param name - Job type identifier (use full namespaced name, e.g., "email.send")
-   * @param data - Job payload
-   * @param options - Scheduling and deduplication options
-   * @returns The created or existing job document
+   * Add a job. With a `uniqueKey` that a pending or processing job already uses, it returns that job
+   * unchanged.
    */
   async enqueue<T>(name: string, data: T, options?: EnqueueOptions): Promise<PersistedJob<T>> {
     return await this.monque.enqueue(name, data, options);
   }
 
-  /** Enqueue a batch using full namespaced job names and per-job scheduling options. */
+  /** Add several jobs with one write. */
   async enqueueMany(
     jobs: readonly EnqueueJob[],
     options?: JobWriteOptions,
@@ -102,25 +78,15 @@ export class MonqueService {
     return await this.monque.enqueueMany(jobs, options);
   }
 
-  /**
-   * Enqueue a job for immediate processing.
-   *
-   * @param name - Job type identifier
-   * @param data - Job payload
-   * @returns The created job document
-   */
+  /** Add a job that is due now. */
   async now<T>(name: string, data: T, options?: NowOptions): Promise<PersistedJob<T>> {
     return await this.monque.now(name, data, options);
   }
 
   /**
-   * Schedule a recurring job with a cron expression.
+   * Add a recurring job.
    *
-   * @param cron - Cron expression (5-field standard or predefined like @daily)
-   * @param name - Job type identifier
-   * @param data - Job payload
-   * @param options - Scheduling options
-   * @returns The created job document
+   * @param cron - Cron expression with five fields, or a name such as `@daily`
    */
   async schedule<T>(
     cron: string,
@@ -131,176 +97,100 @@ export class MonqueService {
     return await this.monque.schedule(cron, name, data, options);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Management (Single Job Operations)
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Cancel a pending or scheduled job.
-   *
-   * @param jobId - The ID of the job to cancel
-   * @returns The cancelled job, or null if not found
-   */
+  /** Cancel a pending job. Returns `null` if the job does not exist. */
   async cancelJob(jobId: string): Promise<PersistedJob | null> {
     return await this.monque.cancelJob(jobId);
   }
 
-  /**
-   * Retry a failed or cancelled job.
-   *
-   * @param jobId - The ID of the job to retry
-   * @returns The updated job, or null if not found
-   */
+  /** Run a failed or cancelled job again. Returns `null` if the job does not exist. */
   async retryJob(jobId: string): Promise<PersistedJob | null> {
     return await this.monque.retryJob(jobId);
   }
 
-  /**
-   * Reschedule a pending job to run at a different time.
-   *
-   * @param jobId - The ID of the job to reschedule
-   * @param runAt - The new Date when the job should run
-   * @returns The updated job, or null if not found
-   */
+  /** Change the date of a pending job. Returns `null` if the job does not exist. */
   async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
     return await this.monque.rescheduleJob(jobId, runAt);
   }
 
   /**
-   * Change a pending Job's priority, including subsequent recurring runs.
-   *
-   * @param jobId - The ID of the pending Job
-   * @param priority - The new signed safe integer priority
-   * @returns The updated Job, or null for a missing or invalid identifier
+   * Change the priority of a pending job, also for its later runs. Returns `null` if the job does not
+   * exist.
    */
   async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
     return await this.monque.setJobPriority(jobId, priority);
   }
 
-  /**
-   * Permanently delete a job.
-   *
-   * @param jobId - The ID of the job to delete
-   * @returns true if deleted, false if job not found
-   */
+  /** Delete a job. Returns `false` if the job does not exist. */
   async deleteJob(jobId: string): Promise<boolean> {
     return await this.monque.deleteJob(jobId);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Management (Bulk Operations)
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Cancel multiple jobs matching the given filter.
-   *
-   * @param filter - Selector for which jobs to cancel
-   * @returns Result with count of cancelled jobs
-   */
+  /** Cancel the pending jobs that match the filter. */
   async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.monque.cancelJobs(filter);
   }
 
   /**
-   * Retry multiple jobs matching the given filter.
-   *
-   * @param filter - Selector for which jobs to retry
-   * @returns The number of retried jobs, and the jobs whose unique key is in use in `errors`
+   * Run the failed and cancelled jobs that match the filter again. `errors` contains the jobs whose
+   * unique key is in use.
    */
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.monque.retryJobs(filter);
   }
 
-  /**
-   * Delete multiple jobs matching the given filter.
-   *
-   * @param filter - Selector for which jobs to delete
-   * @returns Result with count of deleted jobs
-   */
+  /** Delete the jobs that match the filter. */
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.monque.deleteJobs(filter);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Queries
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Get a job by its ID.
-   *
-   * @param jobId - The job's ObjectId (as string or ObjectId)
-   * @returns The job document, or null if not found
-   * @throws {MonqueError} if jobId is an invalid hex string
-   */
+  /** Read a job. Returns `null` if the job does not exist or the ID is not valid. */
   async getJob<T>(jobId: string | ObjectId): Promise<PersistedJob<T> | null> {
-    if (!ObjectId.isValid(jobId)) {
-      throw new MonqueError(`Invalid job ID format: ${String(jobId)}`);
-    }
-
-    return await this.monque.getJob(new ObjectId(jobId));
+    return await this.monque.getJob(jobId);
   }
 
-  /**
-   * Get a paginated list of jobs using opaque cursors.
-   *
-   * @param options - Pagination options (cursor, limit, direction, filter)
-   * @returns Page of jobs with next/prev cursors
-   */
+  /** Read one page of jobs. Pass its `cursor` to read the next page. */
   async getJobsWithCursor<T>(options?: CursorOptions): Promise<CursorPage<T>> {
     return await this.monque.getJobsWithCursor(options);
   }
 
-  /** Read a cursor page of Job metadata without loading payloads from MongoDB. */
+  /** Read one page of jobs without their payloads. */
   async getJobSummariesWithCursor(options?: CursorOptions): Promise<JobSummaryPage> {
     return await this.monque.getJobSummariesWithCursor(options);
   }
 
-  /**
-   * Get aggregate statistics for the job queue.
-   *
-   * @param filter - Optional filter to scope statistics by job name
-   * @returns Queue statistics
-   */
+  /** Count the jobs of each status, for all jobs or for one name. */
   async getQueueStats(filter?: Pick<JobSelector, "name">): Promise<QueueStats> {
     return await this.monque.getQueueStats(filter);
   }
 
-  /** Read persisted queue counts and fresh local worker policies. */
+  /** Count the jobs of each name, together with the worker of this application. */
   async getQueueViewSummaries(
     filter?: Pick<JobSelector, "name">,
   ): Promise<readonly QueueViewSummary[]> {
     return await this.monque.getQueueViewSummaries(filter);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Local Processing Controls
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /** Pause local executions, optionally for one fully qualified job name. */
+  /** Claim no more jobs, for one job name or for all. Running jobs continue. */
   pause(name?: string): void {
     this.monque.pause(name);
   }
 
-  /** Resume local executions without restarting the scheduler. */
+  /** Claim jobs again, for one job name or for all. */
   resume(name?: string): void {
     this.monque.resume(name);
   }
 
-  /** Whether the local scheduler, or named worker, is effectively paused. */
+  /** Whether the scheduler, or the worker of this name, is paused. */
   isPaused(name?: string): boolean {
     return this.monque.isPaused(name);
   }
 
-  /** Identify and inspect the local scheduler's global or named-worker pause state. */
+  /** The ID and the pause state of the scheduler, or of the worker of this name. */
   getProcessingState(name?: string): ProcessingState {
     return this.monque.getProcessingState(name);
   }
 
-  /**
-   * Check if the scheduler is healthy and running.
-   *
-   * @returns true if running and connected
-   */
+  /** Whether the scheduler runs. Always `false` with `disableJobProcessing`. */
   isHealthy(): boolean {
     return this.monque.isHealthy();
   }

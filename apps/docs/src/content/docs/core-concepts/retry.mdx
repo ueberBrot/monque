@@ -1,342 +1,107 @@
 ---
-title: Retry & Backoff
-description: Configure automatic retry behavior with exponential backoff.
+title: Retries
+description: Configure how often and when a failed job runs again.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
+If a handler throws, Monque runs the job again later. Each failure doubles the delay. After the last
+attempt the job gets the status `failed`.
 
-When jobs fail with ordinary errors, Monque automatically retries them using exponential backoff. Retry delays give an unavailable service time to recover. Jobs become failed when they reach the configured failure limit.
-
-## Quick Reference
-
-| Option / Property                                                              | Default      | Description                                             |
-| ------------------------------------------------------------------------------ | ------------ | ------------------------------------------------------- |
-| [`maxRetries`](/monque/api/interfaces/monqueoptions/#maxretries)               | `10`         | Failure count at which a job becomes permanently failed |
-| [`baseRetryInterval`](/monque/api/interfaces/monqueoptions/#baseretryinterval) | `1000ms`     | Base delay for backoff calculation                      |
-| [`maxBackoffDelay`](/monque/api/interfaces/monqueoptions/#maxbackoffdelay)     | `86400000ms` | Maximum backoff cap (24h)                               |
-| [`Job.failCount`](/monque/api/interfaces/job/#failcount)                       | -            | Number of failed attempts                               |
-| [`Job.failReason`](/monque/api/interfaces/job/#failreason)                     | -            | Last error message                                      |
-
-## How Retries Work
-
-1. Worker handler throws an error or returns rejected promise
-2. `failCount` is incremented
-3. `failReason` is set to the error message
-4. If the error is `NonRetryableError` or `failCount >= maxRetries`: mark as `failed`
-5. Otherwise: schedule retry with backoff
-
-## Backoff Formula
-
-```
-baseDelay = min(2^failCount × baseRetryInterval, maxBackoffDelay)
-nextRunAt = now + min(jitter(baseDelay), maxBackoffDelay)
-```
-
-The delay varies randomly by ±25% around `baseDelay`, then is capped at
-`maxBackoffDelay`. This spreads retries when many jobs fail together.
-
-### Example Timeline
-
-With default settings (`baseRetryInterval: 1000ms`, `maxRetries: 10`), a job can run
-once initially and retry up to nine times. The tenth failure is terminal. Delays below
-are before jitter:
-
-| Failed attempt | failCount | Delay before next attempt    |
-| -------------- | --------- | ---------------------------- |
-| Initial run    | 1         | 2s                           |
-| 1st retry      | 2         | 4s                           |
-| 2nd retry      | 3         | 8s                           |
-| 3rd retry      | 4         | 16s                          |
-| 4th retry      | 5         | 32s                          |
-| 5th retry      | 6         | 64s                          |
-| 6th retry      | 7         | 128s                         |
-| 7th retry      | 8         | 256s                         |
-| 8th retry      | 9         | 512s                         |
-| 9th retry      | 10        | No retry; failed permanently |
-
-## Configuration
-
-### Global Settings
-
-Configure retry behavior in [`MonqueOptions`](/monque/api/interfaces/monqueoptions/):
+## Configure retries
 
 ```typescript
-import { Monque } from "@monque/core";
-
 const monque = new Monque(db, {
-  maxRetries: 10, // Default: 10
-  baseRetryInterval: 1000, // Default: 1000ms
-  maxBackoffDelay: 3600000, // Optional override: cap at 1 hour (default cap is 24 hours)
+  maxRetries: 10,
+  baseRetryInterval: 1000,
+  maxBackoffDelay: 60 * 60 * 1000,
 });
 ```
 
-### Per-Worker Settings
+| Option              | Default               | Meaning                                                              |
+| ------------------- | --------------------- | -------------------------------------------------------------------- |
+| `maxRetries`        | `10`                  | Number of failed attempts after which the job fails, first included. |
+| `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.                |
+| `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                       |
 
-Override the same options when registering a worker:
+`maxRetries` is an integer from 0. With `0` or `1`, a job runs only once.
+
+### Per-worker settings
+
+`register()` accepts the same options. Options that you omit come from the scheduler:
 
 ```typescript
-monque.register("send-email", emailHandler, {
-  maxRetries: 5,
-  baseRetryInterval: 2000,
-  maxBackoffDelay: 60000,
-});
+monque.register("send-email", emailHandler, { maxRetries: 5, baseRetryInterval: 2000 });
 ```
 
-Each omitted value inherits the scheduler setting. `maxRetries: 0` or `1` makes the
-first failure terminal; `NonRetryableError` always skips retries. Worker overrides
-use the same failure-count and jitter rules as scheduler settings.
+The options belong to the worker, not to the job. If several processes run the same job name, use the same
+options in all of them.
 
-Settings belong to the local worker, not the stored job. Configure workers for the
-same job name consistently across scheduler instances. Replacing a worker affects
-future executions; an active execution keeps the retry settings it started with.
+## Delays
 
-Ts.ED forwards these settings from `@Job('send', { maxRetries: 5 })`; see
-[Ts.ED integration](/monque/integrations/tsed/).
-
-### Configuration Options
-
-| Option              | Default     | Description                             |
-| ------------------- | ----------- | --------------------------------------- |
-| `maxRetries`        | `10`        | Failure count at which retries stop     |
-| `baseRetryInterval` | `1000` (1s) | Base delay multiplied by backoff factor |
-| `maxBackoffDelay`   | `86400000`  | Maximum delay cap (24 hours)            |
-
-<Aside type="tip">
-  Backoff is capped at 24 hours by default. Without a cap, a failure count of 20 at a one-second
-  base would mean a delay of more than 11 days. Set `maxBackoffDelay` to change the limit; the cap
-  also avoids numeric overflow at very large failure counts.
-</Aside>
-
-## Monitoring Retries
-
-### Via Events
-
-Subscribe to [`job:fail`](/monque/api/interfaces/monqueeventmap/) events:
-
-```typescript
-monque.on("job:fail", ({ job, error, willRetry }) => {
-  console.log(`Job ${job.name} failed: ${error.message}`);
-  console.log(`Attempt: ${job.failCount}`);
-  console.log(`Will retry: ${willRetry}`);
-
-  if (willRetry) {
-    console.log(`Next attempt at: ${job.nextRunAt}`);
-  } else {
-    console.log("Job failed without further automatic retries");
-    // Alert, log to error tracker, etc.
-  }
-});
+```text
+delay = min(2^failCount × baseRetryInterval, maxBackoffDelay)
 ```
 
-### Via Job Properties
+Monque makes each delay up to 25% shorter or longer at random, so jobs that failed together do not all run
+again at the same time. The result is never longer than `maxBackoffDelay`.
 
-```typescript
-monque.register("example", async (job) => {
-  if (job.failCount > 0) {
-    console.log(`Retry attempt ${job.failCount}`);
-    console.log(`Previous error: ${job.failReason}`);
-  }
+With the default values, a job runs up to ten times within about 17 minutes. The delays before the random
+change are:
 
-  // Processing logic
-});
-```
+| Failures so far | 1   | 2   | 3   | 4    | 5    | 6    | 7     | 8     | 9     | 10     |
+| --------------- | --- | --- | --- | ---- | ---- | ---- | ----- | ----- | ----- | ------ |
+| Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
 
-## Error Handling Patterns
+## Errors that a retry cannot fix
 
-### Transient vs Permanent Failures
-
-Throw `NonRetryableError` when retrying cannot resolve the problem:
+Throw a `NonRetryableError` if another attempt cannot help. The job then fails at once:
 
 ```typescript
 import { NonRetryableError } from "@monque/core";
 
 monque.register<{ accountId: string }>("send-report", async (job) => {
   const account = await findAccount(job.data.accountId);
+
   if (!account) {
-    throw new NonRetryableError("Account no longer exists");
+    throw new NonRetryableError("The account does not exist");
   }
+
   await sendReport(account);
 });
 ```
 
-Import the class from the same installed core package used by your scheduler; matching an error's
-`name` alone does not disable retries. Subclasses of `NonRetryableError` also stop retries.
+Classes that extend `NonRetryableError` work too. An error that only has the same `name` does not.
 
-The job becomes `failed` immediately. `failCount` increases by one, `failReason` stores
-the message, and `job:fail` reports `willRetry: false`. Ordinary errors keep the configured
-backoff policy. Catching an error and returning normally still records a successful run.
+If you catch an error and return, the job counts as completed.
 
-For recurring jobs, this stops the recurring job as well: no next occurrence is scheduled,
-matching exhausted-retry behavior. The cron expression and timezone remain available.
-
-After fixing the cause, you can use `retryJob()`, bulk retry, the Management API, or
-Dashboard's Retry action. Manual retry resets the failure count and runs the job again;
-a successful recurring job then resumes its schedule. The error does not permanently
-prohibit operator retries.
-
-Management and Dashboard use the existing `failed` status, failure reason, and attempt
-count. No migration or new status is needed; persisted jobs do not record a separate
-non-retryable flag.
-
-### Circuit Breaker Pattern
+## React to failures
 
 ```typescript
-const circuitBreaker = {
-  failures: 0,
-  lastFailure: 0,
-  threshold: 5,
-  resetTime: 60000, // 1 minute
-};
-
-monque.register("external-api", async (job) => {
-  // Check circuit breaker
-  const now = Date.now();
-  if (circuitBreaker.failures >= circuitBreaker.threshold) {
-    if (now - circuitBreaker.lastFailure < circuitBreaker.resetTime) {
-      throw new Error("Circuit breaker open");
-    }
-    // Reset after cool-down
-    circuitBreaker.failures = 0;
-  }
-
-  try {
-    await callExternalApi(job.data);
-    circuitBreaker.failures = 0; // Success resets counter
-  } catch (error) {
-    circuitBreaker.failures++;
-    circuitBreaker.lastFailure = now;
-    throw error;
+monque.on("job:fail", ({ job, error, willRetry }) => {
+  if (willRetry) {
+    console.warn(job.name, error.message, "next attempt at", job.nextRunAt);
+  } else {
+    console.error(job.name, "failed after", job.failCount, "attempts:", error.message);
   }
 });
 ```
 
-## Recurring Job Retries
+The job stores the number of failed attempts in `failCount` and the last error message in `failReason`. A
+handler can read both to find out if it runs again.
 
-Recurring jobs use the same retry delays, then return to their cron schedule:
+## Retry a failed job yourself
 
-1. Failed job retries with exponential backoff
-2. After successful completion (including successful retry), job reschedules using original cron
-3. The next cron occurrence is calculated after the successful run; missed occurrences are not replayed
+After you fixed the cause, call
+[`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the Dashboard.
+The job runs again with a `failCount` of 0.
 
-### Example
+## Recurring jobs
 
-```
-Cron: '0 * * * *' (hourly)
+A recurring job uses the same delays. After a successful attempt it waits for its next cron date:
 
-14:00 - Job runs, fails
-14:00 - Retry 1 scheduled for 14:00 + 2s = 14:00:02
-14:00:02 - Retry runs, succeeds
-14:00:02 - Next run scheduled for 15:00 (cron schedule resumes)
-```
-
-## Best Practices
-
-### 1. Set Appropriate Retry Limits
-
-```typescript
-// Mission-critical: more retries
-const criticalMonque = new Monque(db, {
-  maxRetries: 20,
-  maxBackoffDelay: 3600000, // Cap at 1 hour
-});
-
-// Background tasks: fewer retries
-const backgroundMonque = new Monque(db, {
-  maxRetries: 3,
-  baseRetryInterval: 5000, // Start slower
-});
+```text
+14:00:00  The hourly job runs and fails
+14:00:02  The retry succeeds, the next run is at 15:00:00
 ```
 
-### 2. Log Retry Context
-
-```typescript
-monque.register("important-job", async (job) => {
-  const logger = createLogger({
-    jobId: job._id,
-    attempt: job.failCount + 1,
-    maxRetries: 10,
-  });
-
-  logger.info("Processing job");
-
-  try {
-    await process(job.data);
-    logger.info("Job completed");
-  } catch (error) {
-    logger.error("Job failed", { error: error instanceof Error ? error.message : String(error) });
-    throw error;
-  }
-});
-```
-
-### 3. Handle Dead Letter Queue
-
-```typescript
-monque.on("job:fail", async ({ job, error, willRetry }) => {
-  if (!willRetry) {
-    // Move to dead letter queue for manual review
-    await db.collection("dead_letter_queue").insertOne({
-      originalJob: job,
-      failedAt: new Date(),
-      finalError: error.message,
-      totalAttempts: job.failCount,
-    });
-
-    // Alert on-call
-    await alerting.send({
-      severity: "high",
-      message: `Job ${job.name} permanently failed after ${job.failCount} attempts`,
-      context: { jobId: job._id, error: error.message },
-    });
-  }
-});
-```
-
-### 4. Implement Backoff Jitter (Manual)
-
-Add a random delay if many workers might retry a service at the same time:
-
-```typescript
-monque.register("high-volume-job", async (job) => {
-  if (job.failCount > 0) {
-    // Add random delay 0-1000ms to spread out retries
-    const jitter = Math.random() * 1000;
-    await new Promise((resolve) => setTimeout(resolve, jitter));
-  }
-
-  await processJob(job.data);
-});
-```
-
-## Disabling Retries
-
-Set `maxRetries: 0` for jobs that should never retry:
-
-```typescript
-const noRetryMonque = new Monque(db, {
-  maxRetries: 0,
-});
-
-// Or handle in worker
-monque.register("fire-and-forget", async (job) => {
-  try {
-    await sendNotification(job.data);
-  } catch (error) {
-    // Log but don't throw - job will complete without retry
-    console.error("Notification failed:", error);
-  }
-});
-```
-
-## Next Steps
-
-- [Jobs](/monque/core-concepts/jobs/) - Understand job lifecycle
-- [Workers](/monque/core-concepts/workers/) - Configure worker behavior
-- [Change Streams](/monque/advanced/change-streams/) - Configure job discovery
-
-## API Reference
-
-- [`MonqueOptions`](/monque/api/interfaces/monqueoptions/) - Retry configuration options
-- [`Job`](/monque/api/interfaces/job/) - Job interface with `failCount`, `failReason`
-- [`MonqueEventMap`](/monque/api/interfaces/monqueeventmap/) - Events including `job:fail`
-- [`MonqueError`](/monque/api/classes/monqueerror/) - Base error class
+If the last attempt fails, the job stops repeating until you retry it. It keeps its cron expression and its
+timezone.

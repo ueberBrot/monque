@@ -21,8 +21,6 @@ import {
 import { Toaster } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
 
-import { isFunction } from "../lib/type-guards.js";
-
 const THEME_STORAGE_KEY = "monque-dashboard-theme";
 
 const dashboardNavItems = [
@@ -45,39 +43,29 @@ const isDashboardThemeMode = (value: string | null): value is DashboardThemeMode
   dashboardThemeModes.some((mode) => mode === value);
 
 const getStoredThemeMode = (): DashboardThemeMode => {
-  if (globalThis.window === undefined) {
-    return "system";
-  }
-
   try {
     const storedThemeMode = window.localStorage.getItem(THEME_STORAGE_KEY);
 
-    if (isDashboardThemeMode(storedThemeMode)) {
-      return storedThemeMode;
-    }
+    return isDashboardThemeMode(storedThemeMode) ? storedThemeMode : "system";
   } catch {
-    // A disabled storage backend does not prevent navigation.
+    return "system";
   }
-
-  return "system";
 };
 
-const getSystemPrefersDark = (): boolean =>
-  globalThis.window !== undefined &&
-  isFunction(window.matchMedia) &&
-  window.matchMedia("(prefers-color-scheme: dark)").matches;
+const storeThemeMode = (themeMode: DashboardThemeMode): void => {
+  try {
+    window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+  } catch {
+    // The browser can block storage. The theme then lasts until the page reloads.
+  }
+};
+
+const getSystemThemeQuery = (): MediaQueryList => window.matchMedia("(prefers-color-scheme: dark)");
 
 const applyThemeMode = (themeMode: DashboardThemeMode): void => {
-  if (globalThis.document === undefined) {
-    return;
-  }
-
+  const dark = themeMode === "dark" || (themeMode === "system" && getSystemThemeQuery().matches);
   const rootElement = document.documentElement;
-
-  const resolvedDarkMode =
-    themeMode === "dark" || (themeMode === "system" && getSystemPrefersDark());
-
-  rootElement.classList.toggle("dark", resolvedDarkMode);
+  rootElement.classList.toggle("dark", dark);
   rootElement.dataset["theme"] = themeMode;
 };
 
@@ -154,39 +142,22 @@ const ThemeModeMenu = ({
 };
 
 const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactElement => {
-  const [themeMode, setThemeMode] = useState<DashboardThemeMode>(() => getStoredThemeMode());
+  const [themeMode, setThemeMode] = useState(getStoredThemeMode);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
   useEffect(() => {
     applyThemeMode(themeMode);
+    storeThemeMode(themeMode);
 
-    if (globalThis.window === undefined) {
-      return () => {
-        // Server rendering creates no browser subscription.
-      };
-    }
-
-    try {
-      window.localStorage.setItem(THEME_STORAGE_KEY, themeMode);
-    } catch {
-      // A disabled storage backend does not prevent navigation.
-    }
-
-    if (themeMode !== "system" || !isFunction(window.matchMedia)) {
-      return () => {
-        // This theme mode creates no media subscription to clean up.
-      };
-    }
-
-    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const systemThemeQuery = getSystemThemeQuery();
 
     const handleChange = () => {
-      applyThemeMode("system");
+      applyThemeMode(themeMode);
     };
 
-    mediaQuery.addEventListener("change", handleChange);
+    systemThemeQuery.addEventListener("change", handleChange);
 
     return () => {
-      mediaQuery.removeEventListener("change", handleChange);
+      systemThemeQuery.removeEventListener("change", handleChange);
     };
   }, [themeMode]);
   useEffect(() => {
@@ -232,7 +203,7 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header className="shrink-0 border-b border-border bg-background lg:hidden">
-            <div className="flex items-center justify-between gap-3 px-4 py-3 lg:px-8">
+            <div className="flex items-center justify-between gap-3 px-4 py-3">
               <div className="flex items-center gap-3">
                 <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
                   <DialogTrigger
@@ -241,7 +212,6 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
                         type="button"
                         size="icon-sm"
                         variant="outline"
-                        className="lg:hidden"
                         aria-label="Open navigation"
                       >
                         <Menu />
@@ -280,10 +250,8 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
                   <p className="text-sm font-semibold">Monque</p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <div className="lg:hidden">
-                  <ThemeModeMenu themeMode={themeMode} onThemeModeChange={setThemeMode} />
-                </div>
+              <div>
+                <ThemeModeMenu themeMode={themeMode} onThemeModeChange={setThemeMode} />
               </div>
             </div>
           </header>

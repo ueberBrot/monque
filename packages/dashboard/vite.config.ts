@@ -99,7 +99,7 @@ const config = defineConfig({
         command: "vp test run",
         dependsOn: [typeCheckTask],
         cache: {
-          env: ["CI", "TZ"],
+          env: ["PROPERTY_SEED", "CI", "TZ"],
           output: [],
         },
       },
@@ -108,7 +108,7 @@ const config = defineConfig({
   test: {
     name: "@monque/dashboard",
     include: ["tests/unit/**/*.test.{ts,tsx}"],
-    setupFiles: ["./tests/setup/browser.ts"],
+    setupFiles: ["../core/tests/setup/property-seed.ts", "./tests/setup/browser.ts"],
   },
   pack: {
     entry: ["src/index.ts"],

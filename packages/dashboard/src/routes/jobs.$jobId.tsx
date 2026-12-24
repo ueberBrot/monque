@@ -11,7 +11,6 @@ import { QueryFreshness } from "@/components/query-freshness";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
-import type { JobActionDialogState } from "@/features/jobs/job-action-dialog";
 import { JobActionFeedbackPanel } from "@/features/jobs/job-action-feedback-panel";
 import { JobActionHelp } from "@/features/jobs/job-action-help";
 import { jobActionMutationOptions } from "@/features/jobs/job-action-mutation";
@@ -23,13 +22,14 @@ import {
   JOB_ACTION_ORDER,
   prepareSingleJobAction,
 } from "@/features/jobs/job-actions";
-import type { JobActionRequest } from "@/features/jobs/job-actions";
+import type { JobActionDialogState, JobActionRequest } from "@/features/jobs/job-actions";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
+import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { resolveDashboardApiErrorState } from "@/management-errors";
 
 const jobDetailSearchSchema = z.object({
-  queueView: z.string().optional(),
+  queueView: z.string().min(1).optional().catch(undefined),
   queueCursor: z.string().optional(),
   queueLimit: z.coerce.number().int().min(1).max(100).optional(),
 });
@@ -84,7 +84,7 @@ const JobDetailActions = ({
   const actions = JOB_ACTION_ORDER.map((action) => ({
     action,
     label: JOB_ACTION_DEFINITIONS[action].label,
-    ...getJobActionAvailability(job, capabilities, action),
+    ...getJobActionAvailability([job], capabilities, action, "single"),
   }));
 
   const [state, setState] = useState<JobActionDialogState | null>(null);
@@ -127,8 +127,9 @@ const JobDetailActions = ({
   );
 };
 
-const getJobBackLink = (search: z.output<typeof jobDetailSearchSchema>) =>
-  search.queueView === undefined || search.queueView === null || search.queueView === ""
+// The Jobs route is the parent, so its filters are part of this search too.
+const getJobBackLink = (search: z.output<typeof jobDetailSearchSchema> & JobsRouteSearchInput) =>
+  search.queueView === undefined
     ? { to: "/jobs" as const, search: parseJobsRouteSearch(search) }
     : {
         to: "/queue-views/$name" as const,
@@ -162,7 +163,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
   const mutation = useMutation({
     ...jobActionMutationOptions(managementApi, queryClient),
     onMutate: () => router.state.location,
-    onSuccess: async ({ action }, _input, origin) => {
+    onSuccess: async (_result, { action }, origin) => {
       const success = getActionSuccessFeedback(action);
       toast.success(success.title, { description: success.description });
 
@@ -197,10 +198,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
         {...backLink}
         className="inline-flex items-center px-3 text-sm underline underline-offset-4"
       >
-        Back to{" "}
-        {search.queueView === undefined || search.queueView === null || search.queueView === ""
-          ? "jobs"
-          : search.queueView}
+        Back to {search.queueView ?? "jobs"}
       </Link>
     </DashboardState>
   ) : null;
@@ -215,10 +213,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
   return (
     <section className="grid min-w-0 gap-4">
       <Link {...backLink} className="w-fit text-sm text-muted-foreground hover:text-primary">
-        ← Back to{" "}
-        {search.queueView === undefined || search.queueView === null || search.queueView === ""
-          ? "jobs"
-          : search.queueView}
+        ← Back to {search.queueView ?? "jobs"}
       </Link>
       {errorPanel}
       {feedback ? (

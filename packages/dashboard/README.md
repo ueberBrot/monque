@@ -1,74 +1,26 @@
 # @monque/dashboard
 
-Inspect Monque jobs and scheduler health in your browser. Filter a job list, share its URL,
-or open a job to view its payload and failures. You can retry, cancel, reschedule, change
-priority, or delete jobs when your API permissions allow it. Queue Views show local worker
-policies and pause controls; Health provides whole-instance pause and resume. Running jobs continue
-while paused, and other scheduler instances are unaffected.
+The Dashboard shows the jobs, queues and workers of a Monque scheduler in the browser. This package
+contains the built files. Most applications install an adapter that serves them:
 
-The dashboard supports light and dark themes and mobile layouts.
+- [@monque/dashboard-express](../dashboard-express) for Express
+- [@monque/dashboard-effect](../dashboard-effect) for Effect HTTP
+- the [Docker image](https://ueberbrot.github.io/monque/dashboard/docker/) for a separate deployment
 
-Job tables and details show priority. Use **Change priority** on a pending Job, or select
-up to 100 pending Jobs and choose the bulk action. Enter one signed safe integer and
-review the selected count and value before confirming. Higher values are claimed first among due
-Jobs with the same Job Name; `0` is the default. Recurring Jobs keep the new priority in
-future runs.
+The Dashboard needs the [Management API](../management).
 
-The control requires the host's `setJobPriority` capability and is unavailable in read-only
-mode. Bulk changes require every selected Job to be pending and affect only those IDs.
-The API checks each Job's permission and state when applying the change. Valid changes
-can succeed while other selected Jobs fail. The Dashboard refreshes successful values,
-reports failures, and clears successful IDs from the selection. Failed IDs and unrelated
-selections remain selected while their rows are still in view. Polling preserves these
-selections and removes IDs whose rows disappear from the view.
+## Pages
 
-## Installation
+- Queue Views shows the job counts, the worker settings and the pause controls for each Job Name.
+- Jobs lists jobs with filters. You can share the address of a filtered list.
+- The page of a job shows its payload, its dates and its last error.
+- Health shows the state of the scheduler and the actions that you can use.
 
-For Express applications, install the dashboard and Management API adapters:
+On the Jobs page you can cancel, retry, reschedule and delete jobs and change their priority. To change
+many jobs, select up to 100 of them. If a job cannot change, the Dashboard shows the reason and keeps the
+job selected.
 
-```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb
-```
-
-Requires Node.js 22.12 or newer and Express 5.2.1 or newer within version 5.
-The Express adapter includes the built dashboard, so you do not need a frontend build or React installation.
-
-## Usage
-
-In your Express server, mount both routers using your initialized `Monque` instance:
-
-```typescript
-import { createDashboardExpressRouter } from "@monque/dashboard-express";
-import { createManagementExpressRouter } from "@monque/management-express";
-
-app.use("/ops", createManagementExpressRouter({ monque }));
-app.use(
-  "/ops/dashboard",
-  createDashboardExpressRouter({
-    apiBaseUrl: "/ops",
-    pollingIntervalMs: 15_000,
-  }),
-);
-```
-
-Open `/ops/dashboard` on your application's origin. Set `apiBaseUrl` to the Management
-mount path. With `/ops`, the Dashboard sends RPC requests to `/ops/rpc`.
-The Dashboard's base path comes from its Express mount.
-Omit `pollingIntervalMs` to disable automatic polling. Job lists use this base interval; queue
-statistics, health, processing state, and processing-control permissions refresh every three
-intervals. Other permissions refresh every six. Polling adds up to 10% jitter, backs off
-after errors, and pauses in hidden tabs. Relative timestamps
-update locally without API requests.
-
-All configuration is passed through the router options in your server code. The Express adapter
-handles browser configuration, assets, and direct links automatically.
-
-See the [Express README](../dashboard-express/README.md) for a complete server example,
-authentication, and configuration options.
-
-To serve the Dashboard independently from your backend, use the
-[Docker image](https://ueberbrot.github.io/monque/dashboard/docker/), which serves these
-assets with Nginx Alpine.
+The Management API decides which actions a user can run. The Dashboard disables the other actions.
 
 ## Screenshots
 
@@ -90,12 +42,22 @@ assets with Nginx Alpine.
   </tr>
 </table>
 
-## Other integrations
+## Write your own adapter
 
-For Effect HTTP, use [@monque/dashboard-effect](../dashboard-effect).
+Use this package directly only if you serve the Dashboard from another framework.
 
-For a custom server adapter, use `getDashboardAssetMetadata()` to locate the built browser
-assets. The package does not export an embeddable React component. Use the Express adapter
-if you want a ready-made router.
+```bash
+bun add @monque/dashboard
+```
 
-To work on the dashboard in this repository, see [dashboard-dev](../../apps/dashboard-dev/README.md).
+| Export                             | Use                                                                     |
+| ---------------------------------- | ----------------------------------------------------------------------- |
+| `getDashboardAssetDirectory()`     | Directory with the files to serve. Fingerprinted files are in `assets`. |
+| `getDashboardHtmlEntrypointPath()` | Path of the HTML file.                                                  |
+| `parseDashboardRuntimeConfig()`    | Checks the mount path, the API URL and the refresh interval.            |
+| `renderDashboardHtml()`            | Writes the configuration and the mount path into the HTML.              |
+| `shouldServeDashboardHtml()`       | Tells if a path is a page and not a file.                               |
+
+The package has no React component to embed.
+
+To work on the Dashboard, see [dashboard-dev](../../apps/dashboard-dev/README.md).

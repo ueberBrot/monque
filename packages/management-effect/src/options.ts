@@ -48,11 +48,14 @@ export interface ManagementEffectOptions<TContext = unknown, R = never>
   extends
     Omit<ManagementOptions<TContext>, keyof ManagementHostEffects<TContext, R>>,
     ManagementHostEffects<TContext, R> {
-  /** Absolute mount path, without a trailing slash. Defaults to the root. */
+  /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
   prefix?: `/${string}`;
-  /** Host authentication and identity remain outside this adapter. */
+  /** Creates the `context` that `authorize` and the payload serializers receive. */
   context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, unknown, R>;
-  /** Disable discovery or customize its relative path and advertised server URL. */
+  /**
+   * Path of the OpenAPI document below `prefix`, and the server URL that it names. The defaults are
+   * `/openapi.json` and `prefix`. `false` disables the route.
+   */
   openApi?: false | { path?: `/${string}`; serverUrl?: string };
 }
 

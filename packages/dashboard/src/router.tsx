@@ -9,36 +9,23 @@ import {
 import type { DashboardRouterContext } from "./router-context.js";
 import { routeTree } from "./routeTree.gen";
 
-interface RouterHistoryOptions {
-  history?: RouterHistory;
-}
-
 const getRouter = (
   context: DashboardRouterContext,
-  options?: {
-    readonly history?: RouterHistory;
-  },
-) => {
-  const historyOptions: RouterHistoryOptions = {};
-
-  if (options?.history !== undefined) {
-    historyOptions.history = options.history;
-  }
-
-  return createTanStackRouter({
+  options: { readonly history?: RouterHistory } = {},
+) =>
+  createTanStackRouter({
     routeTree,
     defaultErrorComponent: DashboardRouteError,
     defaultPendingComponent: DashboardRoutePending,
     defaultNotFoundComponent: DashboardRouteNotFound,
     basepath: context.runtimeConfig.basePath,
     context,
-    ...historyOptions,
+    ...options,
     scrollRestoration: true,
     scrollToTopSelectors: ["#main-content"],
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
   });
-};
 
 declare module "@tanstack/react-router" {
   interface Register {

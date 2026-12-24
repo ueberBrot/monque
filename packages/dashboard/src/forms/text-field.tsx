@@ -1,50 +1,37 @@
-import { useId } from "react";
-
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { isString } from "@/lib/type-guards";
 
 import { useFieldContext } from "./context.js";
-import { getFieldErrors } from "./field-errors.js";
 
 interface TextFieldProps {
+  id: string;
   label: string;
   description?: string;
   placeholder?: string;
-  id?: string;
   type?: "number" | "text";
-  invalid?: boolean;
 }
 
 export const TextField = ({
-  description,
+  id,
   label,
+  description,
   placeholder,
   type = "text",
-  id,
-  invalid,
 }: TextFieldProps) => {
   const field = useFieldContext<string>();
-  const generatedId = useId();
-  const fieldId = id ?? generatedId;
-  const error = getFieldErrors(field.state.meta.errors);
-
-  const descriptionId =
-    description === undefined || description === null || description === ""
-      ? undefined
-      : `${fieldId}-description`;
-
-  const errorId =
-    error === undefined || error === null || error === "" ? undefined : `${fieldId}-error`;
-
-  const descriptionIds = [descriptionId, errorId].filter(Boolean).join(" ");
+  const error = field.state.meta.errors.filter(isString).join(", ");
+  const invalid = error !== "";
+  const descriptionId = description === undefined ? undefined : `${id}-description`;
+  const errorId = invalid ? `${id}-error` : undefined;
 
   return (
-    <Field data-invalid={Boolean(error)}>
-      <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+    <Field data-invalid={invalid}>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <Input
-        id={fieldId}
-        aria-invalid={invalid === true || Boolean(error)}
-        aria-describedby={descriptionIds.length > 0 ? descriptionIds : undefined}
+        id={id}
+        aria-invalid={invalid}
+        aria-describedby={[descriptionId, errorId].filter(Boolean).join(" ") || undefined}
         name={field.name}
         type={type}
         value={field.state.value}
@@ -54,12 +41,10 @@ export const TextField = ({
           field.handleChange(event.currentTarget.value);
         }}
       />
-      {description === undefined || description === null || description === "" ? null : (
+      {description === undefined ? null : (
         <FieldDescription id={descriptionId}>{description}</FieldDescription>
       )}
-      {error === undefined || error === null || error === "" ? null : (
-        <FieldError id={errorId}>{error}</FieldError>
-      )}
+      {invalid ? <FieldError id={errorId}>{error}</FieldError> : null}
     </Field>
   );
 };

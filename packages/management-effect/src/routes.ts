@@ -6,7 +6,11 @@ import { createManagementEffectHandler } from "./handler.js";
 import { normalizePrefix } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
 
-/** Mount both transports and discovery into the host's Effect HttpRouter. */
+/**
+ * Creates a Layer that adds the Management API to the `HttpRouter` of your application.
+ *
+ * The routes do not authenticate requests. Add your authentication middleware to them.
+ */
 export const createManagementEffectRoutes = function createManagementEffectRoutes<
   TContext = unknown,
   R = never,

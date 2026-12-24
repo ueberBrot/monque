@@ -26,7 +26,7 @@ describe("host configuration", () => {
     { managementPath: "relative", message: /managementPath/u },
     { port: Number.NaN, message: /port/u },
   ])(
-    "rejects invalid configuration before acquiring MongoDB (%j)",
+    "rejects an invalid setting before it connects to MongoDB (%j)",
     async ({ message, ...invalid }) => {
       await expect(
         Effect.runPromise(Effect.scoped(host({ ...options, ...invalid }))),
@@ -34,7 +34,7 @@ describe("host configuration", () => {
     },
   );
 
-  it("loads typed defaults from the application's configuration provider", async () => {
+  it("uses the defaults for variables that are not set", async () => {
     const configured = await Effect.runPromise(
       configuration.pipe(
         Effect.provideService(

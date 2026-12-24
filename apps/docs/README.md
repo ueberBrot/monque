@@ -1,7 +1,7 @@
 # Monque documentation
 
-Guides and API references for the Monque packages, published at
-[ueberBrot.github.io/monque](https://ueberBrot.github.io/monque/).
+This is the source of [ueberBrot.github.io/monque](https://ueberBrot.github.io/monque/). The site uses
+Astro Starlight. TypeDoc creates the API reference from the TypeScript sources.
 
 ## Run locally
 
@@ -12,18 +12,21 @@ vp install
 vp run @monque/docs#dev
 ```
 
-Open the URL printed by Astro, normally `http://localhost:4321/monque/`.
-To build the site, run `vp run @monque/docs#build`. Output is written to `apps/docs/dist/`.
-For a report of build phases, Markdown processing, and slow pages, run
-`vp run @monque/docs#build --timings`.
+Open the URL that Astro prints, normally `http://localhost:4321/monque/`.
+
+`vp run @monque/docs#build` writes the site to `apps/docs/dist/`. Add `--timings` to see which pages are
+slow.
 
 ## Edit the docs
 
-- Write guides in `src/content/docs/` as Markdown or MDX.
-- Add navigation entries in `astro.config.mjs`.
-- Edit public TypeScript declarations and their comments to update the generated API reference.
-- Use `src/styles/` for site styles and `src/assets/` for images.
+- The guides are Markdown and MDX files in `src/content/docs/`.
+- The navigation is in `astro.config.mjs`.
+- To change the API reference, change the comments of the exported TypeScript declarations.
+- The styles are in `src/styles/`, the images in `src/assets/`.
 
-The site uses Astro Starlight with TypeDoc for API references and a Mermaid integration
-for diagrams. Run `vp run @monque/docs#build` and `vp run lint:api-links` from the repository
-root to check the build and API links before submitting changes.
+Before you open a pull request, run these commands from the repository root:
+
+```bash
+vp run @monque/docs#build
+vp run lint:api-links
+```

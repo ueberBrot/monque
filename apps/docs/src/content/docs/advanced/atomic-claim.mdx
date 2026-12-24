@@ -1,72 +1,11 @@
 ---
-title: Atomic Claim Pattern
-description: Run multiple Monque schedulers against the same MongoDB collection.
+title: Several schedulers
+description: Run schedulers in several processes with one MongoDB collection.
 ---
 
-Multiple schedulers can process jobs from the same MongoDB collection. Monque claims each
-due pending job with an atomic database operation, so only one scheduler claims that job
-at a time.
-
-This is at-least-once processing. A job can run again after a failure or crash recovery.
-Use [idempotent handlers](/monque/core-concepts/jobs/#idempotent-operations) to avoid duplicate
-side effects.
-
-## Scheduler Instance ID
-
-By default, each `Monque` instance gets a generated UUID. You can provide a unique ID to
-identify its jobs in logs and the dashboard:
-
-```typescript
-import { hostname } from "node:os";
-import { randomUUID } from "node:crypto";
-
-const monque = new Monque(db, {
-  schedulerInstanceId: `${hostname()}-${randomUUID()}`,
-});
-```
-
-A processing job's `claimedBy` field contains its scheduler ID. Read the current job to
-inspect it; an object returned by an earlier enqueue call does not update automatically:
-
-```typescript
-const current = await monque.getJob(jobId);
-console.log(current?.claimedBy);
-```
-
-### Instance Collision Detection
-
-Always assign different IDs to active instances. During initialization, Monque checks for
-processing jobs with the same ID and a recent heartbeat. If it finds one, initialization
-fails with `ConnectionError`.
-
-This check does not reserve an ID for an idle scheduler. Use a unique ID even if the first
-instance has no processing jobs.
-
-## Multi-Instance Deployment
-
-Use the same database and collection name in each process, and register the job handlers
-that process should run:
-
-```typescript
-const monque = new Monque(db, {
-  collectionName: "monque_jobs",
-  workerConcurrency: 5,
-  instanceConcurrency: 20,
-});
-
-monque.register("send-email", emailHandler);
-await monque.initialize();
-monque.start();
-```
-
-Run this setup in each worker process. Jobs are assigned according to which instance
-claims them first. Distribution is not guaranteed to be even.
-
-Concurrency limits apply per instance. Two instances with concurrency 5 for the same worker
-can run up to 10 jobs for that name in total. See [Workers](/monque/core-concepts/workers/)
-for per-worker and instance-wide limits.
-
-## Claim Lifecycle
+You can run a scheduler in several processes and give them the same database and collection. Before a
+scheduler runs a job, it claims the job with one atomic update. If two schedulers try to claim the same
+job, only one of them gets it.
 
 ```mermaid
 sequenceDiagram
@@ -81,32 +20,56 @@ sequenceDiagram
     W1->>DB: Complete job and clear claim
 ```
 
-On a successful one-time run, the job becomes completed. A successful recurring job returns
-to pending at its next cron time. A failed run either returns to pending for retry or
-becomes failed when retries are exhausted.
+A job can still run more than once, for example after a crash. Write handlers that are
+[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
 
-Each execution receives a new `claimId`. Completion, failure, release, and heartbeat updates
-apply only to that claim. If recovery assigns the job again, a late result from the old
-handler cannot overwrite the new execution, even when a scheduler ID is reused.
+## Set up the processes
 
-This protects the stored job state, not external side effects: a handler that lost its claim
-can still finish its own code. Keep handlers idempotent. Upgrade every scheduler sharing
-the collection to get this protection; older versions do not check claim IDs.
+Run the same code in each process:
 
-## Failure Handling
+```typescript
+const monque = new Monque(db, {
+  collectionName: "monque_jobs",
+  workerConcurrency: 5,
+  instanceConcurrency: 20,
+});
 
-Each claim is a lease that heartbeats renew while the handler runs. After a crash the lease
-expires, and another scheduler returns the job to pending. See
-[Heartbeat Mechanism](/monque/advanced/heartbeat/) for the lease duration.
+monque.register("send-email", emailHandler);
+await monque.initialize();
+monque.start();
+```
 
-Call `await monque.dispose()` during shutdown, before closing the MongoDB client. It stops
-claiming more jobs, waits for running handlers up to `shutdownTimeout`, and then aborts them.
+Each scheduler claims only jobs for which it has a worker, so the processes can also register different
+workers. The jobs are not always spread evenly.
 
-## Monitoring
+[Concurrency limits](/monque/core-concepts/workers/#concurrency) apply to each scheduler. With two of
+these processes, up to 10 `send-email` jobs run at the same time.
 
-Subscribe to `job:start`, `job:complete`, `job:fail`, and `job:error` for processing and
-database errors. A claim lost to another scheduler is normal and does not by itself mean
-that the job failed.
+## Scheduler ID
 
-The [dashboard](/monque/dashboard/express/) shows persisted jobs from the shared collection,
-but worker activity and scheduler health describe the instance connected to its Management API.
+Each scheduler has an ID, by default a random UUID. A processing job stores it in `claimedBy`. You can set
+the ID to find the process of a job more easily:
+
+```typescript
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+
+const monque = new Monque(db, { schedulerInstanceId: `${hostname()}-${randomUUID()}` });
+```
+
+Two active schedulers must never use the same ID. If `initialize()` finds a running job of another
+scheduler with the same ID, it throws a `ConnectionError`. If that scheduler runs no job, Monque cannot
+detect the conflict.
+
+## Results of an old claim
+
+Each claim gets a new `claimId`. A scheduler can store a result only while the job still has its claim. If
+a lease expired and another scheduler took the job, a late result of the first handler changes nothing.
+
+This protects the job document. It does not stop the first handler, and it does not undo what that
+handler did in other systems.
+
+## Dashboard
+
+The [Dashboard](/monque/dashboard/express/) shows the jobs of all processes. The state of the workers and
+the health belong only to the scheduler that you passed to the Management API.

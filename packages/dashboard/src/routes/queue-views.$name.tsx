@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, getRouteApi, Link } from "@tanstack/react-router";
-import { useCallback } from "react";
 import { z } from "zod";
 
 import { ProcessingControls } from "@/components/processing-controls";
@@ -48,38 +47,27 @@ const QueueViewDetailRoute = () => {
     refetchInterval,
   });
 
-  const { refetch: jobsQueryRefetch } = jobsQuery;
-  const { refetch: queueViewsQueryRefetch } = queueViewsQuery;
-
-  const refetchQueueViewDetail = useCallback((): void => {
-    void Promise.all([queueViewsQueryRefetch(), jobsQueryRefetch()]);
-  }, [jobsQueryRefetch, queueViewsQueryRefetch]);
+  const refetchQueueViewDetail = (): void => {
+    void queueViewsQuery.refetch();
+    void jobsQuery.refetch();
+  };
 
   if (queueViewsQuery.isPending || jobsQuery.isPending) {
     return <QueueViewDetailLoadingState />;
   }
 
-  const firstError = queueViewsQuery.error ?? jobsQuery.error;
-
-  if (firstError) {
+  if (queueViewsQuery.isError || jobsQuery.isError) {
     return (
       <QueueViewsErrorState
         heading={`${name} failed to load`}
-        error={firstError}
+        error={queueViewsQuery.error ?? jobsQuery.error}
         fetching={queueViewsQuery.isFetching || jobsQuery.isFetching}
         onRetry={refetchQueueViewDetail}
       />
     );
   }
 
-  const queueViews = queueViewsQuery.data?.queueViews;
-  const jobsPage = jobsQuery.data;
-
-  if (!queueViews || !jobsPage) {
-    return <QueueViewDetailLoadingState />;
-  }
-
-  const queueView = queueViews.find((candidate) => candidate.name === name);
+  const queueView = queueViewsQuery.data.queueViews.find((candidate) => candidate.name === name);
 
   const stats = queueView?.stats ?? {
     pending: 0,
@@ -118,7 +106,7 @@ const QueueViewDetailRoute = () => {
           />
         }
         name={name}
-        jobsPage={jobsPage}
+        jobsPage={jobsQuery.data}
         onRefresh={refetchQueueViewDetail}
       />
     </div>

@@ -1,70 +1,40 @@
 import type { CapabilitiesDto, CapabilityActionsDto } from "@monque/management/contract";
 
-const dashboardCapabilityActionLabels = {
-  read: "Read access",
-  cancel: "Cancel job",
-  cancelBulk: "Cancel selected jobs",
-  retry: "Retry job",
-  retryBulk: "Retry selected jobs",
-  reschedule: "Reschedule job",
-  setJobPriority: "Change job priority",
-  delete: "Delete job",
-  deleteBulk: "Delete selected jobs",
-  pause: "Pause processing",
-  resume: "Resume processing",
-} as const satisfies Record<keyof CapabilityActionsDto, string>;
-
-const dashboardCapabilityActions = [
-  "read",
-  "cancel",
-  "cancelBulk",
-  "retry",
-  "retryBulk",
-  "reschedule",
-  "setJobPriority",
-  "delete",
-  "deleteBulk",
-] as const satisfies readonly (keyof CapabilityActionsDto)[];
-
-type DashboardCapabilityAction = (typeof dashboardCapabilityActions)[number];
+const CAPABILITY_LABELS = [
+  ["read", "Read access"],
+  ["cancel", "Cancel job"],
+  ["cancelBulk", "Cancel selected jobs"],
+  ["retry", "Retry job"],
+  ["retryBulk", "Retry selected jobs"],
+  ["reschedule", "Reschedule job"],
+  ["setJobPriority", "Change job priority"],
+  ["delete", "Delete job"],
+  ["deleteBulk", "Delete selected jobs"],
+] as const satisfies readonly (readonly [keyof CapabilityActionsDto, string])[];
 
 interface DashboardCapabilityState {
-  readonly action: DashboardCapabilityAction;
+  readonly action: (typeof CAPABILITY_LABELS)[number][0];
   readonly available: boolean;
   readonly label: string;
   readonly reason: string;
 }
 
-const AVAILABLE_CAPABILITY_REASON = "Available to you.";
-const READ_ONLY_CAPABILITY_REASON = "This dashboard is read-only.";
-const UNAVAILABLE_CAPABILITY_REASON = "Your host application has not enabled this action for you.";
+const getCapabilityReason = (available: boolean, readOnly: boolean): string => {
+  if (available) {
+    return "Available to you.";
+  }
 
-const listDashboardCapabilityStates = (
+  return readOnly
+    ? "This dashboard is read-only."
+    : "Your host application has not enabled this action for you.";
+};
+
+export const listDashboardCapabilityStates = (
   capabilities: CapabilitiesDto,
 ): readonly DashboardCapabilityState[] =>
-  dashboardCapabilityActions.map((action) => {
-    const available = Boolean(capabilities.actions[action]);
+  CAPABILITY_LABELS.map(([action, label]) => {
+    const available = capabilities.actions[action] === true;
+    const reason = getCapabilityReason(available, capabilities.readOnly && action !== "read");
 
-    return {
-      action,
-      available,
-      label: dashboardCapabilityActionLabels[action],
-      reason: (() => {
-        if (available) {
-          return AVAILABLE_CAPABILITY_REASON;
-        }
-
-        if (capabilities.readOnly && action !== "read") {
-          return READ_ONLY_CAPABILITY_REASON;
-        }
-
-        return UNAVAILABLE_CAPABILITY_REASON;
-      })(),
-    };
+    return { action, available, label, reason };
   });
-
-export {
-  type DashboardCapabilityAction,
-  type DashboardCapabilityState,
-  listDashboardCapabilityStates,
-};

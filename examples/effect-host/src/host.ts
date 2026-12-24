@@ -1,5 +1,5 @@
 // @effect-diagnostics unstableApiUsage:off
-/* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- Application identity and Worker dependencies are local to this composition. */
+/* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- The services are used only in this file. */
 import { BunHttpServer } from "@effect/platform-bun";
 import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import { MonqueEffect } from "@monque/effect";
@@ -33,7 +33,7 @@ const acquireHost = (options: HostOptions) =>
 
     yield* Effect.addFinalizer(() => Effect.log("Released MongoDB"));
 
-    // Register release before connect so a failed acquisition also closes its client.
+    // `connect` runs after this step, so the client also closes when the connection fails.
     const client = yield* Effect.acquireRelease(
       Effect.sync(() => new MongoClient(options.mongoUri, { serverSelectionTimeoutMS: 5000 })),
       (connection) =>
@@ -57,7 +57,7 @@ const acquireHost = (options: HostOptions) =>
         Effect.provideService(Receipts, {
           record: (jobId) =>
             Effect.tryPromise(async () => {
-              // A retry after a crash must not duplicate this application's receipt.
+              // The Worker can run twice for one Job, so the write must be safe to repeat.
               await db
                 .collection<{ _id: string; processed: boolean }>("receipts")
                 .updateOne({ _id: jobId }, { $set: { processed: true } }, { upsert: true });
@@ -106,8 +106,8 @@ const acquireHost = (options: HostOptions) =>
     const routes = Layer.mergeAll(
       createManagementEffectRoutes({
         monque: scheduler,
-        // SAFETY: validateOptions checks the absolute mount; retain the portable adapter's template type.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated by validateOptions before acquisition.
+        // SAFETY: `validateOptions` made sure that the path starts with a slash.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
         prefix: options.managementPath as `/${string}`,
         readOnly: options.readOnly ?? false,
         context: () => Identity,
@@ -130,7 +130,7 @@ const acquireHost = (options: HostOptions) =>
     );
 
     const handler = yield* HttpRouter.toHttpEffect(routes);
-    // Sequential acquisition makes HTTP fibers finish before shared resources close.
+    // The server starts last, so its requests finish before Monque and MongoDB close.
     yield* Effect.addFinalizer(() => Effect.log("Released HTTP"));
 
     const server = yield* BunHttpServer.make({
@@ -156,7 +156,7 @@ const acquireHost = (options: HostOptions) =>
     };
   });
 
-/** Own ordering even when an embedding application uses parallel finalization. */
+/** Starts the host. Its scope closes in sequence, also inside an application with a parallel scope. */
 export const host = (options: HostOptions) =>
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* scopedHost() {

@@ -1,5 +1,5 @@
 import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
-import { COMMON_ERROR_STATUSES, ORPCError } from "@orpc/client";
+import { ResponseError } from "@orpc/client";
 
 import { toDateTimeLocalValue } from "@/lib/dates";
 import type { DashboardManagementApi } from "@/management-client";
@@ -8,6 +8,8 @@ import { readManagementError } from "@/management-errors";
 const JOB_ACTION_ORDER = ["cancel", "retry", "reschedule", "priority", "delete"] as const;
 
 type JobActionKey = (typeof JOB_ACTION_ORDER)[number];
+
+type JobActionScope = "bulk" | "single";
 
 interface JobActionAvailability {
   readonly disabled: boolean;
@@ -20,35 +22,23 @@ interface JobActionFeedback {
   readonly tone: JobActionFeedbackTone;
 }
 
-type JobActionFeedbackTone = "danger" | "success" | "warning";
+type JobActionFeedbackTone = "danger" | "warning";
 
 type JobActionRequest =
-  | {
-      readonly action: Exclude<JobActionKey, "reschedule" | "priority">;
-    }
-  | {
-      readonly action: "reschedule";
-      readonly nextRunAt: string;
-    }
-  | {
-      readonly action: "priority";
-      readonly priority: number;
-    };
-
-type RunJobActionInput = JobActionRequest & {
-  readonly jobId: string;
-};
+  | { readonly action: Exclude<JobActionKey, "reschedule" | "priority"> }
+  | { readonly action: "reschedule"; readonly nextRunAt: string }
+  | { readonly action: "priority"; readonly priority: number };
 
 type RunJobActionsInput = JobActionRequest & {
   readonly jobIds: readonly string[];
 };
 
 interface JobActionsResult {
-  readonly action: JobActionKey;
   readonly count: number;
+  /** Jobs as the action left them. Empty for a deleted job and for several jobs. */
   readonly jobs: readonly JobDto[];
-  readonly failed: string[];
-  readonly firstError: ORPCError<string, unknown> | null;
+  readonly failed: readonly string[];
+  readonly firstError: ResponseError | null;
   readonly authorizationChanged: boolean;
 }
 
@@ -58,153 +48,103 @@ interface JobActionDialogState {
   readonly jobName?: string;
   readonly nextRunAt: string;
   readonly priority?: string;
-  readonly scope: "bulk" | "single";
+  readonly scope: JobActionScope;
 }
 
 const prepareSingleJobAction = (
   action: JobActionKey,
   job: Pick<JobDto, "id" | "name" | "nextRunAt" | "priority">,
 ):
-  | {
-      readonly type: "confirm";
-      readonly state: JobActionDialogState;
-    }
-  | {
-      readonly type: "run";
-      readonly input: RunJobActionsInput;
-    } => {
-  if (action === "delete" || action === "reschedule" || action === "priority") {
-    return {
-      type: "confirm",
-      state: {
-        action,
-        jobIds: [job.id],
-        jobName: job.name,
-        nextRunAt: action === "reschedule" ? toDateTimeLocalValue(job.nextRunAt) : "",
-        priority: action === "priority" ? String(job.priority) : "",
-        scope: "single",
-      },
-    };
+  | { readonly type: "confirm"; readonly state: JobActionDialogState }
+  | { readonly type: "run"; readonly input: RunJobActionsInput } => {
+  const jobIds = [job.id];
+
+  if (action === "cancel" || action === "retry") {
+    return { type: "run", input: { action, jobIds } };
   }
 
-  return { type: "run", input: { action, jobIds: [job.id] } };
+  return {
+    type: "confirm",
+    state: {
+      action,
+      jobIds,
+      jobName: job.name,
+      nextRunAt: toDateTimeLocalValue(job.nextRunAt),
+      priority: String(job.priority),
+      scope: "single",
+    },
+  };
 };
 
 const runJobAction = async (
-  managementApi: DashboardManagementApi,
-  input: RunJobActionInput,
+  { client }: DashboardManagementApi,
+  id: string,
+  request: JobActionRequest,
 ): Promise<readonly JobDto[]> => {
-  const params = { id: input.jobId };
+  const params = { id };
 
-  switch (input.action) {
-    case "cancel": {
-      return [await managementApi.client.cancelJob({ params })];
-    }
+  if (request.action === "delete") {
+    await client.deleteJob({ params });
 
-    case "retry": {
-      return [await managementApi.client.retryJob({ params })];
-    }
-
-    case "reschedule": {
-      return [
-        await managementApi.client.rescheduleJob({ params, body: { nextRunAt: input.nextRunAt } }),
-      ];
-    }
-
-    case "priority": {
-      return [
-        await managementApi.client.setJobPriority({ params, body: { priority: input.priority } }),
-      ];
-    }
-
-    case "delete": {
-      await managementApi.client.deleteJob({ params });
-
-      return [];
-    }
-
-    default: {
-      throw new RangeError("Unsupported job action.");
-    }
+    return [];
   }
+
+  if (request.action === "reschedule") {
+    return [await client.rescheduleJob({ params, body: { nextRunAt: request.nextRunAt } })];
+  }
+
+  if (request.action === "priority") {
+    return [await client.setJobPriority({ params, body: { priority: request.priority } })];
+  }
+
+  const run = request.action === "cancel" ? client.cancelJob : client.retryJob;
+
+  return [await run({ params })];
 };
 
 const runJobActions = async (
   managementApi: DashboardManagementApi,
-  input: RunJobActionsInput,
+  { jobIds, ...request }: RunJobActionsInput,
 ): Promise<JobActionsResult> => {
-  if (input.jobIds.length === 0) {
+  const [firstId, ...otherIds] = jobIds;
+
+  if (firstId !== undefined && otherIds.length === 0) {
     return {
-      action: input.action,
-      count: 0,
-      jobs: [],
-      failed: [],
-      firstError: null,
-      authorizationChanged: false,
-    };
-  }
-
-  if (input.jobIds.length === 1) {
-    const [jobId] = input.jobIds;
-
-    if (jobId === undefined) {
-      throw new Error("Missing selected job");
-    }
-
-    const jobs = await runJobAction(managementApi, { ...input, jobId });
-
-    return {
-      jobs,
-      action: input.action,
       count: 1,
+      jobs: await runJobAction(managementApi, firstId, request),
       failed: [],
       firstError: null,
       authorizationChanged: false,
     };
   }
 
-  const result = await managementApi.client.selectedJobActions(
-    (() => {
-      if (input.action === "reschedule") {
-        return { action: input.action, ids: [...input.jobIds], nextRunAt: input.nextRunAt };
-      }
+  const { count, errors } = await managementApi.client.selectedJobActions({
+    ...request,
+    ids: [...jobIds],
+  });
 
-      if (input.action === "priority") {
-        return { action: input.action, ids: [...input.jobIds], priority: input.priority };
-      }
-
-      return { action: input.action, ids: [...input.jobIds] };
-    })(),
-  );
-
-  const errors = new Map(result.errors.map((error) => [error.jobId, error]));
-  const failed = input.jobIds.filter((id) => errors.has(id));
-
-  const first =
-    failed[0] === undefined || failed[0] === null || failed[0] === ""
-      ? undefined
-      : errors.get(failed[0]);
+  const errorsById = new Map(errors.map((error) => [error.jobId, error]));
+  const failures = jobIds.flatMap((id) => errorsById.get(id) ?? []);
+  const [first] = failures;
 
   return {
-    failed,
-    action: input.action,
-    count: result.count,
+    count,
     jobs: [],
+    failed: failures.map(({ jobId }) => jobId),
     firstError: first
-      ? new ORPCError(
-          Object.entries(COMMON_ERROR_STATUSES).find(
-            ([, status]) => status === first.status,
-          )?.[0] ?? "INTERNAL_SERVER_ERROR",
-          { message: first.error },
-        )
+      ? new ResponseError({
+          message: first.error,
+          response: { status: first.status ?? 500, headers: {}, body: null },
+        })
       : null,
-    authorizationChanged: result.errors.some((error) => error.status === 403),
+    authorizationChanged: errors.some(({ status }) => status === 403),
   };
 };
 
 const JOB_ACTION_DEFINITIONS = {
   cancel: {
     label: "Cancel",
+    capability: "cancel",
     bulkCapability: "cancelBulk",
     statuses: new Set<JobDto["status"]>(["pending"]),
     reason: "Only pending jobs can be cancelled.",
@@ -212,6 +152,7 @@ const JOB_ACTION_DEFINITIONS = {
   },
   retry: {
     label: "Retry",
+    capability: "retry",
     bulkCapability: "retryBulk",
     statuses: new Set<JobDto["status"]>(["failed", "cancelled"]),
     reason: "Only failed or cancelled jobs can be retried.",
@@ -219,6 +160,7 @@ const JOB_ACTION_DEFINITIONS = {
   },
   reschedule: {
     label: "Reschedule",
+    capability: "reschedule",
     bulkCapability: "reschedule",
     statuses: new Set<JobDto["status"]>(["pending"]),
     reason: "Only pending jobs can be rescheduled.",
@@ -226,6 +168,7 @@ const JOB_ACTION_DEFINITIONS = {
   },
   priority: {
     label: "Change priority",
+    capability: "setJobPriority",
     bulkCapability: "setJobPriority",
     statuses: new Set<JobDto["status"]>(["pending"]),
     reason: "Only pending jobs can have their priority changed.",
@@ -233,6 +176,7 @@ const JOB_ACTION_DEFINITIONS = {
   },
   delete: {
     label: "Delete",
+    capability: "delete",
     bulkCapability: "deleteBulk",
     statuses: new Set<JobDto["status"]>(),
     reason: "",
@@ -242,6 +186,7 @@ const JOB_ACTION_DEFINITIONS = {
   JobActionKey,
   {
     label: string;
+    capability: keyof CapabilitiesDto["actions"];
     bulkCapability: keyof CapabilitiesDto["actions"];
     statuses: ReadonlySet<JobDto["status"]>;
     reason: string;
@@ -249,13 +194,14 @@ const JOB_ACTION_DEFINITIONS = {
   }
 >;
 
-const getJobActionLabels = (action: JobActionKey, scope: "bulk" | "single") => {
+const getJobActionLabels = (action: JobActionKey, scope: JobActionScope) => {
   if (action === "priority") {
-    return {
-      actionLabel: scope === "single" ? "Change job priority" : "Change priority for selected jobs",
-      confirmationLabel:
-        scope === "single" ? "Confirm priority change" : "Confirm priority changes",
-    };
+    return scope === "single"
+      ? { actionLabel: "Change job priority", confirmationLabel: "Confirm priority change" }
+      : {
+          actionLabel: "Change priority for selected jobs",
+          confirmationLabel: "Confirm priority changes",
+        };
   }
 
   const noun = scope === "single" ? "job" : "selected jobs";
@@ -266,20 +212,17 @@ const getJobActionLabels = (action: JobActionKey, scope: "bulk" | "single") => {
   };
 };
 
-const getActionAvailability = (
+const getJobActionAvailability = (
   jobs: readonly JobDto[],
   capabilities: CapabilitiesDto | undefined,
   action: JobActionKey,
-  bulk: boolean,
+  scope: JobActionScope,
 ): JobActionAvailability => {
-  if (!jobs.length) {
-    return { disabled: true, reason: "Select at least one job on this page." };
-  }
-
   const definition = JOB_ACTION_DEFINITIONS[action];
+  const bulk = scope === "bulk";
 
   if (
-    capabilities?.actions[action === "priority" ? "setJobPriority" : action] !== true ||
+    capabilities?.actions[definition.capability] !== true ||
     (bulk && capabilities.actions[definition.bulkCapability] !== true)
   ) {
     return {
@@ -291,145 +234,93 @@ const getActionAvailability = (
     };
   }
 
-  const { statuses } = definition;
-  const enabled = action === "delete" || jobs.every((job) => statuses.has(job.status));
+  if (action === "delete" || jobs.every((job) => definition.statuses.has(job.status))) {
+    return { disabled: false, reason: null };
+  }
+
+  return { disabled: true, reason: bulk ? definition.bulkReason : definition.reason };
+};
+
+const formatJobCount = (count: number, adjective = ""): string =>
+  `${count} ${adjective}${count === 1 ? "job" : "jobs"}`;
+
+const getActionSuccessFeedback = (
+  action: JobActionKey,
+  count = 1,
+): Pick<JobActionFeedback, "title" | "description"> => {
+  const single = count === 1;
+  const jobs = formatJobCount(count);
 
   return {
-    disabled: !enabled,
-    reason: (() => {
-      if (enabled) {
-        return null;
-      }
-
-      if (bulk) {
-        return definition.bulkReason;
-      }
-
-      return definition.reason;
-    })(),
-  };
+    cancel: {
+      title: single ? "Job cancelled" : "Jobs cancelled",
+      description: `${jobs} will not run.`,
+    },
+    retry: {
+      title: single ? "Job retried" : "Jobs retried",
+      description: `${jobs} will run again.`,
+    },
+    reschedule: {
+      title: single ? "Job rescheduled" : "Jobs rescheduled",
+      description: `Set a new run time for ${jobs}.`,
+    },
+    priority: {
+      title: single ? "Job priority changed" : "Job priorities changed",
+      description: `Set a new priority for ${jobs}.`,
+    },
+    delete: {
+      title: single ? "Job deleted" : "Jobs deleted",
+      description: `${jobs} deleted permanently.`,
+    },
+  }[action];
 };
 
-const getJobActionAvailability = (
-  job: JobDto,
-  capabilities: CapabilitiesDto | undefined,
-  action: JobActionKey,
-): JobActionAvailability => getActionAvailability([job], capabilities, action, false);
-
-const getBulkJobActionAvailability = (
-  jobs: readonly JobDto[],
-  capabilities: CapabilitiesDto | undefined,
-  action: JobActionKey,
-): JobActionAvailability => getActionAvailability(jobs, capabilities, action, true);
-
-const getActionSuccessFeedback = (action: JobActionKey, count = 1): JobActionFeedback => {
-  const noun = count === 1 ? "job" : "jobs";
-
-  switch (action) {
-    case "cancel": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job cancelled" : "Jobs cancelled",
-        description: `${count} ${noun} updated successfully.`,
-      };
-    }
-
-    case "retry": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job retried" : "Jobs retried",
-        description: `${count} ${noun} moved back to pending.`,
-      };
-    }
-
-    case "reschedule": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job rescheduled" : "Jobs rescheduled",
-        description: `${count} ${noun} received the new run time.`,
-      };
-    }
-
-    case "priority": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job priority changed" : "Job priorities changed",
-        description: `${count} ${noun} received the new priority.`,
-      };
-    }
-
-    case "delete": {
-      return {
-        tone: "success",
-        title: count === 1 ? "Job deleted" : "Jobs deleted",
-        description: `${count} ${noun} were removed from persistence.`,
-      };
-    }
-
-    default: {
-      throw new RangeError("Unsupported job action.");
-    }
-  }
+const DEFAULT_ERROR_FEEDBACK: JobActionFeedback = {
+  tone: "danger",
+  title: "Action failed",
+  description: "The action could not be completed. Refresh the page and try again.",
 };
+
+const ERROR_FEEDBACK_BY_STATUS = new Map<number | undefined, JobActionFeedback>([
+  [
+    409,
+    {
+      tone: "warning",
+      title: "State conflict",
+      description: "The job changed before this action completed. The view has been refreshed.",
+    },
+  ],
+  [
+    404,
+    {
+      tone: "warning",
+      title: "Job not found",
+      description: "The selected job is no longer available. The view has been refreshed.",
+    },
+  ],
+  [
+    403,
+    {
+      tone: "warning",
+      title: "Action unavailable",
+      description: "You do not have permission for this action.",
+    },
+  ],
+]);
 
 const getActionErrorFeedback = (
   error: Parameters<typeof readManagementError>[0],
 ): JobActionFeedback => {
   const { status, message } = readManagementError(error);
+  const feedback = ERROR_FEEDBACK_BY_STATUS.get(status) ?? DEFAULT_ERROR_FEEDBACK;
 
-  const fallback: JobActionFeedback = {
-    tone: "danger",
-    title: "Action failed",
-    description:
-      message ?? "The Management API could not complete this action. Refresh and try again.",
-  };
-
-  if (status === undefined) {
-    return fallback;
-  }
-
-  switch (status) {
-    case 409: {
-      return {
-        tone: "warning",
-        title: "State conflict",
-        description:
-          message ?? "The job changed before this action completed. The view has been refreshed.",
-      };
-    }
-
-    case 404: {
-      return {
-        tone: "warning",
-        title: "Job not found",
-        description:
-          message ?? "The selected job is no longer available. The view has been refreshed.",
-      };
-    }
-
-    case 403: {
-      return {
-        tone: "warning",
-        title: "Action unavailable",
-        description: message ?? "Your current Management session cannot run this action.",
-      };
-    }
-
-    default: {
-      return {
-        tone: "danger",
-        title: "Action failed",
-        description:
-          message ?? "The Management API could not complete this action. Refresh and try again.",
-      };
-    }
-  }
+  return { ...feedback, description: message ?? feedback.description };
 };
 
 export {
+  formatJobCount,
   getActionErrorFeedback,
   getActionSuccessFeedback,
-  getBulkJobActionAvailability,
   getJobActionAvailability,
   getJobActionLabels,
   JOB_ACTION_DEFINITIONS,

@@ -6,12 +6,10 @@ import { ORPCError } from "@orpc/server";
 import { mapConcurrently } from "../concurrency.js";
 import {
   toBulkActionResultDto,
-  toDeleteJobDto,
   toJobSummaryDto,
   toJobSummaryPageDto,
   toQueueStatsDto,
   toQueueViewSummaryListDto,
-  toSchedulerHealthDto,
 } from "../mappers/index.js";
 import type {
   BulkActionResultDto,
@@ -30,17 +28,15 @@ import type {
   SchedulerHealthDto,
   SelectedJobActionsDto,
 } from "../schemas/index.js";
-import { createManagementActionPolicy } from "../surface/action-policy.js";
-import { parseObjectId, toJobCursorOptions, toJobSelector } from "../surface/request-mapping.js";
-import type { ManagementAction, ManagementOptions } from "../surface/types.js";
+import { ACTION_METHODS, createManagementActionPolicy } from "../surface/action-policy.js";
+import { parseJobId, toJobCursorOptions, toJobSelector } from "../surface/request-mapping.js";
+import type {
+  ManagementAction,
+  ManagementAuthorizationInput,
+  ManagementOptions,
+} from "../surface/types.js";
 
 const MAX_CONCURRENT_JOB_ACTIONS = 5;
-
-const BULK_METHODS = {
-  cancelBulk: "cancelJobs",
-  retryBulk: "retryJobs",
-  deleteBulk: "deleteJobs",
-} as const;
 
 type SingleJobMutationInput =
   | { action: "cancel" | "retry" }
@@ -61,6 +57,15 @@ const exposeError = async <A>(
     throw error instanceof expected ? new ORPCError(code, { message: error.message }) : error;
   }
 };
+
+/** Without a worker name, `authorize` gets no `name` property. */
+const toProcessingTarget = ({
+  name,
+  instanceId,
+}: Pick<ProcessingStateDto, "name" | "instanceId">): Pick<
+  ManagementAuthorizationInput,
+  "name" | "instanceId"
+> => (name === undefined ? { instanceId } : { name, instanceId });
 
 /** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
 export const createManagementOperations = function createManagementOperations<TContext>(
@@ -106,7 +111,7 @@ export const createManagementOperations = function createManagementOperations<TC
     policy.requireSupported(action);
     const method = options.monque[action]?.bind(options.monque);
     const mutate = policy.requireMutation(action, method);
-    await policy.requireAction(action, context, { name: input.name, instanceId: input.instanceId });
+    await policy.requireAction(action, context, toProcessingTarget(input));
     const state = await readProcessingState(input.name);
 
     if (state.instanceId !== input.instanceId) {
@@ -126,10 +131,7 @@ export const createManagementOperations = function createManagementOperations<TC
   ): Promise<CapabilitiesDto> => {
     const state = options.monque.getProcessingState ? await readProcessingState(name) : undefined;
 
-    return await policy.getCapabilities(
-      context,
-      state ? { name: state.name, instanceId: state.instanceId } : {},
-    );
+    return await policy.getCapabilities(context, state && toProcessingTarget(state));
   };
 
   const queueViews = async (
@@ -184,10 +186,6 @@ export const createManagementOperations = function createManagementOperations<TC
     await policy.requireAction("read", context);
     const cursorOptions = toJobCursorOptions(input);
 
-    if ("error" in cursorOptions) {
-      throw new ORPCError("BAD_REQUEST", { message: cursorOptions.error });
-    }
-
     return await exposeError(
       InvalidCursorError,
       "BAD_REQUEST",
@@ -208,19 +206,14 @@ export const createManagementOperations = function createManagementOperations<TC
   const readPersistedJob = async (
     idInput: string,
   ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
-    const id = parseObjectId(idInput);
-
-    if ("error" in id) {
-      throw new ORPCError("BAD_REQUEST", { message: id.error });
-    }
-
+    const id = parseJobId(idInput);
     const job = await options.monque.getJob(idInput);
 
     if (!job) {
       throw jobNotFound();
     }
 
-    return { id: id.value.toHexString(), job };
+    return { id, job };
   };
 
   const readJob = async (idInput: string, context: TContext): Promise<JobDto> => {
@@ -247,33 +240,21 @@ export const createManagementOperations = function createManagementOperations<TC
   ): ((id: string) => Promise<PersistedJob | null>) | undefined => {
     const { monque } = options;
 
-    switch (input.action) {
-      case "cancel": {
-        return monque.cancelJob?.bind(monque);
-      }
+    if (input.action === "reschedule") {
+      const runAt = new Date(input.nextRunAt);
+      const rescheduleJob = monque.rescheduleJob?.bind(monque);
 
-      case "retry": {
-        return monque.retryJob?.bind(monque);
-      }
-
-      case "reschedule": {
-        const runAt = new Date(input.nextRunAt);
-        const rescheduleJob = monque.rescheduleJob?.bind(monque);
-
-        return rescheduleJob && (async (id) => await rescheduleJob(id, runAt));
-      }
-
-      case "setJobPriority": {
-        const { priority } = input;
-        const setJobPriority = monque.setJobPriority?.bind(monque);
-
-        return setJobPriority && (async (id) => await setJobPriority(id, priority));
-      }
-
-      default: {
-        return undefined;
-      }
+      return rescheduleJob && (async (id) => await rescheduleJob(id, runAt));
     }
+
+    if (input.action === "setJobPriority") {
+      const { priority } = input;
+      const setJobPriority = monque.setJobPriority?.bind(monque);
+
+      return setJobPriority && (async (id) => await setJobPriority(id, priority));
+    }
+
+    return monque[ACTION_METHODS[input.action]]?.bind(monque);
   };
 
   const executeJobMutation = async (
@@ -311,15 +292,15 @@ export const createManagementOperations = function createManagementOperations<TC
   const deleteJob = async (idInput: string, context: TContext): Promise<DeleteJobDto> => {
     await executeJobDeletion(idInput, context);
 
-    return toDeleteJobDto();
+    return { deleted: true };
   };
 
   const bulkJobMutation = async (
-    action: keyof typeof BULK_METHODS,
+    action: "cancelBulk" | "retryBulk" | "deleteBulk",
     input: JobSelectorDto,
     context: TContext,
   ): Promise<BulkActionResultDto> => {
-    const method = options.monque[BULK_METHODS[action]]?.bind(options.monque);
+    const method = options.monque[ACTION_METHODS[action]]?.bind(options.monque);
     const mutate = policy.requireMutation(action, method);
     const selector = toJobSelector(input);
     await policy.requireAction(action, context, { selector });
@@ -393,8 +374,11 @@ export const createManagementOperations = function createManagementOperations<TC
     return { count: ids.length - errors.length, errors };
   };
 
-  const health = async (): Promise<SchedulerHealthDto> =>
-    toSchedulerHealthDto(await options.monque.isHealthy());
+  const health = async (): Promise<SchedulerHealthDto> => {
+    const healthy = await options.monque.isHealthy();
+
+    return { status: healthy ? "ok" : "unavailable", scheduler: { healthy } };
+  };
 
   return {
     processingState,

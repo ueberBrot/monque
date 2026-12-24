@@ -12,6 +12,12 @@ import type { NextFunction, Request, Response } from "express";
 
 import type { DashboardExpressRouterOptions } from "./types.js";
 
+/**
+ * Creates an Express router that serves the Dashboard.
+ *
+ * It does not serve the Management API and does not authenticate requests. Mount your authentication
+ * middleware before it.
+ */
 export const createDashboardExpressRouter = function createDashboardExpressRouter(
   options: DashboardExpressRouterOptions,
 ): Router {

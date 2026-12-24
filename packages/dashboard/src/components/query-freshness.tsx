@@ -6,16 +6,36 @@ import { formatDashboardDate } from "@/lib/dates";
 import { useDocumentVisible } from "@/lib/document-visibility";
 import { useNow } from "@/lib/use-now";
 
+const getRefreshNote = ({
+  paused,
+  visible,
+  pollingIntervalMs,
+}: {
+  readonly paused: boolean;
+  readonly visible: boolean;
+  readonly pollingIntervalMs: number | undefined;
+}): string => {
+  if (paused) {
+    return " · Updates paused while offline";
+  }
+
+  if (!visible) {
+    return " · Updates paused while hidden";
+  }
+
+  return pollingIntervalMs === undefined ? " · Auto-refresh off" : "";
+};
+
 const QueryFreshness = ({
   updatedAt,
   fetching,
   pollingIntervalMs,
-  paused = false,
+  paused,
 }: {
   readonly updatedAt: number;
   readonly fetching: boolean;
   readonly pollingIntervalMs: number | undefined;
-  readonly paused?: boolean;
+  readonly paused: boolean;
 }) => {
   const now = useNow();
   const visible = useDocumentVisible();
@@ -36,25 +56,7 @@ const QueryFreshness = ({
       ) : (
         "Waiting for an update"
       )}
-      {(() => {
-        if (paused) {
-          return " · Updates paused while offline";
-        }
-
-        if (visible) {
-          if (
-            pollingIntervalMs !== undefined &&
-            pollingIntervalMs !== 0 &&
-            !Number.isNaN(pollingIntervalMs)
-          ) {
-            return "";
-          }
-
-          return " · Auto-refresh off";
-        }
-
-        return " · Updates paused while hidden";
-      })()}
+      {getRefreshNote({ paused, visible, pollingIntervalMs })}
     </p>
   );
 };

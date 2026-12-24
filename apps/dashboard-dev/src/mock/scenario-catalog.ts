@@ -1,10 +1,4 @@
-import type {
-  CapabilitiesDto,
-  JobDto,
-  QueueStatsDto,
-  QueueViewSummaryDto,
-  SchedulerHealthDto,
-} from "@monque/management/contract";
+import type { JobDto, QueueStatsDto, QueueViewSummaryDto } from "@monque/management/contract";
 
 import { isString } from "../../../../packages/dashboard/src/lib/type-guards.js";
 
@@ -28,16 +22,15 @@ const dashboardDevScenarioIds = [
 type DashboardDevScenarioId = (typeof dashboardDevScenarioIds)[number];
 
 interface DashboardDevScenario {
-  readonly id: DashboardDevScenarioId;
   readonly label: string;
-  readonly description: string;
-  readonly health: SchedulerHealthDto;
-  readonly capabilities: CapabilitiesDto;
   readonly jobs: readonly JobDto[];
   readonly queueViews: readonly QueueViewSummaryDto[];
-  readonly unauthorized?: boolean;
-  readonly forbidden?: boolean;
-  readonly apiError?: string;
+  readonly readOnly?: boolean;
+  /** Every request fails with this error. */
+  readonly error?: {
+    readonly code: "UNAUTHORIZED" | "FORBIDDEN" | "INTERNAL_SERVER_ERROR";
+    readonly message: string;
+  };
   readonly mutationConflict?: boolean;
 }
 
@@ -45,27 +38,6 @@ const isDashboardDevScenarioId = (
   value: string | null | undefined,
 ): value is DashboardDevScenarioId =>
   isString(value) && dashboardDevScenarioIds.some((scenarioId) => scenarioId === value);
-
-const createScenarioCapabilities = ({
-  readOnly,
-}: {
-  readonly readOnly: boolean;
-}): CapabilitiesDto => ({
-  readOnly,
-  actions: {
-    read: true,
-    cancel: !readOnly,
-    cancelBulk: !readOnly,
-    retry: !readOnly,
-    retryBulk: !readOnly,
-    reschedule: !readOnly,
-    setJobPriority: !readOnly,
-    delete: !readOnly,
-    deleteBulk: !readOnly,
-    pause: !readOnly,
-    resume: !readOnly,
-  },
-});
 
 const createQueueStats = (jobs: readonly JobDto[]): QueueStatsDto => {
   const counts: Pick<QueueStatsDto, JobDto["status"]> = {
@@ -77,9 +49,7 @@ const createQueueStats = (jobs: readonly JobDto[]): QueueStatsDto => {
   };
 
   for (const { status } of jobs) {
-    if (Object.hasOwn(counts, status)) {
-      counts[status] += 1;
-    }
+    counts[status] += 1;
   }
 
   return {
@@ -127,28 +97,6 @@ const buildQueueViews = (
     });
 };
 
-const createScenario = (options: {
-  readonly id: DashboardDevScenarioId;
-  readonly label: string;
-  readonly description: string;
-  readonly jobs: readonly JobDto[];
-  readonly capabilities?: CapabilitiesDto;
-  readonly workerNames?: readonly string[];
-}): DashboardDevScenario => ({
-  id: options.id,
-  label: options.label,
-  description: options.description,
-  health: {
-    status: "ok",
-    scheduler: {
-      healthy: true,
-    },
-  },
-  capabilities: options.capabilities ?? createScenarioCapabilities({ readOnly: false }),
-  jobs: options.jobs,
-  queueViews: buildQueueViews(options.jobs, options.workerNames ?? []),
-});
-
 /** Park-Miller generator, so a seed always produces the same jobs. */
 const createSeededRandom = (seed: number): (() => number) => {
   const modulus = 2_147_483_647;
@@ -171,12 +119,12 @@ const createClaim = (lockedAt: Date, index: number) => ({
   leaseExpiresAt: new Date(lockedAt.getTime() + 330_000).toISOString(),
 });
 
-const createGeneratedJobs = (options: {
+const createJobs = (options: {
   readonly seed: number;
   readonly count: number;
   readonly queueNames: readonly string[];
   readonly statuses: readonly JobDto["status"][];
-}): readonly JobDto[] => {
+}): JobDto[] => {
   const random = createSeededRandom(options.seed);
   const baseTime = Date.parse("2026-06-01T08:00:00.000Z");
   const jobs: JobDto[] = [];
@@ -214,18 +162,21 @@ const createGeneratedJobs = (options: {
   return jobs;
 };
 
-const getDashboardDevScenarioCatalog = (): readonly DashboardDevScenario[] => [
-  createScenario({
-    id: "empty-state",
-    label: "Empty state",
-    description: "No persisted jobs yet.",
-    jobs: [],
-  }),
-  createScenario({
-    id: "pending-jobs",
+const createScenario = ({
+  workerNames = [],
+  ...scenario
+}: Omit<DashboardDevScenario, "queueViews"> & {
+  readonly workerNames?: readonly string[];
+}): DashboardDevScenario => ({
+  ...scenario,
+  queueViews: buildQueueViews(scenario.jobs, workerNames),
+});
+
+const dashboardDevScenarios: Readonly<Record<DashboardDevScenarioId, DashboardDevScenario>> = {
+  "empty-state": createScenario({ label: "Empty state", jobs: [] }),
+  "pending-jobs": createScenario({
     label: "Pending Jobs",
-    description: "Queues with waiting and processing work.",
-    jobs: createGeneratedJobs({
+    jobs: createJobs({
       seed: 46_001,
       count: 24,
       queueNames: [emailJobName, billingJobName, webhookJobName],
@@ -233,11 +184,9 @@ const getDashboardDevScenarioCatalog = (): readonly DashboardDevScenario[] => [
     }),
     workerNames: [emailJobName, billingJobName],
   }),
-  createScenario({
-    id: "failed-jobs",
+  "failed-jobs": createScenario({
     label: "Failed Jobs",
-    description: "Failures with retryable history and a few completed jobs around them.",
-    jobs: createGeneratedJobs({
+    jobs: createJobs({
       seed: 46_002,
       count: 18,
       queueNames: [searchJobName, webhookJobName, billingJobName],
@@ -245,11 +194,9 @@ const getDashboardDevScenarioCatalog = (): readonly DashboardDevScenario[] => [
     }),
     workerNames: [searchJobName],
   }),
-  createScenario({
-    id: "large-dataset",
+  "large-dataset": createScenario({
     label: "Large dataset",
-    description: "A wide multi-queue fixture for pagination and filter work.",
-    jobs: createGeneratedJobs({
+    jobs: createJobs({
       seed: 46_003,
       count: 180,
       queueNames: [
@@ -264,94 +211,53 @@ const getDashboardDevScenarioCatalog = (): readonly DashboardDevScenario[] => [
     }),
     workerNames: [emailJobName, billingJobName, webhookJobName, searchJobName],
   }),
-  {
-    ...createScenario({
-      id: "unauthorized",
-      label: "Unauthorized",
-      description: "Every Management request returns 401.",
-      jobs: createGeneratedJobs({
-        seed: 46_004,
-        count: 8,
-        queueNames: [emailJobName, billingJobName],
-        statuses: ["pending", "failed"],
-      }),
-      workerNames: [emailJobName],
+  unauthorized: createScenario({
+    label: "Unauthorized",
+    jobs: [],
+    error: { code: "UNAUTHORIZED", message: "Sign in to see this scenario." },
+  }),
+  forbidden: createScenario({
+    label: "Forbidden",
+    jobs: [],
+    error: { code: "FORBIDDEN", message: "You do not have access to this scenario." },
+  }),
+  "read-only": createScenario({
+    label: "Read only",
+    jobs: createJobs({
+      seed: 46_007,
+      count: 10,
+      queueNames: [webhookJobName, billingJobName],
+      statuses: ["pending", "processing", "completed"],
     }),
-    unauthorized: true,
-  },
-  {
-    ...createScenario({
-      id: "forbidden",
-      label: "Forbidden",
-      description: "The operator is signed in but denied access to Management routes.",
-      jobs: createGeneratedJobs({
-        seed: 46_006,
-        count: 8,
-        queueNames: [emailJobName, billingJobName],
-        statuses: ["pending", "failed"],
-      }),
-      workerNames: [emailJobName],
+    workerNames: [webhookJobName],
+    readOnly: true,
+  }),
+  "api-error": createScenario({
+    label: "API error",
+    jobs: [],
+    error: {
+      code: "INTERNAL_SERVER_ERROR",
+      message: "The Management API fails in this scenario.",
+    },
+  }),
+  "mutation-conflict": createScenario({
+    label: "Mutation conflict",
+    jobs: createJobs({
+      seed: 46_005,
+      count: 14,
+      queueNames: [webhookJobName, searchJobName, billingJobName],
+      statuses: ["failed", "pending", "processing", "completed"],
     }),
-    forbidden: true,
-  },
-  {
-    ...createScenario({
-      id: "read-only",
-      label: "Read only",
-      description: "Reads work, but the Management surface exposes only read access.",
-      jobs: createGeneratedJobs({
-        seed: 46_007,
-        count: 10,
-        queueNames: [webhookJobName, billingJobName],
-        statuses: ["pending", "processing", "completed"],
-      }),
-      workerNames: [webhookJobName],
-    }),
-    capabilities: createScenarioCapabilities({ readOnly: true }),
-  },
-  {
-    ...createScenario({
-      id: "api-error",
-      label: "API error",
-      description: "Every Management request returns a generic server error.",
-      jobs: createGeneratedJobs({
-        seed: 46_008,
-        count: 6,
-        queueNames: [emailJobName],
-        statuses: ["pending", "failed"],
-      }),
-      workerNames: [emailJobName],
-    }),
-    apiError: "Management API unavailable for the current dashboard scenario.",
-  },
-  {
-    ...createScenario({
-      id: "mutation-conflict",
-      label: "Mutation conflict",
-      description: "Reads work, but every mutation returns a conflict.",
-      jobs: createGeneratedJobs({
-        seed: 46_005,
-        count: 14,
-        queueNames: [webhookJobName, searchJobName, billingJobName],
-        statuses: ["failed", "pending", "processing", "completed"],
-      }),
-      workerNames: [webhookJobName, billingJobName],
-    }),
+    workerNames: [webhookJobName, billingJobName],
     mutationConflict: true,
-  },
-];
-
-const getDashboardDevScenario = (
-  scenarioId: DashboardDevScenarioId,
-): DashboardDevScenario | undefined =>
-  getDashboardDevScenarioCatalog().find((scenario) => scenario.id === scenarioId);
+  }),
+};
 
 export {
   createQueueStats,
   type DashboardDevScenario,
   type DashboardDevScenarioId,
   dashboardDevScenarioIds,
-  getDashboardDevScenario,
-  getDashboardDevScenarioCatalog,
+  dashboardDevScenarios,
   isDashboardDevScenarioId,
 };

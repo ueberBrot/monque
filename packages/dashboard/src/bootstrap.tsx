@@ -24,7 +24,7 @@ const createDashboardContent = (
       <main className="mx-auto max-w-2xl p-6">
         <DashboardState
           title="Dashboard configuration error"
-          description="The dashboard could not start. Ask your host application administrator to check its dashboard configuration, then reload this page."
+          description="The dashboard could not start. Ask the administrator of the application to check the dashboard configuration, then reload this page."
           tone="danger"
         >
           <Button

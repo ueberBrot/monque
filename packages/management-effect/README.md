@@ -1,7 +1,7 @@
 # @monque/management-effect
 
-Mount Management in your Effect HTTP server with `createManagementEffectRoutes`.
-RPC and HTTP share the same authorization and serialization hooks.
+This package serves the [Management API](../management) of a Monque scheduler from an Effect HTTP server.
+The hooks are Effects and can use the services of each request.
 
 ## Installation
 
@@ -9,45 +9,41 @@ RPC and HTTP share the same authorization and serialization hooks.
 bun add @monque/management-effect @monque/management @monque/effect @monque/core mongodb effect@4.2.1
 ```
 
-Use Effect 4.2.1 or a later 4.2.x release.
-Your application supplies the Node or Bun HTTP server and platform services.
-Install the [same version](../management/README.md#compatibility) of every Monque package.
+Use Effect 4.2.1 or a later 4.2.x release. Install the
+[same version](../management/README.md#compatibility) of every Monque package.
 
 ## Usage
+
+`scheduler` comes from [@monque/effect](../effect). `CurrentIdentity` is a service of your application:
 
 ```ts
 import { createManagementEffectRoutes } from "@monque/management-effect";
 import * as Effect from "effect/Effect";
-import { HttpRouter } from "effect/http";
 
 const routes = createManagementEffectRoutes({
-  monque: scheduler, // from @monque/effect
+  monque: scheduler,
   prefix: "/internal/management",
-  context: () => CurrentIdentity, // host Context.Service
+  context: () => CurrentIdentity,
   authorize: ({ context, action }) =>
     Effect.succeed(context.role === "operator" || action === "read"),
-  serializePayload: ({ payload }) => Effect.succeed(payload),
 });
-// Compose authentication middleware, routes and the host's platform listener.
-// HttpRouter.serve(routes) is a Layer; provide the host HTTP server and services.
 ```
 
-`prefix` defaults to root and drops trailing slashes. Routes are `<prefix>/rpc`,
-`<prefix>/api/v1` and `<prefix>/openapi.json` (GET/HEAD).
-`openApi: false` disables discovery;
-`openApi: { path: "/docs/openapi.json", serverUrl: "https://ops.example/management" }`
-changes its path and advertised server.
+`routes` is a Layer. Combine it with your authentication middleware and serve it with
+`HttpRouter.serve`. Your application provides the HTTP server and the platform services of Node.js or
+Bun. The [Effect host example](../../examples/effect-host) shows a complete application.
 
-Supply a scheduler from [@monque/effect](../effect), or a `ManagementEffects` facade with the methods
-that you want to expose. Its Effects need no services. The hooks can use the services, the scope and
-the span of each request.
+The API does not authenticate requests. Protect the whole mount path, including the OpenAPI document.
 
-Your application owns identity, authentication and the HTTP server. Authenticate the entire mount,
-including discovery.
-Per-Job-Name serializers override the default. Omitted methods report unsupported capabilities.
-Both transports share Management policy, including origin checks and the 64 KiB
-body limit.
+The routes are `<prefix>/api/v1`, `<prefix>/rpc` and `<prefix>/openapi.json`. Without `prefix`, they start
+at the root. To move the OpenAPI document, use
+`openApi: { path: "/docs/openapi.json", serverUrl: "https://ops.example/management" }`.
+`openApi: false` removes it.
 
-HTTP errors use `{ error: string }`; RPC uses the oRPC error format.
+## Hooks and scheduler
 
-See the [Effect host example](../../examples/effect-host) for a complete application.
+`context`, `authorize` and the payload serializers use the services, the scope and the span of the
+request. The [other options](../management/README.md#usage) are the same as in `@monque/management`.
+
+To expose only a part of the scheduler, pass an object with the methods that you want. A missing action
+returns `403`. The Effects of the scheduler cannot need services.

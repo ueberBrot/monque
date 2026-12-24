@@ -27,10 +27,6 @@ export const shouldServeDashboardHtml = function shouldServeDashboardHtml(
   return !pathname.includes(".");
 };
 
-const escapeRegularExpression = function escapeRegularExpression(value: string): string {
-  return value.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&");
-};
-
 export const renderDashboardHtml = function renderDashboardHtml(
   htmlTemplate: string,
   runtimeConfig: DashboardRuntimeConfig,
@@ -58,7 +54,7 @@ export const renderDashboardHtml = function renderDashboardHtml(
 
   return mountAwareHtml.replace(
     new RegExp(
-      `<script\\s+id=["']${escapeRegularExpression(DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID)}["'][^>]*>[\\s\\S]*?<\\/script>`,
+      `<script\\s+id=["']${DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID}["'][^>]*>[\\s\\S]*?<\\/script>`,
       "u",
     ),
     () => runtimeConfigScript,

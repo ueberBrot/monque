@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { getActionErrorFeedback } from "@/features/jobs/job-actions";
 import { readManagementError, resolveDashboardApiErrorState } from "@/management-errors";
 
-describe("Management error presentation", () => {
+describe(resolveDashboardApiErrorState, () => {
   it.each([
     new ORPCError("FORBIDDEN", { message: "Forbidden", data: { error: "Session has expired." } }),
     new ResponseError({
@@ -43,56 +43,17 @@ describe("Management error presentation", () => {
     },
   );
 
-  it.each(["health", "jobs", "job", "queue-views"] as const)(
-    "classifies access failures for %s without overriding host messages",
-    (resource) => {
-      for (const [errorCode, code] of [
-        ["UNAUTHORIZED", "unauthorized"],
-        ["FORBIDDEN", "forbidden"],
-      ] as const) {
-        expect(
-          resolveDashboardApiErrorState(
-            new ORPCError(errorCode, { message: "Host explanation" }),
-            resource,
-            "Loading failed",
-          ),
-        ).toMatchObject({ code, description: "Host explanation" });
-        expect(
-          resolveDashboardApiErrorState(new ORPCError(errorCode), resource, "Loading failed").title,
-        ).not.toBe("Loading failed");
-      }
-    },
-  );
-
-  it("treats a missing Job differently from a missing collection endpoint", () => {
-    expect(resolveDashboardApiErrorState(new ORPCError("NOT_FOUND"), "job")).toMatchObject({
-      code: "not-found",
-      title: "Job not found",
-      tone: "default",
-    });
-
-    for (const resource of ["health", "jobs", "queue-views"] as const) {
-      expect(resolveDashboardApiErrorState(new ORPCError("NOT_FOUND"), resource).code).toBe(
-        "error",
-      );
-    }
-  });
-
-  it("retains a Queue View name only in generic failure headings", () => {
+  it.each([
+    ["health", "UNAUTHORIZED", "unauthorized", "Sign in required"],
+    ["health", "FORBIDDEN", "forbidden", "Access denied"],
+    ["health", "NOT_FOUND", "error", "Loading failed"],
+    ["jobs", "NOT_FOUND", "error", "Loading failed"],
+    ["job", "NOT_FOUND", "not-found", "Job not found"],
+    ["job", "INTERNAL_SERVER_ERROR", "error", "Loading failed"],
+  ] as const)("presents %s with %s as %s: %s", (resource, status, code, title) => {
     expect(
-      resolveDashboardApiErrorState(
-        new ORPCError("INTERNAL_SERVER_ERROR"),
-        "queue-views",
-        "email failed to load",
-      ),
-    ).toMatchObject({ title: "email failed to load", code: "error" });
-    expect(
-      resolveDashboardApiErrorState(
-        new ORPCError("FORBIDDEN"),
-        "queue-views",
-        "email failed to load",
-      ).title,
-    ).toBe("Access denied");
+      resolveDashboardApiErrorState(new ORPCError(status), resource, "Loading failed"),
+    ).toMatchObject({ code, title });
   });
 
   it("preserves ordinary network error messages", () => {

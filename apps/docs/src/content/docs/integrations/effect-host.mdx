@@ -1,29 +1,20 @@
 ---
 title: Effect host example
-description: Run native Effect Workers with authenticated Management and Dashboard mounts.
+description: One Effect application with a Worker, the Management API and the Dashboard.
 ---
 
-The repository's [Effect host example](https://github.com/ueberBrot/monque/tree/main/examples/effect-host)
-is a runnable private application. Its README covers setup, configuration, tracing,
-and shutdown.
+The [Effect host example](https://github.com/ueberBrot/monque/tree/main/examples/effect-host) in the
+repository is an application that you can run. Its README explains the setup, the configuration and the
+shutdown.
 
-The application acquires the scheduler with `MonqueEffect.make` inside its database
-scope. It registers a Worker that uses an application service, enqueues a Job, and
-passes the same scheduler to Management.
+It shows how to:
 
-BunRuntime handles process signals; BunHttpServer runs the loopback listener.
-`@monque/management-effect` mounts RPC, versioned HTTP and OpenAPI.
-`@monque/dashboard-effect` serves the shared assets with custom mounts injected
-at runtime, including on deep links.
+- make a scheduler with `MonqueEffect.make` in the scope of its MongoDB client
+- register a Worker that uses a service of the application
+- mount `@monque/management-effect` and `@monque/dashboard-effect` with the same scheduler
+- protect both with one authentication middleware
+- give a viewer and an operator different permissions
+- export spans with a Layer of `@effect/opentelemetry`
+- close HTTP, the scheduler, MongoDB and the telemetry in this order
 
-Authentication protects both mounts, including HTML, assets, RPC, HTTP and
-OpenAPI. Request-local identity determines native authorization and capabilities
-for viewer, operator and read-only access. Management enforces body limits,
-origin checks and input validation.
-
-Ordinary startup needs no OpenTelemetry packages. Optional tracing uses an
-`@effect/opentelemetry` Layer. On shutdown, the application closes HTTP, disposes
-Monque, closes MongoDB, then releases that Layer. See the example's
-README for incomplete-work and interruption semantics.
-
-Cancellation cannot undo MongoDB writes or external effects.
+The example runs on Bun. On Node.js, use `@effect/platform-node` for the server and the platform services.

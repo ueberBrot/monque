@@ -11,9 +11,9 @@
   </a>
 </p>
 
-Monque runs background jobs in Node.js applications using MongoDB. Schedule work, register
-workers, and let multiple processes share a jobs collection. Add the Management API and
-Dashboard to inspect jobs and control processing from your application.
+Monque runs background jobs in Node.js applications and stores them in MongoDB. You add jobs to a
+collection, and workers in one or more processes run them. A Dashboard and a Management API show the jobs
+and let you retry, cancel or change them.
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Getting started](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
@@ -21,57 +21,24 @@ Dashboard to inspect jobs and control processing from your application.
 
 ## Packages
 
-Start with `@monque/core`. The other packages add framework integration, an HTTP API,
-or a browser dashboard around the same scheduler.
+Start with `@monque/core`. The other packages connect the scheduler to a framework, an HTTP API or the
+Dashboard. All packages have the same version.
 
-| Package                                                     | Use it to                                                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [@monque/core](./packages/core)                             | Enqueue jobs, register workers, and manage scheduling and execution.                          |
-| [@monque/effect](./packages/effect)                         | Run a scoped scheduler and workers in an Effect application.                                  |
-| [@monque/tsed](./packages/tsed)                             | Register workers with Ts.ED decorators and manage the scheduler through dependency injection. |
-| [@monque/management](./packages/management)                 | Expose job queries and actions through an HTTP contract with authorization hooks and OpenAPI. |
-| [@monque/management-express](./packages/management-express) | Mount the Management API in an Express application.                                           |
-| [@monque/management-effect](./packages/management-effect)   | Mount the Management API in an Effect HTTP server.                                            |
-| [@monque/dashboard](./packages/dashboard)                   | Use the prebuilt browser dashboard assets in a server integration.                            |
-| [@monque/dashboard-express](./packages/dashboard-express)   | Serve the Dashboard from Express without a frontend build.                                    |
-| [@monque/dashboard-effect](./packages/dashboard-effect)     | Serve the Dashboard through Effect HTTP routes.                                               |
-
-For Express, mount both `@monque/management-express` and `@monque/dashboard-express`.
-The first exposes your scheduler; the second serves the UI. Protect both with your
-application's authentication middleware. See the [complete setup](https://ueberBrot.github.io/monque/dashboard/express/).
-
-## Effect
-
-Install `@monque/effect` to run Monque in an Effect application. Use
-`MonqueEffect.layer(db, options, setup)` to initialize the scheduler, register Effect
-Workers in setup, and start processing under one scope. Scope exit disposes the
-scheduler; your application keeps ownership of MongoDB.
-
-See the [Effect guide](https://ueberBrot.github.io/monque/integrations/effect/) for
-dependency injection and Worker examples, or run the [complete Effect host](./examples/effect-host).
-
-## Working with jobs
-
-- **Schedule work:** enqueue immediately, choose a future date, or use a recurring cron
-  schedule with a timezone. Submit batches with `enqueueMany()` or include job writes
-  in your own MongoDB transaction.
-- **Control execution:** set worker and instance concurrency, configure retries per worker,
-  and pause or resume local processing without interrupting running jobs.
-- **Validate payloads:** pass a Standard Schema compatible validator to a worker.
-  The handler receives validated output, including schema transformations.
-- **Recover interrupted work:** atomic claims coordinate workers across processes.
-  Leases keep long-running jobs claimed and let surviving schedulers recover abandoned
-  work. Change Streams wake workers, with polling as a fallback.
-- **Inspect and operate:** browse jobs and worker policies, inspect failures and lease
-  deadlines, and retry, cancel, reschedule, or delete jobs through the API or Dashboard.
-
-Retries and recovery can run a job more than once. Keep handlers idempotent; claim
-ownership protects stored job state, but cannot undo a handler's external side effects.
-Pause and resume controls apply only to the scheduler instance receiving the request.
+| Package                                                     | Use it to                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| [@monque/core](./packages/core)                             | Add jobs, register workers and run the scheduler.           |
+| [@monque/effect](./packages/effect)                         | Run the scheduler and its workers in an Effect application. |
+| [@monque/tsed](./packages/tsed)                             | Register workers with decorators in a Ts.ED application.    |
+| [@monque/management](./packages/management)                 | Read and change jobs over HTTP or RPC, with any framework.  |
+| [@monque/management-express](./packages/management-express) | Serve the Management API from Express.                      |
+| [@monque/management-effect](./packages/management-effect)   | Serve the Management API from an Effect HTTP server.        |
+| [@monque/dashboard-express](./packages/dashboard-express)   | Serve the Dashboard from Express.                           |
+| [@monque/dashboard-effect](./packages/dashboard-effect)     | Serve the Dashboard from an Effect HTTP server.             |
+| [@monque/dashboard](./packages/dashboard)                   | Write your own adapter for the Dashboard.                   |
 
 ## Quick start
 
-Install core and its MongoDB peer dependency:
+Install the core package and the MongoDB driver:
 
 ```bash
 bun add @monque/core mongodb
@@ -106,18 +73,42 @@ See the guides for [scheduling and transactions](https://ueberBrot.github.io/mon
 [retry settings](https://ueberBrot.github.io/monque/core-concepts/retry/), and
 [leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/).
 
+## What it does
+
+- Run a job now, at a later date or on a cron schedule with a timezone.
+- Add many jobs in one call, or add a job in your own MongoDB transaction.
+- Limit how many jobs run at the same time, for each worker and for each process.
+- Retry failed jobs with a growing delay.
+- Check the payload with a Standard Schema validator, for example Zod, before the handler runs.
+- Run a job again if its process crashes.
+- Pause and resume the workers of a process.
+
+A job can run more than once, for example after a crash. Write handlers that are safe to repeat.
+
+## Dashboard
+
+For Express, mount `@monque/management-express` and `@monque/dashboard-express` in your application. Put
+your authentication middleware before both. The
+[Dashboard setup](https://ueberBrot.github.io/monque/dashboard/express/) shows a complete server.
+
+## Effect
+
+`@monque/effect` runs the scheduler and Effect Workers in a scope of your application. See the
+[Effect guide](https://ueberBrot.github.io/monque/integrations/effect/) and the
+[Effect host example](./examples/effect-host).
+
 ## Requirements
 
 - Node.js 22.12 or later.
 - MongoDB Node.js driver `^6.22.0 || ^7.8.0`.
-- MongoDB 4.4 or newer. Change Streams and transactions require a replica set or sharded cluster.
-  Workers can use polling with a standalone MongoDB server.
+- MongoDB 4.4 or later. A standalone server works, but Change Streams and transactions need a replica set or
+  a sharded cluster.
 
 ## Development
 
 Use Node.js 24 from [.node-version](./.node-version) and the Bun version in [package.json](./package.json).
-Install the [Vite+ global CLI](https://viteplus.dev/guide/global-cli) and start Docker for the MongoDB tests.
-Run these commands from the repository root.
+Install the [Vite+ global CLI](https://viteplus.dev/guide/global-cli). The MongoDB tests need Docker. Run
+these commands in the repository root:
 
 ```bash
 vp install --frozen-lockfile
@@ -152,7 +143,7 @@ choose updates in Taze and refresh `bun.lock`.
 
 ### Documentation
 
-The documentation site lives in [apps/docs](./apps/docs). Run `vp run @monque/docs#dev` to work on it locally.
+The documentation site is in [apps/docs](./apps/docs). `vp run @monque/docs#dev` starts it on your computer.
 
 ## Inspired by
 

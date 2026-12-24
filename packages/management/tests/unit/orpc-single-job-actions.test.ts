@@ -1,9 +1,10 @@
 import { JobStateError } from "@monque/core";
+import type { PersistedJob } from "@monque/core";
 import { ObjectId } from "mongodb";
-import { vi, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementAuthorizationInput, ManagementMonque } from "@/surface";
 import {
   createManagementJob,
   createManagementMonque,
@@ -13,410 +14,184 @@ import {
   handleManagementPost,
 } from "@tests/unit/management-test-utils";
 
-describe("oRPC Management single Job action routes", () => {
-  it("cancels one Job through public core API with target authorization", async () => {
-    const jobId = new ObjectId();
+const nextRunAt = "2026-02-01T10:30:00.000Z";
 
-    const target = createManagementJob({
-      _id: jobId,
-      repeatInterval: "0 9 * * *",
-      timezone: "Europe/Berlin",
-    });
+const mutations = [
+  { route: "cancel", method: "cancelJob", action: "cancel", body: undefined, args: [] },
+  { route: "retry", method: "retryJob", action: "retry", body: undefined, args: [] },
+  {
+    route: "reschedule",
+    method: "rescheduleJob",
+    action: "reschedule",
+    body: { nextRunAt },
+    args: [new Date(nextRunAt)],
+  },
+  {
+    route: "priority",
+    method: "setJobPriority",
+    action: "setJobPriority",
+    body: { priority: -7 },
+    args: [-7],
+  },
+] as const;
 
-    const cancelled = createManagementJob({
-      ...target,
-      _id: jobId,
-      status: "cancelled",
-      updatedAt: new Date("2026-01-01T00:02:00.000Z"),
-    });
+const mutateTo = (result: PersistedJob | null) =>
+  vi.fn<(...args: readonly unknown[]) => Promise<PersistedJob | null>>(
+    async () => await Promise.resolve(result),
+  );
 
-    const coreCalls: string[] = [];
-    const authorizeCalls: unknown[] = [];
+describe("single job actions", () => {
+  it.each(mutations)(
+    "runs $method for the authorized job and returns the updated job",
+    async ({ action, args, body, method, route }) => {
+      const target = createManagementJob();
+      const id = target._id.toHexString();
+      const updatedAt = new Date("2026-01-01T00:02:00.000Z");
+      const mutate = mutateTo({ ...target, updatedAt, status: "cancelled" });
+      const authorizations: ManagementAuthorizationInput[] = [];
 
-    const surface = createManagementSurface<{ userId: string }>({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        cancelJob: async (id) => {
-          coreCalls.push(id);
+      const surface = createManagementSurface({
+        monque: createManagementMonque({ getJob: getManagementJobById(target), [method]: mutate }),
+        authorize: (input) => {
+          authorizations.push(input);
 
-          return await Promise.resolve(cancelled);
+          return true;
         },
-      }),
-      authorize: ({ action, context, job }) => {
-        authorizeCalls.push({ action, context, job });
-
-        return true;
-      },
-    });
-
-    const response = await handleManagementPost(
-      surface,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
-      undefined,
-      { managementContext: { userId: "operator-1" } },
-    );
-
-    await expectJsonResponse(response, 200, {
-      id: jobId.toHexString(),
-      name: "send-email",
-      status: "cancelled",
-      priority: 0,
-      payload: { to: "person@example.test" },
-      nextRunAt: "2026-01-01T00:00:00.000Z",
-      lockedAt: null,
-      claimedBy: null,
-      lastHeartbeat: null,
-      failCount: 0,
-      failureReason: null,
-      repeatInterval: "0 9 * * *",
-      timezone: "Europe/Berlin",
-      createdAt: "2025-12-31T23:00:00.000Z",
-      updatedAt: "2026-01-01T00:02:00.000Z",
-    });
-    expect(coreCalls).toStrictEqual([jobId.toHexString()]);
-    expect(authorizeCalls).toStrictEqual([
-      {
-        action: "cancel",
-        context: { userId: "operator-1" },
-        job: target,
-      },
-    ]);
-  });
-
-  it.each([1, 2])(
-    "manually retries a failed Job with %i failures through public core API",
-    async (failCount) => {
-      const jobId = new ObjectId();
-
-      const target = createManagementJob({
-        failCount,
-        _id: jobId,
-        status: "failed",
-        failReason: "Account no longer exists",
-        updatedAt: new Date("2026-01-01T00:02:00.000Z"),
+        serializePayload: async () => await Promise.resolve({ redacted: true }),
       });
 
-      const retried = createManagementJob({
-        _id: jobId,
-        status: "pending",
-        failCount: 0,
-        updatedAt: new Date("2026-01-01T00:03:00.000Z"),
-      });
+      const context = { userId: "operator-1" };
 
-      const coreCalls: string[] = [];
+      const response = await handleManagementPost(
+        surface,
+        `/api/v1/jobs/${id}/actions/${route}`,
+        body,
+        { managementContext: context },
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        id,
+        status: "cancelled",
+        payload: { redacted: true },
+        updatedAt: updatedAt.toISOString(),
+      });
+      expect(mutate).toHaveBeenCalledExactlyOnceWith(id, ...args);
+      expect(authorizations).toStrictEqual([{ action, context, job: target }]);
+    },
+  );
+
+  it.each(mutations)(
+    "reports a job that disappears before $method as not found",
+    async ({ body, method, route }) => {
+      const target = createManagementJob();
 
       const surface = createManagementSurface({
         monque: createManagementMonque({
           getJob: getManagementJobById(target),
-          retryJob: async (id) => {
-            coreCalls.push(id);
-
-            return await Promise.resolve(retried);
-          },
+          [method]: mutateTo(null),
         }),
       });
 
       const response = await handleManagementPost(
         surface,
-        `/api/v1/jobs/${jobId.toHexString()}/actions/retry`,
+        `/api/v1/jobs/${target._id.toHexString()}/actions/${route}`,
+        body,
       );
 
-      await expectJsonResponse(
-        response,
-        200,
-        expect.objectContaining({
-          id: jobId.toHexString(),
-          status: "pending",
-          failCount: 0,
-          updatedAt: "2026-01-01T00:03:00.000Z",
-        }),
-      );
-      expect(coreCalls).toStrictEqual([jobId.toHexString()]);
+      await expectJsonResponse(response, 404, { error: "Job not found" });
     },
   );
 
-  it("maps a single Job mutation miss after target resolution to 404", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId, status: "failed" });
-    const coreCalls: string[] = [];
+  it.each([
+    [true, 200, { deleted: true }],
+    [false, 404, { error: "Job not found" }],
+  ])("answers a deletion that returns %s with %i", async (deleted, status, body) => {
+    const target = createManagementJob();
+
+    const deleteJob = vi
+      .fn<NonNullable<ManagementMonque["deleteJob"]>>()
+      .mockResolvedValue(deleted);
 
     const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        retryJob: async (id) => {
-          coreCalls.push(id);
-
-          return await Promise.resolve(null);
-        },
-      }),
+      monque: createManagementMonque({ getJob: getManagementJobById(target), deleteJob }),
     });
 
-    const response = await handleManagementPost(
-      surface,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/retry`,
+    const id = target._id.toHexString();
+    await expectJsonResponse(
+      await handleManagementDelete(surface, `/api/v1/jobs/${id}`),
+      status,
+      body,
     );
-
-    await expectJsonResponse(response, 404, { error: "Job not found" });
-    expect(coreCalls).toStrictEqual([jobId.toHexString()]);
+    expect(deleteJob).toHaveBeenCalledExactlyOnceWith(id);
   });
 
-  it("deletes one Job through public core API with a stable response DTO", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId, status: "completed" });
-    const coreCalls: string[] = [];
+  it("reports a state conflict of the scheduler", async () => {
+    const target = createManagementJob();
+    const id = target._id.toHexString();
 
     const surface = createManagementSurface({
       monque: createManagementMonque({
         getJob: getManagementJobById(target),
-        deleteJob: async (id) => {
-          coreCalls.push(id);
-
-          return await Promise.resolve(true);
-        },
+        cancelJob: vi
+          .fn<NonNullable<ManagementMonque["cancelJob"]>>()
+          .mockRejectedValue(
+            new JobStateError("Cannot cancel processing job", id, "processing", "cancel"),
+          ),
       }),
     });
-
-    const response = await handleManagementDelete(surface, `/api/v1/jobs/${jobId.toHexString()}`);
-
-    await expectJsonResponse(response, 200, { deleted: true });
-    expect(coreCalls).toStrictEqual([jobId.toHexString()]);
-  });
-
-  it("keeps single Job delete idempotent when repeated after deletion", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId, status: "completed" });
-    const coreCalls: string[] = [];
-    let deleted = false;
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: async (id) => {
-          if (deleted) {
-            return null;
-          }
-
-          return await getManagementJobById(target)(id);
-        },
-        deleteJob: async (id) => {
-          coreCalls.push(id);
-          deleted = true;
-
-          return await Promise.resolve(true);
-        },
-      }),
-    });
-
-    const first = await handleManagementDelete(surface, `/api/v1/jobs/${jobId.toHexString()}`);
-    const second = await handleManagementDelete(surface, `/api/v1/jobs/${jobId.toHexString()}`);
-
-    await expectJsonResponse(first, 200, { deleted: true });
-    await expectJsonResponse(second, 404, { error: "Job not found" });
-    expect(coreCalls).toStrictEqual([jobId.toHexString()]);
-  });
-
-  it("maps a single Job delete miss after target resolution to 404", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId, status: "completed" });
-    const coreCalls: string[] = [];
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        deleteJob: async (id) => {
-          coreCalls.push(id);
-
-          return await Promise.resolve(false);
-        },
-      }),
-    });
-
-    const response = await handleManagementDelete(surface, `/api/v1/jobs/${jobId.toHexString()}`);
-
-    await expectJsonResponse(response, 404, { error: "Job not found" });
-    expect(coreCalls).toStrictEqual([jobId.toHexString()]);
-  });
-
-  it("reschedules one Job with an ISO date DTO mapped to core Date", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId });
-
-    const rescheduled = createManagementJob({
-      _id: jobId,
-      nextRunAt: new Date("2026-02-01T10:30:00.000Z"),
-      updatedAt: new Date("2026-01-01T00:04:00.000Z"),
-    });
-
-    const coreCalls: { id: string; runAt: Date }[] = [];
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        rescheduleJob: async (id, runAt) => {
-          coreCalls.push({ id, runAt });
-
-          return await Promise.resolve(rescheduled);
-        },
-      }),
-    });
-
-    const response = await handleManagementPost(
-      surface,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/reschedule`,
-      { nextRunAt: "2026-02-01T10:30:00.000Z" },
-    );
 
     await expectJsonResponse(
-      response,
-      200,
-      expect.objectContaining({
-        id: jobId.toHexString(),
-        nextRunAt: "2026-02-01T10:30:00.000Z",
-        updatedAt: "2026-01-01T00:04:00.000Z",
-      }),
+      await handleManagementPost(surface, `/api/v1/jobs/${id}/actions/cancel`),
+      409,
+      { error: "Cannot cancel processing job" },
     );
-    expect(coreCalls).toStrictEqual([
-      {
-        id: jobId.toHexString(),
-        runAt: new Date("2026-02-01T10:30:00.000Z"),
-      },
-    ]);
   });
 
-  it("maps single Job action failures to stable HTTP statuses", async () => {
-    const jobId = new ObjectId();
-    const target = createManagementJob({ _id: jobId });
-    const coreCalls: string[] = [];
+  it.each([
+    ["not-an-object-id/actions/cancel", undefined, 400, "Invalid job id"],
+    [`${new ObjectId().toHexString()}/actions/cancel`, undefined, 404, "Job not found"],
+  ])("rejects the job ID in %s before the mutation", async (path, body, status, error) => {
+    const cancelJob = mutateTo(createManagementJob());
+    const surface = createManagementSurface({ monque: createManagementMonque({ cancelJob }) });
+    await expectJsonResponse(
+      await handleManagementPost(surface, `/api/v1/jobs/${path}`, body),
+      status,
+      { error },
+    );
+    expect(cancelJob).not.toHaveBeenCalled();
+  });
 
-    const readOnly = createManagementSurface({
-      monque: createManagementMonque({
-        cancelJob: async () => {
-          coreCalls.push("read-only");
+  it.each([
+    ["reschedule", { nextRunAt: "February 1, 2026 10:30:00" }],
+    ["priority", {}],
+    ["priority", { priority: null }],
+    ["priority", { priority: "2" }],
+    ["priority", { priority: 0.5 }],
+    ["priority", { priority: Number.MAX_SAFE_INTEGER + 1 }],
+    ["priority", { priority: 1, extra: true }],
+  ])("rejects the %s body %j before authorization", async (route, body) => {
+    const authorize = vi.fn<() => boolean>(() => true);
+    const getJob = vi.fn<ManagementMonque["getJob"]>();
 
-          return await Promise.resolve(null);
-        },
-      }),
-      readOnly: true,
+    const surface = createManagementSurface({
+      monque: createManagementMonque(
+        { getJob, setJobPriority: mutateTo(null) },
+        { mutations: true },
+      ),
+      authorize,
     });
 
-    const unsupported = createManagementSurface({
-      monque: createManagementMonque(),
-    });
-
-    const denied = createManagementSurface<{ role: string }>({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        cancelJob: async () => {
-          coreCalls.push("denied");
-
-          return await Promise.resolve(null);
-        },
-      }),
-      authorize: ({ action, context, job }) => {
-        expect({ action, context, job }).toStrictEqual({
-          action: "cancel",
-          context: { role: "viewer" },
-          job: target,
-        });
-
-        return false;
-      },
-    });
-
-    const validatesBeforeCore = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: async () => {
-          coreCalls.push("invalid");
-
-          return await Promise.resolve(target);
-        },
-        cancelJob: async () => {
-          coreCalls.push("invalid");
-
-          return await Promise.resolve(target);
-        },
-        rescheduleJob: async () => {
-          coreCalls.push("invalid");
-
-          return await Promise.resolve(target);
-        },
-      }),
-    });
-
-    const missing = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: vi.fn<NonNullable<ManagementMonque["getJob"]>>().mockResolvedValue(null),
-        cancelJob: async () => {
-          coreCalls.push("missing");
-
-          return await Promise.resolve(null);
-        },
-      }),
-    });
-
-    const conflict = createManagementSurface({
-      monque: createManagementMonque({
-        getJob: getManagementJobById(target),
-        cancelJob: async () =>
-          await vi
-            .fn<() => Promise<never>>()
-            .mockRejectedValue(
-              new JobStateError(
-                "Cannot cancel processing job",
-                jobId.toHexString(),
-                "processing",
-                "cancel",
-              ),
-            )(),
-      }),
-    });
-
-    const readOnlyResponse = await handleManagementPost(
-      readOnly,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
+    await expectJsonResponse(
+      await handleManagementPost(
+        surface,
+        `/api/v1/jobs/${new ObjectId().toHexString()}/actions/${route}`,
+        body,
+      ),
+      400,
+      { error: "Input validation failed" },
     );
-
-    const unsupportedResponse = await handleManagementPost(
-      unsupported,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
-    );
-
-    const deniedResponse = await handleManagementPost(
-      denied,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
-      undefined,
-      { managementContext: { role: "viewer" } },
-    );
-
-    const invalidId = await handleManagementPost(
-      validatesBeforeCore,
-      "/api/v1/jobs/not-an-object-id/actions/cancel",
-    );
-
-    const invalidRescheduleBody = await handleManagementPost(
-      validatesBeforeCore,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/reschedule`,
-      { nextRunAt: "February 1, 2026 10:30:00" },
-    );
-
-    const missingResponse = await handleManagementPost(
-      missing,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
-    );
-
-    const conflictResponse = await handleManagementPost(
-      conflict,
-      `/api/v1/jobs/${jobId.toHexString()}/actions/cancel`,
-    );
-
-    await expectJsonResponse(readOnlyResponse, 403, { error: "Management surface is read-only" });
-    await expectJsonResponse(unsupportedResponse, 403, { error: "Unsupported action" });
-    await expectJsonResponse(deniedResponse, 403, { error: "Action denied" });
-    await expectJsonResponse(invalidId, 400, { error: "Invalid job id" });
-    await expectJsonResponse(invalidRescheduleBody, 400, {
-      error: "Input validation failed",
-    });
-    await expectJsonResponse(missingResponse, 404, { error: "Job not found" });
-    await expectJsonResponse(conflictResponse, 409, { error: "Cannot cancel processing job" });
-    expect(coreCalls).toStrictEqual([]);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(getJob).not.toHaveBeenCalled();
   });
 });

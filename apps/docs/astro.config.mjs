@@ -36,8 +36,10 @@ const apiReferences = [
     output: "api-management-express",
     label: "Management Express API",
   },
+  { package: "management-effect", output: "api-management-effect", label: "Management Effect API" },
   { package: "dashboard", output: "api-dashboard", label: "Dashboard API" },
   { package: "dashboard-express", output: "api-dashboard-express", label: "Dashboard Express API" },
+  { package: "dashboard-effect", output: "api-dashboard-effect", label: "Dashboard Effect API" },
 ];
 
 // https://astro.build/config
@@ -64,8 +66,7 @@ export default defineConfig({
     astroMermaid(),
     starlight({
       title: "Monque",
-      description:
-        "A MongoDB-backed job scheduler for Node.js with atomic locking, exponential backoff, cron scheduling, and event-driven observability.",
+      description: "Run background jobs in Node.js and store them in MongoDB.",
       components: {
         SiteTitle: "./src/components/site-title.astro",
       },
@@ -87,34 +88,34 @@ export default defineConfig({
       ],
       sidebar: [
         {
-          label: "Getting Started",
+          label: "Getting started",
           items: [
             { label: "Installation", slug: "getting-started/installation" },
-            { label: "Quick Start", slug: "getting-started/quick-start" },
+            { label: "Quick start", slug: "getting-started/quick-start" },
           ],
         },
         {
-          label: "Core Concepts",
+          label: "Core concepts",
           items: [
             { label: "Jobs", slug: "core-concepts/jobs" },
             { label: "Workers", slug: "core-concepts/workers" },
             { label: "Scheduling", slug: "core-concepts/scheduling" },
-            { label: "Retry & Backoff", slug: "core-concepts/retry" },
-            { label: "Job Management", slug: "core-concepts/management" },
+            { label: "Retries", slug: "core-concepts/retry" },
+            { label: "Job management", slug: "core-concepts/management" },
           ],
         },
         {
           label: "Management",
           items: [
             { label: "Management API", slug: "management/surface" },
-            { label: "Express Adapter", slug: "management/express" },
+            { label: "Express adapter", slug: "management/express" },
           ],
         },
         {
           label: "Dashboard",
           items: [
-            { label: "Express Setup", slug: "dashboard/express" },
-            { label: "Effect HTTP", slug: "dashboard/effect" },
+            { label: "Express", slug: "dashboard/express" },
+            { label: "Effect", slug: "dashboard/effect" },
             { label: "Docker", slug: "dashboard/docker" },
             { label: "Configuration", slug: "dashboard/configuration" },
             { label: "Screenshots", slug: "dashboard/screenshots" },
@@ -123,10 +124,10 @@ export default defineConfig({
         {
           label: "Advanced",
           items: [
-            { label: "Atomic Claim Pattern", slug: "advanced/atomic-claim" },
+            { label: "Several schedulers", slug: "advanced/atomic-claim" },
             { label: "Change Streams", slug: "advanced/change-streams" },
-            { label: "Heartbeat Mechanism", slug: "advanced/heartbeat" },
-            { label: "Production Checklist", slug: "advanced/production-checklist" },
+            { label: "Leases and heartbeats", slug: "advanced/heartbeat" },
+            { label: "Production checklist", slug: "advanced/production-checklist" },
           ],
         },
         {
@@ -143,7 +144,7 @@ export default defineConfig({
           slug: "roadmap",
         },
         {
-          label: "API Reference",
+          label: "API reference",
           items: apiReferences.map(({ output, label }) => ({
             label,
             collapsed: true,

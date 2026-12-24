@@ -14,6 +14,8 @@ const namespace = 'import * as Task from "effect/Effect";';
 const routes = "packages/dashboard/src/routes";
 const unit = "packages/core/tests/unit";
 const management = "packages/management/src";
+const schemas = `${management}/schemas`;
+const dashboard = "packages/dashboard/src";
 
 const cases = [
   ["packages/dashboard/src/forms", 'import "@monque/management-effect"', "browser-contract"],
@@ -91,6 +93,17 @@ const cases = [
   [management, 'import "@monque/management-express";', "management-hosts"],
   [management, 'import "@monque/dashboard";', "management-hosts"],
   [management, 'import "@monque/core";', null],
+  [schemas, 'import { ObjectId } from "mongodb";', "management-contract"],
+  [schemas, 'import type { Job } from "@monque/core";', "management-contract"],
+  [schemas, 'export { mapJob } from "../mappers/index.js";', "management-contract"],
+  [`${management}/orpc/contract.ts`, 'import "./router.js";', "management-contract"],
+  [`${management}/contract.ts`, 'export * from "./surface/index.js";', "management-contract"],
+  [schemas, 'import { z } from "zod"; import "./job.js";', null],
+  [`${management}/mappers`, 'import "mongodb";', null],
+  [`${dashboard}/index.ts`, 'export { App } from "./app.js";', "dashboard-assets"],
+  [`${dashboard}/runtime-config.ts`, 'import "@monque/management/contract";', "dashboard-assets"],
+  [`${dashboard}/asset-metadata.ts`, 'import "node:path"; import "zod";', null],
+  [`${dashboard}/serving.ts`, 'import "./runtime-config.js";', null],
   [unit, 'import "fishery";', "test-generators"],
   [unit, 'import "@faker-js/faker";', "test-generators"],
   [unit, 'import "effect/Arbitrary";', "test-generators"],
@@ -132,6 +145,10 @@ const cases = [
   ["packages/core/tests", 'import "vite-plus/test"', null],
 ] as const;
 
+/** The rule of a case can apply to one file only. The case then names that file. */
+const fileOf = (location: string, index: number) =>
+  location.endsWith(".ts") ? location : `${location}/${String(index)}.ts`;
+
 const reportSchema = z.object({
   rules: z.array(z.object({ name: z.string() })),
   violations: z.array(z.object({ file: z.string(), rule: z.string() })),
@@ -151,9 +168,10 @@ const checkCases = () => {
     mkdirSync(path.join(root, service), { recursive: true });
     writeFileSync(path.join(root, ownership), "update({ $set: { leaseExpiresAt: date } })");
 
-    for (const [index, [dir, code]] of cases.entries()) {
-      mkdirSync(path.join(root, dir), { recursive: true });
-      writeFileSync(path.join(root, dir, `${String(index)}.ts`), code);
+    for (const [index, [location, code]] of cases.entries()) {
+      const file = path.join(root, fileOf(location, index));
+      mkdirSync(path.dirname(file), { recursive: true });
+      writeFileSync(file, code);
     }
 
     const result = spawnSync(
@@ -181,8 +199,8 @@ describe("Semguard rules", () => {
     expect(report.violations.filter(({ file }) => file === allowed)).toStrictEqual([]);
   });
   it.each(
-    cases.map(([dir, code, rule], index) => ({
-      file: `${dir}/${String(index)}.ts`,
+    cases.map(([location, code, rule], index) => ({
+      file: fileOf(location, index),
       code,
       rule,
     })),

@@ -14,10 +14,10 @@ import type { RPCHandler } from "@orpc/server/fetch";
 export type { CapabilitiesDto, CapabilityActionsDto } from "../schemas/index.js";
 
 /**
- * Authorization action names used by the management surface.
+ * Names of the actions that `authorize` receives.
  *
- * `read` covers all read endpoints. Single-job and bulk-job mutations use distinct
- * action names so scheduler support and authorization can be reported independently.
+ * `read` stands for every read endpoint except the health check. An action on one job and the same
+ * action on many jobs have different names, for example `cancel` and `cancelBulk`.
  */
 export type ManagementAction =
   | "read"
@@ -33,11 +33,10 @@ export type ManagementAction =
   | "deleteBulk";
 
 /**
- * Scheduler API required by `@monque/management`.
+ * The scheduler methods that the Management API uses.
  *
- * Pass a `Monque` instance directly for full support, or provide a facade that implements
- * only the methods you want exposed. Missing mutation methods make the matching endpoints
- * return `403 Unsupported action`.
+ * Pass a `Monque` instance, or a facade with the methods that you want to expose. If an action method
+ * is missing, its endpoints return `403 Unsupported action`.
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
@@ -67,12 +66,12 @@ export interface ManagementMonque {
 /* oxlint-enable typescript/method-signature-style */
 
 /**
- * Input passed to the optional authorization callback.
+ * Input of the `authorize` hook.
  *
- * Single-job mutations include `job`; bulk mutations include `selector` or selected `ids`. Read checks omit
- * both and should decide from `action` and `context`.
+ * An action on one job has `job`. A bulk action has `selector`, or `ids` for selected jobs. A read has
+ * none of them.
  *
- * @template TContext - Application context supplied through the OpenAPI handler call.
+ * @template TContext - Type of `managementContext`.
  */
 export interface ManagementAuthorizationInput<TContext = unknown> {
   action: ManagementAction;
@@ -80,29 +79,26 @@ export interface ManagementAuthorizationInput<TContext = unknown> {
   job?: PersistedJob | undefined;
   selector?: JobSelector | undefined;
   ids?: readonly string[] | undefined;
-  /** Processing controls use name for a local worker, or omit it for all local workers. */
+  /** Worker that `pause` or `resume` targets. Without it, the action targets all workers. */
   name?: string | undefined;
-  /** Scheduler targeted by a processing control request. */
+  /** Scheduler that `pause` or `resume` targets. */
   instanceId?: string | undefined;
 }
 
 /**
- * Authorizes one management read or mutation operation.
+ * Decides if a request can run an action.
  *
- * Return `false` to reject the request with `403`. Throwing is left to the caller and will
- * be handled as a normal oRPC error.
+ * Return `false` to reject the request with `403`. If the hook throws an error, the client gets `500`.
+ * The code of an `ORPCError` sets another status, for example `UNAUTHORIZED` for `401`.
  */
 export type ManagementAuthorize<TContext = unknown> = (
   input: ManagementAuthorizationInput<TContext>,
 ) => boolean | Promise<boolean>;
 
 /**
- * Input passed to a payload serializer before a job is returned from the API.
+ * Input of a payload serializer.
  *
- * Use this hook to redact secrets, normalize binary-like values, or project large payloads
- * into a management-safe shape.
- *
- * @template TContext - Application context supplied through the OpenAPI handler call.
+ * @template TContext - Type of `managementContext`.
  */
 export interface ManagementPayloadSerializationInput<TContext = unknown> {
   job: PersistedJob;
@@ -111,9 +107,9 @@ export interface ManagementPayloadSerializationInput<TContext = unknown> {
 }
 
 /**
- * Converts a persisted job payload into an API-safe value.
+ * Converts the payload of a job before the API returns it, for example to remove secrets.
  *
- * The returned value must be serializable by the HTTP framework that sends the response.
+ * Return a value that JSON can represent.
  */
 /* oxlint-disable anti-slop/no-unknown-returns -- The public serializer intentionally accepts arbitrary application payload output. */
 export type ManagementPayloadSerializer<TContext = unknown> = (
@@ -122,44 +118,43 @@ export type ManagementPayloadSerializer<TContext = unknown> = (
 /* oxlint-enable anti-slop/no-unknown-returns */
 
 /**
- * Options used to create a management router or OpenAPI handler.
+ * Options of `createManagementSurface()`.
  *
- * @template TContext - Application context supplied through the OpenAPI handler call.
+ * @template TContext - Type of `managementContext`.
  */
 export interface ManagementOptions<TContext = unknown> {
-  /** Scheduler instance or facade backing the management endpoints. */
+  /** Scheduler or facade behind the endpoints. */
   monque: ManagementMonque;
-  /** Maximum request body size in bytes. Defaults to 65,536 bytes. */
+  /** Largest request body in bytes. A larger body gets `413`. Defaults to 65,536. */
   maxBodySize?: number;
+  /**
+   * Other origins from which a browser can send actions and RPC requests, for example
+   * `https://dashboard.example.com`.
+   * Requests from the origin of the API itself are always accepted.
+   */
   trustedOrigins?: readonly string[];
-  /** When true, all mutation endpoints return `403` even if the scheduler supports them. */
+  /** If `true`, every action returns `403`. Reads still work. */
   readOnly?: boolean;
-  /** Optional authorization hook invoked before reads and mutations. */
+  /** Called before every read and action, except the health check. Without it, all are allowed. */
   authorize?: ManagementAuthorize<TContext> | undefined;
-  /** Opt in only when authorization checks can run independently. Defaults to sequential. */
+  /** If `true`, the capabilities endpoint calls `authorize` for all actions at once. */
   parallelCapabilityChecks?: boolean;
-  /** Default payload serializer for returned jobs. */
+  /** Payload serializer for all jobs. Without it, the API returns the stored payload. */
   serializePayload?: ManagementPayloadSerializer<TContext> | undefined;
-  /** Payload serializers keyed by job name, taking precedence over `serializePayload`. */
+  /** Payload serializers by job name. They take precedence over `serializePayload`. */
   serializePayloadByJobName?: Record<string, ManagementPayloadSerializer<TContext>> | undefined;
 }
 
-/**
- * oRPC/OpenAPI request context accepted by the management handler.
- *
- * Framework adapters can attach their own request state in `managementContext`; that value
- * is passed to authorization and payload serialization hooks.
- */
+/** Context of a handler call. The hooks receive `managementContext` as `context`. */
 // oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public oRPC context permits arbitrary framework-owned properties.
 export type ManagementOpenApiContext<TContext = unknown> = Record<string, unknown> & {
   managementContext?: TContext;
 };
 
 /**
- * Framework-neutral management surface.
+ * The handlers of the Management API.
  *
- * Call `openApiHandler.handle(request, options)` for public HTTP or
- * `rpcHandler.handle(request, { prefix, ...options })` for RPC.
+ * Use `openApiHandler` for HTTP, and `rpcHandler` with a `prefix` for RPC.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
@@ -173,7 +168,7 @@ export interface ManagementSurface<TContext = unknown> {
     ): ReturnType<RPCHandler<ManagementOpenApiContext<TContext>>["handle"]>;
   };
   readonly openApiHandler: Omit<OpenAPIHandler<ManagementOpenApiContext<TContext>>, "handle"> & {
-    // oxlint-disable-next-line typescript/method-signature-style -- Preserve the public handler method bivariance for existing custom adapters.
+    // oxlint-disable-next-line typescript/method-signature-style -- Preserve public handler method bivariance.
     handle(
       request: Request,
       options?: Partial<

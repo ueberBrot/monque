@@ -1,169 +1,89 @@
 ---
 title: Workers
-description: Learn how to register and configure workers to process jobs.
+description: Register workers, limit concurrency and pause processing.
 ---
 
-import { Aside, Tabs, TabItem } from "@astrojs/starlight/components";
+A worker is a handler for one job name. Monque calls it when a job with this name is due and the worker has
+a free slot.
 
-A worker is a handler registered for a job name. Monque calls it when a matching job is due and a concurrency slot is available.
-
-## Quick Reference
-
-| Method / Type                                                                                     | Description                                                      |
-| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| [`register()`](/monque/api/classes/monque/#register)                                              | Register a job handler                                           |
-| [`WorkerOptions`](/monque/api/interfaces/workeroptions/)                                          | Worker concurrency, retries, payload validation, and replacement |
-| [`start()`](/monque/api/classes/monque/#start)                                                    | Start processing jobs                                            |
-| [`stop()`](/monque/api/classes/monque/#stop)                                                      | Stop processing; you can start again                             |
-| [`dispose()`](/monque/api/classes/monque/#dispose)                                                | Final shutdown                                                   |
-| [`pause()`](/monque/api/classes/monque/#pause) / [`resume()`](/monque/api/classes/monque/#resume) | Pause or resume local execution                                  |
-| [`now()`](/monque/api/classes/monque/#now)                                                        | Enqueue for immediate execution                                  |
-| [`MonqueOptions.workerConcurrency`](/monque/api/interfaces/monqueoptions/#workerconcurrency)      | Global concurrency default                                       |
-
-## Registering a Worker
-
-Register a handler for a job name with [`register()`](/monque/api/classes/monque/#register):
+## Register a worker
 
 ```typescript
-monque.register("job-name", async (job) => {
-  // Your processing logic
-});
-```
-
-### With Type Safety
-
-Define the expected data type for better IDE support and compile-time checks:
-
-```typescript
-interface ImageProcessJob {
-  imageUrl: string;
+interface ResizeImage {
+  url: string;
   width: number;
-  height: number;
-  format: "jpeg" | "png" | "webp";
 }
 
-monque.register<ImageProcessJob>("process-image", async (job) => {
-  const { imageUrl, width, height, format } = job.data;
-  // TypeScript knows all property types
-  await processImage(imageUrl, { width, height, format });
-});
+monque.register<ResizeImage>(
+  "resize-image",
+  async (job) => {
+    await resizeImage(job.data.url, job.data.width);
+  },
+  { concurrency: 2 },
+);
+
+monque.start();
 ```
 
-### With Payload Validation
+The type parameter describes `job.data`. It does not check the payload at run time.
 
-Pass a [Standard Schema](https://standardschema.dev/schema) compatible schema to
-validate persisted input before your handler runs. For example, using Zod:
+You can register workers before and after `start()`. If a worker for the name already exists, `register()`
+throws a `WorkerRegistrationError`.
+
+| Option              | Default                              | Effect                                                           |
+| ------------------- | ------------------------------------ | ---------------------------------------------------------------- |
+| `concurrency`       | `workerConcurrency` of the scheduler | The most jobs that this worker runs at once.                     |
+| `schema`            | none                                 | [Checks the payload](#with-payload-validation) before each run.  |
+| `replace`           | `false`                              | [Replaces the worker](#replace-a-worker) of this name.           |
+| `maxRetries`        | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+| `baseRetryInterval` | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+| `maxBackoffDelay`   | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+
+### With payload validation
+
+Pass a schema from a library that supports [Standard Schema](https://standardschema.dev/schema), for
+example Zod. The type of `job.data` then comes from the schema:
 
 ```typescript
 import { z } from "zod";
 
-const schema = z.object({ email: z.email() });
 monque.register(
   "send-email",
   async (job) => {
     await sendEmail(job.data.email);
   },
-  { schema },
+  { schema: z.object({ email: z.email() }) },
 );
 ```
 
-Monque accepts the standard interface from `@standard-schema/spec`; install your
-preferred compatible validator separately. Both synchronous and asynchronous
-schemas are supported. The handler's payload type is inferred from the schema's
-output, including transformations.
+Monque checks the payload before each run, not when you add the job. If the schema changes the payload,
+only the handler gets the changed version. The stored job and the events keep the original.
 
-Validation happens on every claimed attempt, including jobs enqueued by another
-producer. Enqueueing does not validate against a local worker's schema. The stored
-payload and lifecycle events retain the original input; only the handler receives
-transformed output. Retries validate that original input again.
+A payload that does not match fails the job without a retry. The `job:fail` event contains a
+`PayloadValidationError` with the `issues` of the schema. If the validator itself throws another error,
+the job is retried.
 
-If the schema returns validation issues, the job fails once with
-`PayloadValidationError`, without invoking the handler or automatically retrying.
-The `job:fail` error includes the schema's `issues`, including their paths. Unexpected
-exceptions thrown by a validator follow the worker's normal retry policy.
-
-### With Worker Options
-
-Pass [`WorkerOptions`](/monque/api/interfaces/workeroptions/) to set concurrency or replace a handler:
-
-```typescript
-monque.register(
-  "heavy-computation",
-  async (job) => {
-    await compute(job.data);
-  },
-  {
-    concurrency: 2, // Only 2 concurrent jobs (overrides workerConcurrency)
-  },
-);
-```
-
-## Worker Options
-
-| Option        | Type               | Default                        | Description                                                       |
-| ------------- | ------------------ | ------------------------------ | ----------------------------------------------------------------- |
-| `concurrency` | `number`           | `5` (from `workerConcurrency`) | Maximum concurrent jobs for this worker                           |
-| `replace`     | `boolean`          | `false`                        | Replace an existing worker with the same name instead of throwing |
-| `schema`      | `StandardSchemaV1` | None                           | Validate input and pass the schema output to the handler          |
-
-Workers also accept [retry overrides](/monque/core-concepts/retry/#per-worker-settings).
-
-<Aside type="note">
-  Each worker type maintains its own concurrency limit. A scheduler with 3 workers at concurrency 5
-  each could process up to 15 jobs simultaneously.
-</Aside>
-
-## Worker Lifecycle
-
-### Pausing Local Processing
-
-Pause one worker or all execution in this scheduler instance:
-
-```typescript
-monque.pause("send-email");
-monque.isPaused("send-email"); // true
-monque.resume("send-email");
-
-monque.pause();
-monque.isPaused(); // true
-monque.resume();
-```
-
-Running executions continue, including their heartbeats. Enqueueing, stale recovery,
-and other scheduler instances remain active. A claim that finishes arriving after a
-pause is released without starting its handler. Resuming wakes local polling promptly;
-it does not restart the scheduler.
-
-Pauses are local memory state and are lost when the process exits. You can pause
-before initialization or worker registration, and repeated calls are safe. A stop/start
-cycle on the same instance preserves pauses. Resuming the whole instance preserves
-individually paused workers; resuming a worker does not override a whole-instance pause.
-`isPaused(name)` reports the effective state, while `isPaused()` reports the instance pause.
-`getProcessingState(name?)` also returns the scheduler's `instanceId` and `globallyPaused`,
-so management clients can distinguish a worker pause from an instance-wide pause.
-The same method is available on Ts.ED's `MonqueService`.
-
-Use `dispose()` to drain and shut down. A paused, connected scheduler stays
-healthy. To stop execution across a fleet, pause each consumer instance.
-
-### Replacing a Handler
-
-Pass `{ replace: true }` to register a new handler for an existing job name:
+### Replace a worker
 
 ```typescript
 monque.register("send-email", updatedEmailHandler, { replace: true, concurrency: 3 });
 ```
 
-Running jobs finish with their original handler and remain visible in Queue Views.
-Subsequent polls count them against the replacement's concurrency limit. A poll already
-in progress may finish acquiring work with the previous registration. Graceful shutdown
-also waits for jobs started by the previous handler.
+Running jobs finish with the old handler. They count against the concurrency of the new worker.
 
-### Ending a Handler on Shutdown
+## How a handler ends
 
-Every handler receives a second argument with an
-[`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal). Pass `signal`
-to the work that takes long:
+- If the handler returns, the job is completed. A recurring job waits for its next cron date.
+- If the handler throws, the job [runs again after a delay](/monque/core-concepts/retry/), or it fails after
+  the last attempt.
+- If the handler throws a `NonRetryableError`, the job fails at once. See
+  [Errors that a retry cannot fix](/monque/core-concepts/retry/#errors-that-a-retry-cannot-fix).
+
+### Ending a handler on shutdown
+
+The second argument of a handler has an
+[`AbortSignal`](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal). Pass it to work that takes
+long:
 
 ```typescript
 monque.register<{ url: string }>("import-feed", async (job, { signal }) => {
@@ -172,217 +92,94 @@ monque.register<{ url: string }>("import-feed", async (job, { signal }) => {
 });
 ```
 
-`dispose()` waits up to `shutdownTimeout` for running jobs. Then it aborts the signal of every
-job that still runs and waits for the handlers to finish. A handler that rejects because of the
-signal counts as a failed attempt. The job is retried, or becomes `failed` if it was the last
-attempt. A handler that ignores the signal delays `dispose()` until it finishes.
+`dispose()` waits up to `shutdownTimeout` for running jobs. Then it aborts their signals and waits until
+the handlers end. If a handler throws because of the signal, that counts as a failed attempt.
 
-`stop()` never aborts the signal, because you can start the scheduler again.
+`stop()` does not abort the signal, because you can start the scheduler again.
 
-### 1. Job Acquisition
-
-When [`start()`](/monque/api/classes/monque/#start) is called, Monque begins looking for jobs:
-
-1. **[Change Streams](/monque/advanced/change-streams/)** (if available) provide near real-time notifications: triggering targeted, debounced polls for specific workers
-2. **Safety polling** runs every [`safetyPollInterval`](/monque/api/interfaces/monqueoptions/#safetypollinterval) (default 30 s) as a backup when Change Streams are active
-3. If Change Streams are unavailable, **regular polling** runs every [`pollInterval`](/monque/api/interfaces/monqueoptions/#pollinterval) (default 1 s)
-
-### 2. Atomic Claim
-
-Monque claims a due pending job before calling its handler. This prevents two scheduler
-instances from claiming the same pending job at the same time. See
-[Atomic Claim Pattern](/monque/advanced/atomic-claim/) for multi-instance deployment.
-
-### 3. Execution
-
-Your handler function is called with the full job document:
-
-```typescript
-monque.register("example", async (job) => {
-  console.log(job._id); // ObjectId
-  console.log(job.name); // 'example'
-  console.log(job.data); // Your payload
-  console.log(job.failCount); // Previous failures
-});
-```
-
-### 4. Completion or Failure
-
-- **Success**: One-time jobs become `completed`; recurring jobs return to `pending` for their next cron time.
-- **Error thrown**: Job retried or set to `failed` (see [Retry & Backoff](/monque/core-concepts/retry/))
-
-## Error Handling
-
-### Automatic Retry
-
-If your handler throws or returns a rejected promise, the job is automatically retried:
-
-```typescript
-monque.register("flaky-api", async (job) => {
-  const response = await fetch(job.data.apiUrl);
-  if (!response.ok) {
-    throw new Error(`API returned ${response.status}`);
-  }
-  // Job will be retried with exponential backoff
-});
-```
-
-### Permanent Failure
-
-Throw `NonRetryableError` when retrying cannot help, such as when a resource has been
-permanently deleted. The job becomes `failed` immediately and emits `job:fail` with
-`willRetry: false`. Ordinary errors, including other `MonqueError` instances, follow the
-configured retry policy.
-
-```typescript
-import { NonRetryableError } from "@monque/core";
-
-monque.register<{ resourceId: string }>("check-external-resource", async (job) => {
-  const exists = await checkResourceExists(job.data.resourceId);
-  if (!exists) {
-    throw new NonRetryableError("Resource permanently deleted");
-  }
-
-  await processResource(job.data.resourceId);
-});
-```
-
-<Aside type="tip">
-  Returning normally records a successful run. Throw `NonRetryableError` when you need to preserve a
-  failure for inspection. After correcting the cause, you can use `retryJob()` to retry it manually.
-  For recurring jobs, permanent failure stops the schedule until you retry it.
-</Aside>
-
-## Concurrency Control
-
-### Global Default
-
-Set in [`MonqueOptions`](/monque/api/interfaces/monqueoptions/):
+## Concurrency
 
 ```typescript
 const monque = new Monque(db, {
-  workerConcurrency: 10, // All workers default to 10 concurrent jobs
+  workerConcurrency: 5, // Each worker runs up to 5 jobs, which is the default
+  instanceConcurrency: 20, // All workers together run up to 20 jobs
+});
+
+monque.register("sync-account", syncAccount, { concurrency: 10 });
+```
+
+`instanceConcurrency` has no limit by default. If workers share this limit, they take turns. When it is
+the turn of a worker, it can still take all slots that are free. To keep slots for other workers, give each
+worker a lower `concurrency`.
+
+The limits are integers from 0. With `0`, a worker starts no jobs.
+
+The limits apply to one scheduler. Two processes with a concurrency of 5 run up to 10 jobs of that name.
+
+### Concurrency strategy
+
+| Handler                           | Start with                                           |
+| --------------------------------- | ---------------------------------------------------- |
+| Waits for a database or an API    | 5 to 20                                              |
+| Uses the CPU                      | 1 or 2 for each CPU core                             |
+| Uses much memory                  | The number of jobs that fit in the memory            |
+| Calls an API with a request limit | A low value, and a rate limiter in front of the call |
+
+Concurrency is not a rate limit. With the default poll intervals, each slot starts up to about 10 short jobs
+per second, because the scheduler collects finished jobs for 100 milliseconds and then fills all free slots
+together.
+
+Handlers that block the event loop also block other jobs and
+[their heartbeats](/monque/advanced/heartbeat/). Move long calculations to a worker thread.
+
+## Pausing local processing
+
+Pause one worker, or all workers of this scheduler:
+
+```typescript
+monque.pause("send-email");
+monque.isPaused("send-email"); // true
+monque.resume("send-email");
+
+monque.pause();
+monque.resume();
+```
+
+A paused worker claims no jobs. Running jobs continue, and you can still add jobs. Other schedulers do not
+change, so pause each of them to stop a job name completely.
+
+If the whole scheduler is paused, all workers are paused. `resume("send-email")` does not change that. When
+you resume the scheduler, workers that you paused by name stay paused.
+[`getProcessingState()`](/monque/api/classes/monque/#getprocessingstate) returns both states.
+
+A pause stays after `stop()` and `start()`. It ends when the process exits.
+
+## Events
+
+The scheduler emits an event when a job starts, completes or fails:
+
+```typescript
+monque.on("job:start", (job) => {
+  console.info("Started", job.name, job._id);
+});
+monque.on("job:complete", ({ job, duration }) => {
+  console.info("Completed", job.name, job._id, duration);
+});
+monque.on("job:fail", ({ job, error, willRetry }) => {
+  console.error("Failed", job.name, job._id, error.message, { willRetry });
 });
 ```
 
-### Per-Worker Override
+[`MonqueEventMap`](/monque/api/interfaces/monqueeventmap/) lists all events. For traces and metrics, see
+[OpenTelemetry](/monque/integrations/opentelemetry/).
+
+## Control time in tests
+
+Pass a `clock` to decide in a test when timers fire. Pass `random` to get the same retry delays on every
+run:
 
 ```typescript
-// Low-priority background tasks: higher concurrency
-monque.register("log-analytics", handler, { concurrency: 20 });
-
-// Resource-intensive tasks: lower concurrency
-monque.register("video-transcode", handler, { concurrency: 2 });
-
-// External API calls: limit simultaneous requests
-monque.register("api-sync", handler, { concurrency: 5 });
-```
-
-### Instance-level Concurrency
-
-Use [`instanceConcurrency`](/monque/api/interfaces/monqueoptions/#instanceconcurrency) to limit the total number of jobs processed by a single scheduler instance across all workers:
-
-```typescript
-const monque = new Monque(db, {
-  instanceConcurrency: 10, // Instance processes max 10 jobs total
-  workerConcurrency: 5, // Each worker defaults to 5 concurrent jobs
-});
-
-// With 3 workers at concurrency 5, normally 15 jobs could run simultaneously.
-// With instanceConcurrency: 10, only 10 jobs run at any time across all workers.
-monque.register("emails", emailHandler); // Up to 5 concurrent
-monque.register("notifications", notifyHandler); // Up to 5 concurrent
-monque.register("webhooks", webhookHandler); // Up to 5 concurrent
-// But total across all three never exceeds 10
-```
-
-When workers share an `instanceConcurrency` limit, polling resumes after the worker
-that last acquired a job. A busy worker cannot keep taking every new slot ahead of
-later-registered workers. Notifications for one job name also check other workers
-waiting for shared capacity. Running jobs are not interrupted, and jobs within each
-worker are still acquired in their scheduled order.
-
-<Aside type="tip">
-  Set `instanceConcurrency` to fit the CPU, memory, and database connections available to one
-  scheduler process.
-</Aside>
-
-### Concurrency Strategy
-
-| Scenario                        | Recommended Concurrency                                                |
-| ------------------------------- | ---------------------------------------------------------------------- |
-| CPU-bound tasks                 | 1-2 per core                                                           |
-| I/O-bound tasks (database, API) | 5-20                                                                   |
-| Memory-intensive tasks          | Limited by available RAM                                               |
-| External API calls              | Limit simultaneous requests; enforce time-based rate limits separately |
-
-When an execution finishes, waiting jobs can use the freed local slot without
-waiting for `pollInterval`, even when change streams are unavailable. Work written
-by other producers is discovered through change streams or, when unavailable,
-within `pollInterval`.
-
-## Multiple Workers
-
-Register multiple workers for different job types:
-
-```typescript
-// Email processing
-monque.register<EmailJob>("send-email", async (job) => {
-  await sendEmail(job.data);
-});
-
-// Image processing
-monque.register<ImageJob>("resize-image", async (job) => {
-  await resizeImage(job.data);
-});
-
-// Notification dispatch
-monque.register<NotificationJob>("push-notification", async (job) => {
-  await sendPushNotification(job.data);
-});
-```
-
-## Worker Registration Timing
-
-Workers can be registered before or after `start()`:
-
-<Tabs>
-  <TabItem label="Before Start (Recommended)">
-
-    ```typescript
-    // Register all workers first
-    monque.register('job-a', handlerA);
-    monque.register('job-b', handlerB);
-
-    // Then start processing
-    monque.start();
-    ```
-
-  </TabItem>
-  <TabItem label="After Start">
-
-    ```typescript
-    monque.start();
-
-    // Workers registered after start begin processing
-    // on the next poll cycle
-    monque.register('dynamic-worker', handler);
-    ```
-
-  </TabItem>
-</Tabs>
-
-<Aside type="caution">
-  Registering a second worker with the same name throws `WorkerRegistrationError`.
-  Pass `{ replace: true }` to replace the handler, for example during a development reload.
-</Aside>
-
-## Controlling Time in Tests
-
-Pass a `clock` to decide in a test when timers fire, and `random` to get the same retry
-delays on every run:
-
-```typescript
+import { Monque } from "@monque/core";
 import type { MonqueClock } from "@monque/core";
 
 let time = Date.UTC(2030, 0, 1);
@@ -400,7 +197,7 @@ const clock: MonqueClock = {
 
 const monque = new Monque(db, { clock, random: () => 0.5 });
 
-// Move time forward and run what is due
+// Move the time and run the timers that are due
 time += 60_000;
 for (const timer of timers) {
   if (timer.dueAt <= time) {
@@ -410,97 +207,4 @@ for (const timer of timers) {
 }
 ```
 
-Monque reads job dates, polling, and shutdown deadlines from the clock. Lease expiry follows
-the time of the MongoDB server.
-
-## Best Practices
-
-### 1. Keep Handlers Focused
-
-Keep unrelated tasks in separate handlers so they can be retried independently:
-
-```typescript
-// ✅ Good - Single responsibility
-monque.register("send-email", sendEmailHandler);
-monque.register("update-stats", updateStatsHandler);
-
-// ❌ Bad - Too much in one handler
-monque.register("process-order", async (job) => {
-  await sendConfirmationEmail();
-  await updateInventory();
-  await notifyShipping();
-  await updateAnalytics();
-});
-```
-
-### 2. Handle Partial Failures
-
-Track progress so retries can resume unfinished work:
-
-```typescript
-monque.register("sync-data", async (job) => {
-  const { batchId } = job.data;
-
-  // Track progress in external state
-  const progress = await getProgress(batchId);
-
-  // Resume from where we left off
-  for (const item of progress.remaining) {
-    await processItem(item);
-    await updateProgress(batchId, item);
-  }
-});
-```
-
-A crash can occur between `processItem` and `updateProgress`, and concurrent executions
-can read the same progress. Each item operation must itself be idempotent, or its effect
-and progress update must commit in one transaction. See
-[Idempotency patterns](/monque/advanced/production-checklist/#idempotency-patterns).
-
-### 3. Log Strategically
-
-Use job events for centralized logging:
-
-```typescript
-monque.on("job:start", (job) => {
-  logger.info("Job started", { jobId: job._id, name: job.name });
-});
-
-monque.on("job:complete", ({ job, duration }) => {
-  logger.info("Job completed", {
-    jobId: job._id,
-    name: job.name,
-    duration,
-  });
-});
-
-monque.on("job:fail", ({ job, error, willRetry }) => {
-  logger.error("Job failed", {
-    jobId: job._id,
-    name: job.name,
-    error: error.message,
-    willRetry,
-    failCount: job.failCount,
-  });
-});
-```
-
-## Next Steps
-
-- [Scheduling](/monque/core-concepts/scheduling/) - Configure recurring jobs
-- [Retry & Backoff](/monque/core-concepts/retry/) - Understand failure handling
-- [Heartbeat Mechanism](/monque/advanced/heartbeat/) - Monitor heartbeats and recovery
-
-## API Reference
-
-- [`Monque.register()`](/monque/api/classes/monque/#register) - Register a worker handler
-- [`Monque.start()`](/monque/api/classes/monque/#start) - Start the scheduler
-- [`Monque.stop()`](/monque/api/classes/monque/#stop) - Stop processing
-- [`Monque.dispose()`](/monque/api/classes/monque/#dispose) - Final shutdown
-- [`JobHandlerContext`](/monque/api/interfaces/jobhandlercontext/) - Second argument of a handler
-- [`MonqueClock`](/monque/api/interfaces/monqueclock/) - Time source for tests
-- [`Monque.now()`](/monque/api/classes/monque/#now) - Immediate job execution
-- [`WorkerOptions`](/monque/api/interfaces/workeroptions/) - Worker configuration
-- [`MonqueOptions`](/monque/api/interfaces/monqueoptions/) - Scheduler options
-- [`Job`](/monque/api/interfaces/job/) - Job document passed to handlers
-- [`MonqueEventMap`](/monque/api/interfaces/monqueeventmap/) - Available events
+The clock controls job dates, polls and shutdown. Leases use the time of the MongoDB server.

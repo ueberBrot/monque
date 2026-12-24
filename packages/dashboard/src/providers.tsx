@@ -6,7 +6,7 @@ import { lazy, Suspense } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import type { getRouter } from "@/router";
 
-// Gate the import itself so production builds never load the devtools or emit their assets.
+// The condition wraps the import, so a production build does not emit the devtools.
 const DashboardDevtools =
   import.meta.env.DEV && import.meta.env.MODE !== "test"
     ? lazy(async () => {

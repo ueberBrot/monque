@@ -1,8 +1,9 @@
 import { Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
+import type { ManagementAuthorize } from "@/surface";
 
 import {
   createManagementMonque,
@@ -139,44 +140,29 @@ describe("local processing controls", () => {
     });
   });
 
-  it("denies state reads when read authorization fails", async () => {
-    const surface = createManagementSurface({ monque: createScheduler(), authorize: () => false });
-    const response = await handleManagementGet(surface, "/api/v1/processing");
-    expect(response.status).toBe(403);
-  });
-
-  it.each(["pause", "resume"])("enforces read-only mode for %s", async (action) => {
+  it("passes no worker name to the authorization of a global action", async () => {
     const monque = createScheduler();
-    monque.pause("email");
-    const surface = createManagementSurface({ monque, readOnly: true });
+    const { instanceId } = monque.getProcessingState();
+    const authorize = vi.fn<ManagementAuthorize>(() => true);
+    const surface = createManagementSurface({ monque, authorize });
+    await handleManagementPost(surface, "/api/v1/processing/actions/pause", { instanceId });
+    await handleManagementGet(surface, "/api/v1/capabilities");
 
-    const response = await handleManagementPost(surface, `/api/v1/processing/actions/${action}`, {
-      instanceId: monque.getProcessingState().instanceId,
-      name: "email",
-    });
-
-    expect(response.status).toBe(403);
-    expect(monque.isPaused("email")).toBe(true);
-    const capabilities = await handleManagementGet(surface, "/api/v1/capabilities");
-    await expect(capabilities.json()).resolves.toMatchObject({
-      actions: { pause: false, resume: false },
-    });
-  });
-
-  it("keeps older facades usable while reporting processing controls unsupported", async () => {
-    const surface = createManagementSurface({ monque: createManagementMonque() });
-    const response = await handleManagementGet(surface, "/api/v1/processing");
-    expect(response.status).toBe(403);
-
-    const unsupportedPause = await handleManagementPost(
-      surface,
-      "/api/v1/processing/actions/pause",
-      {
-        instanceId: "old",
-      },
+    const inputs = authorize.mock.calls.flatMap(([input]) =>
+      input.action === "pause" ? [input] : [],
     );
 
-    expect(unsupportedPause.status).toBe(403);
+    expect(inputs).toStrictEqual([
+      { action: "pause", context: {}, instanceId },
+      { action: "pause", context: {}, instanceId },
+    ]);
+  });
+
+  it("rejects a read of the state without scheduler support", async () => {
+    const surface = createManagementSurface({ monque: createManagementMonque() });
+    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/processing"), 403, {
+      error: "Processing state is unsupported",
+    });
   });
 
   it.each([

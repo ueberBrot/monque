@@ -1,6 +1,4 @@
-import { fromPartial, fromAny } from "@total-typescript/shoehorn";
 import { Provider } from "@tsed/di";
-import type { TokenProvider } from "@tsed/di";
 import { MongooseModule, MongooseService } from "@tsed/mongoose";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { MongoClient } from "mongodb";
@@ -75,10 +73,7 @@ export const bootstrapMonque = async function bootstrapMonque(
           connectionOptions: { directConnection: true },
         },
       ];
-      dbConfig = {
-        dbToken: fromAny<TokenProvider<Db>, typeof MongooseService>(MongooseService),
-        mongooseConnectionId: "default",
-      };
+      dbConfig = { dbToken: MongooseService, mongooseConnectionId: "default" };
       break;
     }
 
@@ -122,23 +117,4 @@ export const resetMonque = async function resetMonque(): Promise<void> {
       Provider.Registry.delete(key);
     }
   }
-};
-
-export const getTestDb = function getTestDb(): Db {
-  if (db) {
-    return db;
-  }
-
-  try {
-    const mongooseService = PlatformTest.get<MongooseService>(MongooseService);
-    const conn = mongooseService.get("default");
-
-    if (conn?.db) {
-      return fromPartial<Db>(conn.db);
-    }
-  } catch {
-    // Ignore
-  }
-
-  throw new Error("Test database not initialized or not accessible");
 };

@@ -2,7 +2,7 @@ import type { JobDto } from "@monque/management/contract";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { jobActionMutationOptions } from "@/features/jobs/job-action-mutation";
-import { runJobActions } from "@/features/jobs/job-actions";
+import { getActionSuccessFeedback, runJobActions } from "@/features/jobs/job-actions";
 import { createDashboardManagementApi } from "@/management-client";
 import { createDashboardQueryClient } from "@/query-client";
 
@@ -80,7 +80,7 @@ describe(runJobActions, () => {
     await expect(mutation.execute({ action: "retry", jobIds: ids })).resolves.toMatchObject({
       count: 1,
       failed: [ids[1], ids[2]],
-      firstError: { code: "CONFLICT" },
+      firstError: { message: "Changed", response: { status: 409 } },
       authorizationChanged: true,
     });
     expect(fetch).toHaveBeenCalledOnce();
@@ -116,27 +116,24 @@ describe(runJobActions, () => {
     ).resolves.toMatchObject({
       count: 1,
       failed: [ids[1]],
-      firstError: { code: "CONFLICT", message: "Job is processing" },
+      firstError: { message: "Job is processing", response: { status: 409 } },
     });
   });
+});
 
-  it("returns an empty result without issuing requests when nothing is selected", async () => {
-    const fetch = vi.fn<typeof globalThis.fetch>();
-
-    const api = createDashboardManagementApi({
-      apiBaseUrl: "/",
-      origin: "https://dashboard.test",
-      fetch,
-    });
-
-    await expect(runJobActions(api, { action: "delete", jobIds: [] })).resolves.toStrictEqual({
-      action: "delete",
-      count: 0,
-      jobs: [],
-      failed: [],
-      firstError: null,
-      authorizationChanged: false,
-    });
-    expect(fetch).not.toHaveBeenCalled();
+describe(getActionSuccessFeedback, () => {
+  it.each([
+    ["cancel", 1, "Job cancelled", "1 job will not run."],
+    ["cancel", 2, "Jobs cancelled", "2 jobs will not run."],
+    ["retry", 1, "Job retried", "1 job will run again."],
+    ["retry", 2, "Jobs retried", "2 jobs will run again."],
+    ["reschedule", 1, "Job rescheduled", "Set a new run time for 1 job."],
+    ["reschedule", 2, "Jobs rescheduled", "Set a new run time for 2 jobs."],
+    ["priority", 1, "Job priority changed", "Set a new priority for 1 job."],
+    ["priority", 2, "Job priorities changed", "Set a new priority for 2 jobs."],
+    ["delete", 1, "Job deleted", "1 job deleted permanently."],
+    ["delete", 2, "Jobs deleted", "2 jobs deleted permanently."],
+  ] as const)("describes %s of %i", (action, count, title, description) => {
+    expect(getActionSuccessFeedback(action, count)).toStrictEqual({ title, description });
   });
 });

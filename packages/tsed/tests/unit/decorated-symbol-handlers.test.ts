@@ -2,6 +2,7 @@ import type { JobHandler, JobHandlerContext, Monque, PersistedJob } from "@monqu
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
+import { ObjectId } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Cron, Job, JobController } from "@/decorators";
@@ -91,7 +92,7 @@ describe("decorated job execution", () => {
     const { module, register, schedule, execute } = createModule(SymbolJobs, new SymbolJobs());
     const destroy = vi.spyOn(DIContext.prototype, "destroy");
     await module.registerDecoratedJobs();
-    const job = fromPartial<PersistedJob>({ data: { message: "hello" } });
+    const job = fromPartial<PersistedJob>({ _id: new ObjectId(), data: { message: "hello" } });
     const context = { signal: new AbortController().signal };
     await execute(job, context);
 
@@ -129,7 +130,9 @@ describe("decorated job execution", () => {
     });
 
     await module.registerDecoratedJobs();
-    await expect(execute(fromPartial({ data: {} }), controller)).rejects.toThrow("aborted");
+    await expect(
+      execute(fromPartial({ _id: new ObjectId(), data: {} }), controller),
+    ).rejects.toThrow("aborted");
     expect(run).not.toHaveBeenCalled();
   });
 });

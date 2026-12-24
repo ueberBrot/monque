@@ -18,20 +18,15 @@ interface PollingFailure {
 
 interface PollingState {
   failures: WeakMap<PollingQuery, PollingFailure>;
-  jitter: number | null;
+  jitter: number;
 }
 
 type PollingInterval = (query: PollingQuery) => number | false;
 
+/** The largest delay that `setTimeout` accepts. */
 const MAX_TIMER_DELAY = 2_147_483_647;
 
 const subscribeToDocumentVisibility = (onStoreChange: () => void): (() => void) => {
-  if (globalThis.document === undefined) {
-    return () => {
-      // Server-side rendering has no document event listener to remove.
-    };
-  }
-
   document.addEventListener("visibilitychange", onStoreChange);
 
   return () => {
@@ -39,40 +34,30 @@ const subscribeToDocumentVisibility = (onStoreChange: () => void): (() => void) 
   };
 };
 
-const isDocumentVisible = (): boolean => {
-  if (globalThis.document === undefined) {
-    return true;
-  }
-
-  return document.visibilityState !== "hidden";
-};
+const isDocumentVisible = (): boolean => document.visibilityState !== "hidden";
 
 const useDocumentVisible = (): boolean =>
-  useSyncExternalStore(subscribeToDocumentVisibility, isDocumentVisible, () => true);
+  useSyncExternalStore(subscribeToDocumentVisibility, isDocumentVisible);
 
 const useDocumentVisiblePollingInterval = (
   pollingIntervalMs: number | undefined,
   cadence = 1,
 ): PollingInterval => {
   const documentVisible = useDocumentVisible();
-  const pollingState = useRef<PollingState>({ failures: new WeakMap(), jitter: null });
+  const pollingState = useRef<PollingState>(null);
 
   return useCallback(
     (query: PollingQuery) => {
-      const state = pollingState.current;
-      const jitter = state.jitter ?? 1 + Math.random() * 0.1;
-      state.jitter = jitter;
-      const { failures } = state;
-
-      if (
-        pollingIntervalMs === undefined ||
-        pollingIntervalMs === 0 ||
-        Number.isNaN(pollingIntervalMs) ||
-        !documentVisible
-      ) {
+      if (pollingIntervalMs === undefined || !documentVisible) {
         return false;
       }
 
+      const { failures, jitter } = pollingState.current ?? {
+        failures: new WeakMap(),
+        jitter: 1 + Math.random() * 0.1,
+      };
+
+      pollingState.current = { failures, jitter };
       const { status } = readManagementError(query.state.error);
 
       if (status === 401 || status === 403) {

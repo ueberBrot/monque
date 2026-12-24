@@ -1,9 +1,20 @@
+import * as fc from "fast-check";
 import { describe, expect, vi, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/surface";
 import type { ManagementMonque } from "@/surface";
 
 import { createManagementMonque } from "./management-test-utils.js";
+
+const isValidTrustedOrigin = (origin: string): boolean => {
+  try {
+    createManagementSurface({ monque: createManagementMonque(), trustedOrigins: [origin] });
+
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 describe("Management HTTP mutation origins", () => {
   it("rejects a cookie-authenticated form from a sibling origin before deleting jobs", async () => {
@@ -186,19 +197,68 @@ describe("Management HTTP mutation origins", () => {
 
     const result = await surface.openApiHandler.handle(mutation, { context: {} });
 
-    expect(result).toStrictEqual({ matched: false, response: undefined });
+    expect(result.matched).toBe(false);
     expect(mutation.bodyUsed).toBe(false);
   });
 
-  it.each(["null", "*", "https://dashboard.example.com/", "https://user@dashboard.example.com"])(
-    "rejects invalid trusted origin configuration %j",
-    (trustedOrigin) => {
-      expect(() =>
-        createManagementSurface({
-          monque: createManagementMonque(),
-          trustedOrigins: [trustedOrigin],
-        }),
-      ).toThrow("Invalid trusted origin");
-    },
-  );
+  it("accepts exactly the origins of HTTP(S) URLs as trusted origins", async () => {
+    await fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.webUrl({ withQueryParameters: true, withFragments: true }),
+          fc.webUrl().map((url) => new URL(url).origin),
+          fc.string(),
+          fc.constantFrom("null", "*", "file://host", "https://user@dashboard.example.com"),
+        ),
+        (trustedOrigin) => {
+          expect(isValidTrustedOrigin(trustedOrigin)).toBe(
+            /^https?:/u.test(trustedOrigin) && URL.parse(trustedOrigin)?.origin === trustedOrigin,
+          );
+        },
+      ),
+    );
+  });
+
+  it("names the invalid trusted origin", () => {
+    expect(() =>
+      createManagementSurface({
+        monque: createManagementMonque(),
+        trustedOrigins: ["https://dashboard.example.com/"],
+      }),
+    ).toThrow(new TypeError("Invalid trusted origin: https://dashboard.example.com/"));
+  });
+
+  it("allows mutations from its own and its trusted origins only", async () => {
+    const origins = fc.webUrl().map((url) => new URL(url).origin);
+
+    await fc.assert(
+      fc.property(fc.array(origins), origins, origins, async (trusted, own, other) => {
+        const surface = createManagementSurface({
+          monque: createManagementMonque({}, { mutations: true }),
+          trustedOrigins: trusted,
+        });
+
+        const statuses = await Promise.all(
+          [...trusted, own, other].map(async (origin) => {
+            const result = await surface.openApiHandler.handle(
+              new Request(`${own}/api/v1/jobs/actions/delete`, {
+                method: "POST",
+                headers: { origin, "content-type": "application/json" },
+                body: "{}",
+              }),
+              { context: {} },
+            );
+
+            return result.response?.status;
+          }),
+        );
+
+        expect(statuses).toStrictEqual([
+          ...trusted.map(() => 200),
+          200,
+          other === own || trusted.includes(other) ? 200 : 403,
+        ]);
+      }),
+    );
+  });
 });

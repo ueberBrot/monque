@@ -1,64 +1,73 @@
+import type { MonqueOptions } from "@monque/core";
+import type { TokenProvider } from "@tsed/di";
+import type { Db } from "mongodb";
+
+interface MongooseConnection {
+  /** Not typed as `Db`, because Mongoose can bring its own version of the MongoDB driver. */
+  readonly db?: object | undefined;
+}
+
+interface MongooseService {
+  readonly get: (id?: string) => MongooseConnection | undefined;
+}
+
 /**
- * `@monque/tsed` - Configuration
+ * The `monque` configuration of a Ts.ED application: the scheduler options, and exactly one of `db`,
+ * `dbFactory` or `dbToken`.
  *
- * Defines the configuration interface and TsED module augmentation.
+ * @example
+ * ```typescript
+ * @Configuration({
+ *   imports: [MonqueModule],
+ *   monque: {
+ *     dbFactory: async () => {
+ *       await client.connect();
+ *       return client.db("my-app");
+ *     },
+ *     workerConcurrency: 5,
+ *   },
+ * })
+ * export class Server {}
+ * ```
  */
+export interface MonqueTsedConfig extends MonqueOptions {
+  /**
+   * If `false`, the module does nothing, and the methods of `MonqueService` throw.
+   * @default true
+   */
+  enabled?: boolean;
 
-import { MonqueError } from "@monque/core";
+  /** Database of a client that is connected. */
+  db?: Db;
 
-import type { MonqueTsedConfig } from "./types.js";
+  /** Returns the database. The module calls it once when the application starts. */
+  dbFactory?: () => Promise<Db> | Db;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// TsED Module Augmentation
-// ─────────────────────────────────────────────────────────────────────────────
+  /**
+   * Token of a provider that returns the database, a Mongoose connection, or the `MongooseService` of
+   * `@tsed/mongoose`.
+   */
+  dbToken?: TokenProvider<Db | MongooseConnection | MongooseService>;
 
-/**
- * Augment TsED's Configuration interface to include monque settings.
- *
- * This allows type-safe configuration via @Configuration decorator.
- */
+  /**
+   * ID of the connection to use if `dbToken` is `MongooseService`.
+   * @default "default"
+   */
+  mongooseConnectionId?: string;
+
+  /**
+   * If `true`, this application only adds and reads jobs. It registers no workers, adds no `@Cron` jobs
+   * and does not start the scheduler.
+   * @default false
+   */
+  disableJobProcessing?: boolean;
+}
+
 declare global {
   namespace TsED {
     interface Configuration {
-      /**
-       * Monque job queue configuration.
-       */
+      /** Configuration of `@monque/tsed`. */
       monque?: MonqueTsedConfig;
     }
   }
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Validation
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Validate that exactly one database resolution strategy is provided.
- *
- * @param config - The configuration to validate.
- * @throws {MonqueError} if zero or multiple strategies are provided.
- *
- * @example
- * ```typescript
- * validateDatabaseConfig({ db: mongoDb }); // OK
- * validateDatabaseConfig({}); // throws
- * validateDatabaseConfig({ db: mongoDb, dbFactory: fn }); // throws
- * ```
- */
-export const validateDatabaseConfig = function validateDatabaseConfig(
-  config: MonqueTsedConfig,
-): void {
-  const strategies = [config.db, config.dbFactory, config.dbToken].filter(Boolean);
-
-  if (strategies.length === 0) {
-    throw new MonqueError(
-      "MonqueTsedConfig requires exactly one of 'db', 'dbFactory', or 'dbToken' to be set",
-    );
-  }
-
-  if (strategies.length > 1) {
-    throw new MonqueError(
-      "MonqueTsedConfig accepts only one of 'db', 'dbFactory', or 'dbToken' - multiple were provided",
-    );
-  }
-};

@@ -10,27 +10,31 @@ import { createDashboardQueryClient } from "@/query-client";
 import { getRouter } from "@/router";
 
 import type { DashboardDevEnvironment } from "./environment.js";
-import { isDashboardDevScenarioId } from "./mock/scenario-catalog.js";
+import {
+  dashboardDevScenarioIds,
+  dashboardDevScenarios,
+  isDashboardDevScenarioId,
+} from "./mock/scenario-catalog.js";
 import type { DashboardDevScenarioId } from "./mock/scenario-catalog.js";
-import { createDashboardRuntimeConfig, dashboardDevScenarioOptions } from "./runtime-config.js";
+import { createDashboardRuntimeConfig } from "./runtime-config.js";
 import { createScenarioHeaderFetch } from "./scenario-header-fetch.js";
 
 const LOCAL_STORAGE_SCENARIO_KEY = "monque-dashboard-dev-scenario";
 
+const modeLabels = {
+  db: "Local MongoDB",
+  live: "Live Management API",
+  mock: "Mock Management API",
+} as const;
+
 const getStoredScenarioId = (defaultScenarioId: DashboardDevScenarioId): DashboardDevScenarioId => {
-  if (globalThis.window === undefined) {
-    return defaultScenarioId;
-  }
-
-  let storedScenarioId: string | null;
-
   try {
-    storedScenarioId = window.localStorage.getItem(LOCAL_STORAGE_SCENARIO_KEY);
+    const storedScenarioId = window.localStorage.getItem(LOCAL_STORAGE_SCENARIO_KEY);
+
+    return isDashboardDevScenarioId(storedScenarioId) ? storedScenarioId : defaultScenarioId;
   } catch {
     return defaultScenarioId;
   }
-
-  return isDashboardDevScenarioId(storedScenarioId) ? storedScenarioId : defaultScenarioId;
 };
 
 const DashboardDevOverlay = ({
@@ -55,18 +59,7 @@ const DashboardDevOverlay = ({
       <CollapsibleTrigger
         render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}
       >
-        Development ·{" "}
-        {(() => {
-          if (environment.mode === "db") {
-            return "Local MongoDB";
-          }
-
-          if (environment.mode === "live") {
-            return "Live Management API";
-          }
-
-          return "Mock Management API";
-        })()}
+        Development · {modeLabels[environment.mode]}
       </CollapsibleTrigger>
       <CollapsibleContent>
         <div className="flex flex-wrap items-center gap-3 py-3">
@@ -90,9 +83,9 @@ const DashboardDevOverlay = ({
                       id="dev-scenario"
                       label="Scenario"
                       className="w-48"
-                      options={dashboardDevScenarioOptions.map((scenario) => ({
-                        value: scenario.id,
-                        label: scenario.label,
+                      options={dashboardDevScenarioIds.map((id) => ({
+                        value: id,
+                        label: dashboardDevScenarios[id].label,
                       }))}
                     />
                   )}

@@ -12,13 +12,13 @@ test("Management authentication protects data while independently served Dashboa
   const base = `${app.origin}/api-auth`;
 
   const routes = {
-    "/": "Authentication required",
-    "/queue-views": "Authentication required",
-    "/queue-views/$name": "Authentication required",
-    "/jobs": "Sign in required",
-    "/jobs/$jobId": "Sign in required",
-    "/health": "Authentication required",
-  } satisfies Record<keyof FileRoutesByFullPath, string>;
+    "/": true,
+    "/queue-views": true,
+    "/queue-views/$name": true,
+    "/jobs": true,
+    "/jobs/$jobId": true,
+    "/health": true,
+  } satisfies Record<keyof FileRoutesByFullPath, true>;
 
   const apiPaths = [
     "/api/v1/capabilities",
@@ -31,11 +31,13 @@ test("Management authentication protects data while independently served Dashboa
   ];
 
   await context.clearCookies();
-  await forEachSequential(Object.entries(routes), async ([route, heading]) => {
+  await forEachSequential(Object.keys(routes), async (route) => {
     const path = route.replace("$jobId", job._id.toHexString()).replace("$name", job.name);
     const response = await page.goto(`${base}/dashboard${path}`);
     expect(response?.status()).toBe(200);
-    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Sign in required", exact: true }),
+    ).toBeVisible();
     await expect(page.locator("tbody tr")).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("private-payload-marker");
   });

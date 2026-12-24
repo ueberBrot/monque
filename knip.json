@@ -30,7 +30,7 @@
       "entry": ["src/index.ts", "vite*.config.ts"]
     },
     "packages/dashboard": {
-      "entry": ["src/index.ts", "src/forms/index.ts", "vite.config.ts"],
+      "entry": ["src/index.ts", "vite.config.ts"],
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx}"],
       "ignore": ["src/components/ui/**"]
     }

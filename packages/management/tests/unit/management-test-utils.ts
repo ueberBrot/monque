@@ -3,7 +3,6 @@ import { ObjectId } from "mongodb";
 import { vi, expect } from "vite-plus/test";
 
 import type { ManagementMonque, ManagementOpenApiContext, ManagementSurface } from "@/surface";
-import { parseObjectId } from "@/surface/request-mapping";
 
 interface CreateManagementMonqueOptions {
   mutations?: boolean;
@@ -81,15 +80,7 @@ export const createManagementJob = function createManagementJob(
 export const getManagementJobById = function getManagementJobById(
   job: PersistedJob,
 ): ManagementMonque["getJob"] {
-  return async (id) => {
-    const parsed = parseObjectId(id);
-
-    if ("error" in parsed) {
-      return await Promise.resolve(null);
-    }
-
-    return await Promise.resolve(parsed.value.equals(job._id) ? job : null);
-  };
+  return async (id) => await Promise.resolve(job._id.equals(id) ? job : null);
 };
 
 export const expectJsonResponse = async function expectJsonResponse(

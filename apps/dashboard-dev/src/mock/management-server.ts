@@ -5,6 +5,8 @@ import {
 } from "@monque/management/contract";
 import type {
   BulkActionResultDto,
+  CapabilitiesDto,
+  DeleteJobDto,
   JobCursorPageDto,
   JobDto,
   JobListQueryDto,
@@ -18,8 +20,7 @@ import { implement, ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { z } from "zod";
 
-import { isObject } from "../../../../packages/dashboard/src/lib/type-guards.js";
-import { createQueueStats, getDashboardDevScenario } from "./scenario-catalog.js";
+import { createQueueStats, dashboardDevScenarios } from "./scenario-catalog.js";
 import type { DashboardDevScenario, DashboardDevScenarioId } from "./scenario-catalog.js";
 
 interface MockManagementContext {
@@ -29,7 +30,6 @@ interface MockManagementContext {
 const jobStateConflictMessage = "Job state changed before the mutation completed.";
 
 const managementImplementer = implement(managementContract).$context<MockManagementContext>();
-const DEFAULT_SCENARIO_ID: DashboardDevScenarioId = "pending-jobs";
 
 type JobMutation =
   | {
@@ -43,8 +43,6 @@ type JobMutation =
       readonly action: "priority";
       readonly priority: number;
     };
-
-type MutationCapability = Exclude<keyof DashboardDevScenario["capabilities"]["actions"], "read">;
 
 type MutableScenario = Omit<DashboardDevScenario, "jobs"> & {
   jobs: JobDto[];
@@ -67,85 +65,49 @@ const MockCursorSchema = z
 
 type MockCursor = z.infer<typeof MockCursorSchema>;
 
-const getScenarioOrThrow = (context: MockManagementContext): DashboardDevScenario => {
-  const scenario = getDashboardDevScenario(context.scenarioId);
-
-  if (!scenario) {
-    throw new ORPCError("NOT_FOUND", {
-      data: { error: `Unknown dashboard dev scenario: ${context.scenarioId}` },
-      message: `Unknown dashboard dev scenario: ${context.scenarioId}`,
-    });
-  }
-
-  return scenario;
-};
-
-const assertScenarioResponseAllowed = (scenario: DashboardDevScenario): void => {
-  if (!(
-    scenario.apiError === undefined ||
-    scenario.apiError === null ||
-    scenario.apiError === ""
-  )) {
-    throw new ORPCError("INTERNAL_SERVER_ERROR", {
-      data: { error: scenario.apiError },
-      message: scenario.apiError,
-    });
-  }
-
-  if (scenario.unauthorized === true) {
-    throw new ORPCError("UNAUTHORIZED", {
-      data: { error: "Sign in to inspect the dashboard scenario." },
-      message: "Sign in to inspect the dashboard scenario.",
-    });
-  }
-
-  if (scenario.forbidden === true) {
-    throw new ORPCError("FORBIDDEN", {
-      data: { error: "You do not have access to this dashboard scenario." },
-      message: "You do not have access to this dashboard scenario.",
-    });
-  }
-};
-
-const assertMutationAllowed = (
-  scenario: DashboardDevScenario,
-  action: MutationCapability,
-): void => {
-  if (scenario.capabilities.readOnly) {
+const assertMutationAllowed = (scenario: MutableScenario): void => {
+  if (scenario.readOnly === true) {
     throw new ORPCError("FORBIDDEN", { message: "This Management API is read-only." });
   }
 
-  if (scenario.capabilities.actions[action] !== true) {
-    throw new ORPCError("FORBIDDEN");
-  }
-
   if (scenario.mutationConflict === true) {
-    throw new ORPCError("CONFLICT", {
-      data: { error: jobStateConflictMessage },
-      message: jobStateConflictMessage,
-    });
+    throw new ORPCError("CONFLICT", { message: jobStateConflictMessage });
   }
 };
 
-const getJobById = (id: string, scenario: DashboardDevScenario): JobDto => {
+const createCapabilities = (scenario: MutableScenario): CapabilitiesDto => {
+  const readOnly = scenario.readOnly ?? false;
+
+  return {
+    readOnly,
+    actions: {
+      read: true,
+      cancel: !readOnly,
+      cancelBulk: !readOnly,
+      retry: !readOnly,
+      retryBulk: !readOnly,
+      reschedule: !readOnly,
+      setJobPriority: !readOnly,
+      delete: !readOnly,
+      deleteBulk: !readOnly,
+      pause: !readOnly,
+      resume: !readOnly,
+    },
+  };
+};
+
+const getJobById = (id: string, scenario: MutableScenario): JobDto => {
   const job = scenario.jobs.find((candidate) => candidate.id === id);
 
   if (!job) {
-    throw new ORPCError("NOT_FOUND", {
-      data: { error: "Job not found" },
-      message: "Job not found",
-    });
+    throw new ORPCError("NOT_FOUND", { message: "Job not found" });
   }
 
-  return { ...job };
+  return job;
 };
 
-interface DeleteSingleJobResult {
-  deleted: true;
-}
-
-const deleteSingleJob = (id: string, scenario: MutableScenario): DeleteSingleJobResult => {
-  assertMutationAllowed(scenario, "delete");
+const deleteSingleJob = (id: string, scenario: MutableScenario): DeleteJobDto => {
+  assertMutationAllowed(scenario);
   getJobById(id, scenario);
   scenario.jobs = scenario.jobs.filter((job) => job.id !== id);
 
@@ -179,7 +141,7 @@ const applyJobMutation = (job: JobDto, mutation: JobMutation, now: string): JobD
 
 const mutateSingleJob = (id: string, scenario: MutableScenario, mutation: JobMutation): JobDto => {
   const { action } = mutation;
-  assertMutationAllowed(scenario, action === "priority" ? "setJobPriority" : action);
+  assertMutationAllowed(scenario);
   const job = getJobById(id, scenario);
 
   if (action === "cancel" && job.status === "cancelled") {
@@ -192,9 +154,7 @@ const mutateSingleJob = (id: string, scenario: MutableScenario, mutation: JobMut
       : job.status === "pending";
 
   if (!eligible) {
-    throw new ORPCError("CONFLICT", {
-      message: jobStateConflictMessage,
-    });
+    throw new ORPCError("CONFLICT", { message: jobStateConflictMessage });
   }
 
   const updated = applyJobMutation(job, mutation, new Date().toISOString());
@@ -208,7 +168,7 @@ const decodeCursor = (
   sortBy: MockCursor["sortBy"],
   sortDirection: MockCursor["sortDirection"],
 ): MockCursor | undefined => {
-  if (cursor === undefined || cursor === null || cursor === "") {
+  if (cursor === undefined) {
     return undefined;
   }
 
@@ -243,38 +203,24 @@ const comparePositions = (
 };
 
 const matchesJobName = (job: JobDto, name: string | undefined): boolean =>
-  name === undefined || name === null || name === "" || job.name === name;
+  name === undefined || job.name === name;
 
 const matchesJobStatus = (job: JobDto, status: JobListQueryDto["status"]): boolean =>
   status === undefined ||
   (Array.isArray(status) ? status.includes(job.status) : status === job.status);
 
-const matchesDateRange = (value: string, from?: string, to?: string): boolean => {
-  const timestamp = Date.parse(value);
-
-  if (!(from === undefined || from === null || from === "") && timestamp < Date.parse(from)) {
-    return false;
-  }
-
-  if (!(to === undefined || to === null || to === "") && timestamp > Date.parse(to)) {
-    return false;
-  }
-
-  return true;
-};
+const matchesDateRange = (value: string, from = value, to = value): boolean =>
+  Date.parse(value) >= Date.parse(from) && Date.parse(value) <= Date.parse(to);
 
 const applyJobFilters = (jobs: readonly JobDto[], input: JobListQueryDto): readonly JobDto[] =>
-  jobs.filter((job) => {
-    if (!matchesJobName(job, input.name) || !matchesJobStatus(job, input.status)) {
-      return false;
-    }
-
-    return (
-      matchesDateRange(job.createdAt, input.createdAtFrom, input.createdAtTo) &&
-      matchesDateRange(job.updatedAt, input.updatedAtFrom, input.updatedAtTo) &&
-      matchesDateRange(job.nextRunAt, input.nextRunAtFrom, input.nextRunAtTo)
+  jobs
+    .filter((job) => matchesJobName(job, input.name) && matchesJobStatus(job, input.status))
+    .filter(
+      (job) =>
+        matchesDateRange(job.createdAt, input.createdAtFrom, input.createdAtTo) &&
+        matchesDateRange(job.updatedAt, input.updatedAtFrom, input.updatedAtTo) &&
+        matchesDateRange(job.nextRunAt, input.nextRunAtFrom, input.nextRunAtTo),
     );
-  });
 
 const normalizeLimit = (limit?: string): number => {
   const parsed = Number(limit ?? "50");
@@ -289,22 +235,12 @@ const normalizeLimit = (limit?: string): number => {
 const encodeCursor = (cursor: MockCursor): string =>
   Buffer.from(JSON.stringify(cursor), "utf-8").toString("base64url");
 
-const listJobs = (input: JobListQueryDto, scenario: DashboardDevScenario): JobCursorPageDto => {
+const listJobs = (input: JobListQueryDto, scenario: MutableScenario): JobCursorPageDto => {
   const sortBy = input.sortBy ?? "createdAt";
   const sortDirection = input.sortDirection ?? "desc";
   const anchor = decodeCursor(input.cursor, sortBy, sortDirection);
 
-  const sortField = (() => {
-    if (sortBy === "identifier") {
-      return "id";
-    }
-
-    if (sortBy === "updatedAt" || sortBy === "nextRunAt") {
-      return sortBy;
-    }
-
-    return "createdAt";
-  })();
+  const sortField = sortBy === "identifier" ? "id" : sortBy;
 
   const compare = (
     left: Pick<MockCursor, "id" | "value">,
@@ -329,34 +265,26 @@ const listJobs = (input: JobListQueryDto, scenario: DashboardDevScenario): JobCu
   };
 };
 
-const matchesExclusiveUpperDateBound = (value: string, upperBound?: string): boolean => {
-  if (upperBound === undefined || upperBound === null || upperBound === "") {
-    return true;
+const matchesJobSelector = (job: JobDto, input: JobSelectorDto): boolean => {
+  const createdAt = Date.parse(job.createdAt);
+
+  if (input.olderThan !== undefined && createdAt >= Date.parse(input.olderThan)) {
+    return false;
   }
 
-  return Date.parse(value) < Date.parse(upperBound);
-};
-
-const matchesExclusiveLowerDateBound = (value: string, lowerBound?: string): boolean => {
-  if (lowerBound === undefined || lowerBound === null || lowerBound === "") {
-    return true;
+  if (input.newerThan !== undefined && createdAt <= Date.parse(input.newerThan)) {
+    return false;
   }
 
-  return Date.parse(value) > Date.parse(lowerBound);
+  return matchesJobName(job, input.name) && matchesJobStatus(job, input.status);
 };
-
-const matchesJobSelector = (job: JobDto, input: JobSelectorDto): boolean =>
-  matchesJobName(job, input.name) &&
-  matchesJobStatus(job, input.status) &&
-  matchesExclusiveUpperDateBound(job.createdAt, input.olderThan) &&
-  matchesExclusiveLowerDateBound(job.createdAt, input.newerThan);
 
 const mutateBulkJobs = (
   input: JobSelectorDto,
   scenario: MutableScenario,
   action: "cancel" | "retry" | "delete",
 ): BulkActionResultDto => {
-  assertMutationAllowed(scenario, `${action}Bulk`);
+  assertMutationAllowed(scenario);
   const jobs = scenario.jobs.filter((job) => matchesJobSelector(job, input));
 
   const eligible = jobs.filter(
@@ -389,17 +317,19 @@ const createMockManagementHandler = () => {
     let scenario = scenarios.get(context.scenarioId);
 
     if (!scenario) {
-      const source = getScenarioOrThrow(context);
+      const source = dashboardDevScenarios[context.scenarioId];
       scenario = {
         ...source,
-        jobs: source.jobs.map((job) => ({ ...job })),
+        jobs: [...source.jobs],
         globallyPaused: false,
         pausedWorkers: new Set(),
       };
       scenarios.set(context.scenarioId, scenario);
     }
 
-    assertScenarioResponseAllowed(scenario);
+    if (scenario.error) {
+      throw new ORPCError(scenario.error.code, { message: scenario.error.message });
+    }
 
     return scenario;
   };
@@ -429,7 +359,7 @@ const createMockManagementHandler = () => {
     action: "pause" | "resume",
   ): ProcessingStateDto => {
     const scenario = getReadableScenario(context);
-    assertMutationAllowed(scenario, action);
+    assertMutationAllowed(scenario);
 
     if (input.instanceId !== getProcessingState(context).instanceId) {
       throw new ORPCError("CONFLICT", {
@@ -461,19 +391,7 @@ const createMockManagementHandler = () => {
     selectedJobActions: managementImplementer.selectedJobActions.handler(({ input, context }) => {
       const scenario = getReadableScenario(context);
 
-      const capability = (() => {
-        if (input.action === "priority") {
-          return "setJobPriority";
-        }
-
-        if (input.action === "reschedule") {
-          return "reschedule";
-        }
-
-        return `${input.action}Bulk` as const;
-      })();
-
-      assertMutationAllowed(scenario, capability);
+      assertMutationAllowed(scenario);
       const result: BulkActionResultDto = { count: 0, errors: [] };
 
       for (const id of new Set(input.ids)) {
@@ -507,40 +425,44 @@ const createMockManagementHandler = () => {
 
       return result;
     }),
-    health: managementImplementer.health.handler(
-      ({ context }) => getReadableScenario(context).health,
+    health: managementImplementer.health.handler(({ context }) => {
+      getReadableScenario(context);
+
+      return { status: "ok", scheduler: { healthy: true } };
+    }),
+    capabilities: managementImplementer.capabilities.handler(({ context }) =>
+      createCapabilities(getReadableScenario(context)),
     ),
-    capabilities: managementImplementer.capabilities.handler(
-      ({ context }) => getReadableScenario(context).capabilities,
-    ),
-    queueViews: managementImplementer.queueViews.handler(({ input, context }) => ({
-      queueViews: getReadableScenario(context)
-        .queueViews.filter((view) => input?.name === undefined || view.name === input.name)
-        .map((view) => ({
-          ...view,
-          worker: view.worker
-            ? { ...view.worker, paused: getProcessingState(context, view.name).paused }
-            : null,
-          stats: createQueueStats(
-            getReadableScenario(context).jobs.filter((job) => job.name === view.name),
-          ),
-          hasPersistedJobs: getReadableScenario(context).jobs.some((job) => job.name === view.name),
-        }))
-        .filter((view) => view.hasPersistedJobs || view.hasRegisteredWorker),
-    })),
+    queueViews: managementImplementer.queueViews.handler(({ input, context }) => {
+      const scenario = getReadableScenario(context);
+
+      const queueViews = scenario.queueViews
+        .filter((view) => input?.name === undefined || view.name === input.name)
+        .map((view) => {
+          const jobs = scenario.jobs.filter((job) => job.name === view.name);
+
+          return {
+            ...view,
+            worker: view.worker && {
+              ...view.worker,
+              paused: getProcessingState(context, view.name).paused,
+            },
+            stats: createQueueStats(jobs),
+            hasPersistedJobs: jobs.length > 0,
+          };
+        })
+        .filter((view) => view.hasPersistedJobs || view.hasRegisteredWorker);
+
+      return { queueViews };
+    }),
     jobs: managementImplementer.jobs.handler(({ input, context }) =>
       listJobs(input, getReadableScenario(context)),
     ),
-    jobStats: managementImplementer.jobStats.handler(({ input, context }) => {
-      const scenario = getReadableScenario(context);
-
-      const jobs =
-        input.name === undefined || input.name === null || input.name === ""
-          ? scenario.jobs
-          : scenario.jobs.filter((job) => job.name === input.name);
-
-      return createQueueStats(jobs);
-    }),
+    jobStats: managementImplementer.jobStats.handler(({ input, context }) =>
+      createQueueStats(
+        getReadableScenario(context).jobs.filter((job) => matchesJobName(job, input.name)),
+      ),
+    ),
     job: managementImplementer.job.handler(({ input, context }) =>
       getJobById(input.params.id, getReadableScenario(context)),
     ),
@@ -577,8 +499,7 @@ const createMockManagementHandler = () => {
   });
 
   const openApiHandler = new OpenAPIHandler(mockManagementRouter, {
-    errorResponseBodyEncoder: (error: ORPCError<string, unknown>) =>
-      isObject(error.data) && error.data !== null ? error.data : { error: error.message },
+    errorResponseBodyEncoder: (error) => ({ error: error.message }),
   });
 
   const rpcHandler = new RPCHandler(mockManagementRouter);
@@ -595,30 +516,19 @@ const createMockManagementHandler = () => {
   };
 };
 
-const createMockManagementFetch = (options?: {
-  readonly scenarioId?: DashboardDevScenarioId;
-}): typeof fetch => {
+const createMockManagementFetch = ({
+  scenarioId = "pending-jobs",
+}: { readonly scenarioId?: DashboardDevScenarioId } = {}): typeof fetch => {
   const handler = createMockManagementHandler();
-  const scenarioId = options?.scenarioId ?? DEFAULT_SCENARIO_ID;
 
   return async (input, init) => {
     const request = new Request(input instanceof Request ? input.clone() : input, init);
 
-    const result = await handler.handle(request, {
-      context: { scenarioId },
-    });
+    const result = await handler.handle(request, { context: { scenarioId } });
 
-    if (!result.matched) {
-      return Response.json(
-        { error: "Route not found" },
-        {
-          status: 404,
-          headers: { "content-type": "application/json" },
-        },
-      );
-    }
-
-    return result.response;
+    return result.matched
+      ? result.response
+      : Response.json({ error: "Route not found" }, { status: 404 });
   };
 };
 

@@ -60,7 +60,7 @@ export default defineConfig({
         command: "vp test run",
         dependsOn: [typeCheckTask],
         cache: {
-          env: ["CI", "TZ"],
+          env: ["PROPERTY_SEED", "CI", "TZ"],
           output: [],
         },
       },
@@ -111,6 +111,7 @@ export default defineConfig({
     name: "@monque/management",
     environment: "node",
     include: ["tests/unit/**/*.test.ts"],
+    setupFiles: ["../core/tests/setup/property-seed.ts"],
     testTimeout: 5000,
     hookTimeout: 10_000,
   },

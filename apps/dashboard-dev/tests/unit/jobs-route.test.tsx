@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
-import { isString, isFunction } from "@/lib/type-guards";
+import { isString } from "@/lib/type-guards";
 
 import { rpcResponse, rpcInput } from "../../../../packages/dashboard/tests/setup/rpc";
 import { createDashboardHarness } from "../setup/dashboard-harness.js";
@@ -174,19 +174,6 @@ const createListJob = (overrides: Partial<JobDto> = {}): JobDto => ({
   ...overrides,
 });
 
-const createForbiddenFetch = (): typeof fetch => async () =>
-  await Promise.resolve(
-    rpcResponse(
-      { error: "Forbidden by test fixture." },
-      {
-        status: 403,
-        headers: {
-          "content-type": "application/json",
-        },
-      },
-    ),
-  );
-
 describe("Jobs route", () => {
   afterEach(() => {
     cleanup();
@@ -202,14 +189,12 @@ describe("Jobs route", () => {
       Object.assign(mediaDefaults, {
         media: query,
         matches: compact,
-        addEventListener: (_event: string, listener: EventListenerOrEventListenerObject) => {
-          if (isFunction(listener)) {
-            listeners.add(() => {
-              listener(new Event("change"));
-            });
-          }
+        addEventListener: (_event: string, listener: (event: Event) => void) => {
+          listeners.add(() => {
+            listener(new Event("change"));
+          });
         },
-        removeEventListener: (_event: string, _listener: EventListenerOrEventListenerObject) => {},
+        removeEventListener: () => {},
       }),
     );
 
@@ -601,7 +586,7 @@ describe("Jobs route", () => {
     expect(router.state.location.search.name).toBeUndefined();
   });
 
-  it("navigates with cursor pagination and keeps selection out of URL state", async () => {
+  it("opens the next page with a cursor and keeps the selection out of the URL", async () => {
     const { router } = await renderJobsRoute({
       fetch: createMockManagementFetch({ scenarioId: "large-dataset" }),
       initialEntry: "/jobs?limit=10",
@@ -632,23 +617,24 @@ describe("Jobs route", () => {
     });
   });
 
-  it("preserves selected rows across refreshes when the rows remain valid", async () => {
+  it("returns to the first page when a filter changes", async () => {
     const { router } = await renderJobsRoute({
-      fetch: createMockManagementFetch({ scenarioId: "pending-jobs" }),
+      fetch: createMockManagementFetch({ scenarioId: "large-dataset" }),
       initialEntry: "/jobs?limit=10",
     });
 
-    await screen.findAllByRole("checkbox", { name: /^Select job row /u });
-    fireEvent.click(
-      getFirstElement(screen.getAllByRole("checkbox", { name: /^Select job row /u })),
-    );
-    expect(router.state.location.search).not.toHaveProperty("selected");
+    fireEvent.click(await screen.findByRole("link", { name: "Next page" }));
+    await screen.findByRole("link", { name: "Previous page" });
     await waitFor(() => {
-      expect(screen.getByText("1 rows selected on this page")).toBeInstanceOf(HTMLElement);
+      expect(router.state.location.search.cursor).toStrictEqual(expect.any(String));
     });
-    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pending" }));
     await waitFor(() => {
-      expect(screen.getByText("1 rows selected on this page")).toBeInstanceOf(HTMLElement);
+      expect(parseJobsRouteSearch(router.state.location.search)).toStrictEqual({
+        ...parseJobsRouteSearch({}),
+        limit: 10,
+        status: ["pending"],
+      });
     });
   });
 
@@ -672,7 +658,7 @@ describe("Jobs route", () => {
     fireEvent.click(
       getFirstElement(await screen.findAllByRole("checkbox", { name: /^Select job row /u })),
     );
-    await screen.findByText("1 rows selected on this page");
+    await screen.findByText("1 job selected on this page");
     await router.navigate({
       to: "/jobs",
       search: parseJobsRouteSearch({ name: "send-email", limit: 10 }),
@@ -681,7 +667,7 @@ describe("Jobs route", () => {
       expect(
         screen.getByRole("link", { name: "Previous page" }).getAttribute("aria-disabled"),
       ).toBe("true");
-      expect(screen.getByText("No rows selected")).toBeInstanceOf(HTMLElement);
+      expect(screen.getByText("No jobs selected")).toBeInstanceOf(HTMLElement);
     });
     await act(async () => {
       await Promise.resolve();
@@ -756,21 +742,17 @@ describe("Jobs route", () => {
     });
   });
 
-  it("renders an unauthorized state when the API returns 401", async () => {
+  it.each([
+    [401, "Sign in required"],
+    [403, "Access denied"],
+  ])("explains a %i response of the host", async (status, heading) => {
     await renderJobsRoute({
-      fetch: createMockManagementFetch({ scenarioId: "unauthorized" }),
+      fetch: async () =>
+        await Promise.resolve(rpcResponse({ error: "Rejected by the host." }, { status })),
       initialEntry: "/jobs",
     });
-    await expect(screen.findByText("Sign in required")).resolves.toBeInstanceOf(HTMLElement);
-  });
-
-  it("renders a forbidden state when the API returns 403", async () => {
-    cleanup();
-    await renderJobsRoute({
-      fetch: createForbiddenFetch(),
-      initialEntry: "/jobs",
-    });
-    await expect(screen.findByText("Access denied")).resolves.toBeInstanceOf(HTMLElement);
+    await expect(screen.findByText(heading)).resolves.toBeInstanceOf(HTMLElement);
+    expect(screen.getByText("Rejected by the host.")).toBeInstanceOf(HTMLElement);
   });
 
   it("disables row actions until an outstanding mutation and its refresh finish", async () => {

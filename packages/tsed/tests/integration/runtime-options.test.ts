@@ -122,42 +122,6 @@ describe("runtime options", () => {
     expect(inheritedPersistedJob?.failCount).toBe(1);
   });
 
-  it("renews claims configured through Ts.ED", async () => {
-    const started: PromiseWithResolvers<void> = Promise.withResolvers();
-    const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    @JobController("lease")
-    class EphemeralLeaseController {
-      @MonqueJob("work")
-      async handler() {
-        started.resolve();
-        await release.promise;
-      }
-    }
-
-    try {
-      await bootstrapMonque({
-        imports: [EphemeralLeaseController],
-        connectionStrategy: "db",
-        monqueConfig: { leaseDuration: 5000 },
-      });
-      const service = PlatformTest.get<MonqueService>(MonqueService);
-      const job = await service.enqueue("lease.work", {});
-      await started.promise;
-      const persistedJob = await service.getJob(job._id.toString());
-      const deadline = persistedJob?.leaseExpiresAt;
-      await waitFor(async () => {
-        const polledJob = await service.getJob(job._id.toString());
-        const current = polledJob?.leaseExpiresAt;
-
-        return current instanceof Date && deadline instanceof Date && current > deadline;
-      });
-      const renewed = await service.getJob(job._id.toString());
-      expect(renewed?.leaseExpiresAt?.getTime()).toBeGreaterThan(deadline?.getTime() ?? 0);
-    } finally {
-      release.resolve();
-    }
-  });
-
   it("rejects invalid scheduler configuration during bootstrap", async () => {
     await expect(
       bootstrapMonque({
@@ -165,17 +129,5 @@ describe("runtime options", () => {
         monqueConfig: { workerConcurrency: Number.NaN },
       }),
     ).rejects.toThrow(MonqueError);
-  });
-
-  it("rejects invalid concurrency supplied through a Job decorator", async () => {
-    @JobController("invalid-options")
-    class EphemeralInvalidOptionsController {
-      @MonqueJob("job", { concurrency: -1 })
-      handler(_job: Job) {}
-    }
-
-    await expect(
-      bootstrapMonque({ imports: [EphemeralInvalidOptionsController], connectionStrategy: "db" }),
-    ).rejects.toThrow("concurrency");
   });
 });

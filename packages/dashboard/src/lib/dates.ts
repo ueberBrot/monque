@@ -73,7 +73,7 @@ const fromDateTimeLocalValue = (
 ): string | undefined => {
   const parsed = parseLocalDateTime(value, timeZone);
 
-  // Native serialization guarantees UTC with Z, independent of the display zone.
+  // `parsed` belongs to the display zone, and only a plain Date serializes to UTC.
   return parsed ? new Date(parsed).toISOString() : undefined;
 };
 
