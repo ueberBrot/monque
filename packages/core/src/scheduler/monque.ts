@@ -1269,7 +1269,8 @@ export class Monque extends EventEmitter {
    * Admission closes immediately; initialize(), start(), mutations and reads then fail.
    * Processing drains with stop()'s timeout and job:error policy. After the timeout, the
    * `signal` of every running handler aborts. Final cleanup waits until those handlers and
-   * all started writes settle, so a handler that ignores its signal can delay it.
+   * all started writes settle, so a handler that ignores its signal can delay it, and a
+   * handler must not await it.
    * Aborting is not rollback: external side effects may still finish.
    * The application's MongoDB connection stays open.
    */
