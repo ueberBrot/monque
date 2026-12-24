@@ -19,7 +19,7 @@ import type { JobPersistence } from "./services/job-persistence.js";
 import { JobQueries, makeJobQueriesLayer } from "./services/job-queries.js";
 import { makeSchedulerMaintenance } from "./services/lifecycle-manager.js";
 import type { MaintenanceRun } from "./services/lifecycle-manager.js";
-import { OperationTelemetry, makeOperationTelemetryLayer } from "./services/operation-telemetry.js";
+import { makeOperationTelemetry } from "./services/operation-telemetry.js";
 import { makePendingNotificationRouter } from "./services/pending-notification-router.js";
 import type { PendingNotificationRouter } from "./services/pending-notification-router.js";
 import type { ResolvedMonqueOptions } from "./services/types.js";
@@ -206,11 +206,10 @@ const makeProcessingLayer = ({
 export const makeSchedulerLayer = (
   { collection, options, admission, emit }: SchedulerDependencies,
   persistence: Layer.Layer<JobPersistence, unknown> = makeNativeJobPersistenceLayer(collection),
-  telemetryLayer = makeOperationTelemetryLayer,
+  telemetry = makeOperationTelemetry(),
 ) =>
   Layer.unwrap(
-    Effect.gen(function* composeScheduler() {
-      const telemetry = yield* OperationTelemetry;
+    Effect.sync(() => {
       let router: PendingNotificationRouter | undefined;
       let ready = false;
 
@@ -269,4 +268,4 @@ export const makeSchedulerLayer = (
         ),
       );
     }),
-  ).pipe(Layer.provideMerge(telemetryLayer));
+  );

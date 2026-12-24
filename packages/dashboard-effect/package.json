@@ -62,7 +62,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "effect": "catalog:peers"
+    "effect": "catalog:runtime"
   },
   "engines": {
     "node": ">=22.12.0"

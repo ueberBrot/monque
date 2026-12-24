@@ -21,9 +21,9 @@ OpenAPI. Request-local identity determines native authorization and capabilities
 for viewer, operator and read-only access. Management enforces body limits,
 origin checks and input validation.
 
-Ordinary startup needs no OpenTelemetry packages. Explicit tracing uses an
-application-owned provider. On shutdown, the application closes HTTP, disposes
-Monque, closes MongoDB, then shuts down its optional provider. See the example's
+Ordinary startup needs no OpenTelemetry packages. Optional tracing uses an
+`@effect/opentelemetry` Layer. On shutdown, the application closes HTTP, disposes
+Monque, closes MongoDB, then releases that Layer. See the example's
 README for incomplete-work and interruption semantics.
 
 Cancellation cannot undo MongoDB writes or external effects.

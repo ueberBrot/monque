@@ -174,6 +174,5 @@ Express mounts `/rpc` beneath its Management mount.
 All `@monque/*` packages share one version. Upgrade them together.
 
 Both Effect adapters support Effect 4.2.1 and later 4.2.x releases.
-Dashboard Effect also supports Effect 4.1.4.
 
 Use the MongoDB driver in the `^6.22.0` or `^7.8.0` range.

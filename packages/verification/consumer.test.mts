@@ -201,7 +201,7 @@ describe("isolated package consumption", () => {
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
       container = mongoContainer;
 
-      const verifyTelemetry = async (bridge: string, api: string, sdk: string) => {
+      const verifyTelemetry = async (api: string, sdk: string) => {
         const directory = nodePath.join(scratch, `telemetry-${sdk}`);
         const filename = "telemetry-consumer.mts";
         await mkdir(directory);
@@ -212,12 +212,9 @@ describe("isolated package consumption", () => {
             type: "module",
             dependencies: {
               "@monque/core": tarballs["@monque/core"],
-              "@effect/opentelemetry": bridge,
               "@opentelemetry/api": api,
-              "@opentelemetry/resources": sdk,
               "@opentelemetry/sdk-metrics": sdk,
               "@types/node": rootManifest.workspaces.catalog["@types/node"],
-              effect: rootManifest.workspaces.catalog.effect,
               mongodb: driver ?? "7.8.0",
             },
           }),
@@ -262,8 +259,8 @@ describe("isolated package consumption", () => {
       };
 
       await writeLegacyJobs();
-      await verifyTelemetry("4.1.2", "1.9.0", "2.0.0");
-      await verifyTelemetry("4.2.1", "1.10.0", "3.0.0");
+      await verifyTelemetry("1.9.0", "2.0.0");
+      await verifyTelemetry("1.10.0", "3.0.0");
 
       const results: unknown[] = [];
 

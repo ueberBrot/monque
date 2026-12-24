@@ -55,17 +55,15 @@ use the same credentials.
 
 ## Optional tracing
 
-Set `MONQUE_TRACING=true` to create a `TracerProvider` with a console exporter.
-`openTelemetry(provider)` passes it to Monque without global registration.
-Configure your sampler, resource and exporters in `src/tracing.ts`.
-To reuse a provider, pass `instrumentation` to `host()` and keep the provider's
-scope outside the host scope. Monque never shuts it down. The example does not
-configure metrics or persist producer trace context.
+Set `MONQUE_TRACING=true` to print the spans of HTTP requests and Monque operations.
+`src/tracing.ts` configures the sampler, resource and exporters as an
+`@effect/opentelemetry` Layer. Monque uses the `Tracer` that this Layer provides.
+The example does not export metrics.
 
 ## Shutdown
 
 BunRuntime handles SIGINT and SIGTERM. Shutdown stops HTTP requests, disposes
-Monque, closes MongoDB, then releases the optional tracing provider.
+Monque, closes MongoDB, then releases the optional tracing Layer.
 
 Monque waits up to five seconds for active work before interrupting native
 Workers. Finalizers and uninterruptible work can delay shutdown. Cancellation

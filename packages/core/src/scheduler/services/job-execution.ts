@@ -7,6 +7,7 @@ import { JobOwnership } from "./job-ownership.js";
 import { JobProcessor } from "./job-processor.js";
 import type { ExecutionDependencies, ExecutionDrain } from "./job-processor.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
+import type { OperationTelemetry } from "./operation-telemetry.js";
 import { WorkerAdmission } from "./worker-admission.js";
 
 export class JobExecution extends Context.Service<
@@ -23,7 +24,7 @@ export class JobExecution extends Context.Service<
 
 export const makeJobExecution = Effect.fnUntraced(function* makeJobExecution(
   dependencies: ExecutionDependencies,
-  telemetry: ReturnType<typeof makeOperationTelemetry> = makeOperationTelemetry(),
+  telemetry: OperationTelemetry = makeOperationTelemetry(),
 ) {
   return new JobProcessor(
     dependencies,
@@ -36,5 +37,5 @@ export const makeJobExecution = Effect.fnUntraced(function* makeJobExecution(
 
 export const makeJobExecutionLayer = (
   dependencies: ExecutionDependencies,
-  telemetry: ReturnType<typeof makeOperationTelemetry> = makeOperationTelemetry(),
+  telemetry: OperationTelemetry = makeOperationTelemetry(),
 ) => Layer.effect(JobExecution, makeJobExecution(dependencies, telemetry));

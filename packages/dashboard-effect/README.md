@@ -9,7 +9,7 @@ API separately and start the listener in your host.
 bun add @monque/dashboard-effect effect@4.2.1
 ```
 
-The package includes the Dashboard. Use Effect 4.1.4 or Effect 4.2.x starting with 4.2.1.
+The package includes the Dashboard. Use Effect 4.2.1 or a later 4.2.x release.
 Your application supplies the Node or Bun platform services.
 See [compatibility](../management/README.md#compatibility).
 

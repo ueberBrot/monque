@@ -3,7 +3,6 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
 import { MonqueEffect } from "@monque/effect";
-import type { MonqueEffectOptions } from "@monque/effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -45,14 +44,8 @@ const acquireHost = (options: HostOptions) =>
 
     yield* Effect.tryPromise(async () => await client.connect());
     const db = client.db(options.databaseName);
-    const schedulerOptions: MonqueEffectOptions = { pollInterval: 100, shutdownTimeout: 5000 };
-
-    if (options.instrumentation) {
-      schedulerOptions.instrumentation = options.instrumentation;
-    }
-
     yield* Effect.addFinalizer(() => Effect.log("Released Monque"));
-    const scheduler = yield* MonqueEffect.make(db, schedulerOptions);
+    const scheduler = yield* MonqueEffect.make(db, { pollInterval: 100, shutdownTimeout: 5000 });
     yield* scheduler
       .register("receipt", (job) =>
         Effect.gen(function* processReceipt() {

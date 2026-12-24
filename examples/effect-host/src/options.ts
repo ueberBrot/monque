@@ -1,4 +1,3 @@
-import type { MonqueInstrumentation } from "@monque/core";
 import type { NativeManagementOptions } from "@monque/management";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -18,7 +17,6 @@ export interface HostOptions {
   readonly authorize?: NativeManagementOptions<{
     readonly role: "operator" | "viewer";
   }>["authorize"];
-  readonly instrumentation?: MonqueInstrumentation;
 }
 
 export const configuration = Config.all({
