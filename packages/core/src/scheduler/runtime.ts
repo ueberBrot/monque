@@ -103,7 +103,7 @@ const makeProcessingLayer = ({
         ownership,
         emit,
         notifyPendingJob,
-        ownedClaimIds: () => admission.ownedClaimIds(),
+        activeClaimIds: () => admission.activeClaimIds(),
       });
 
       const query = yield* JobQueries;

@@ -60,7 +60,6 @@ export class WorkerAdmissionState {
     workers: new Map(),
     lastServedWorker: null,
   });
-  readonly #pendingClaims = new Set<string>();
   private readonly options: AdmissionOptions;
   /** Live read-only compatibility view, including for callers that capture it. */
   readonly workers: ReadonlyMap<string, WorkerRegistration>;
@@ -281,23 +280,6 @@ export class WorkerAdmissionState {
   noteClaim(name: string): void {
     MutableRef.update(this.#state, (state) => ({ ...state, lastServedWorker: name }));
   }
-  /** Count a claim as owned before it is sent. MongoDB can apply it long before the response is read. */
-  beginClaim(claimId: string): () => void {
-    this.#pendingClaims.add(claimId);
-
-    return () => {
-      this.#pendingClaims.delete(claimId);
-    };
-  }
-  /** Every claim this instance holds, or may already hold. */
-  ownedClaimIds(): string[] {
-    return [
-      ...this.#pendingClaims,
-      ...this.activeJobs().flatMap(({ claimId }) =>
-        claimId !== undefined && claimId !== "" ? [claimId] : [],
-      ),
-    ];
-  }
   /** Handoff from an admitted Claim to execution, before synchronous job:start. */
   beginExecution(name: string, job: PersistedJob): () => void {
     const state = this.#state.current;
@@ -332,6 +314,11 @@ export class WorkerAdmissionState {
     const workers = new Map(state.workers);
     workers.set(name, { ...worker, activeJobs });
     MutableRef.set(this.#state, { ...state, workers });
+  }
+  activeClaimIds(): string[] {
+    return this.activeJobs().flatMap(({ claimId }) =>
+      claimId !== undefined && claimId !== "" ? [claimId] : [],
+    );
   }
   activeJobs(): PersistedJob[] {
     return [...this.workers.values()].flatMap((worker) => [...worker.activeJobs.values()]);

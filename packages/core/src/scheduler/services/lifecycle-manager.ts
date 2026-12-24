@@ -51,7 +51,7 @@ interface MaintenanceDependencies {
   readonly collection: Collection;
   readonly ownership: JobOwnership["Service"];
   /** The execution owner supplies a fresh snapshot; maintenance owns no Claim registry. */
-  readonly ownedClaimIds: () => readonly string[];
+  readonly activeClaimIds: () => readonly string[];
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
 }
@@ -65,9 +65,10 @@ interface MaintenanceDependencies {
 export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedulerMaintenance(
   dependencies: MaintenanceDependencies,
 ): Effect.fn.Return<SchedulerMaintenance, never, Scope.Scope> {
-  const { options, ownership, collection, ownedClaimIds, emit, notifyPendingJob } = dependencies;
+  const { options, ownership, collection, activeClaimIds, emit, notifyPendingJob } = dependencies;
   const instanceScope = yield* Scope.Scope;
   const heartbeatPermit = yield* Semaphore.make(1);
+  const recoveryPermit = yield* Semaphore.make(1);
   const cleanupPermit = yield* Semaphore.make(1);
   let current: MaintenanceRun | undefined;
 
@@ -154,17 +155,21 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     // Publish before immediate cleanup can synchronously reenter the adapter.
     current = run;
 
+    const recovery = Effect.gen(function* recoverExpiredClaims() {
+      const count = yield* ownership.recoverStaleJobs(activeClaimIds());
+
+      if (count > 0) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* notifyRecovery(count, new Date(now));
+      }
+    }).pipe(recoveryPermit.withPermitsIfAvailable(1), reportFailure);
+
     const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
-      const claimIds = yield* Effect.sync(ownedClaimIds);
-      yield* ownership.updateOwnedHeartbeats(claimIds);
+      yield* ownership.renewClaims(activeClaimIds());
 
       if (recovering) {
-        const count = yield* ownership.recoverStaleJobs(ownedClaimIds());
-
-        if (count > 0) {
-          const now = yield* Clock.currentTimeMillis;
-          yield* notifyRecovery(count, new Date(now));
-        }
+        // A slow recovery must not hold up the next renewal.
+        yield* dispatch(recovery);
       }
     }).pipe(heartbeatPermit.withPermitsIfAvailable(1), reportFailure);
 

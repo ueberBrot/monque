@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { assert, it as effectIt } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -417,7 +416,7 @@ describe("ownership with controlled Effect services", () => {
         // Docker’s MongoDB clock may differ from the host wall clock. Bound server
         // timestamps with the server itself, independently of the supplied Effect clock.
         const before = yield* readServerTime(db);
-        const claimed = yield* store.claimNext("work", randomUUID());
+        const claimed = yield* store.claimNext("work");
         const after = yield* readServerTime(db);
 
         if (claimed?.claimId === undefined || !claimed.lockedAt || !claimed.leaseExpiresAt) {
@@ -438,7 +437,7 @@ describe("ownership with controlled Effect services", () => {
           duration: 30_000,
         });
         yield* TestClock.setTime(0);
-        yield* store.updateOwnedHeartbeats([claimed.claimId]);
+        yield* store.renewClaims([claimed.claimId]);
         const renewed = yield* reads.getJob(pending._id);
         expect({
           heartbeatUsesServerTime: (renewed?.lastHeartbeat?.getTime() ?? 0) >= before.getTime(),
@@ -455,12 +454,12 @@ describe("ownership with controlled Effect services", () => {
         );
 
         yield* expire;
-        yield* store.updateOwnedHeartbeats([claimed.claimId]);
+        yield* store.renewClaims([claimed.claimId]);
         const countAfterRenewal = yield* store.recoverStaleJobs([]);
         yield* expire;
         const countAfterExpiry = yield* store.recoverStaleJobs([]);
         const recovered = yield* reads.getJob(pending._id);
-        yield* store.updateOwnedHeartbeats([claimed.claimId]);
+        yield* store.renewClaims([claimed.claimId]);
         yield* store.releaseOwnedClaim(claimed);
         expect({
           countAfterRenewal,
@@ -475,7 +474,7 @@ describe("ownership with controlled Effect services", () => {
           failure: null,
           afterLateWrites: recovered,
         });
-        const replacement = yield* store.claimNext("work", randomUUID());
+        const replacement = yield* store.claimNext("work");
 
         if (replacement?.claimId === undefined) {
           throw new Error("Expected a replacement Claim");
@@ -516,7 +515,7 @@ describe("ownership with controlled Effect services", () => {
       yield* Effect.gen(function* scheduledTransitions() {
         const store = yield* JobOwnership;
         yield* TestClock.setTime(Date.UTC(2026, 0, 1, 7));
-        const claimed = yield* store.claimNext("work", randomUUID());
+        const claimed = yield* store.claimNext("work");
 
         if (!claimed) {
           throw new Error("Expected a Claim");
@@ -532,7 +531,7 @@ describe("ownership with controlled Effect services", () => {
         });
         expect(retried?.claimId).toBeUndefined();
         yield* TestClock.adjust(2250);
-        const nextClaim = yield* store.claimNext("work", randomUUID());
+        const nextClaim = yield* store.claimNext("work");
 
         if (!nextClaim) {
           throw new Error("Expected the retry Claim");

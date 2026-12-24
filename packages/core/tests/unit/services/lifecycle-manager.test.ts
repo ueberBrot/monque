@@ -34,7 +34,7 @@ const maintenanceFixture = (ctx: ReturnType<typeof createMockContext>) =>
     options: ctx.options,
     collection: ctx.collection,
     ownership: makeNativeJobOwnership(ctx.collection, ctx.instanceId, ctx.options),
-    ownedClaimIds: () => {
+    activeClaimIds: () => {
       const claimIds: string[] = [];
 
       for (const worker of ctx.workers.values()) {
@@ -128,7 +128,7 @@ describe("scheduler maintenance", () => {
       });
     });
 
-    it("renews owned leases before recovering stale jobs and waits for both operations", async () => {
+    it("renews owned leases before recovering stale jobs, and keeps renewing during a slow recovery", async () => {
       const heartbeat = Promise.withResolvers<typeof writeResult>();
       const recovery = Promise.withResolvers<typeof writeResult>();
       vi.mocked(ctx.mockCollection.updateMany)
@@ -140,10 +140,12 @@ describe("scheduler maintenance", () => {
       heartbeat.resolve(writeResult);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
       expect({
+        renewals: renewals(ctx.mockCollection.updateMany).length,
         callCount: ctx.mockCollection.updateMany.mock.calls.length,
         operations: ctx.mockCollection.updateMany.mock.calls.slice(0, 2),
       }).toStrictEqual({
-        callCount: 2,
+        renewals: 6,
+        callCount: 7,
         operations: [
           [
             objectContainingMatcher({ claimId: { $in: ["owned-claim"] } }),
@@ -159,7 +161,7 @@ describe("scheduler maintenance", () => {
       });
       recovery.resolve({ ...writeResult, modifiedCount: 2 });
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(4);
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(9);
       expect(ctx.emitHistory).toContainEqual({ event: "stale:recovered", payload: { count: 2 } });
       expect(ctx.notifyPendingJob).toHaveBeenCalledWith(undefined, anyMatcher(Date));
     });

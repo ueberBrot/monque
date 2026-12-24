@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -50,7 +49,7 @@ export interface ExecutionDependencies {
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
-  readonly options: Pick<ResolvedMonqueOptions, "instanceConcurrency">;
+  readonly options: Pick<ResolvedMonqueOptions, "instanceConcurrency" | "leaseDuration">;
 }
 
 /** A stop captures its original admission identities before any asynchronous wait. */
@@ -268,29 +267,27 @@ export class JobProcessor {
         yield* forEachEffect(
           Array.from({ length: size }),
           () =>
-            Effect.suspend(() => {
+            Effect.gen({ self: this }, function* claimJob() {
               if (!canClaim() || this.admission.isPaused(name)) {
-                return Effect.void;
+                return;
               }
 
-              const claimId = randomUUID();
-              const endClaim = this.admission.beginClaim(claimId);
+              const [age, job] = yield* Effect.timed(this.ownership.claimNext(name));
 
-              return this.ownership.claimNext(name, claimId).pipe(
-                Effect.mapError((failure) => failure.cause),
-                Effect.flatMap((job) => {
-                  if (!job) {
-                    return Effect.void;
-                  }
+              if (!job) {
+                return;
+              }
 
-                  found += 1;
-                  this.admission.noteClaim(name);
+              found += 1;
+              this.admission.noteClaim(name);
 
-                  return this.dispatchClaim(job, worker, name, isCurrent);
-                }),
-                Effect.ensuring(Effect.sync(endClaim)),
-              );
+              if (yield* this.confirmClaim(job, age)) {
+                yield* this.dispatchClaim(job, worker, name, isCurrent);
+              }
             }).pipe(
+              Effect.mapError((failure) =>
+                failure instanceof JobPersistenceError ? failure.cause : failure,
+              ),
               (body) => this.telemetry.observe("dispatch", body),
               Effect.catchCause((cause) =>
                 attempt(() => {
@@ -314,6 +311,31 @@ export class JobProcessor {
         remaining -= size;
       }
     }
+  });
+  /**
+   * Renew a claim whose response took at least half the lease, for example because a handler
+   * blocked the event loop. Another scheduler can have recovered it in the meantime.
+   */
+  private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
+    this: JobProcessor,
+    job: PersistedJob,
+    claimAge: Duration.Duration,
+  ): Effect.fn.Return<boolean, JobPersistenceError> {
+    let age = claimAge;
+
+    while (Duration.toMillis(age) >= this.ctx.options.leaseDuration / 2) {
+      const [renewalAge, renewed] = yield* Effect.timed(
+        this.ownership.renewClaims([job.claimId ?? ""]),
+      );
+
+      if (renewed === 0) {
+        return false;
+      }
+
+      age = renewalAge;
+    }
+
+    return true;
   });
   private readonly dispatchClaim = Effect.fnUntraced(function* dispatchClaimedJob(
     this: JobProcessor,

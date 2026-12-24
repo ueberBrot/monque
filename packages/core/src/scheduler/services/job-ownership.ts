@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -38,10 +39,7 @@ export const CLAIM_CLEANUP_FIELDS = {
 export class JobOwnership extends Context.Service<
   JobOwnership,
   {
-    readonly claimNext: (
-      name: string,
-      claimId: string,
-    ) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
+    readonly claimNext: (name: string) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
     readonly releaseOwnedClaim: (job: PersistedJob) => Effect.Effect<void, JobPersistenceError>;
     readonly completeOwned: (
       job: Job,
@@ -51,11 +49,11 @@ export class JobOwnership extends Context.Service<
       error: Error,
       options?: RetryOptions,
     ) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
-    readonly updateOwnedHeartbeats: (
+    readonly renewClaims: (
       claimIds: readonly string[],
-    ) => Effect.Effect<void, JobPersistenceError>;
+    ) => Effect.Effect<number, JobPersistenceError>;
     readonly recoverStaleJobs: (
-      ownedClaimIds: readonly string[],
+      activeClaimIds: readonly string[],
     ) => Effect.Effect<number, JobPersistenceError>;
     readonly findActiveInstanceJob: Effect.Effect<string | null, JobPersistenceError>;
   }
@@ -110,7 +108,6 @@ export const makeNativeJobOwnership = (
     claimNext: Effect.fnUntraced(
       function* claimNextJob(
         name: string,
-        claimId: string,
       ): Effect.fn.Return<PersistedJob | null, JobPersistenceError> {
         const now = yield* DateTime.nowAsDate;
 
@@ -125,9 +122,9 @@ export const makeNativeJobOwnership = (
               [
                 {
                   $set: {
-                    claimId,
                     status: JobStatus.PROCESSING,
                     claimedBy: { $literal: instanceId },
+                    claimId: randomUUID(),
                     lockedAt: "$$NOW",
                     lastHeartbeat: "$$NOW",
                     heartbeatInterval: defaults.heartbeatInterval,
@@ -266,16 +263,16 @@ export const makeNativeJobOwnership = (
       (body) => telemetry.observe("result.fail", body),
     ),
     /**
-     * Refresh heartbeat timestamps for jobs owned by this scheduler instance.
+     * Renew the leases of claims that this scheduler instance still owns, and count them.
      */
-    updateOwnedHeartbeats: Effect.fnUntraced(function* refreshOwnedJobHeartbeats(
+    renewClaims: Effect.fnUntraced(function* renewOwnedClaims(
       claimIds: readonly string[],
-    ): Effect.fn.Return<void, JobPersistenceError> {
+    ): Effect.fn.Return<number, JobPersistenceError> {
       if (claimIds.length === 0) {
-        return;
+        return 0;
       }
 
-      yield* persist(
+      const result = yield* persist(
         async () =>
           await collection.updateMany(
             {
@@ -294,14 +291,16 @@ export const makeNativeJobOwnership = (
             ],
           ),
       );
+
+      return result.matchedCount;
     }),
     /**
      * Recover processing jobs whose claim has expired. A blocked event loop can delay this
-     * instance's own renewals, so the claims it still holds stay out.
+     * instance's own renewals, so the claims of its running handlers stay out.
      */
     recoverStaleJobs: Effect.fnUntraced(
       function* recoverStaleClaims(
-        ownedClaimIds: readonly string[],
+        activeClaimIds: readonly string[],
       ): Effect.fn.Return<number, JobPersistenceError> {
         const now = yield* DateTime.now;
 
@@ -314,7 +313,7 @@ export const makeNativeJobOwnership = (
             await collection.updateMany(
               {
                 status: JobStatus.PROCESSING,
-                claimId: { $nin: ownedClaimIds },
+                claimId: { $nin: activeClaimIds },
                 $or: [
                   { leaseExpiresAt: { $exists: false }, lockedAt: { $lt: staleThreshold } },
                   {

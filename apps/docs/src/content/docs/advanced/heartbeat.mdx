@@ -51,7 +51,7 @@ sequenceDiagram
 
 MongoDB's clock decides when a lease expires. If nobody has recovered the job yet, the
 original scheduler can still renew the lease or record the result. After recovery, it can do
-neither. A scheduler never recovers a job that it still runs itself.
+neither.
 
 A recovered job may repeat side effects from the interrupted run, so workers must be
 [idempotent](/monque/core-concepts/jobs/#idempotent-operations).
@@ -98,8 +98,9 @@ Register these listeners before `initialize()` to observe startup recovery.
 
 Call `await monque.stop()` before closing the MongoDB client. If a handler exceeds
 `shutdownTimeout`, its heartbeats stop, and another scheduler recovers the job when the lease
-expires. A result that arrives before the recovery still counts. Heartbeats continue while handlers drain and stop when shutdown completes or
-times out. A timeout does not forcibly stop the handler's application code. See
+expires. A result that arrives before the recovery still counts. Heartbeats continue while
+handlers drain and stop when shutdown completes or times out. A timeout does not forcibly stop
+the handler's application code. See
 [Graceful shutdown](/monque/getting-started/quick-start/#handle-graceful-shutdown).
 
 ## Troubleshooting
