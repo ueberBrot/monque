@@ -1,0 +1,118 @@
+import type { CursorPage, PersistedJob } from "@monque/core";
+import * as fc from "fast-check";
+import { ObjectId } from "mongodb";
+import { describe, expect, it } from "vite-plus/test";
+
+import { createManagementSurface } from "@/index";
+import { JobCursorPageDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "@/schemas";
+import {
+  createManagementJob,
+  createManagementMonque,
+  handleManagementGet,
+} from "@tests/unit/management-test-utils";
+
+const instants = fc.date({
+  min: new Date("0001-01-01T00:00:00Z"),
+  max: new Date("9999-12-31T23:59:59.999Z"),
+  noInvalidDate: true,
+});
+
+const counts = fc.nat();
+
+const persistedJobs: fc.Arbitrary<PersistedJob> = fc
+  .record(
+    {
+      name: fc.string(),
+      data: fc.record({ text: fc.string(), count: fc.integer() }, { noNullPrototype: true }),
+      status: fc.constantFrom(...JobStatusDtoSchema.options),
+      nextRunAt: instants,
+      createdAt: instants,
+      updatedAt: instants,
+      failCount: counts,
+      priority: fc.maxSafeInteger(),
+      failReason: fc.string(),
+      lockedAt: fc.option(instants),
+      claimedBy: fc.option(fc.string()),
+      lastHeartbeat: fc.option(instants),
+      heartbeatInterval: counts,
+      leaseExpiresAt: instants,
+      repeatInterval: fc.string(),
+      timezone: fc.string(),
+      uniqueKey: fc.string(),
+    },
+    {
+      requiredKeys: ["name", "data", "status", "nextRunAt", "createdAt", "updatedAt", "failCount"],
+      noNullPrototype: true,
+    },
+  )
+  .map((job) => ({ ...job, _id: new ObjectId() }));
+
+const createSurface = (job: PersistedJob) => {
+  const page: CursorPage = {
+    jobs: [job],
+    cursor: null,
+    hasNextPage: false,
+    hasPreviousPage: false,
+  };
+
+  return createManagementSurface({
+    monque: createManagementMonque({
+      getJob: async () => await Promise.resolve(job),
+      getJobsWithCursor: async () => await Promise.resolve(page),
+      getJobSummariesWithCursor: async () => await Promise.resolve(page),
+    }),
+  });
+};
+
+describe("job DTO", () => {
+  it("returns every persisted job as the same DTO, without its payload in a summary", async () => {
+    await fc.assert(
+      fc.property(persistedJobs, async (job) => {
+        const surface = createSurface(job);
+        const detail = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
+        const list = await handleManagementGet(surface, "/api/v1/jobs");
+        const summary = await handleManagementGet(surface, "/api/v1/jobs?view=summary");
+        const { _id, data, failReason = null, ...metadata } = job;
+
+        const dto = JobDtoSchema.parse({
+          priority: 0,
+          lockedAt: null,
+          claimedBy: null,
+          lastHeartbeat: null,
+          ...Object.fromEntries(
+            Object.entries(metadata).map(([key, value]) => [
+              key,
+              value instanceof Date ? value.toISOString() : value,
+            ]),
+          ),
+          id: _id.toHexString(),
+          payload: data,
+          failureReason: failReason,
+        });
+
+        await expect(detail.json()).resolves.toStrictEqual(dto);
+        expect(JobCursorPageDtoSchema.parse(await list.json()).jobs).toStrictEqual([dto]);
+        expect(JobCursorPageDtoSchema.parse(await summary.json()).jobs).toStrictEqual([
+          { ...dto, payload: null },
+        ]);
+      }),
+    );
+  });
+
+  it("omits optional fields that MongoDB stores as null", async () => {
+    const job = createManagementJob();
+    const optionalFields = ["heartbeatInterval", "repeatInterval", "timezone", "uniqueKey"];
+
+    for (const field of optionalFields) {
+      Object.defineProperty(job, field, { value: null });
+    }
+
+    const response = await handleManagementGet(
+      createSurface(job),
+      `/api/v1/jobs/${job._id.toHexString()}`,
+    );
+
+    const dto = JobDtoSchema.parse(await response.json());
+    expect(Object.keys(dto).filter((key) => optionalFields.includes(key))).toStrictEqual([]);
+  });
+});

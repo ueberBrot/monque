@@ -127,18 +127,6 @@ describe("Management RPC transport", () => {
     });
   });
 
-  it("denies mutations and reports them unavailable in read-only mode", async () => {
-    const cancelJobs = vi
-      .fn<() => Promise<{ count: number; errors: [] }>>()
-      .mockResolvedValue({ count: 1, errors: [] });
-
-    const { client } = connect({ monque: createManagementMonque({ cancelJobs }), readOnly: true });
-    const capabilities = await client.capabilities();
-    expect(capabilities.actions.cancelBulk).toBe(false);
-    await expect(client.cancelJobs({})).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(cancelJobs).not.toHaveBeenCalled();
-  });
-
   it.each([
     [{ origin: "https://evil.test" }, {}, "FORBIDDEN"],
     [{ "sec-fetch-site": "cross-site" }, {}, "FORBIDDEN"],

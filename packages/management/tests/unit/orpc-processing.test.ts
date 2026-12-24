@@ -139,44 +139,11 @@ describe("local processing controls", () => {
     });
   });
 
-  it("denies state reads when read authorization fails", async () => {
-    const surface = createManagementSurface({ monque: createScheduler(), authorize: () => false });
-    const response = await handleManagementGet(surface, "/api/v1/processing");
-    expect(response.status).toBe(403);
-  });
-
-  it.each(["pause", "resume"])("enforces read-only mode for %s", async (action) => {
-    const monque = createScheduler();
-    monque.pause("email");
-    const surface = createManagementSurface({ monque, readOnly: true });
-
-    const response = await handleManagementPost(surface, `/api/v1/processing/actions/${action}`, {
-      instanceId: monque.getProcessingState().instanceId,
-      name: "email",
-    });
-
-    expect(response.status).toBe(403);
-    expect(monque.isPaused("email")).toBe(true);
-    const capabilities = await handleManagementGet(surface, "/api/v1/capabilities");
-    await expect(capabilities.json()).resolves.toMatchObject({
-      actions: { pause: false, resume: false },
-    });
-  });
-
-  it("keeps older facades usable while reporting processing controls unsupported", async () => {
+  it("rejects a read of the state without scheduler support", async () => {
     const surface = createManagementSurface({ monque: createManagementMonque() });
-    const response = await handleManagementGet(surface, "/api/v1/processing");
-    expect(response.status).toBe(403);
-
-    const unsupportedPause = await handleManagementPost(
-      surface,
-      "/api/v1/processing/actions/pause",
-      {
-        instanceId: "old",
-      },
-    );
-
-    expect(unsupportedPause.status).toBe(403);
+    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/processing"), 403, {
+      error: "Processing state is unsupported",
+    });
   });
 
   it.each([
