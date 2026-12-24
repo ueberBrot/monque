@@ -113,6 +113,7 @@ export class SchedulerMaintenance {
     }
 
     const now = clock.now();
+    this.cleaning = true;
 
     const deletions = [...CLEANUP_STATUSES, JobStatus.CANCELLED].map(async (status) => {
       const age = options.jobRetention?.[status];
@@ -122,7 +123,6 @@ export class SchedulerMaintenance {
       }
     });
 
-    this.cleaning = true;
     this.dispatch(async () => {
       await Promise.allSettled(deletions);
       this.cleaning = false;

@@ -330,6 +330,16 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).toHaveBeenCalledTimes(2);
   });
 
+  it("does not overflow the timer with the longest interval", async () => {
+    ctx.options.pollInterval = MAX_TIMER_DELAY;
+    const setTimer = vi.fn<typeof systemClock.setTimer>(() => () => {});
+    // Adding the interval to this time and subtracting the time again does not give the interval.
+    router = createRouter(undefined, { ...systemClock, monotonicNow: () => 10_000.004, setTimer });
+    router.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(setTimer.mock.calls.map(([, delay]) => delay)).toStrictEqual([MAX_TIMER_DELAY]);
+  });
+
   it("uses the safety interval while streams are available", async () => {
     router.setChangeStreamActive(true);
     router.start();

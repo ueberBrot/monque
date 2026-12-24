@@ -122,6 +122,12 @@ export class JobDiscovery {
     if (this.binaryNameMatching === undefined) {
       try {
         const options = await this.ctx.collection.options({ readPreference: "primary" });
+
+        // The collection can be another one by the time the next run reads it.
+        if (signal.aborted) {
+          return false;
+        }
+
         const collation: unknown = options["collation"];
         this.binaryNameMatching =
           collation === undefined || collation === null || hasSimpleCollation(collation);

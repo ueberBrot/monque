@@ -175,15 +175,13 @@ export class ChangeStreamHandler {
       const closeStream = async () => {
         try {
           detach();
-
+        } finally {
           try {
             await stream.close();
           } finally {
             // A closing cursor can still report errors.
             stream.removeListener("error", onError);
           }
-        } catch {
-          // Nothing can use the cursor any more.
         }
       };
 
@@ -193,7 +191,8 @@ export class ChangeStreamHandler {
         connected: false,
         close: async () => {
           closing ??= closeStream();
-          await closing;
+          // Nothing can use the cursor any more, so an error does not matter.
+          await Promise.allSettled([closing]);
         },
       };
 

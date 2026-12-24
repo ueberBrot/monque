@@ -385,6 +385,20 @@ describe("scheduler maintenance", () => {
     }
   });
 
+  it("cleans up once when a restart interrupts the first deletion", async () => {
+    ctx.options.jobRetention = { completed: 60_000 };
+    ctx.mockCollection.deleteMany.mockImplementation(async () => {
+      if (ctx.mockCollection.deleteMany.mock.calls.length === 1) {
+        manager.start();
+      }
+
+      return await Promise.resolve({ acknowledged: true, deletedCount: 0 });
+    });
+    run = manager.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
+  });
+
   it("skips retention ticks until the previous cleanup settles across restart", async () => {
     ctx.options.jobRetention = { completed: 60_000, interval: 1000 };
     const result = { acknowledged: true, deletedCount: 0 };

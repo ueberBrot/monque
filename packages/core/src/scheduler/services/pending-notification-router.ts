@@ -197,12 +197,12 @@ export class PendingNotificationRouter {
     }
 
     const { pollInterval, safetyPollInterval } = this.ctx.options;
-    const now = this.ctx.clock.monotonicNow();
-    const dueAt = now + (this.changeStreamActive ? safetyPollInterval : pollInterval);
+    const delay = this.changeStreamActive ? safetyPollInterval : pollInterval;
+    const dueAt = this.ctx.clock.monotonicNow() + delay;
 
     if (dueAt < run.fullPollDueAt) {
       run.fullPollDueAt = dueAt;
-      this.setRunTimer(run, "fullPoll", dueAt - now, () => {
+      this.setRunTimer(run, "fullPoll", delay, () => {
         run.fullPollDueAt = Infinity;
         this.startFullPoll(run);
       });

@@ -141,6 +141,15 @@ describe(ChangeStreamHandler, () => {
     expect(stream.listenerCount("error")).toBe(0);
   });
 
+  it("closes the cursor even if removing a listener fails", async () => {
+    handler.setup();
+    stream.on("removeListener", () => {
+      throw new Error("Listener failed");
+    });
+    await handler.dispose();
+    expect(stream.close).toHaveBeenCalledOnce();
+  });
+
   it("closes a cursor that arrives after it is disposed", async () => {
     let disposal: Promise<void> | undefined;
     ctx.mockCollection.watch.mockImplementationOnce(() => {

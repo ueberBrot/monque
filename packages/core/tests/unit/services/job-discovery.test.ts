@@ -44,13 +44,19 @@ describe(JobDiscovery, () => {
     });
   });
 
-  it("repeats a collation read that fails after the abort", async () => {
+  it.each(["answers", "fails"])("repeats a collation read that %s after the abort", async (end) => {
     const read = Promise.withResolvers<{ collation: { locale: string } }>();
     ctx.mockCollection.options.mockReturnValueOnce(read.promise);
     const names = new Set(["email"]);
     const aborted = discovery.discoverDue(names, undefined, controller.signal);
     controller.abort();
-    read.reject(new Error("Connection closed"));
+
+    if (end === "fails") {
+      read.reject(new Error("Connection closed"));
+    } else {
+      read.resolve({ collation: { locale: "simple" } });
+    }
+
     await expect(aborted).resolves.toStrictEqual(new Set());
     await discovery.discoverDue(names, names, new AbortController().signal);
     expect(ctx.mockCollection.options).toHaveBeenCalledTimes(2);

@@ -177,7 +177,10 @@ const makeProcessingLayer = ({
 
         yield* Effect.raceFirst(
           fromPromise(async () => {
-            await streams.close();
+            // The callbacks above can restart the scheduler. That already replaced the stream.
+            if (!admission.running) {
+              await streams.close();
+            }
           }).pipe(Effect.ignoreCause),
           Effect.suspend(() => Effect.sleep(remaining())),
         );
