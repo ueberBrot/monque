@@ -138,8 +138,8 @@ const toPromiseOptions = <TContext, R>(
     get serializePayload() {
       hasSerializer ||= readOption(
         () =>
-          options.serializePayload !== undefined ||
-          Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0,
+          Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0 ||
+          options.serializePayload !== undefined,
       );
 
       return hasSerializer ? serializePayload : undefined;

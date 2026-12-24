@@ -130,6 +130,23 @@ describe("options that change while the handler runs", () => {
     }),
   );
 
+  it.effect("does not read the default serializer of a job that has its own", () =>
+    Effect.gen(function* unusedDefault() {
+      const options = yield* makeOptions({
+        serializePayloadByJobName: { mail: () => Effect.succeed("mail") },
+        context: () => Effect.succeed("operator"),
+      });
+
+      Object.defineProperty(options, "serializePayload", {
+        get: () => {
+          throw new Error("No default serializer");
+        },
+      });
+
+      expect(yield* readPayload(makeClient(options))).toBe("mail");
+    }),
+  );
+
   it.effect("uses a serializer that is not enumerable", () =>
     Effect.gen(function* hiddenSerializer() {
       const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};

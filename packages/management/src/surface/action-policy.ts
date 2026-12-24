@@ -117,7 +117,7 @@ export const createManagementActionPolicy = function createManagementActionPolic
     action: ManagementAction,
     supported = true,
   ): string | undefined {
-    if (options.readOnly === true && action !== "read") {
+    if (action !== "read" && options.readOnly === true) {
       return "Management surface is read-only";
     }
 
