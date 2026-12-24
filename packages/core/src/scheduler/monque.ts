@@ -263,6 +263,7 @@ export class Monque extends EventEmitter {
             ownership,
             emit,
             clearStatsCache,
+            clock: this.#clock,
             options: this.options,
             admission: this.#admission,
           },

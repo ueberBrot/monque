@@ -17,7 +17,6 @@ import { afterEach, beforeEach, describe, expect, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { JobDiscovery } from "@/scheduler/services/job-discovery.js";
 import { makeJobExecutionLayer, JobExecution } from "@/scheduler/services/job-execution.js";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
@@ -81,31 +80,8 @@ describe(JobProcessor, () => {
   afterEach(() => {
     vi.clearAllMocks();
   });
-  it.effect("closes its cursor without reporting an error when its run is interrupted", () =>
-    Effect.gen(function* interruptDiscovery() {
-      processor = yield* makeProcessor();
-      const started = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-      const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-      vi.mocked(ctx.mockCollection.aggregate).mockReturnValueOnce(
-        fromPartial<ReturnType<typeof ctx.mockCollection.aggregate>>({
-          toArray: async () => {
-            Deferred.doneUnsafe(started, Effect.void);
-
-            return await Promise.withResolvers<never>().promise;
-          },
-          close,
-        }),
-      );
-      const discovery = new JobDiscovery(ctx);
-      const poll = yield* Effect.forkChild(discovery.discoverDue(new Set(["email"])));
-      yield* Deferred.await(started);
-      yield* Fiber.interrupt(poll);
-      expect(close).toHaveBeenCalledOnce();
-      expect(ctx.emitHistory).toStrictEqual([]);
-    }),
-  );
   describe("poll", () => {
-    it.effect("closes obsolete discovery and transfers the current repoll after interruption", () =>
+    it.effect("aborts obsolete discovery and transfers the current repoll after interruption", () =>
       Effect.gen(function* interruptObsoletePoll() {
         processor = yield* makeProcessor();
         ctx.admission.register("email", () => {});
@@ -113,7 +89,6 @@ describe(JobProcessor, () => {
         const discovering = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
         const claimedCurrent = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
         const result = Promise.withResolvers<never[]>();
-        const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
         ctx.mockCollection.aggregate.mockReturnValueOnce(
           fromPartial({
             toArray: async () => {
@@ -121,7 +96,6 @@ describe(JobProcessor, () => {
 
               return await result.promise;
             },
-            close,
           }),
         );
         ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(async () => {
@@ -138,7 +112,7 @@ describe(JobProcessor, () => {
           yield* processor.poll(new Set(["sms"]), () => true);
           const interrupted = yield* Fiber.interrupt(poll).pipe(Effect.forkChild);
           yield* TestClock.adjust(1);
-          expect(close).toHaveBeenCalledOnce();
+          expect(ctx.mockCollection.aggregate.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
           yield* Fiber.join(interrupted);
           yield* Deferred.await(claimedCurrent);
           expect(

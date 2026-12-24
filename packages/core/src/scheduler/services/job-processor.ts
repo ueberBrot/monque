@@ -17,6 +17,7 @@ import { ConnectionError, PayloadValidationError, toError } from "@/shared";
 import type { WorkerRegistration } from "@/workers";
 
 import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
+import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
 import { makeOperationTelemetry } from "./operation-telemetry.js";
@@ -47,6 +48,7 @@ interface ProcessingState {
 
 export interface ExecutionDependencies {
   readonly collection: Collection;
+  readonly clock: MonqueClock;
   readonly ownership: JobOwnership;
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
@@ -245,7 +247,9 @@ export class JobProcessor {
 
     // Discovery is generation-interruptible; native Claim writes below must
     // settle through dispatch or fenced release before interruption is observed.
-    const dueNames = yield* this.discovery.discoverDue(eligibleNames, requestedNames, isCurrent);
+    const dueNames = yield* Effect.promise(
+      async (signal) => await this.discovery.discoverDue(eligibleNames, requestedNames, signal),
+    );
 
     for (const name of names) {
       const worker = this.admission.workers.get(name);
@@ -319,7 +323,9 @@ export class JobProcessor {
 
         if (found < size) {
           if (!acquisitionFailed && canClaim() && !this.admission.isPaused(name)) {
-            yield* this.discovery.notifyNextRun(name, isCurrent);
+            yield* Effect.promise(async (signal) => {
+              await this.discovery.notifyNextRun(name, signal);
+            });
           }
 
           break;

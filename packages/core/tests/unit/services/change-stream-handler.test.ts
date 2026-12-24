@@ -3,25 +3,16 @@
  * the cursor adapter, observing emitted events and notification delivery.
  */
 import { EventEmitter } from "node:events";
-import { it as effectIt } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as Clock from "effect/Clock";
-import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
-import * as Scope from "effect/Scope";
-import { TestClock } from "effect/testing";
 import type { ChangeStream } from "mongodb";
 import type { Mock } from "vite-plus/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import { fromPromise } from "@/scheduler/effects.js";
-import {
-  ChangeStreamHandler,
-  makeChangeStreamHandler,
-} from "@/scheduler/services/change-stream-handler.js";
+import { ChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import type { PendingNotificationSink } from "@/scheduler/services/pending-notification-router.js";
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
+import { systemClock } from "@/scheduler/system-clock.js";
 import { createMockContext } from "@tests/factories";
 import { objectContainingMatcher, stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
@@ -38,8 +29,6 @@ const recordingSink = () => ({
   setChangeStreamActive: vi.fn<PendingNotificationSink["setChangeStreamActive"]>(),
 });
 
-const nativeMonotonicTime = (): bigint => BigInt(Math.round(performance.now() * 1_000_000));
-
 describe(ChangeStreamHandler, () => {
   let ctx: ReturnType<typeof createMockContext>;
   let onPoll: Mock<(targetNames?: ReadonlySet<string>) => Promise<void>>;
@@ -47,13 +36,27 @@ describe(ChangeStreamHandler, () => {
   let router: PendingNotificationRouter | undefined;
   let handler: ChangeStreamHandler;
 
-  const composeRouter = () => {
-    router = new PendingNotificationRouter(ctx, (names) =>
-      fromPromise(async () => {
-        await onPoll(names);
-      }),
+  const createHandler = (sink: PendingNotificationSink) =>
+    new ChangeStreamHandler(
+      {
+        collection: ctx.collection,
+        isRunning: ctx.isRunning,
+        emit: (...event) => ctx.emit(...event),
+        clock: systemClock,
+      },
+      sink,
     );
-    handler = new ChangeStreamHandler(ctx, router);
+
+  const composeRouter = () => {
+    router = new PendingNotificationRouter({
+      options: ctx.options,
+      isRunning: ctx.isRunning,
+      clock: systemClock,
+      dispatch: async (names) => {
+        await onPoll(names);
+      },
+    });
+    handler = createHandler(router);
 
     return router;
   };
@@ -67,7 +70,7 @@ describe(ChangeStreamHandler, () => {
       .mockResolvedValue(undefined);
     router = undefined;
     pendingNotifications = recordingSink();
-    handler = new ChangeStreamHandler(ctx, pendingNotifications);
+    handler = createHandler(pendingNotifications);
     streams = [];
     stream = createStream();
     vi.spyOn(ctx.mockCollection, "watch").mockImplementation(() => {
@@ -78,71 +81,65 @@ describe(ChangeStreamHandler, () => {
     });
   });
   afterEach(async () => {
-    await Effect.runPromise(handler.close());
+    await handler.close();
     router?.close();
     vi.restoreAllMocks();
     vi.useRealTimers();
   });
-  effectIt.effect("owns lazy acquisition, cursor listeners and backoff through its scope", () =>
-    Effect.gen(function* ownedStreamScope() {
-      const scope = yield* Scope.fork(yield* Effect.scope);
 
-      const owned = yield* makeChangeStreamHandler(ctx, pendingNotifications).pipe(
-        Scope.provide(scope),
-      );
+  it("opens the cursor late, and removes its listeners and timers for good", async () => {
+    vi.useFakeTimers();
+    expect(streams).toHaveLength(0);
+    handler.setup();
+    stream.emit("error", new Error("Disconnected"));
+    vi.advanceTimersByTime(1000);
+    const [, replacement] = streams;
+    await handler.dispose();
+    expect({
+      closures: replacement?.close.mock.calls.length,
+      changes: replacement?.listenerCount("change"),
+      tokens: replacement?.listenerCount("resumeTokenChanged"),
+      errors: replacement?.listenerCount("error"),
+    }).toStrictEqual({ closures: 1, changes: 0, tokens: 0, errors: 0 });
+    handler.setup();
+    vi.advanceTimersByTime(10_000);
+    expect(streams).toHaveLength(2);
+  });
 
-      expect(streams).toHaveLength(0);
-      owned.setup();
-      const nativeError = new Error("Disconnected");
-      stream.emit("error", nativeError);
-      yield* TestClock.adjust(999);
-      expect(streams).toHaveLength(1);
-      yield* TestClock.adjust(1);
-      expect(streams).toHaveLength(2);
-      const [, replacement] = streams;
+  it("doubles the wait before each reconnect until it is disposed", async () => {
+    vi.useFakeTimers();
+    handler.setup();
+    stream.emit("error", new Error("First failure"));
+    vi.advanceTimersByTime(1000);
+    streams.at(-1)?.emit("error", new Error("Second failure"));
+    vi.advanceTimersByTime(1999);
+    expect(streams).toHaveLength(2);
+    vi.advanceTimersByTime(1);
+    expect(streams).toHaveLength(3);
+    streams.at(-1)?.emit("error", new Error("Third failure"));
+    vi.advanceTimersByTime(3999);
+    expect(streams).toHaveLength(3);
+    await handler.dispose();
+    vi.advanceTimersByTime(10_000);
+    expect(streams).toHaveLength(3);
+    expect(streams.every((cursor) => cursor.listenerCount("error") === 0)).toBe(true);
+  });
 
-      if (replacement === undefined) {
-        throw new Error("Expected a replacement cursor");
-      }
-
-      yield* Scope.close(scope, Exit.void);
-      expect({
-        closures: replacement.close.mock.calls.length,
-        changes: replacement.listenerCount("change"),
-        tokens: replacement.listenerCount("resumeTokenChanged"),
-        errors: replacement.listenerCount("error"),
-      }).toStrictEqual({ closures: 1, changes: 0, tokens: 0, errors: 0 });
-      owned.setup();
-      yield* TestClock.adjust(10_000);
-      expect(streams).toHaveLength(2);
-    }),
-  );
-
-  effectIt.effect("cancels scoped backoff while retaining the synchronous retry policy", () =>
-    Effect.gen(function* ownedBackoff() {
-      const scope = yield* Scope.fork(yield* Effect.scope);
-
-      const owned = yield* makeChangeStreamHandler(ctx, pendingNotifications).pipe(
-        Scope.provide(scope),
-      );
-
-      owned.setup();
-      stream.emit("error", new Error("First failure"));
-      yield* TestClock.adjust(1000);
-      streams.at(-1)?.emit("error", new Error("Second failure"));
-      yield* TestClock.adjust(1999);
-      expect(streams).toHaveLength(2);
-      yield* TestClock.adjust(1);
-      expect(streams).toHaveLength(3);
-      streams.at(-1)?.emit("error", new Error("Third failure"));
-      yield* TestClock.adjust(3999);
-      expect(streams).toHaveLength(3);
-      yield* Scope.close(scope, Exit.void);
-      yield* TestClock.adjust(10_000);
-      expect(streams).toHaveLength(3);
-      expect(streams.every((cursor) => cursor.listenerCount("error") === 0)).toBe(true);
-    }),
-  );
+  it("waits for every cursor that still closes before it is disposed", async () => {
+    const closed: PromiseWithResolvers<void> = Promise.withResolvers();
+    stream.close.mockReturnValue(closed.promise);
+    const onDisposed = vi.fn<() => void>();
+    handler.setup();
+    handler.setup();
+    const disposal = handler.dispose().then(onDisposed);
+    await vi.waitFor(() => {
+      expect(streams[1]?.close).toHaveBeenCalledOnce();
+    });
+    expect(onDisposed).not.toHaveBeenCalled();
+    closed.resolve();
+    await disposal;
+    expect(stream.listenerCount("error")).toBe(0);
+  });
 
   describe("setup", () => {
     it("does not retain a listener registered during synchronous cursor replacement", async () => {
@@ -230,7 +227,7 @@ describe(ChangeStreamHandler, () => {
           streamCloseMockCallsLength: 1,
           replacementCloseMockCallsLength: 0,
         });
-        await Effect.runPromise(handler.close());
+        await handler.close();
         expect(replacement.close).toHaveBeenCalledOnce();
         expect(ctx.emitHistory).toContainEqual({
           event: "changestream:closed",
@@ -249,7 +246,7 @@ describe(ChangeStreamHandler, () => {
         event: "changestream:fallback",
         payload: { reason: "Cannot register listener" },
       });
-      await Effect.runPromise(handler.close());
+      await handler.close();
       expect(stream.close).toHaveBeenCalledOnce();
     });
 
@@ -282,7 +279,7 @@ describe(ChangeStreamHandler, () => {
         notifications: 0,
         streamCloseMockCallsLength: 1,
       });
-      await Effect.runPromise(handler.close());
+      await handler.close();
       expect(stream.close).toHaveBeenCalledOnce();
     });
 
@@ -560,7 +557,7 @@ describe(ChangeStreamHandler, () => {
       streams.at(-1)?.emit("error", new Error("Failure after recovery"));
       vi.advanceTimersByTime(1000);
       expect(streams).toHaveLength(4);
-      await Effect.runPromise(handler.close());
+      await handler.close();
     });
 
     it("does not reconnect when a cursor error arrives after the scheduler stops", () => {
@@ -665,7 +662,7 @@ describe(ChangeStreamHandler, () => {
         stream.on("resumeTokenChanged", foreignToken);
         stream.on("error", foreignError);
         handler.setup();
-        const closing = Effect.runPromise(handler.close());
+        const closing = handler.close();
 
         try {
           expect({
@@ -706,7 +703,7 @@ describe(ChangeStreamHandler, () => {
       handler.setup();
       stream.emit("error", new Error("Disconnected"));
       expect(vi.getTimerCount()).toBe(1);
-      const closing = Effect.runPromise(handler.close());
+      const closing = handler.close();
       expect(vi.getTimerCount()).toBe(0);
       await closing;
       expect({
@@ -729,7 +726,7 @@ describe(ChangeStreamHandler, () => {
 
           if (event === restartEvent && !restarted) {
             restarted = true;
-            void Effect.runPromise(handler.close());
+            void handler.close();
             handler.setup();
           }
 
@@ -739,7 +736,7 @@ describe(ChangeStreamHandler, () => {
         if (restartEvent === "changestream:error") {
           stream.emit("error", new Error("Restart"));
         } else {
-          await Effect.runPromise(handler.close());
+          await handler.close();
         }
 
         await vi.advanceTimersByTimeAsync(1000);
@@ -770,7 +767,7 @@ describe(ChangeStreamHandler, () => {
         .mockReturnValueOnce(fromPartial<ChangeStream>(oldStream))
         .mockReturnValue(fromPartial<ChangeStream>(replacement));
       handler.setup();
-      const closing = Effect.runPromise(handler.close());
+      const closing = handler.close();
 
       try {
         oldStream.emit("change", {
@@ -798,7 +795,7 @@ describe(ChangeStreamHandler, () => {
       } finally {
         closed.resolve();
         await closing;
-        await Effect.runPromise(handler.close());
+        await handler.close();
       }
 
       expect(replacement.close).toHaveBeenCalledOnce();
@@ -829,7 +826,7 @@ describe(ChangeStreamHandler, () => {
       }
 
       handler.setup();
-      const closing = Effect.runPromise(handler.close());
+      const closing = handler.close();
 
       try {
         handler.setup();
@@ -857,13 +854,13 @@ describe(ChangeStreamHandler, () => {
       } finally {
         closed.resolve();
         await closing;
-        await Effect.runPromise(handler.close());
+        await handler.close();
       }
     });
 
     it("should close change stream and emit closed event", async () => {
       handler.setup();
-      await Effect.runPromise(handler.close());
+      await handler.close();
       expect(vi.mocked(stream.close).mock.calls.length).toBeGreaterThan(0);
       expect(ctx.emitHistory).toContainEqual(
         objectContainingMatcher({ event: "changestream:closed" }),
@@ -874,9 +871,6 @@ describe(ChangeStreamHandler, () => {
     it("shortens the full-poll deadline on disconnect without needing a notification", async () => {
       vi.useFakeTimers();
       const notifications = composeRouter();
-      vi.spyOn(Effect.runSync(Clock.Clock), "monotonicTimeNanosUnsafe").mockImplementation(
-        nativeMonotonicTime,
-      );
       handler.setup();
       notifications.start();
       await vi.advanceTimersByTimeAsync(200);
@@ -886,7 +880,7 @@ describe(ChangeStreamHandler, () => {
       expect(onPoll).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-      await Effect.runPromise(handler.close());
+      await handler.close();
     });
 
     it("preserves local-write wakeups across disconnect and reconnect", async () => {
@@ -898,7 +892,7 @@ describe(ChangeStreamHandler, () => {
       await vi.advanceTimersByTimeAsync(1000);
       await vi.advanceTimersByTimeAsync(700);
       expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["local"]));
-      await Effect.runPromise(handler.close());
+      await handler.close();
     });
 
     it.each([
@@ -922,7 +916,7 @@ describe(ChangeStreamHandler, () => {
       if (action === "error") {
         stream.emit("error", new Error("Disconnected"));
       } else {
-        await Effect.runPromise(handler.close());
+        await handler.close();
       }
 
       await vi.advanceTimersByTimeAsync(future ? 6000 : 150);
