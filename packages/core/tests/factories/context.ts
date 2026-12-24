@@ -166,6 +166,9 @@ export const createWorker = (overrides: Partial<WorkerRegistration> = {}): Worke
     vi.fn<MockFunction<WorkerRegistration["handler"]>>().mockResolvedValue(undefined),
   concurrency: overrides.concurrency ?? 1,
   ...definedProperty(overrides, "schema"),
-  ...definedProperty(overrides, "retryOptions"),
+  retryOptions: overrides.retryOptions ?? {
+    maxRetries: DEFAULT_TEST_OPTIONS.maxRetries,
+    baseRetryInterval: DEFAULT_TEST_OPTIONS.baseRetryInterval,
+  },
   activeJobs: overrides.activeJobs ?? new Map<string, PersistedJob>(),
 });

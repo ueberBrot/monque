@@ -52,7 +52,7 @@ export class WorkerAdmission {
     const concurrency = options.concurrency ?? this.options.workerConcurrency;
     validateIntegerOption("concurrency", concurrency);
 
-    const retryOptions = {
+    const retryOptions: WorkerRegistration["retryOptions"] = {
       maxRetries: options.maxRetries ?? this.options.maxRetries,
       baseRetryInterval: options.baseRetryInterval ?? this.options.baseRetryInterval,
       maxBackoffDelay: options.maxBackoffDelay ?? this.options.maxBackoffDelay,
@@ -133,12 +133,8 @@ export class WorkerAdmission {
       activeCount: worker.activeJobs.size,
       paused: this.paused || this.pausedNames.has(workerName),
       hasSchema: worker.schema !== undefined,
-      maxRetries: worker.retryOptions?.maxRetries ?? this.options.maxRetries,
-      baseRetryInterval: worker.retryOptions?.baseRetryInterval ?? this.options.baseRetryInterval,
-      maxBackoffDelay:
-        worker.retryOptions?.maxBackoffDelay ??
-        this.options.maxBackoffDelay ??
-        DEFAULT_MAX_BACKOFF_DELAY,
+      ...worker.retryOptions,
+      maxBackoffDelay: worker.retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
     }));
   }
   /** Registration order. With a limit for the instance, the name after the last served one leads. */
