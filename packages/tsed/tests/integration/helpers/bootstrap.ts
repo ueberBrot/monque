@@ -1,6 +1,4 @@
-import { fromAny } from "@total-typescript/shoehorn";
 import { Provider } from "@tsed/di";
-import type { TokenProvider } from "@tsed/di";
 import { MongooseModule, MongooseService } from "@tsed/mongoose";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { MongoClient } from "mongodb";
@@ -75,10 +73,7 @@ export const bootstrapMonque = async function bootstrapMonque(
           connectionOptions: { directConnection: true },
         },
       ];
-      dbConfig = {
-        dbToken: fromAny<TokenProvider<Db>, typeof MongooseService>(MongooseService),
-        mongooseConnectionId: "default",
-      };
+      dbConfig = { dbToken: MongooseService, mongooseConnectionId: "default" };
       break;
     }
 

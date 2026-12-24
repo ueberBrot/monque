@@ -2,6 +2,15 @@ import type { MonqueOptions } from "@monque/core";
 import type { TokenProvider } from "@tsed/di";
 import type { Db } from "mongodb";
 
+interface MongooseConnection {
+  /** Not typed as `Db`, because Mongoose can bring its own version of the MongoDB driver. */
+  readonly db?: object | undefined;
+}
+
+interface MongooseService {
+  readonly get: (id?: string) => MongooseConnection | undefined;
+}
+
 /**
  * Configuration options for @monque/tsed.
  *
@@ -97,7 +106,7 @@ export interface MonqueTsedConfig extends MonqueOptions {
    * })
    * ```
    */
-  dbToken?: TokenProvider<Db> | string;
+  dbToken?: TokenProvider<Db | MongooseConnection | MongooseService>;
 
   /**
    * Connection ID of the Mongoose connection to use.
