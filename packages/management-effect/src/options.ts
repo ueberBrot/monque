@@ -43,15 +43,18 @@ interface ManagementHostEffects<TContext, R> {
   serializePayloadByJobName?: Record<string, PayloadSerializer<TContext, R>> | undefined;
 }
 
-/** The hooks run with the services, the scope and the span of the request. */
-export interface ManagementEffectOptions<TContext = unknown, R = never>
+/**
+ * The hooks run with the services, the scope and the span of the request. `E` is the error of
+ * `context`. The handler can fail with it.
+ */
+export interface ManagementEffectOptions<TContext = unknown, R = never, E = never>
   extends
     Omit<ManagementOptions<TContext>, keyof ManagementHostEffects<TContext, R>>,
     ManagementHostEffects<TContext, R> {
   /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
   prefix?: `/${string}`;
   /** Creates the `context` that `authorize` and the payload serializers receive. */
-  context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, unknown, R>;
+  context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, E, R>;
   /**
    * Path of the OpenAPI document below `prefix`, and the server URL that it names. The defaults are
    * `/openapi.json` and `prefix`. `false` disables the route.

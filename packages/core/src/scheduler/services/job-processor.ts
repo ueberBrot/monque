@@ -2,18 +2,18 @@ import { randomUUID } from "node:crypto";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Collection } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { ConnectionError, PayloadValidationError, toError } from "@/shared";
-import type { WorkerRegistration } from "@/workers";
 
+import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
-import type { WorkerAdmission } from "./worker-admission.js";
+import type { WorkerAdmission, WorkerRegistration } from "./worker-admission.js";
 
 /** A waiting poll for more names than this looks at all names. */
 const MAX_WAITING_NAMES = 1024;

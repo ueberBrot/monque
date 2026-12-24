@@ -131,7 +131,6 @@
   },
   "overrides": {
     "solid-js": "^1.9.21",
-    "tsrs": "7.1.0",
     "vite": "catalog:",
     "vitest": "catalog:"
   },

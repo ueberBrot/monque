@@ -13,7 +13,7 @@ import {
 import { getOperatorTimeZoneLabel, parseDateTime } from "@/lib/dates";
 
 const DateTimeEditor = lazy(async () => {
-  const module = await import("@/forms/date-time-editor");
+  const module = await import("./date-time-editor.js");
 
   return { default: module.DateTimeEditor };
 });

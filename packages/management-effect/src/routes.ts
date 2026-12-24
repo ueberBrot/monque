@@ -14,7 +14,8 @@ import type { ManagementEffectOptions } from "./options.js";
 export const createManagementEffectRoutes = function createManagementEffectRoutes<
   TContext = unknown,
   R = never,
->(options: ManagementEffectOptions<TContext, R>) {
+  E = never,
+>(options: ManagementEffectOptions<TContext, R, E>) {
   const prefix = normalizePrefix(options.prefix);
   const handler = createManagementEffectHandler(options);
 

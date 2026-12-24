@@ -1,8 +1,8 @@
 import { createRootRouteWithContext, Outlet } from "@tanstack/react-router";
 
-import { CommandMenu } from "@/components/command-menu";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { DashboardRouteNotFound } from "@/components/route-feedback";
+import { CommandMenu } from "@/features/commands/command-menu";
 
 import "../styles.css";
 import type { DashboardRouterContext } from "../router-context.js";

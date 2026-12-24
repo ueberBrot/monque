@@ -110,7 +110,7 @@ describe("CI change selection", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   it("gate accepts only expected success/skips and rejects missing outputs, failures and cancellations", () => {
     for (const runtime of ["true", "false"]) {

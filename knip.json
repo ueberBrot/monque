@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/knip/schema.json",
-  "ignore": ["specs/**", ".agents/**"],
+  "ignore": [".agents/**"],
   "ignoreBinaries": [],
   "ignoreDependencies": ["@fontsource/quicksand", "sharp", "vite", "vitest", "unplugin-unused"],
   "workspaces": {

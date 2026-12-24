@@ -1,11 +1,24 @@
 import { randomUUID } from "node:crypto";
 
 import { MonqueError } from "@/shared";
-import type { RetryOptions } from "@/workers";
 
-import { MAX_TIMER_DELAY } from "./services/timers.js";
-import type { ResolvedMonqueOptions } from "./services/types.js";
-import type { MonqueOptions } from "./types.js";
+import { MAX_TIMER_DELAY } from "./timers.js";
+import type { MonqueOptions, RetryOptions } from "./types.js";
+
+type OptionWithoutDefault =
+  | "maxBackoffDelay"
+  | "jobRetention"
+  | "instanceConcurrency"
+  | "maxPayloadSize";
+
+/** Monque options after defaults apply. Options without a default stay optional. */
+export interface ResolvedMonqueOptions
+  extends
+    Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation" | "clock" | "random">>,
+    Pick<MonqueOptions, OptionWithoutDefault> {
+  /** A tenth of `leaseDuration`, at most 30 seconds. */
+  heartbeatInterval: number;
+}
 
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;

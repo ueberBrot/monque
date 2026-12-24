@@ -1,3 +1,5 @@
 export { generateManagementOpenApiDocument } from "./openapi.js";
 
-export { createManagementRouter, type ManagementRouter } from "./router.js";
+export { createManagementRouter } from "./router.js";
+
+export type { ManagementOpenApiContext, ManagementRouter } from "./router.js";

@@ -1,0 +1,5 @@
+% Import Effect only in the Effect packages. The others must work without it.
+plain(File) :- ts:import_kind(File, _, _, _), startsWith(File, "packages/"),
+  !matchesRegex(File, "^packages/([^/]+-)?(effect|verification)/").
+plain(File), ts:import_kind(File, Specifier, _, _),
+matchesRegex(Specifier, "^(effect|@effect/[^/]+|@orpc/effect|@monque/([^/]+-)?effect)(/|$)")

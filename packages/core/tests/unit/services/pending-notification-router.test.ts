@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import type { PendingWorkDispatch } from "@/scheduler/services/pending-notification-router.js";
-import { MAX_TIMER_DELAY } from "@/scheduler/services/timers.js";
 import { systemClock } from "@/scheduler/system-clock.js";
+import { MAX_TIMER_DELAY } from "@/scheduler/timers.js";
 import { createMockContext } from "@tests/factories";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 

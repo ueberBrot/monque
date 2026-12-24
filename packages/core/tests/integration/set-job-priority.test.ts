@@ -12,8 +12,9 @@ import {
   useSchedulers,
 } from "@test-utils/test-utils";
 import { anyMatcher } from "@tests/setup/matchers.js";
+import { forEachSequential } from "@tests/setup/sequential.js";
 
-import { requireValue, forEachSequential } from "./helpers";
+import { requireValue } from "./helpers";
 
 describe("Changing a pending Job priority", () => {
   const suite = useSchedulers("set-priority");

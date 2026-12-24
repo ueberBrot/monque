@@ -2,7 +2,7 @@ import type { PersistedJob } from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, expect } from "vite-plus/test";
 
-import type { ManagementMonque, ManagementOpenApiContext, ManagementSurface } from "@/surface";
+import type { ManagementMonque, ManagementOpenApiContext, ManagementSurface } from "@/index";
 
 interface CreateManagementMonqueOptions {
   mutations?: boolean;

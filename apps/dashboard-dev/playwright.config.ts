@@ -11,7 +11,7 @@ export default defineConfig<{ authenticated: boolean; adapter: "express" | "effe
   forbidOnly: Boolean(process.env["CI"]),
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
-    // Headless shell can lose new-tab events: https://github.com/microsoft/playwright/issues/42142
+    // The headless shell can lose the events of a new tab, so the tests use the full browser.
     channel: "chromium",
     trace: "retain-on-failure",
     screenshot: "only-on-failure",

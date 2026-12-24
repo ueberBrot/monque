@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
 import { Monque } from "@/scheduler/monque.js";
-import type { WorkerRegistration } from "@/workers";
+import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 describe("background listener rejection delivery", () => {

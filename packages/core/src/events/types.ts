@@ -67,3 +67,9 @@ export interface MonqueEventMap {
     count: number;
   };
 }
+
+/** Deliver an event to every listener before it returns. */
+export type EmitEvent = <K extends keyof MonqueEventMap>(
+  event: K,
+  payload: MonqueEventMap[K],
+) => boolean;

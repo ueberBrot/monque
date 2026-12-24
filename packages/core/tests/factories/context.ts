@@ -3,10 +3,10 @@ import type { Collection } from "mongodb";
 import { vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
+import type { ResolvedMonqueOptions } from "@/scheduler/options.js";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { makeOperationObserver } from "@/scheduler/services/operation-telemetry.js";
 import type { NotifyPendingJob } from "@/scheduler/services/pending-notification-router.js";
-import type { ResolvedMonqueOptions } from "@/scheduler/services/types.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";

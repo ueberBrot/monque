@@ -2,8 +2,8 @@ import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
+import type { ManagementAction, ManagementMonque, ManagementOptions } from "@/index";
 import { CapabilitiesDtoSchema } from "@/schemas";
-import type { ManagementAction, ManagementMonque, ManagementOptions } from "@/surface";
 import {
   createManagementJob,
   createManagementMonque,

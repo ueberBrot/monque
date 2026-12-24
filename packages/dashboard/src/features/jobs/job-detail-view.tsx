@@ -3,7 +3,6 @@ import JsonView from "@uiw/react-json-view";
 import { AlertTriangle, ChevronDown, Copy } from "lucide-react";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
 
-import { JobStatusBadge } from "@/components/job-status-badge";
 import { JobTimestamp } from "@/components/job-timestamp";
 import { Button } from "@/components/ui/button";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -17,6 +16,8 @@ import {
 } from "@/lib/job-detail";
 import { isObject } from "@/lib/type-guards";
 import { cn } from "@/lib/utils";
+
+import { JobStatusBadge } from "./job-status-badge.js";
 
 interface JobDetailViewProps {
   readonly actions?: ReactElement;

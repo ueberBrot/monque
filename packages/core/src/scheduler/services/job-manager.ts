@@ -1,6 +1,7 @@
 import { MongoBulkWriteError, ObjectId } from "mongodb";
 import type { Collection, Document, Filter, WithId } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { BulkOperationResult, JobSelector, JobStatusType, PersistedJob } from "@/jobs";
 import {
@@ -18,7 +19,6 @@ import type { MonqueClock } from "../types.js";
 import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import type { EmitEvent } from "./types.js";
 
 const RETRYABLE_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED];
 

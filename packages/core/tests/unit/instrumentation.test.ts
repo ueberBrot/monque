@@ -5,9 +5,9 @@ import type { ClientSession, Db } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { JobHandler } from "@/jobs";
+import type { WorkerOptions } from "@/scheduler";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueInstrumentation, MonqueOptions } from "@/scheduler/types.js";
-import type { WorkerOptions } from "@/workers";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { recordOperations } from "@tests/setup/telemetry.js";

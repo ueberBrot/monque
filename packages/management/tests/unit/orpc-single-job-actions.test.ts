@@ -4,7 +4,7 @@ import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementAuthorizationInput, ManagementMonque } from "@/surface";
+import type { ManagementAuthorizationInput, ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,

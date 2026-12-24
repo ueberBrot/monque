@@ -6,6 +6,21 @@ When writing or reviewing documentation, follow the [coding standards](./CODING_
 
 For pstack tasks, use the [project models](.agents/pstack-models.md).
 
+### Packages
+
+Only packages with `effect` in their name may use Effect, and
+`packages/verification`, which tests them. The others are plain TypeScript.
+`@monque/effect` wraps the public API of `@monque/core`, and each framework has
+its own adapter package. Run `vp test run --project ci` after you change a
+dependency.
+
+`.semguard/rules` holds these boundaries. Run `vp run lint:semguard` after you
+move code or change imports. Add a case to `scripts/ci/tests/semguard.test.ts`
+for each new rule.
+
+`spec/` holds Spock models of the queue. Run `vp run check:models` after you
+change one, or change the order of steps that it describes.
+
 ### Dependency skills
 
 Before changing code that uses a dependency, run `vp run skills list` from the
@@ -19,13 +34,11 @@ matches, use the installed source and first-party documentation.
 Before writing or reviewing Effect code, read
 `packages/effect/node_modules/effect/AGENTS.md`, the relevant examples in its
 `ai-docs/src/`, and the source of the modules being used in its `src/`. Use these
-installed files to check v4 APIs and behavior. Keep the public API's synchronous
-and Promise contracts intact, and run `vp run lint:effect` after Effect changes.
+installed files to check v4 APIs and behavior. Run `vp run lint:effect` after
+Effect changes.
 For native Effect time tests, read
 `packages/effect/node_modules/@effect/vitest/AGENTS.md` and use `it.effect` with
-`TestClock`. Exercise synchronous and Promise adapters with ordinary tests;
-retain Vitest fake timers when asserting native timer cleanup or synchronous
-callback delivery.
+`TestClock`.
 
 ### Issue tracker
 

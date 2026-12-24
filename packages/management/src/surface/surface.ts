@@ -6,10 +6,38 @@ import type {
   StandardHandlerInterceptorOptions,
 } from "@orpc/server/standard";
 
+import type { ManagementOptions } from "../operations/index.js";
 import { createManagementRouter } from "../orpc/index.js";
+import type { ManagementOpenApiContext } from "../orpc/index.js";
 import { createLimitedRequest } from "./body-limit.js";
 import { isTrustedMutationRequest, parseTrustedOrigins } from "./csrf.js";
-import type { ManagementOpenApiContext, ManagementOptions, ManagementSurface } from "./types.js";
+
+/**
+ * The handlers of the Management API.
+ *
+ * Use `openApiHandler` for HTTP, and `rpcHandler` with a `prefix` for RPC.
+ *
+ * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
+ * change it.
+ */
+export interface ManagementSurface<TContext = unknown> {
+  readonly rpcHandler: Omit<RPCHandler<ManagementOpenApiContext<TContext>>, "handle"> & {
+    // oxlint-disable-next-line typescript/method-signature-style -- Preserve public handler method bivariance.
+    handle(
+      request: Request,
+      options?: Partial<Parameters<RPCHandler<ManagementOpenApiContext<TContext>>["handle"]>[1]>,
+    ): ReturnType<RPCHandler<ManagementOpenApiContext<TContext>>["handle"]>;
+  };
+  readonly openApiHandler: Omit<OpenAPIHandler<ManagementOpenApiContext<TContext>>, "handle"> & {
+    // oxlint-disable-next-line typescript/method-signature-style -- Preserve public handler method bivariance.
+    handle(
+      request: Request,
+      options?: Partial<
+        Parameters<OpenAPIHandler<ManagementOpenApiContext<TContext>>["handle"]>[1]
+      >,
+    ): ReturnType<OpenAPIHandler<ManagementOpenApiContext<TContext>>["handle"]>;
+  };
+}
 
 /**
  * Creates the RPC and the HTTP handler of the Management API.

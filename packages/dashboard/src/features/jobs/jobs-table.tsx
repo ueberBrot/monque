@@ -1,24 +1,10 @@
 import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
 import { Link } from "@tanstack/react-router";
-import {
-  columnVisibilityFeature,
-  flexRender,
-  rowPaginationFeature,
-  rowSelectionFeature,
-  tableFeatures,
-  useTable,
-} from "@tanstack/react-table";
-import type {
-  CellContext,
-  ColumnDef,
-  RowSelectionState,
-  Table as TableInstance,
-  Updater,
-} from "@tanstack/react-table";
+import { flexRender, useTable } from "@tanstack/react-table";
+import type { CellContext, ColumnDef, RowSelectionState, Updater } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, MoreHorizontal } from "lucide-react";
 import { createContext, lazy, Suspense, useContext } from "react";
 
-import { JobStatusBadge } from "@/components/job-status-badge";
 import { JobTimestamp, RelativeTimestamp } from "@/components/job-timestamp";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -43,12 +29,8 @@ import { getJobActionAvailability, getJobActionLabels, JOB_ACTION_ORDER } from "
 import type { JobActionKey } from "./job-actions.js";
 import { parseJobsRouteSearch } from "./job-list-search.js";
 import type { JobListSortByDto, JobsRouteSearch } from "./job-list-search.js";
-
-const features = tableFeatures({
-  rowSelectionFeature,
-  rowPaginationFeature,
-  columnVisibilityFeature,
-});
+import { JobStatusBadge } from "./job-status-badge.js";
+import { features } from "./jobs-table-features.js";
 
 const SORTABLE_DATE_COLUMNS = [
   { accessorKey: "createdAt", label: "Created time" },
@@ -379,6 +361,4 @@ const JobsTable = ({
 
 type JobCellProps = CellContext<typeof features, JobDto>;
 
-type JobsTableInstance = TableInstance<typeof features, JobDto>;
-
-export { type JobsColumnsOptions, JobsTable, type JobsTableInstance };
+export { type JobsColumnsOptions, JobsTable };

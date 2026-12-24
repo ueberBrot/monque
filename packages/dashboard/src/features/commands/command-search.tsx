@@ -1,7 +1,12 @@
-import { Suspense } from "react";
+import { useEffect, useRef } from "react";
 
-import { Command, CommandEmpty, CommandItem, CommandList } from "@/components/ui/command";
-import { useAppForm } from "@/forms";
+import {
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 
 const CommandSearch = ({
   commands,
@@ -13,17 +18,14 @@ const CommandSearch = ({
   }[];
   readonly onClose: () => void;
 }) => {
-  const form = useAppForm({ defaultValues: { query: "" } });
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   return (
     <Command>
-      <Suspense fallback={null}>
-        <form.AppField name="query">
-          {(field) => (
-            <field.CommandSearchField label="Search commands" placeholder="Search commands…" />
-          )}
-        </form.AppField>
-      </Suspense>
+      <CommandInput ref={inputRef} aria-label="Search commands" placeholder="Search commands…" />
       <CommandList>
         <CommandEmpty>No commands found.</CommandEmpty>
         {commands.map((command) => (

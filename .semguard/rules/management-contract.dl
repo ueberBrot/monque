@@ -1,4 +1,4 @@
 % Keep server code out of the contract. The Dashboard and other clients load it in a browser.
 ts:import_kind(File, Specifier, _, _),
 matchesRegex(File, "^packages/management/src/(contract[.]ts$|orpc/contract[.]ts$|schemas/)"),
-matchesRegex(Specifier, "^(node:|express$|mongodb$|@monque/|@orpc/server|[.][.]?/(orpc/)?(mappers/|surface/|operations[.]|router[.]|openapi[.])|[.][.]?/orpc/index[.])")
+matchesRegex(Specifier, "^(node:|express$|mongodb$|@monque/|@orpc/server|[.][.]?/(orpc/)?(mappers/|operations/|surface/|router[.]|openapi[.])|[.][.]?/orpc/index[.])")

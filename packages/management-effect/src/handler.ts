@@ -20,7 +20,8 @@ import { createEffectSurface } from "./surface.js";
 export const createManagementEffectHandler = function createManagementEffectHandler<
   TContext = unknown,
   R = never,
->(options: ManagementEffectOptions<TContext, R>) {
+  E = never,
+>(options: ManagementEffectOptions<TContext, R, E>) {
   const prefix = normalizePrefix(options.prefix);
   const surface = createEffectSurface(options);
 

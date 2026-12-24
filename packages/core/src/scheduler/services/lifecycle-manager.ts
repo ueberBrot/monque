@@ -1,13 +1,14 @@
 import type { Collection } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import { toError } from "@/shared";
 
+import type { ResolvedMonqueOptions } from "../options.js";
+import { setRepeatingTimer } from "../timers.js";
 import type { MonqueClock } from "../types.js";
 import type { JobOwnership } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-import { setRepeatingTimer } from "./timers.js";
-import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
 

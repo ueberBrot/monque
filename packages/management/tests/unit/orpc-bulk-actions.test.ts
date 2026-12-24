@@ -4,7 +4,7 @@ import type { BulkOperationResult, JobSelector, PersistedJob } from "@monque/cor
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,

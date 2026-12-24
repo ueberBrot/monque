@@ -2,7 +2,7 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementRouter, createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,

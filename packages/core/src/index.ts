@@ -47,6 +47,7 @@ export type {
   MonqueOperationResult,
   MonqueOptions,
   ProcessingState,
+  WorkerOptions,
 } from "@/scheduler";
 
 export { Monque } from "@/scheduler";
@@ -69,5 +70,3 @@ export {
   validateCronExpression,
   WorkerRegistrationError,
 } from "@/shared";
-
-export type { WorkerOptions } from "@/workers";

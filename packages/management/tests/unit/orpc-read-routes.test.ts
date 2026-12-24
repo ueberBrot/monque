@@ -10,7 +10,7 @@ import { ObjectId } from "mongodb";
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,

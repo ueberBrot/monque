@@ -1,10 +1,16 @@
 import { implement, ORPCError } from "@orpc/server";
 import type { ContractedRouter } from "@orpc/server";
 
-import type { ManagementOpenApiContext, ManagementOptions } from "../surface/index.js";
+import { createManagementOperations } from "../operations/index.js";
+import type { ManagementOptions } from "../operations/index.js";
 import { managementContract } from "./contract.js";
 import type { ManagementContract } from "./contract.js";
-import { createManagementOperations } from "./operations.js";
+
+/** Context of a handler call. The hooks receive `managementContext` as `context`. */
+// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public oRPC context permits arbitrary framework-owned properties.
+export type ManagementOpenApiContext<TContext = unknown> = Record<string, unknown> & {
+  managementContext?: TContext;
+};
 
 /**
  * Type of the router that `createManagementRouter()` returns.

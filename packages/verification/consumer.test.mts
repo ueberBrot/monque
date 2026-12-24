@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { globSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -8,21 +9,20 @@ import { assert, it, describe } from "vitest";
 import { z } from "zod";
 
 import rootManifest from "../../package.json" with { type: "json" };
+import { isEffectPackage } from "../../scripts/ci/effect-packages.mts";
 import { packRelease } from "../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
   it("packed package compatibility matrix", async () => {
     const root = nodePath.resolve(import.meta.dirname, "../..");
 
-    const packageNames = [
-      "core",
-      "effect",
-      "management",
-      "management-express",
-      "dashboard",
-      "dashboard-express",
-      "tsed",
-    ];
+    const packageNames = globSync("packages/*/package.json", { cwd: root })
+      .filter((file) => {
+        const manifest: unknown = JSON.parse(readFileSync(nodePath.join(root, file), "utf-8"));
+
+        return !z.object({ private: z.boolean().default(false) }).parse(manifest).private;
+      })
+      .map((file) => nodePath.basename(nodePath.dirname(file)));
 
     const driver = process.env.MONQUE_VERIFY_MONGODB;
     assert.ok(
@@ -52,6 +52,10 @@ describe("isolated package consumption", () => {
       .transform((reason) =>
         reason instanceof Error ? reason : new Error("Consumer command failed", { cause: reason }),
       );
+
+    const lockSchema = z.object({
+      packages: z.record(z.string(), z.object({ name: z.string().optional() })),
+    });
 
     const packageManifestSchema = z.object({ name: z.string(), version: z.string() });
 
@@ -234,6 +238,38 @@ describe("isolated package consumption", () => {
         });
       };
 
+      const verifyInstallWithoutEffect = async () => {
+        const directory = nodePath.join(scratch, "without-effect");
+        await mkdir(directory);
+
+        const packages = Object.fromEntries(
+          Object.entries(tarballs).filter(([name]) => !isEffectPackage(name)),
+        );
+
+        await writeFile(
+          nodePath.join(directory, "package.json"),
+          JSON.stringify({ private: true, dependencies: packages, overrides: packages }),
+        );
+        await run(
+          "npm",
+          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
+          directory,
+        );
+
+        const lock = lockSchema.parse(
+          JSON.parse(await readFile(nodePath.join(directory, "package-lock.json"), "utf-8")),
+        );
+
+        assert.deepEqual(
+          Object.entries(lock.packages)
+            // npm writes the name only if it differs from the folder, as for an alias.
+            .map(([folder, { name }]) => name ?? folder.split("node_modules/").at(-1) ?? "")
+            .filter(isEffectPackage),
+          [],
+          "Only the Effect packages may install Effect",
+        );
+      };
+
       // The current case upgrades this collection.
       const writeLegacyJobs = async () => {
         const directory = nodePath.join(scratch, "legacy");
@@ -258,6 +294,7 @@ describe("isolated package consumption", () => {
         });
       };
 
+      await verifyInstallWithoutEffect();
       await writeLegacyJobs();
       await verifyTelemetry("1.9.0", "2.0.0");
       await verifyTelemetry("1.10.0", "3.0.0");

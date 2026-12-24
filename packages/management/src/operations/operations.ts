@@ -28,13 +28,9 @@ import type {
   SchedulerHealthDto,
   SelectedJobActionsDto,
 } from "../schemas/index.js";
-import { ACTION_METHODS, createManagementActionPolicy } from "../surface/action-policy.js";
-import { parseJobId, toJobCursorOptions, toJobSelector } from "../surface/request-mapping.js";
-import type {
-  ManagementAction,
-  ManagementAuthorizationInput,
-  ManagementOptions,
-} from "../surface/types.js";
+import { ACTION_METHODS, createManagementActionPolicy } from "./action-policy.js";
+import { parseJobId, toJobCursorOptions, toJobSelector } from "./request-mapping.js";
+import type { ManagementAction, ManagementAuthorizationInput, ManagementOptions } from "./types.js";
 
 const MAX_CONCURRENT_JOB_ACTIONS = 5;
 

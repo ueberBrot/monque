@@ -1,11 +1,11 @@
 import type { Collection, ChangeStreamDocument } from "mongodb";
 
+import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 
 import { isNonEmptyName } from "../helpers.js";
 import type { MonqueClock } from "../types.js";
 import type { PendingNotificationSink } from "./pending-notification-router.js";
-import type { EmitEvent } from "./types.js";
 
 interface StreamDependencies {
   readonly collection: Collection;

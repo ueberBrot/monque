@@ -8,10 +8,6 @@ import type {
   ProcessingState,
   QueueStats,
 } from "@monque/core";
-import type { OpenAPIHandler } from "@orpc/openapi/fetch";
-import type { RPCHandler } from "@orpc/server/fetch";
-
-export type { CapabilitiesDto, CapabilityActionsDto } from "../schemas/index.js";
 
 /**
  * Names of the actions that `authorize` receives.
@@ -143,37 +139,4 @@ export interface ManagementOptions<TContext = unknown> {
   serializePayload?: ManagementPayloadSerializer<TContext> | undefined;
   /** Payload serializers by job name. They take precedence over `serializePayload`. */
   serializePayloadByJobName?: Record<string, ManagementPayloadSerializer<TContext>> | undefined;
-}
-
-/** Context of a handler call. The hooks receive `managementContext` as `context`. */
-// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public oRPC context permits arbitrary framework-owned properties.
-export type ManagementOpenApiContext<TContext = unknown> = Record<string, unknown> & {
-  managementContext?: TContext;
-};
-
-/**
- * The handlers of the Management API.
- *
- * Use `openApiHandler` for HTTP, and `rpcHandler` with a `prefix` for RPC.
- *
- * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
- * change it.
- */
-export interface ManagementSurface<TContext = unknown> {
-  readonly rpcHandler: Omit<RPCHandler<ManagementOpenApiContext<TContext>>, "handle"> & {
-    // oxlint-disable-next-line typescript/method-signature-style -- Preserve public handler method bivariance.
-    handle(
-      request: Request,
-      options?: Partial<Parameters<RPCHandler<ManagementOpenApiContext<TContext>>["handle"]>[1]>,
-    ): ReturnType<RPCHandler<ManagementOpenApiContext<TContext>>["handle"]>;
-  };
-  readonly openApiHandler: Omit<OpenAPIHandler<ManagementOpenApiContext<TContext>>, "handle"> & {
-    // oxlint-disable-next-line typescript/method-signature-style -- Preserve public handler method bivariance.
-    handle(
-      request: Request,
-      options?: Partial<
-        Parameters<OpenAPIHandler<ManagementOpenApiContext<TContext>>["handle"]>[1]
-      >,
-    ): ReturnType<OpenAPIHandler<ManagementOpenApiContext<TContext>>["handle"]>;
-  };
 }
