@@ -16,8 +16,6 @@ import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { cn } from "@/lib/utils";
 import { resolveDashboardApiErrorState } from "@/management-errors";
 
-import { isNumber } from "../lib/type-guards.js";
-
 const routeApi = getRouteApi("/health");
 const SUMMARY_SKELETON_CARD_COUNT = 3;
 const HEALTH_PANEL_CLASS_NAME = "rounded-lg border border-border bg-card p-5";
@@ -64,27 +62,24 @@ const HealthRoutePendingState = () => (
   </output>
 );
 
-const getSchedulerSummary = (health: SchedulerHealthDto): HealthSummaryCardProps => {
-  if (health.scheduler.healthy) {
-    return {
-      title: "Scheduler",
-      heading: "Scheduler healthy",
-      description: "The scheduler reports healthy state.",
-      badgeLabel: health.status === "ok" ? "Healthy" : "Unavailable",
-      badgeVariant: health.status === "ok" ? "success" : "danger",
-      icon: <CheckCircle2 className="size-4" />,
-    };
-  }
-
-  return {
-    title: "Scheduler",
-    heading: "Scheduler unavailable",
-    description: "The scheduler reports an unavailable state.",
-    badgeLabel: health.status === "ok" ? "Healthy" : "Unavailable",
-    badgeVariant: health.status === "ok" ? "success" : "danger",
-    icon: <AlertTriangle className="size-4" />,
-  };
-};
+const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCardProps =>
+  scheduler.healthy
+    ? {
+        title: "Scheduler",
+        heading: "Scheduler healthy",
+        description: "The scheduler reports healthy state.",
+        badgeLabel: "Healthy",
+        badgeVariant: "success",
+        icon: <CheckCircle2 className="size-4" />,
+      }
+    : {
+        title: "Scheduler",
+        heading: "Scheduler unavailable",
+        description: "The scheduler reports an unavailable state.",
+        badgeLabel: "Unavailable",
+        badgeVariant: "danger",
+        icon: <AlertTriangle className="size-4" />,
+      };
 
 const getManagementModeSummary = (capabilities: CapabilitiesDto): HealthSummaryCardProps => {
   if (capabilities.readOnly) {
@@ -126,18 +121,9 @@ const HealthSummaryCard = ({
     <div className="mt-4 flex items-start gap-3">
       <div
         className={cn(
-          "rounded-full p-2",
-          (() => {
-            if (badgeVariant === "danger") {
-              return "bg-destructive/10 text-destructive";
-            }
-
-            if (badgeVariant === "success") {
-              return "bg-success/10 text-success";
-            }
-
-            return "bg-muted text-muted-foreground";
-          })(),
+          "rounded-full bg-muted p-2 text-muted-foreground",
+          badgeVariant === "danger" && "bg-destructive/10 text-destructive",
+          badgeVariant === "success" && "bg-success/10 text-success",
         )}
       >
         {icon}
@@ -151,7 +137,7 @@ const HealthSummaryCard = ({
 );
 
 const formatPollingInterval = (pollingIntervalMs: number | undefined): string => {
-  if (!isNumber(pollingIntervalMs)) {
+  if (pollingIntervalMs === undefined) {
     return "Off";
   }
 
@@ -291,10 +277,8 @@ const HealthRoute = () => {
     ],
   });
 
-  const error = healthQuery.error ?? capabilitiesQuery.error;
-
-  if (error) {
-    const state = resolveDashboardApiErrorState(error);
+  if (healthQuery.isError || capabilitiesQuery.isError) {
+    const state = resolveDashboardApiErrorState(healthQuery.error ?? capabilitiesQuery.error);
 
     return (
       <DashboardState {...state}>
@@ -310,10 +294,6 @@ const HealthRoute = () => {
   }
 
   if (healthQuery.isPending || capabilitiesQuery.isPending) {
-    return <HealthRoutePendingState />;
-  }
-
-  if (!healthQuery.data || !capabilitiesQuery.data) {
     return <HealthRoutePendingState />;
   }
 

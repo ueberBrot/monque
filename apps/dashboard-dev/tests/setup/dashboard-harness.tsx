@@ -45,7 +45,7 @@ const createDashboardHarness = (
     { managementApi, queryClient, runtimeConfig },
     options.history === "memory"
       ? { history: createMemoryHistory({ initialEntries: [pathname] }) }
-      : undefined,
+      : {},
   );
 
   return {

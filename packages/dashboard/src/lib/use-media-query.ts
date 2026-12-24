@@ -1,6 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
 
-/** Subscribe once per consumer; resize updates only when the breakpoint changes. */
 export const useMediaQuery = (query: string): boolean => {
   const subscribe = useCallback(
     (onChange: () => void) => {
@@ -16,5 +15,5 @@ export const useMediaQuery = (query: string): boolean => {
 
   const getSnapshot = useCallback(() => window.matchMedia(query).matches, [query]);
 
-  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+  return useSyncExternalStore(subscribe, getSnapshot);
 };

@@ -1,46 +1,19 @@
 import type { JobDto } from "@monque/management/contract";
 
-import { isString, isObject } from "@/lib/type-guards";
+import { isObject, isString } from "@/lib/type-guards";
 
-/** Manual retry and successful recurring runs reset the failure counter. */
-const getJobAttemptCount = (job: Pick<JobDto, "failCount" | "status">): number => {
-  const hasCurrentOrSuccessfulAttempt = job.status === "processing" || job.status === "completed";
+/** `failCount` does not count an attempt that is running or that succeeded. */
+const getJobAttemptCount = (job: Pick<JobDto, "failCount" | "status">): number =>
+  job.status === "processing" || job.status === "completed" ? job.failCount + 1 : job.failCount;
 
-  return job.failCount + (hasCurrentOrSuccessfulAttempt ? 1 : 0);
-};
+const isEmptyPayload = (payload: JobDto["payload"]): boolean =>
+  payload === null || payload === "" || (isObject(payload) && Object.keys(payload).length === 0);
 
-const isStructuredPayload = (payload: JobDto["payload"]): payload is object =>
-  isObject(payload) && payload !== null;
+const serializePayloadForClipboard = (payload: JobDto["payload"]): string =>
+  JSON.stringify(payload, null, 2);
 
-const isEmptyPayload = (payload: JobDto["payload"]): boolean => {
-  if (payload === null || payload === "") {
-    return true;
-  }
-
-  if (Array.isArray(payload)) {
-    return payload.length === 0;
-  }
-
-  if (isStructuredPayload(payload)) {
-    return Object.keys(payload).length === 0;
-  }
-
-  return false;
-};
-
-const serializePayloadForClipboard = (payload: JobDto["payload"]): string => {
-  const serializedPayload = JSON.stringify(payload, null, 2);
-
-  return serializedPayload ?? "null";
-};
-
-const formatPayloadForDisplay = (payload: JobDto["payload"]): string => {
-  if (isString(payload)) {
-    return payload;
-  }
-
-  return serializePayloadForClipboard(payload);
-};
+const formatPayloadForDisplay = (payload: JobDto["payload"]): string =>
+  isString(payload) ? payload : serializePayloadForClipboard(payload);
 
 const getJobRunLabel = (job: Pick<JobDto, "status">): string =>
   job.status === "pending" ? "Next run" : "Scheduled for";
@@ -50,6 +23,5 @@ export {
   getJobAttemptCount,
   getJobRunLabel,
   isEmptyPayload,
-  isStructuredPayload,
   serializePayloadForClipboard,
 };

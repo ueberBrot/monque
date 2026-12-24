@@ -39,7 +39,6 @@ interface ErrorPresentation {
   readonly tone: "default" | "danger" | "warning";
 }
 
-/** Keep read-error classification and recovery copy together. */
 const resolveDashboardApiErrorState = (
   error: Parameters<typeof readManagementError>[0],
   resource: DashboardErrorResource = "health",

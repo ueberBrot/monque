@@ -57,7 +57,7 @@ const JobsFilters = ({
 }) => {
   const compact = useMediaQuery("(max-width: 767px)");
   const form = useAppForm({ defaultValues: getFilterValues(search) });
-  // Router history remains authoritative when filters change outside this form.
+  // The URL also changes outside this form, for example through browser history.
   useEffect(() => {
     form.reset(getFilterValues(search));
   }, [form, search]);

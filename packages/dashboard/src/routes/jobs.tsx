@@ -8,7 +8,7 @@ import {
   useNavigate,
 } from "@tanstack/react-router";
 import type { RowSelectionState } from "@tanstack/react-table";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ButtonLink } from "@/components/button-link";
 import { DashboardState, RetryButton } from "@/components/dashboard-state";
@@ -81,7 +81,7 @@ const useJobsPagination = (search: JobsRouteSearch, nextPageCursor: string | nul
   }
 
   const rememberNextPage = (): void => {
-    if (nextPageCursor === undefined || nextPageCursor === null || nextPageCursor === "") {
+    if (nextPageCursor === undefined || nextPageCursor === null) {
       return;
     }
 
@@ -114,11 +114,6 @@ const getSelectionForVisibleJobs = (
   );
 };
 
-const tableSelectionToJobs = (
-  currentSelection: RowSelectionState,
-  jobs: readonly JobDto[],
-): readonly JobDto[] => jobs.filter((job) => currentSelection[job.id]);
-
 const useJobsSelection = (jobs: readonly JobDto[]) => {
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [previousJobs, setPreviousJobs] = useState(jobs);
@@ -128,12 +123,11 @@ const useJobsSelection = (jobs: readonly JobDto[]) => {
     setRowSelection((selection) => getSelectionForVisibleJobs(selection, jobs));
   }
 
-  const selectedJobs = useMemo(
-    () => tableSelectionToJobs(rowSelection, jobs),
-    [jobs, rowSelection],
-  );
-
-  return { rowSelection, setRowSelection, selectedJobs };
+  return {
+    rowSelection,
+    setRowSelection,
+    selectedJobs: jobs.filter((job) => rowSelection[job.id]),
+  };
 };
 
 const JobsPending = () => (
@@ -360,15 +354,12 @@ const JobsListRoute = () => {
   const actionsBusy = actionMutation.isPending || resultsPending;
 
   // Changed filters or sorting select a different list, so paging restarts at the first page.
-  const updateSearch = useCallback(
-    (updater: (currentSearch: JobsRouteSearch) => JobsRouteSearch): void => {
-      void navigate({
-        search: ({ cursor: _cursor, ...filters }) => updater(filters),
-        replace: true,
-      });
-    },
-    [navigate],
-  );
+  const updateSearch = (updater: (currentSearch: JobsRouteSearch) => JobsRouteSearch): void => {
+    void navigate({
+      search: ({ cursor: _cursor, ...filters }) => updater(filters),
+      replace: true,
+    });
+  };
 
   const handleSortChange = (nextSortBy: JobListSortByDto): void => {
     updateSearch((currentSearch) => ({
@@ -399,12 +390,10 @@ const JobsListRoute = () => {
     updateSearch(() => parseJobsRouteSearch({}));
   };
 
-  const { refetch: jobsQueryRefetch } = jobsQuery;
-  const { refetch: capabilitiesQueryRefetch } = capabilitiesQuery;
-
-  const handleRefresh = useCallback((): void => {
-    void Promise.all([jobsQueryRefetch(), capabilitiesQueryRefetch()]);
-  }, [jobsQueryRefetch, capabilitiesQueryRefetch]);
+  const handleRefresh = (): void => {
+    void jobsQuery.refetch();
+    void capabilitiesQuery.refetch();
+  };
 
   const openBulkDialog = (action: JobActionKey): void => {
     setDialogState({
@@ -497,10 +486,7 @@ const JobsListRoute = () => {
           hasPreviousPage={hasPreviousPage && !resultsPending}
           previousPageLabel={previousPageLabel}
           hasNextPage={
-            jobsPage?.hasNextPage === true &&
-            jobsPage.cursor !== null &&
-            jobsPage.cursor !== "" &&
-            !resultsPending
+            jobsPage?.hasNextPage === true && jobsPage.cursor !== null && !resultsPending
           }
           search={search}
           previousCursor={previousCursor}

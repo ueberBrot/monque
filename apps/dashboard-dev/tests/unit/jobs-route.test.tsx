@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
-import { isString, isFunction } from "@/lib/type-guards";
+import { isString } from "@/lib/type-guards";
 
 import { rpcResponse, rpcInput } from "../../../../packages/dashboard/tests/setup/rpc";
 import { createDashboardHarness } from "../setup/dashboard-harness.js";
@@ -202,14 +202,12 @@ describe("Jobs route", () => {
       Object.assign(mediaDefaults, {
         media: query,
         matches: compact,
-        addEventListener: (_event: string, listener: EventListenerOrEventListenerObject) => {
-          if (isFunction(listener)) {
-            listeners.add(() => {
-              listener(new Event("change"));
-            });
-          }
+        addEventListener: (_event: string, listener: (event: Event) => void) => {
+          listeners.add(() => {
+            listener(new Event("change"));
+          });
         },
-        removeEventListener: (_event: string, _listener: EventListenerOrEventListenerObject) => {},
+        removeEventListener: () => {},
       }),
     );
 

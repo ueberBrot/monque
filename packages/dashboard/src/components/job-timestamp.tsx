@@ -9,7 +9,7 @@ const RelativeTimestamp = ({ value }: { readonly value: string }) => {
 };
 
 const JobTimestamp = ({ value }: { readonly value: string | null | undefined }) => {
-  if (value === undefined || value === null || value === "") {
+  if (value === undefined || value === null) {
     return <span>Not available</span>;
   }
 

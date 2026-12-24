@@ -214,7 +214,7 @@ const JobActionsCell = ({ row }: JobCellProps) => {
   );
 };
 
-const createJobsColumns = (): ColumnDef<typeof features, JobDto>[] => [
+const JOB_COLUMNS: ColumnDef<typeof features, JobDto>[] = [
   {
     id: "select",
     header: ({ table }) => (
@@ -261,8 +261,6 @@ const createJobsColumns = (): ColumnDef<typeof features, JobDto>[] => [
   { id: "actions", header: "Actions", cell: JobActionsCell },
 ];
 
-const JOB_COLUMNS = createJobsColumns();
-
 const getSortAriaValue = (
   isActive: boolean,
   direction: JobsRouteSearch["sortDirection"],
@@ -274,43 +272,19 @@ const getSortAriaValue = (
   return direction === "asc" ? "ascending" : "descending";
 };
 
-const getColumnVisibilityClass = (id: string): string => {
-  if (id === "name") {
-    return "md:w-48";
-  }
+const COLUMN_CLASS_NAMES = new Map([
+  ["select", "w-10"],
+  ["name", "md:w-48"],
+  ["status", "w-28"],
+  ["priority", "w-24"],
+  ["createdAt", "w-48"],
+  ["updatedAt", "w-48"],
+  ["nextRunAt", "w-48"],
+  ["identifier", "w-52"],
+  ["actions", "w-18"],
+]);
 
-  if (id === "select") {
-    return "w-10";
-  }
-
-  if (id === "status") {
-    return "w-28";
-  }
-
-  if (id === "priority") {
-    return "w-24";
-  }
-
-  if (id === "actions") {
-    return "w-18";
-  }
-
-  if (id === "createdAt" || id === "updatedAt") {
-    return "w-48";
-  }
-
-  if (id === "identifier") {
-    return "w-52";
-  }
-
-  if (id === "nextRunAt") {
-    return "w-48";
-  }
-
-  return "";
-};
-
-// Gate the import itself so production builds never load the devtools or emit their assets.
+// The condition wraps the import, so a production build does not emit the devtools.
 const JobsTableDevtools =
   import.meta.env.DEV && import.meta.env.MODE !== "test"
     ? lazy(async () => {
@@ -370,7 +344,7 @@ const JobsTable = ({
                         options.activeSortBy === header.column.id,
                         options.direction,
                       )}
-                      className={getColumnVisibilityClass(header.column.id)}
+                      className={COLUMN_CLASS_NAMES.get(header.column.id)}
                     >
                       {header.isPlaceholder
                         ? null
@@ -384,7 +358,7 @@ const JobsTable = ({
               {table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className={getColumnVisibilityClass(cell.column.id)}>
+                    <TableCell key={cell.id} className={COLUMN_CLASS_NAMES.get(cell.column.id)}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}

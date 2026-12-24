@@ -26,6 +26,12 @@ const isMountPath = (value: string): boolean => {
   );
 };
 
+const normalizeBasePath = (basePath: string): string => {
+  const withLeadingSlash = basePath.startsWith("/") ? basePath : `/${basePath}`;
+
+  return withLeadingSlash.replace(/(?<!^)\/$/u, "");
+};
+
 const DashboardRuntimeConfigSchema = z.strictObject({
   apiBaseUrl: z.string().refine(isApiBaseUrl, {
     error: "apiBaseUrl must be an HTTP(S) URL or a relative API path.",
@@ -44,25 +50,11 @@ declare global {
   }
 }
 
-const normalizeBasePath = (basePath: string): string => {
-  if (basePath === "/") {
-    return "/";
-  }
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Host configuration is untyped; this function is the parser.
+const parseDashboardRuntimeConfig = (config: unknown): DashboardRuntimeConfig => {
+  const { basePath, ...parsed } = DashboardRuntimeConfigSchema.parse(config);
 
-  const withLeadingSlash = basePath.startsWith("/") ? basePath : `/${basePath}`;
-
-  return withLeadingSlash.endsWith("/") ? withLeadingSlash.slice(0, -1) : withLeadingSlash;
+  return { ...parsed, basePath: normalizeBasePath(basePath) };
 };
 
-const NormalizedDashboardRuntimeConfigSchema = DashboardRuntimeConfigSchema.transform(
-  (parsed): DashboardRuntimeConfig => ({
-    ...parsed,
-    basePath: normalizeBasePath(parsed.basePath),
-  }),
-);
-
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Host configuration is untyped; this function is the parser.
-const parseDashboardRuntimeConfig = (config: unknown): DashboardRuntimeConfig =>
-  NormalizedDashboardRuntimeConfigSchema.parse(config);
-
-export { type DashboardRuntimeConfig, DashboardRuntimeConfigSchema, parseDashboardRuntimeConfig };
+export { type DashboardRuntimeConfig, parseDashboardRuntimeConfig };

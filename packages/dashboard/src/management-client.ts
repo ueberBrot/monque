@@ -23,19 +23,18 @@ type CreateDashboardManagementClientOptions = Pick<DashboardRuntimeConfig, "apiB
   readonly origin?: string;
 };
 
+const HostErrorSchema = z.object({ error: z.string() });
+
 const createDashboardManagementApi = (
   options: CreateDashboardManagementClientOptions,
 ): DashboardManagementApi => {
-  const { apiBaseUrl, origin } = options;
-  const url = new URL(apiBaseUrl, origin ?? window.location.origin).toString();
+  const url = new URL(options.apiBaseUrl, options.origin ?? window.location.origin);
+  url.pathname = `${url.pathname.replace(/\/$/u, "")}/rpc`;
   const fetchImplementation = options.fetch ?? globalThis.fetch.bind(globalThis);
 
-  const base = new URL(url);
-  base.pathname = `${base.pathname.replace(/\/$/u, "")}/rpc`;
-
   const link = new RPCLink({
-    origin: base.origin,
-    url: `/${base.pathname.replace(/^\//u, "")}${base.search}${base.hash}`,
+    origin: url.origin,
+    url: `/${url.pathname.slice(1)}${url.search}`,
     fetch: async (requestUrl, init) => {
       const response = await fetchImplementation(requestUrl, {
         ...init,
@@ -52,18 +51,16 @@ const createDashboardManagementApi = (
           .json()
           .catch(() => null);
 
-        const resolved = {
-          status: response.status,
-          headers: Object.fromEntries(response.headers),
-          body,
-        };
+        const { data } = HostErrorSchema.safeParse(body);
 
-        const parsed = z.object({ error: z.string() }).safeParse(resolved.body);
-
-        if (parsed.success || body === null) {
+        if (data || body === null) {
           throw new ResponseError({
-            message: parsed.success ? parsed.data.error : undefined,
-            response: resolved,
+            message: data?.error,
+            response: {
+              status: response.status,
+              headers: Object.fromEntries(response.headers),
+              body,
+            },
           });
         }
       }

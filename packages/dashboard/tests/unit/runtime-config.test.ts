@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DashboardRuntimeConfigSchema, parseDashboardRuntimeConfig } from "@/runtime-config";
+import { parseDashboardRuntimeConfig } from "@/runtime-config";
 
 describe(parseDashboardRuntimeConfig, () => {
   it("normalizes mount-aware base paths", () => {
@@ -70,7 +70,7 @@ describe(parseDashboardRuntimeConfig, () => {
 
   it("rejects unknown runtime config keys", () => {
     expect(() =>
-      DashboardRuntimeConfigSchema.parse({
+      parseDashboardRuntimeConfig({
         apiBaseUrl: "/api/management",
         basePath: "/dashboard",
         unexpected: true,
