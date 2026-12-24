@@ -79,26 +79,16 @@ const useDocumentVisiblePollingInterval = (
         return false;
       }
 
-      let failure = failures.get(query);
+      const { error, errorUpdateCount: errors, dataUpdateCount: successes } = query.state;
+      const previous = failures.get(query);
+      let count = previous?.successes === successes ? previous.count : 0;
 
-      if (failure && query.state.dataUpdateCount !== failure.successes) {
-        failures.delete(query);
-        failure = undefined;
+      if (error !== null && (count === 0 || previous?.errors !== errors)) {
+        count += 1;
+        failures.set(query, { errors, successes, count });
       }
 
-      if (
-        query.state.error !== null &&
-        (!failure || failure.errors !== query.state.errorUpdateCount)
-      ) {
-        failure = {
-          errors: query.state.errorUpdateCount,
-          successes: query.state.dataUpdateCount,
-          count: (failure?.count ?? 0) + 1,
-        };
-        failures.set(query, failure);
-      }
-
-      const backoff = 2 ** Math.min(failure?.count ?? 0, 5);
+      const backoff = 2 ** Math.min(count, 5);
 
       return Math.min(Math.round(pollingIntervalMs * cadence * jitter * backoff), MAX_TIMER_DELAY);
     },

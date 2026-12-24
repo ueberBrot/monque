@@ -147,19 +147,6 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
-        files: [
-          "packages/dashboard/src/features/jobs/job-action-dialog.tsx",
-          "packages/dashboard/src/features/jobs/job-actions.ts",
-          "packages/dashboard/src/features/jobs/jobs-filters.tsx",
-          "packages/dashboard/src/lib/document-visibility.ts",
-          "packages/dashboard/src/lib/use-now.ts",
-          "packages/dashboard/src/management-errors.ts",
-          "packages/dashboard/src/routes/jobs.tsx",
-        ],
-        // Undefined clears optional state, timers, and search parameters; null has different semantics.
-        rules: { "sonarjs/no-undefined-assignment": "off" },
-      },
-      {
         files: ["packages/tsed/src/**/*.ts"],
         rules: {
           // Ts.ED uses PascalCase decorators and $-prefixed lifecycle hooks.

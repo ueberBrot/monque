@@ -168,7 +168,6 @@ const FieldError = ({
 }) => {
   const hasChildren = Boolean(children);
 
-  // oxlint-disable-next-line typescript/promise-function-async -- ReactNode includes Promise children; useMemo evaluates its callback synchronously.
   const content = useMemo(() => {
     if (hasChildren) {
       return children;

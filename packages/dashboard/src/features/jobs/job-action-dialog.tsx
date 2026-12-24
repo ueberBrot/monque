@@ -16,29 +16,28 @@ interface JobActionDialogProps {
 }
 
 interface ParsePriorityResult {
-  priority: number | undefined;
-  error: string | undefined;
+  priority?: number;
+  error?: string;
 }
 
 const parsePriority = (value: string): ParsePriorityResult => {
   if (!value.trim()) {
-    return { priority: undefined, error: "Enter a priority, such as 0, 10, or -10." };
+    return { error: "Enter a priority, such as 0, 10, or -10." };
   }
 
   const priority = Number(value);
 
   if (!Number.isInteger(priority)) {
-    return { priority: undefined, error: "Use a whole number, such as 0, 10, or -10." };
+    return { error: "Use a whole number, such as 0, 10, or -10." };
   }
 
   if (!Number.isSafeInteger(priority)) {
     return {
-      priority: undefined,
       error: "That number is too large. Use a value closer to 0, such as 10 or -10.",
     };
   }
 
-  return { priority, error: undefined };
+  return { priority };
 };
 
 const getDialogDescription = (state: JobActionDialogState, priority?: number): string => {

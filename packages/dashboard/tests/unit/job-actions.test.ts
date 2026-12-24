@@ -134,7 +134,7 @@ describe(runJobActions, () => {
       count: 0,
       jobs: [],
       failed: [],
-      firstError: undefined,
+      firstError: null,
       authorizationChanged: false,
     });
     expect(fetch).not.toHaveBeenCalled();

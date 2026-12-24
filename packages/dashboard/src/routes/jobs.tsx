@@ -359,9 +359,13 @@ const JobsListRoute = () => {
 
   const actionsBusy = actionMutation.isPending || resultsPending;
 
+  // Changed filters or sorting select a different list, so paging restarts at the first page.
   const updateSearch = useCallback(
     (updater: (currentSearch: JobsRouteSearch) => JobsRouteSearch): void => {
-      void navigate({ search: updater, replace: true });
+      void navigate({
+        search: ({ cursor: _cursor, ...filters }) => updater(filters),
+        replace: true,
+      });
     },
     [navigate],
   );
@@ -370,7 +374,6 @@ const JobsListRoute = () => {
     updateSearch((currentSearch) => ({
       ...currentSearch,
       ...getNextSort(currentSearch.sortBy, currentSearch.sortDirection, nextSortBy),
-      cursor: undefined,
     }));
   };
 

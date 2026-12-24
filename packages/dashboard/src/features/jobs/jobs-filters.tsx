@@ -83,7 +83,7 @@ const JobsFilters = ({
             name="name"
             listeners={{
               onChange: ({ value }) => {
-                updateSearch((current) => ({ ...current, name: value, cursor: undefined }));
+                updateSearch((current) => ({ ...current, name: value }));
               },
             }}
           >
@@ -98,7 +98,6 @@ const JobsFilters = ({
                 updateSearch((current) => ({
                   ...current,
                   limit: Number(value),
-                  cursor: undefined,
                 }));
               },
             }}
@@ -120,7 +119,7 @@ const JobsFilters = ({
                 name="sortBy"
                 listeners={{
                   onChange: ({ value }) => {
-                    updateSearch((current) => ({ ...current, sortBy: value, cursor: undefined }));
+                    updateSearch((current) => ({ ...current, sortBy: value }));
                   },
                 }}
               >
@@ -143,7 +142,6 @@ const JobsFilters = ({
                     updateSearch((current) => ({
                       ...current,
                       sortDirection: value,
-                      cursor: undefined,
                     }));
                   },
                 }}
@@ -180,7 +178,6 @@ const JobsFilters = ({
                         updateSearch((current) => ({
                           ...current,
                           [filter.field]: fromDateTimeLocalValue(value),
-                          cursor: undefined,
                         }));
                       },
                     }}
@@ -204,7 +201,6 @@ const JobsFilters = ({
                       updateSearch((current) => ({
                         ...current,
                         status: selectedStatuses(current.status, status, value),
-                        cursor: undefined,
                       }));
                     },
                   }}

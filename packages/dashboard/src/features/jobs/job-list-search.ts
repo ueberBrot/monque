@@ -18,7 +18,7 @@ const MAX_LIMIT = 100;
 interface JobsRouteSearch {
   readonly createdAtFrom: string | undefined;
   readonly createdAtTo: string | undefined;
-  readonly cursor: string | undefined;
+  readonly cursor?: string | undefined;
   readonly limit: number;
   readonly name: string | undefined;
   readonly nextRunAtFrom: string | undefined;
