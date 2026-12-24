@@ -160,10 +160,10 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 
 ## V3: abort signal and the adapter contract
 
-- [ ] **Files:** core `jobs/types.ts`, `scheduler/types.ts`, `scheduler/monque.ts`, `services/worker-admission-state.ts`, `services/job-processor.ts`, `services/operation-telemetry.ts`; tsed `monque-module.ts`; worker docs.
-- [ ] **Signal:** A handler becomes `(job, { signal }) => Promise<void> | void`. `dispose()` aborts the signal after the drain timeout, then waits for the handler to settle. `stop()` never aborts, because the instance can restart. Ts.ED job methods receive the same second argument: `myJob(job, { signal })`.
-- [ ] **Interruption:** A worker that rejects with an error named `AbortError` counts as `interrupted` in telemetry. Retries stay the same.
-- [ ] **Clock and random:** Add two optional settings with plain types:
+- [x] **Files:** core `jobs/types.ts`, `scheduler/types.ts`, `scheduler/monque.ts`, `scheduler/effects.ts`, `scheduler/runtime.ts`, `services/job-processor.ts`, `services/operation-telemetry.ts`; `.semguard/rules/scheduler-clock.dl`; tsed `monque-module.ts`; worker docs.
+- [x] **Signal:** A handler becomes `(job, { signal }) => Promise<void> | void`. `dispose()` aborts the signal after the drain timeout, then waits for the handler to settle. `stop()` never aborts, because the instance can restart. Ts.ED job methods receive the same second argument: `myJob(job, { signal })`.
+- [x] **Interruption:** A worker that rejects with an error named `AbortError` counts as `interrupted` in telemetry. Retries stay the same.
+- [x] **Clock and random:** Add two optional settings with plain types:
 
   ```ts
   interface MonqueClock {
@@ -178,10 +178,10 @@ Today, a job that runs longer than 30 minutes can be started a second time while
   }
   ```
 
-  Rewrite the semguard rule `scheduler-clock` so that it rejects global timers and `Date.now()` in `src` outside the default clock. Every timer, deadline and timestamp in core goes through `clock`, and retry jitter goes through `random`. The defaults use Node.js. Until V9, one internal function turns these settings into Effect services. V9 deletes it.
+  Rewrite the semguard rule `scheduler-clock` so that it rejects global timers and `Date.now()` in `src`. `shared/utils/cron.ts` may still call `new Date()` for its default argument. Every timer, deadline and timestamp in core goes through `clock`, and retry jitter goes through `random`. Until V9, one internal function turns given settings into Effect services, and Effect's own clock is the default. V9 deletes that function and adds a default clock on Node.js.
 
-- [ ] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers. `monque.test.ts` and `shutdown-race.test.ts` use the `clock` option instead of replacing Effect's clock.
-- [ ] **Live:** In the Express consumer app, dispose while a worker waits on a slow HTTP call, with `shutdownTimeout: 500`. Pass: disposal finishes within one second, and the job is `pending` with `failCount: 1`.
+- [x] **Result:** A worker that passes `signal` to `fetch` ends when the instance is disposed. A plain test can advance time without fake global timers. `monque.test.ts` and `shutdown-race.test.ts` use the `clock` option instead of replacing Effect's clock.
+- [x] **Live:** In the Express consumer app, dispose while a worker waits on a slow HTTP call, with `shutdownTimeout: 500`. Pass: disposal finishes within one second, and the job is `pending` with `failCount: 1`.
 - [ ] **Perf:** CPU per job. Fail: the median is above the top of the trunk range.
 - [ ] **Review:** The maintainer approves the handler signature and the two settings.
 
