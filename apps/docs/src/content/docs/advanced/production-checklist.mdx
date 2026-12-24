@@ -102,7 +102,7 @@ process.once("SIGTERM", async () => {
 });
 ```
 
-`dispose()` waits up to `shutdownTimeout`. Then it aborts the
+`dispose()` waits up to `shutdownTimeout`, which can be at most 2,147,483,647 milliseconds. Then it aborts the
 [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the handlers that still run and
 waits for them to end.
 

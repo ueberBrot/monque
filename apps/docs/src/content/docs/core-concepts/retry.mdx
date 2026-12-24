@@ -22,7 +22,7 @@ const monque = new Monque(db, {
 | `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.                |
 | `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                       |
 
-With `maxRetries: 0` or `1`, a job runs only once.
+`maxRetries` is an integer from 0. With `0` or `1`, a job runs only once.
 
 ### Per-worker settings
 

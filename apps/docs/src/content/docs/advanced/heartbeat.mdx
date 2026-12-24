@@ -25,7 +25,7 @@ sequenceDiagram
 ## Set the lease duration
 
 `leaseDuration` is the time in milliseconds that a lease lasts without a heartbeat. The default is 5
-minutes, and the smallest value is 10:
+minutes. The value must be between 10 and 2,147,483,647, which is about 24 days:
 
 ```typescript
 const monque = new Monque(db, { leaseDuration: 10 * 60 * 1000 });
