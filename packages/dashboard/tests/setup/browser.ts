@@ -18,14 +18,10 @@ if (globalThis.window !== undefined) {
   });
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
-    value: vi.fn((query: string): MediaQueryList => ({
+    value: vi.fn((query: string) => ({
       matches: false,
       media: query,
       onchange: null,
-      // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList requires the legacy listener methods for a complete browser API fixture.
-      addListener: vi.fn<MediaQueryList["addListener"]>(),
-      // oxlint-disable-next-line typescript/no-deprecated -- MediaQueryList requires the legacy listener methods for a complete browser API fixture.
-      removeListener: vi.fn<MediaQueryList["removeListener"]>(),
       addEventListener: vi.fn<MediaQueryList["addEventListener"]>(),
       removeEventListener: vi.fn<MediaQueryList["removeEventListener"]>(),
       dispatchEvent: vi.fn(() => true),

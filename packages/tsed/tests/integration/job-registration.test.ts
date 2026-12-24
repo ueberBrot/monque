@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import { setImmediate } from "node:timers/promises";
 import { JobStatus } from "@monque/core";
 import type { Job } from "@monque/core";
@@ -79,13 +78,13 @@ describe("Job Registration Integration", () => {
 
   describe("Resilience", () => {
     it("should handle max retries", async () => {
+      let failCount = 0;
+
       @JobController("resilience")
       class ResilienceJob {
-        static failCount = 0;
         @MonqueJob("fail")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         fail() {
-          ResilienceJob.failCount += 1;
+          failCount += 1;
           throw new Error("Persistent failure");
         }
       }
@@ -115,7 +114,7 @@ describe("Job Registration Integration", () => {
       const failedJob = await monqueService.getJob(job._id.toString());
       expect(failedJob?.status).toBe(JobStatus.FAILED);
       expect(failedJob?.failCount).toBe(2);
-      expect(ResilienceJob.failCount).toBe(2);
+      expect(failCount).toBe(2);
     });
   });
 
@@ -124,16 +123,16 @@ describe("Job Registration Integration", () => {
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
 
       try {
+        let started = false;
+        let completed = false;
+
         @JobController("lifecycle")
         class LifecycleJob {
-          static started = false;
-          static completed = false;
           @MonqueJob("long-running")
-          // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
           async longRunning() {
-            LifecycleJob.started = true;
+            started = true;
             await release.promise;
-            LifecycleJob.completed = true;
+            completed = true;
           }
         }
 
@@ -149,17 +148,19 @@ describe("Job Registration Integration", () => {
         await monqueService.now("lifecycle.long-running", {});
 
         // Wait for it to start
-        await waitFor(() => LifecycleJob.started);
+        await waitFor(() => started);
 
         // Stop while it's running
         const streamClosed: PromiseWithResolvers<void> = Promise.withResolvers();
         monqueService.monque.once("changestream:closed", streamClosed.resolve);
         let stopped = false;
 
-        // oxlint-disable-next-line promise/always-return -- Observe Promise<void> completion in this reaction; the chain is awaited below.
-        const stopping = monqueService.monque.stop().then(() => {
+        const stop = async () => {
+          await monqueService.monque.stop();
           stopped = true;
-        });
+        };
+
+        const stopping = stop();
 
         await streamClosed.promise;
         await setImmediate();
@@ -167,7 +168,7 @@ describe("Job Registration Integration", () => {
         release.resolve();
         await stopping;
 
-        expect(LifecycleJob.completed).toBe(true);
+        expect(completed).toBe(true);
       } finally {
         release.resolve();
       }

@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import { JobStatus, MonqueError } from "@monque/core";
 import type { Job } from "@monque/core";
 import { PlatformTest } from "@tsed/platform-http/testing";
@@ -18,10 +17,8 @@ describe("runtime options", () => {
     @JobController("pause")
     class EphemeralPausedController {
       @MonqueJob("work")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       work() {}
       @MonqueJob("other")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       other() {}
     }
     await bootstrapMonque({ imports: [EphemeralPausedController], connectionStrategy: "db" });
@@ -61,7 +58,6 @@ describe("runtime options", () => {
     @JobController("schema")
     class EphemeralSchemaController {
       @MonqueJob("work", { schema })
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       handler(job: Job<z.output<typeof schema>>) {
         received.push(job.data.count);
       }
@@ -92,13 +88,11 @@ describe("runtime options", () => {
     @JobController("retry")
     class EphemeralRetryController {
       @MonqueJob("custom", { maxRetries: 2, baseRetryInterval: 0 })
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       custom() {
         throw new Error("Unavailable");
       }
 
       @MonqueJob("default")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       inherited() {
         throw new Error("Unavailable");
       }
@@ -134,7 +128,6 @@ describe("runtime options", () => {
     @JobController("lease")
     class EphemeralLeaseController {
       @MonqueJob("work")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       async handler() {
         started.resolve();
         await release.promise;
@@ -178,7 +171,6 @@ describe("runtime options", () => {
     @JobController("invalid-options")
     class EphemeralInvalidOptionsController {
       @MonqueJob("job", { concurrency: -1 })
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       handler(_job: Job) {}
     }
 

@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import { Store } from "@tsed/core";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -12,7 +11,6 @@ describe("@Cron", () => {
     @JobController("test")
     class TestController {
       @Cron("* * * * *")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       testMethod() {}
     }
 
@@ -32,7 +30,6 @@ describe("@Cron", () => {
     @JobController("test")
     class TestController {
       @Cron("0 0 * * *", { name: "custom-name" })
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       dailyJob() {}
     }
 
@@ -53,11 +50,9 @@ describe("@Cron", () => {
     @JobController("test")
     class TestController {
       @Cron("* * * * *")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       job1() {}
 
       @Cron("@daily")
-      // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
       job2() {}
     }
 
@@ -70,7 +65,6 @@ describe("@Cron", () => {
 
   it("should preserve existing jobs in the store", () => {
     // Mock existing store
-    // oxlint-disable-next-line typescript/no-extraneous-class -- TsED metadata and DI tokens require a distinct constructor.
     class TestTarget {}
 
     const store = Store.from(TestTarget);
@@ -93,7 +87,6 @@ describe("@Cron", () => {
   });
 
   it("should handle missing cronJobs array in existing store", () => {
-    // oxlint-disable-next-line typescript/no-extraneous-class -- TsED metadata and DI tokens require a distinct constructor.
     class TestClass {}
 
     const store = Store.from(TestClass);

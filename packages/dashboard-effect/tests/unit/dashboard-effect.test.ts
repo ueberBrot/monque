@@ -1,4 +1,3 @@
-/* oxlint-disable vitest/max-expects, unicorn/no-await-expression-member -- Verify the complete GET/HEAD response contract together at the public request seam. */
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,11 +10,11 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { describe, expect, it } from "vite-plus/test";
 
-import { dashboardEffectLayer } from "../../src/index";
+import { createDashboardEffectLayer } from "../../src/index";
 
 const makeApp = () =>
   HttpRouter.toWebHandler(
-    dashboardEffectLayer({ basePath: "/ops/ui", apiBaseUrl: "/control" }).pipe(
+    createDashboardEffectLayer({ basePath: "/ops/ui", apiBaseUrl: "/control" }).pipe(
       HttpRouter.provideRequest(
         Layer.mergeAll(
           HttpPlatform.layer.pipe(Layer.provide([NodeFileSystem.layer, Etag.layerWeak])),
@@ -43,23 +42,37 @@ describe("Dashboard Effect", () => {
     }
   });
 
-  it("serves immutable built assets and matching HEAD metadata without bodies", async () => {
+  it("serves immutable built assets with matching HEAD metadata", async () => {
     const app = makeApp();
 
     try {
-      const html = await (await app.handler(new Request("http://localhost/ops/ui"))).text();
+      const page = await app.handler(new Request("http://localhost/ops/ui"));
+      const html = await page.text();
       const asset = /src="(?<asset>[^" ]+\.js)"/u.exec(html)?.groups?.["asset"];
       expect(asset).toMatch(/^\/ops\/ui\/assets\//u);
       const url = `http://localhost${asset}`;
       const get = await app.handler(new Request(url));
       const head = await app.handler(new Request(url, { method: "HEAD" }));
-      expect(get.status).toBe(200);
+      expect([get.status, head.status]).toStrictEqual([200, 200]);
       expect(get.headers.get("content-type")).toContain("javascript");
       expect(get.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
-      expect(head.status).toBe(200);
       expect(head.headers.get("content-length")).toBe(get.headers.get("content-length"));
-      await expect(head.text()).resolves.toBe("");
+    } finally {
+      await app.dispose();
+    }
+  });
+
+  it("answers HEAD requests without bodies", async () => {
+    const app = makeApp();
+
+    try {
+      const page = await app.handler(new Request("http://localhost/ops/ui"));
+      const html = await page.text();
+      const url = `http://localhost${/src="(?<asset>[^" ]+\.js)"/u.exec(html)?.groups?.["asset"]}`;
+      const get = await app.handler(new Request(url));
+      const head = await app.handler(new Request(url, { method: "HEAD" }));
       await expect(get.text()).resolves.not.toBe("");
+      await expect(head.text()).resolves.toBe("");
 
       const htmlHead = await app.handler(
         new Request("http://localhost/ops/ui/queue-views/a.b", { method: "HEAD" }),
@@ -98,12 +111,13 @@ describe("Dashboard Effect", () => {
     const app = makeApp();
 
     try {
-      expect(
-        (await app.handler(new Request("http://localhost/ops/ui/jobs", { method: "POST" }))).status,
-      ).toBe(404);
-      expect((await app.handler(new Request("http://localhost/control/rpc/health"))).status).toBe(
-        404,
+      const write = await app.handler(
+        new Request("http://localhost/ops/ui/jobs", { method: "POST" }),
       );
+
+      const management = await app.handler(new Request("http://localhost/control/rpc/health"));
+      expect(write.status).toBe(404);
+      expect(management.status).toBe(404);
     } finally {
       await app.dispose();
     }
@@ -113,7 +127,7 @@ describe("Dashboard Effect", () => {
     class Identity extends Context.Service<Identity, string>()("test/Identity") {}
 
     const app = HttpRouter.toWebHandler(
-      dashboardEffectLayer({
+      createDashboardEffectLayer({
         basePath: "/ui",
         apiBaseUrl: Effect.gen(function* resolveManagement() {
           const identity = yield* Identity;

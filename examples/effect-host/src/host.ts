@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 /* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- Application identity and Worker dependencies are local to this composition. */
 import { BunHttpServer } from "@effect/platform-bun";
-import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import { MonqueEffect } from "@monque/effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
 import * as Context from "effect/Context";
@@ -119,7 +119,7 @@ const acquireHost = (options: HostOptions) =>
                 (context.role === "operator" && action !== "delete" && action !== "deleteBulk"),
             )),
       }),
-      dashboardEffectLayer({
+      createDashboardEffectLayer({
         basePath: options.dashboardPath,
         apiBaseUrl: options.managementPath,
         pollingIntervalMs: 1000,

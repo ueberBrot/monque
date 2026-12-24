@@ -2,7 +2,7 @@ import { COMMON_ERROR_STATUSES } from "@orpc/client";
 import { z } from "zod";
 
 /** Native RPC wire fixtures; no Management implementation is imported into UI tests. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Wire fixtures intentionally accept arbitrary valid or invalid response bodies.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Tests send valid and invalid response bodies.
 export const rpcResponse = (body: unknown, init?: ResponseInit): Response => {
   const status = init?.status ?? 200;
   const error = z.object({ error: z.string() }).safeParse(body);

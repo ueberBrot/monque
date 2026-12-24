@@ -15,7 +15,6 @@ let dashboardClientBuild: Promise<void> | undefined;
 
 const buildDashboardClient = async (): Promise<void> => {
   dashboardClientBuild ??= (async () => {
-    // oxlint-disable-next-line sonarjs/no-os-command-from-path -- Developer tooling resolves installed Git and shell executables through the invoking environment.
     const child = spawn("vp", ["build"], {
       cwd: dashboardPackageDirectory,
       // Pack can inherit a development environment; published assets must use production React.

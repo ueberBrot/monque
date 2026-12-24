@@ -92,8 +92,7 @@ test("invalid browser configuration renders a startup error instead of a blank p
         sessionStorage.getItem("configuration-repaired") === undefined ||
         sessionStorage.getItem("configuration-repaired") === null ||
         sessionStorage.getItem("configuration-repaired") === ""
-          ? // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- This literal is a test fixture or import-matching pattern, not an outgoing network request.
-            { apiBaseUrl: "http://[", basePath: "/dashboard" }
+          ? { apiBaseUrl: "https://[", basePath: "/dashboard" }
           : config,
       set: (value: Parameters<typeof JSON.stringify>[0]) => {
         config = value;

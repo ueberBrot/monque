@@ -1,13 +1,12 @@
 import { COMMON_ERROR_STATUSES, ORPCError, ResponseError } from "@orpc/client";
 import { z } from "zod";
 
-// oxlint-disable promise/prefer-await-to-then -- Zod.catch defines a synchronous parse fallback, not a Promise handler.
 const ErrorMessageSchema = z.string().min(1).optional().catch(undefined);
 
 const MessageSchema = z.object({ message: ErrorMessageSchema });
 const ErrorDataSchema = z.object({ error: ErrorMessageSchema });
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Query and mutation failures can include transport errors, typed errors or arbitrary rejections.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Requests can reject with any value; this function is the parser.
 const readManagementError = (error: unknown) => {
   let status: number | undefined;
 
@@ -30,7 +29,6 @@ const readManagementError = (error: unknown) => {
   };
 };
 
-// oxlint-enable promise/prefer-await-to-then
 type DashboardErrorCode = "unauthorized" | "forbidden" | "not-found" | "error";
 
 type DashboardErrorResource = "health" | "jobs" | "job" | "queue-views";

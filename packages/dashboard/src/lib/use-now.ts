@@ -24,7 +24,6 @@ const subscribeToClock = (onChange: () => void): (() => void) => {
 
     if (listeners.size === 0) {
       clearInterval(interval);
-      interval = undefined;
       document.removeEventListener("visibilitychange", updateClocks);
     }
   };

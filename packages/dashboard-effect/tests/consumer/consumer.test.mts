@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { NodeFileSystem } from "@effect/platform-node";
-import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -17,10 +17,12 @@ describe("isolated package consumption", () => {
     }
 
     const callable: unknown = expect.any(Function);
-    expect(require("@monque/dashboard-effect")).toMatchObject({ dashboardEffectLayer: callable });
+    expect(require("@monque/dashboard-effect")).toMatchObject({
+      createDashboardEffectLayer: callable,
+    });
 
     const app = HttpRouter.toWebHandler(
-      dashboardEffectLayer({ basePath: "/ui", apiBaseUrl: "/ops" }).pipe(
+      createDashboardEffectLayer({ basePath: "/ui", apiBaseUrl: "/ops" }).pipe(
         HttpRouter.provideRequest(
           Layer.mergeAll(
             NodeFileSystem.layer,

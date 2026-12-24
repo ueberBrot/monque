@@ -121,13 +121,11 @@ describe("job action dialog", () => {
       />,
     );
     const input = screen.getByRole("spinbutton", { name: "Priority" });
-    const descriptionId = input.getAttribute("aria-describedby");
-    // oxlint-disable-next-line unicorn/prefer-query-selector -- React IDs may contain CSS selector punctuation.
-    const description = document.getElementById(descriptionId ?? "");
+    const description = screen.getByText(/The default is 0/u);
     expect({
       draft: input.getAttribute("value"),
       currentPriority: screen.getByText(/Current priority:/u).textContent,
-      explainsDefault: description?.textContent?.includes("The default is 0"),
+      explainsDefault: input.getAttribute("aria-describedby") === description.id,
     }).toStrictEqual({ draft: "7", currentPriority: "Current priority: 7", explainsDefault: true });
     const confirm = screen.getByRole("button", { name: "Confirm priority change" });
     expect(onConfirm).not.toHaveBeenCalled();
@@ -159,7 +157,7 @@ describe("job action dialog", () => {
       currentPriority: screen.getByText(/Current priority:/u).textContent,
       disabled: confirm.hasAttribute("disabled"),
     }).toStrictEqual({
-      description: descriptionId,
+      description: description.id,
       currentPriority: "Current priority: 7",
       disabled: false,
     });

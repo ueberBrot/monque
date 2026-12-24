@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Monque } from "@monque/core";
-import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import { createManagementExpressRouter } from "@monque/management-express";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import * as Effect from "effect/Effect";
@@ -33,7 +33,7 @@ export const startDashboardHost = async () => {
   );
 
   const portable = HttpRouter.toWebHandler(
-    dashboardEffectLayer({
+    createDashboardEffectLayer({
       basePath: "/custom/ui",
       apiBaseUrl: "/custom/control",
       pollingIntervalMs: 1000,
@@ -72,7 +72,6 @@ export const startDashboardHost = async () => {
       authorize: ({ action, context }) => action === "read" || context.operator === true,
     }),
   );
-  // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 forwards async failures.
   app.use(async (req, res) => {
     const headers = new Headers();
 

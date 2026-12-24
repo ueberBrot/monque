@@ -1,6 +1,5 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import type { Job } from "@monque/core";
-import { InjectorService, LOGGER, ProviderScope, Scope } from "@tsed/di";
+import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -12,21 +11,20 @@ import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 import { Server } from "./helpers/test-server.js";
 
+let processed = false;
+let instanceCount = 0;
+
 // 1. Request Scoped Job
 @JobController("request-scoped")
 @Scope(ProviderScope.REQUEST)
 class RequestScopedController {
-  static processed = false;
-  static instanceCount = 0;
-
   constructor() {
-    RequestScopedController.instanceCount += 1;
+    instanceCount += 1;
   }
 
   @MonqueJob("job")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   handler(_job: Job) {
-    RequestScopedController.processed = true;
+    processed = true;
   }
 }
 
@@ -34,7 +32,6 @@ class RequestScopedController {
 @JobController("error")
 class ErrorController {
   @MonqueJob("throw")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   handler(_job: Job) {
     throw new Error("Intentional Failure");
   }
@@ -44,7 +41,6 @@ class ErrorController {
 @JobController("unresolvable")
 class UnresolvableController {
   @MonqueJob("job")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   handler(_job: Job) {}
 }
 
@@ -101,46 +97,25 @@ describe("MonqueModule Lifecycle Integration", () => {
 
   describe("Validation & Resolution Edge Cases", () => {
     beforeEach(() => {
-      RequestScopedController.processed = false;
-      RequestScopedController.instanceCount = 0;
+      processed = false;
+      instanceCount = 0;
     });
 
     it("should warn and skip if job controller instance cannot be resolved", async () => {
-      // Mock injector to fail resolution for UnresolvableController
-      // oxlint-disable-next-line typescript/unbound-method -- The interceptor forwards this exact method with the original receiver via call below.
-      const originalGet = InjectorService.prototype.get;
-
-      const getSpy = vi.spyOn(InjectorService.prototype, "get").mockImplementation(function getSpy(
-        this: InjectorService,
-        token: Parameters<InjectorService["get"]>[0],
-      ) {
-        if (token === UnresolvableController) {
-          // oxlint-disable-next-line unicorn/no-useless-undefined -- consistent-return requires this missing-instance branch to return a value, matching InjectorService.get.
-          return undefined;
-        }
-
-        return originalGet.call(this, token);
+      await bootstrapMonque({
+        imports: [{ token: UnresolvableController, use: null }],
+        connectionStrategy: "db",
       });
 
-      try {
-        await bootstrapMonque({
-          imports: [UnresolvableController],
-          connectionStrategy: "db",
-        });
+      const service = PlatformTest.get<MonqueService>(MonqueService);
+      await service.enqueue("unresolvable.job", {});
 
-        // If we reached here without error, the module handled the missing instance gracefully.
-        const service = PlatformTest.get<MonqueService>(MonqueService);
-        expect(service).toBeDefined();
-      } finally {
-        // Cleanup
-        getSpy.mockRestore();
-      }
+      await expect(
+        service.getQueueViewSummaries({ name: "unresolvable.job" }),
+      ).resolves.toMatchObject([{ name: "unresolvable.job", worker: null }]);
     });
 
     it("should invoke request scoped job controllers for each job", async () => {
-      RequestScopedController.processed = false;
-      RequestScopedController.instanceCount = 0;
-
       await bootstrapMonque({
         imports: [RequestScopedController],
         connectionStrategy: "db",
@@ -152,12 +127,12 @@ describe("MonqueModule Lifecycle Integration", () => {
       await service.enqueue("request-scoped.job", {});
 
       // Wait for processing (simple poll)
-      await waitFor(() => RequestScopedController.processed, {
+      await waitFor(() => processed, {
         timeout: 5000,
       });
 
-      expect(RequestScopedController.processed).toBe(true);
-      expect(RequestScopedController.instanceCount).toBeGreaterThan(0);
+      expect(processed).toBe(true);
+      expect(instanceCount).toBeGreaterThan(0);
     });
 
     it("should catch and log errors from job handlers", async () => {
@@ -187,14 +162,12 @@ describe("MonqueModule Lifecycle Integration", () => {
       @JobController("duplicate")
       class DuplicateController1 {
         @MonqueJob("job")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         handler(_job: Job) {}
       }
 
       @JobController("duplicate")
       class DuplicateController2 {
         @MonqueJob("job")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         handler(_job: Job) {}
       }
 

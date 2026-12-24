@@ -227,6 +227,8 @@ export class ReportJobs {
 }
 ```
 
+`@Cron` also accepts the worker options of `@Job`, such as `concurrency` and `maxRetries`.
+
 Set `priority`, `timezone`, and `uniqueKey` with either `@Cron` or `MonqueService.schedule()`:
 
 ```typescript

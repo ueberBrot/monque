@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 /**
  * Unit tests for @Job decorator (T021)
  */
@@ -15,7 +14,6 @@ describe("@Job", () => {
       @JobController("email")
       class EmailJob {
         @Job("send")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         sendEmail() {}
       }
 
@@ -34,15 +32,12 @@ describe("@Job", () => {
       @JobController("notifications")
       class NotificationJob {
         @Job("email")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         sendEmail() {}
 
         @Job("sms")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         sendSms() {}
 
         @Job("push")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         sendPush() {}
       }
 
@@ -59,7 +54,6 @@ describe("@Job", () => {
       @JobController("test")
       class TestJob {
         @Job("process", { concurrency: 10 })
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         process() {}
       }
 
@@ -76,7 +70,6 @@ describe("@Job", () => {
       @JobController("test")
       class TestJob {
         @Job("unique", { replace: true })
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         unique() {}
       }
 
@@ -93,7 +86,6 @@ describe("@Job", () => {
       @JobController("test")
       class TestJob {
         @Job("multi", { concurrency: 5, replace: false })
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         multi() {}
       }
 
@@ -114,7 +106,6 @@ describe("@Job", () => {
       // (decorators are applied bottom-up)
       class PlainClass {
         @Job("test")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         test() {}
       }
 
@@ -126,7 +117,6 @@ describe("@Job", () => {
     });
 
     it("should handle missing jobs array in existing store", () => {
-      // oxlint-disable-next-line typescript/no-extraneous-class -- TsED metadata and DI tokens require a distinct constructor.
       class TestClass {}
 
       const store = Store.from(TestClass);

@@ -7,7 +7,7 @@ import type { JobSelector, PersistedJob } from "@monque/core";
 import type { ManagementAuthorize, ManagementMonque } from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
 import express from "express";
-import type { Express, NextFunction, Request, Response } from "express";
+import type { ErrorRequestHandler, Express, Request } from "express";
 import { MongoClient, ObjectId } from "mongodb";
 import request from "supertest";
 import { describe, expect, vi, it } from "vite-plus/test";
@@ -83,11 +83,8 @@ const createRequestMock = function createRequestMock({
   });
 };
 
-const mountErrorJson = function mountErrorJson(app: Express): void {
-  // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- Express identifies error middleware by four arguments and may deliver arbitrary thrown values.
-  app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-  });
+const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
+  res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
 
 describe("Express Management Adapter", () => {
@@ -531,7 +528,7 @@ describe("Express Management Adapter", () => {
       },
     });
 
-    mountErrorJson(app);
+    app.use(sendErrorJson);
 
     const httpResponse1 = await request(app).get("/monque/openapi.json");
     expect(httpResponse1).toMatchObject({
@@ -781,7 +778,7 @@ describe("Express Management Adapter", () => {
       },
     });
 
-    mountErrorJson(app);
+    app.use(sendErrorJson);
 
     const httpResponse4 = await request(app).get("/monque/api/v1/health");
     expect(httpResponse4).toMatchObject({

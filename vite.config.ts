@@ -147,35 +147,42 @@ export default defineConfig({
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
       {
-        files: [
-          "apps/dashboard-dev/tests/unit/dev-shell-environment.test.ts",
-          "apps/dashboard-dev/tests/unit/local-db-lifecycle.test.ts",
-          "apps/dashboard-dev/tests/unit/mock-management-fetch.test.ts",
-          "packages/dashboard-express/tests/unit/dashboard-express-router.test.ts",
-          "packages/dashboard/tests/unit/command-menu.test.tsx",
-          "packages/management/tests/unit/contract-subpath-export.test.ts",
-          "packages/tsed/tests/unit/monque-module.test.ts",
-        ],
-        // Module seam tests need typeof the whole module, and export tests enumerate its namespace.
-        rules: { "sonarjs/no-wildcard-import": "off" },
+        files: ["packages/tsed/src/decorators/*.ts"],
+        // Decorators have PascalCase names.
+        rules: { "sonarjs/function-name": ["error", { format: "^[_a-zA-Z][a-zA-Z0-9]*$" }] },
+      },
+      {
+        files: ["packages/tsed/src/monque-module.ts"],
+        // Ts.ED calls lifecycle hooks such as $onInit by name.
+        rules: { "sonarjs/function-name": ["error", { format: "^[$_a-z][a-zA-Z0-9]*$" }] },
+      },
+      {
+        files: ["packages/tsed/src/config/config.ts"],
+        // Ts.ED reads its configuration type from the global TsED namespace.
+        rules: { "typescript/no-namespace": ["error", { allowDeclarations: true }] },
+      },
+      {
+        files: ["packages/tsed/tests/**/*.ts"],
+        // Ts.ED finds handlers on decorated classes, so each scenario declares its own controllers.
+        rules: {
+          "eslint/class-methods-use-this": "off",
+          "eslint/max-classes-per-file": "off",
+          "typescript/no-extraneous-class": "off",
+        },
+      },
+      {
+        files: ["packages/*-express/**/*.ts", "packages/dashboard-effect/tests/**/*.ts"],
+        // Express 5 forwards rejections from async handlers to its error middleware.
+        rules: { "oxc/no-async-endpoint-handlers": "off" },
       },
       {
         files: [
-          "packages/dashboard/src/features/jobs/job-action-dialog.tsx",
-          "packages/dashboard/src/features/jobs/job-actions.ts",
-          "packages/dashboard/src/features/jobs/jobs-filters.tsx",
-          "packages/dashboard/src/lib/document-visibility.ts",
-          "packages/dashboard/src/lib/use-now.ts",
-          "packages/dashboard/src/management-errors.ts",
-          "packages/dashboard/src/routes/jobs.tsx",
+          "packages/dashboard/vite.config.ts",
+          "apps/dashboard-dev/tests/**/*.ts",
+          "scripts/**/*.{ts,mts}",
         ],
-        // Undefined clears optional state, timers, and search parameters; null has different semantics.
-        rules: { "sonarjs/no-undefined-assignment": "off" },
-      },
-      {
-        files: ["packages/tsed/tests/integration/*.test.ts"],
-        // Controller fixture statics record execution and are reset between tests.
-        rules: { "sonarjs/public-static-readonly": "off" },
+        // Development tools run from the PATH that the developer or CI controls.
+        rules: { "sonarjs/no-os-command-from-path": "off" },
       },
       {
         files: ["**/*.tsx"],

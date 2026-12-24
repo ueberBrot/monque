@@ -20,7 +20,6 @@ const repository = () => {
   const output = nodePath.join(cwd, ".git", "output");
 
   const git = (...args: string[]) =>
-    // oxlint-disable-next-line sonarjs/no-os-command-from-path -- Developer tooling resolves installed Git and shell executables through the invoking environment.
     execFileSync("git", args, { cwd, encoding: "utf-8", stdio: "pipe" }).trim();
 
   const write = (path: string, value: JsonValue) => {

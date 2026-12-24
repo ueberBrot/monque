@@ -2,7 +2,7 @@
  * `@monque/tsed` - Decorator Types
  */
 
-import type { WorkerOptions as CoreWorkerOptions, ScheduleOptions } from "@monque/core";
+import type { ScheduleOptions, WorkerOptions } from "@monque/core";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Job Decorator Options
@@ -14,8 +14,7 @@ import type { WorkerOptions as CoreWorkerOptions, ScheduleOptions } from "@monqu
  * Maps to @monque/core WorkerOptions. All standard Monque worker options
  * are exposed here for decorator-based configuration.
  */
-// oxlint-disable-next-line typescript/no-empty-interface, typescript/no-empty-object-type -- This public interface supports declaration merging.
-export interface JobDecoratorOptions extends CoreWorkerOptions {}
+export type JobDecoratorOptions = WorkerOptions;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Job Metadata
@@ -48,12 +47,8 @@ export interface JobMetadata {
 // Cron Decorator Options
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Options for the @Cron method decorator.
- *
- * Maps to @monque/core ScheduleOptions with additional metadata overrides.
- */
-export interface CronDecoratorOptions extends ScheduleOptions {
+/** Options for the @Cron method decorator: when the job runs, and how its worker runs it. */
+export interface CronDecoratorOptions extends ScheduleOptions, WorkerOptions {
   /**
    * Override job name (defaults to method name).
    */
@@ -86,7 +81,7 @@ export interface CronMetadata {
   method: string | symbol;
 
   /**
-   * Schedule options forwarded to Monque.schedule().
+   * Options forwarded to Monque.schedule() and Monque.register().
    */
   opts: CronDecoratorOptions;
 }

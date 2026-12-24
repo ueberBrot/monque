@@ -24,8 +24,7 @@ export interface MongooseService {
    * Get a connection by its ID (configuration key).
    * @param id - The connection ID (default: "default")
    */
-  // oxlint-disable-next-line typescript/method-signature-style -- Match the public method contract of TsED MongooseService.
-  get(id?: string): MongooseConnection | undefined;
+  readonly get: (id?: string) => MongooseConnection | undefined;
 }
 
 /**
@@ -43,6 +42,13 @@ export const isMongooseService = function isMongooseService(
   );
 };
 
+/** Check for the `collection` method of a native MongoDB database. */
+export const isDatabase = (value: unknown): value is Db =>
+  typeof value === "object" &&
+  value !== null &&
+  "collection" in value &&
+  typeof value.collection === "function";
+
 /**
  * Type guard to check if an object acts like a Mongoose Connection.
  *
@@ -53,14 +59,5 @@ export const isMongooseService = function isMongooseService(
 export const isMongooseConnection = function isMongooseConnection(
   value: unknown,
 ): value is MongooseConnection {
-  if (typeof value !== "object" || value === null || !("db" in value)) {
-    return false;
-  }
-
-  return (
-    typeof value.db === "object" &&
-    value.db !== null &&
-    "collection" in value.db &&
-    typeof value.db.collection === "function"
-  );
+  return typeof value === "object" && value !== null && "db" in value && isDatabase(value.db);
 };

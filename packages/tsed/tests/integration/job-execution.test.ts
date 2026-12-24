@@ -1,5 +1,4 @@
 import { JobStatus, NonRetryableError } from "@monque/core";
-import type { Job } from "@monque/core";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -9,43 +8,30 @@ import { MonqueService } from "@/services";
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 
+let failCount = 0;
+
 @JobController("execution")
 class ExecutionController {
-  static processed: string[] = [];
-  static failCount = 0;
-
   @MonqueJob("permanent-failure")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   permanentFailure() {
     throw new NonRetryableError("Account no longer exists");
   }
 
   @MonqueJob("success")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
-  success(job: Job) {
-    if (job._id) {
-      ExecutionController.processed.push(job._id.toString());
-    }
-  }
+  success() {}
 
   @MonqueJob("fail-once")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
-  failOnce(job: Job) {
-    if (ExecutionController.failCount === 0) {
-      ExecutionController.failCount += 1;
+  failOnce() {
+    if (failCount === 0) {
+      failCount += 1;
       throw new Error("Intentional failure");
-    }
-
-    if (job._id) {
-      ExecutionController.processed.push(job._id.toString());
     }
   }
 }
 
 describe("Job Execution Flow", () => {
   beforeEach(() => {
-    ExecutionController.processed = [];
-    ExecutionController.failCount = 0;
+    failCount = 0;
   });
 
   afterEach(resetMonque);
@@ -86,7 +72,7 @@ describe("Job Execution Flow", () => {
     const job = await monqueService.enqueue("execution.fail-once", {});
 
     // Wait for first failure (failCount incremented)
-    await waitFor(() => ExecutionController.failCount === 1);
+    await waitFor(() => failCount === 1);
 
     // At this point, the job should have failed and been rescheduled (backoff).
     // We wait for it to be processed again and complete.

@@ -27,7 +27,6 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
       maxAge: "1y",
     }),
   );
-  // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 supports Promise-returning handlers.
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     if ((req.method !== "GET" && req.method !== "HEAD") || !shouldServeDashboardHtml(req.path)) {
       next();
@@ -35,23 +34,17 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
       return;
     }
 
-    try {
-      const { apiBaseUrl } = options;
+    const { apiBaseUrl } = options;
 
-      const runtimeConfig = parseDashboardRuntimeConfig({
-        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Dispatch the documented string-or-resolver adapter option.
-        apiBaseUrl: await (typeof apiBaseUrl === "string" ? apiBaseUrl : apiBaseUrl({ req, res })),
-        basePath: req.baseUrl || "/",
-        pollingIntervalMs: options.pollingIntervalMs,
-      });
+    const runtimeConfig = parseDashboardRuntimeConfig({
+      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The option is a typed string or resolver, not unparsed input.
+      apiBaseUrl: await (typeof apiBaseUrl === "string" ? apiBaseUrl : apiBaseUrl({ req, res })),
+      basePath: req.baseUrl || "/",
+      pollingIntervalMs: options.pollingIntervalMs,
+    });
 
-      res.setHeader("Cache-Control", "no-store");
-      res.type("html").send(renderDashboardHtml(htmlTemplate, runtimeConfig));
-    } catch (error) {
-      /* oxlint-disable node/callback-return -- The terminal Express error callback ends the handler. */
-      next(error);
-      /* oxlint-enable node/callback-return */
-    }
+    res.setHeader("Cache-Control", "no-store");
+    res.type("html").send(renderDashboardHtml(htmlTemplate, runtimeConfig));
   });
 
   return router;

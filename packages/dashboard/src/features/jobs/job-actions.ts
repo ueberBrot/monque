@@ -48,7 +48,7 @@ interface JobActionsResult {
   readonly count: number;
   readonly jobs: readonly JobDto[];
   readonly failed: string[];
-  readonly firstError: unknown;
+  readonly firstError: ORPCError<string, unknown> | null;
   readonly authorizationChanged: boolean;
 }
 
@@ -139,7 +139,7 @@ const runJobActions = async (
       count: 0,
       jobs: [],
       failed: [],
-      firstError: undefined,
+      firstError: null,
       authorizationChanged: false,
     };
   }
@@ -158,7 +158,7 @@ const runJobActions = async (
       action: input.action,
       count: 1,
       failed: [],
-      firstError: undefined,
+      firstError: null,
       authorizationChanged: false,
     };
   }
@@ -197,7 +197,7 @@ const runJobActions = async (
           )?.[0] ?? "INTERNAL_SERVER_ERROR",
           { message: first.error },
         )
-      : undefined,
+      : null,
     authorizationChanged: result.errors.some((error) => error.status === 403),
   };
 };

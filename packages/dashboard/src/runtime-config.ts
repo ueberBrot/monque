@@ -61,7 +61,7 @@ const NormalizedDashboardRuntimeConfigSchema = DashboardRuntimeConfigSchema.tran
   }),
 );
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This published parser accepts arbitrary host input; Zod validates it before returning the public configuration type.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Host configuration is untyped; this function is the parser.
 const parseDashboardRuntimeConfig = (config: unknown): DashboardRuntimeConfig =>
   NormalizedDashboardRuntimeConfigSchema.parse(config);
 

@@ -1,4 +1,3 @@
-/* oxlint-disable eslint/max-classes-per-file -- Each scenario needs fresh decorated constructors to isolate global TsED metadata. */
 import { JobStatus, WorkerRegistrationError } from "@monque/core";
 import type { Job } from "@monque/core";
 import { PlatformTest } from "@tsed/platform-http/testing";
@@ -17,14 +16,12 @@ describe("Duplicate Validation & Idempotency", () => {
       @JobController("duplicate")
       class EphemeralDuplicateController1 {
         @MonqueJob("job")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         handler(_job: Job) {}
       }
 
       @JobController("duplicate")
       class EphemeralDuplicateController2 {
         @MonqueJob("job")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         handler(_job: Job) {}
       }
 
@@ -49,7 +46,6 @@ describe("Duplicate Validation & Idempotency", () => {
       @JobController("idempotent")
       class EphemeralIdempotentController {
         @MonqueJob("job")
-        // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
         handler(_job: Job) {}
       }
 
