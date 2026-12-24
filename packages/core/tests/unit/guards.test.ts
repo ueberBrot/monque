@@ -1,8 +1,7 @@
-import { it } from "@effect/vitest";
 import { fromAny } from "@total-typescript/shoehorn";
-import * as Schema from "effect/Schema";
+import * as fc from "fast-check";
 import type { ObjectId } from "mongodb";
-import { beforeEach, assert, describe, expect } from "vite-plus/test";
+import { beforeEach, assert, describe, expect, it } from "vite-plus/test";
 
 import {
   isCancelledJob,
@@ -17,7 +16,7 @@ import {
 } from "@/jobs";
 import type { Job } from "@/jobs";
 import { JobFactory } from "@tests/factories";
-import { objectIdBytes, toObjectId } from "@tests/factories/arbitrary.js";
+import { objectId } from "@tests/factories/arbitrary.js";
 
 describe("job guards", () => {
   let baseJob: Job;
@@ -89,28 +88,28 @@ describe("job guards", () => {
       });
     });
   });
-  it.prop(
-    "only the guard for the current status matches, regardless of payload and ID",
-    [objectIdBytes, Schema.String],
-    ([bytes, data]) => {
-      const guards = {
-        pending: isPendingJob,
-        processing: isProcessingJob,
-        completed: isCompletedJob,
-        failed: isFailedJob,
-        cancelled: isCancelledJob,
-      };
+  it("only the guard for the current status matches, regardless of payload and ID", async () => {
+    const guards = {
+      pending: isPendingJob,
+      processing: isProcessingJob,
+      completed: isCompletedJob,
+      failed: isFailedJob,
+      cancelled: isCancelledJob,
+    };
 
-      for (const status of Object.values(JobStatus)) {
-        const job = JobFactory.build({ _id: toObjectId(bytes), status, data });
-        const matches = Object.entries(guards).filter(([, accepts]) => accepts(job));
-        assert.deepStrictEqual(
-          matches.map(([name]) => name),
-          [status],
-        );
-      }
-    },
-  );
+    await fc.assert(
+      fc.property(objectId(), fc.string(), (_id, data) => {
+        for (const status of Object.values(JobStatus)) {
+          const job = JobFactory.build({ _id, status, data });
+          const matches = Object.entries(guards).filter(([, accepts]) => accepts(job));
+          assert.deepStrictEqual(
+            matches.map(([name]) => name),
+            [status],
+          );
+        }
+      }),
+    );
+  });
   describe(isRecurringJob, () => {
     it("should return true when repeatInterval is defined", () => {
       const job = JobFactory.build({ repeatInterval: "0 * * * *" });

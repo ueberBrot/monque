@@ -1,11 +1,14 @@
 struct Lifecycle {
     running: Bool,
+    busy: Bool,
+    draining: Bool,
     disposed: Bool,
+    closed: Bool,
 }
 
 impl Lifecycle {
     action init() -> Lifecycle {
-        Lifecycle { running: false, disposed: false }
+        Lifecycle { running: false, busy: false, draining: false, disposed: false, closed: false }
     }
 
     action start(self) -> Lifecycle {
@@ -13,12 +16,22 @@ impl Lifecycle {
         Self { ..self, running: true }
     }
 
+    action begin_job(self) -> Lifecycle {
+        require self.running && !self.busy;
+        Self { ..self, busy: true }
+    }
+
     action stop(self) -> Lifecycle {
-        Self { ..self, running: false }
+        Self { ..self, running: false, draining: self.draining || (self.running && self.busy) }
+    }
+
+    action finish_job(self) -> Lifecycle {
+        require self.busy;
+        Self { ..self, busy: false, draining: false, closed: self.disposed }
     }
 
     action dispose(self) -> Lifecycle {
-        Self { ..self, running: false, disposed: true }
+        Self { ..self, running: false, disposed: true, closed: !self.busy }
     }
 
     action rejected_start(self) -> Lifecycle {
@@ -26,15 +39,32 @@ impl Lifecycle {
         self
     }
 
+    action enqueue_while_stopped(self) -> Lifecycle {
+        require !self.running && !self.disposed;
+        self
+    }
+
     action next(self) -> Lifecycle {
-        any { self.start(), self.stop(), self.dispose(), self.rejected_start() }
+        any {
+            self.start(),
+            self.begin_job(),
+            self.stop(),
+            self.finish_job(),
+            self.dispose(),
+            self.rejected_start(),
+            self.enqueue_while_stopped(),
+        }
     }
 
     fn terminal(self) -> Bool { self.disposed ==> !self.running }
+
+    fn waits_for_running_job(self) -> Bool {
+        (self.draining ==> self.busy) && (self.closed ==> (self.disposed && !self.busy))
+    }
 }
 
 model lifecycle {
     init = Lifecycle::init;
     next = Lifecycle::next;
-    invariants = [Lifecycle::terminal];
+    invariants = [Lifecycle::terminal, Lifecycle::waits_for_running_job];
 }

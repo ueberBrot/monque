@@ -1,8 +1,7 @@
-import { it } from "@effect/vitest";
-import { afterEach, assert, beforeEach, describe, expect, vi } from "vite-plus/test";
+import * as fc from "fast-check";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { applyJitter, calculateBackoff, calculateBackoffDelay } from "@/shared";
-import { integer } from "@tests/factories/arbitrary.js";
 
 describe("backoff", () => {
   beforeEach(() => {
@@ -63,28 +62,29 @@ describe("backoff", () => {
       expect(calculateBackoffDelay(1024, 0)).toBe(0);
     });
 
-    it.prop(
-      "stays within the configured cap and jitter range",
-      {
-        failures: integer(0, 1100),
-        base: integer(0, 60_000),
-        cap: integer(1, 86_400_000),
-        percent: integer(0, 100),
-        sample: integer(0, 9999),
-      },
-      ({ failures, base, cap, percent, sample }) => {
-        vi.spyOn(Math, "random").mockReturnValue(sample / 10_000);
-        const delay = calculateBackoffDelay(failures, base, cap, 0);
-        const jittered = calculateBackoffDelay(failures, base, cap, percent / 100);
+    it("stays within the configured cap and jitter range", async () => {
+      await fc.assert(
+        fc.property(
+          fc.integer({ min: 0, max: 1100 }),
+          fc.integer({ min: 0, max: 60_000 }),
+          fc.integer({ min: 1, max: 86_400_000 }),
+          fc.integer({ min: 0, max: 100 }),
+          fc.integer({ min: 0, max: 9999 }),
+          (failures, base, cap, percent, sample) => {
+            vi.spyOn(Math, "random").mockReturnValue(sample / 10_000);
+            const delay = calculateBackoffDelay(failures, base, cap, 0);
+            const jittered = calculateBackoffDelay(failures, base, cap, percent / 100);
 
-        assert.isAtLeast(delay, Math.min(base, cap));
-        assert.isAtMost(delay, cap);
-        assert.isAtLeast(jittered, Math.floor(delay * (1 - percent / 100)));
-        assert.isAtMost(jittered, Math.min(cap, Math.ceil(delay * (1 + percent / 100))));
-        assert.strictEqual(calculateBackoffDelay(failures, 0, cap), 0);
-      },
-      { arbitrary: { runs: 250 } },
-    );
+            assert.isAtLeast(delay, Math.min(base, cap));
+            assert.isAtMost(delay, cap);
+            assert.isAtLeast(jittered, Math.floor(delay * (1 - percent / 100)));
+            assert.isAtMost(jittered, Math.min(cap, Math.ceil(delay * (1 + percent / 100))));
+            assert.strictEqual(calculateBackoffDelay(failures, 0, cap), 0);
+          },
+        ),
+        { numRuns: 250 },
+      );
+    });
 
     it("doubles a custom base interval", () => {
       expect(calculateBackoffDelay(3, 500, undefined, 0)).toBe(4000);

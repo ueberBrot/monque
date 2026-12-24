@@ -13,7 +13,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["tests/unit/**/*.test.ts"],
-    setupFiles: ["./tests/setup/arbitrary-seed.ts"],
+    setupFiles: ["./tests/setup/property-seed.ts"],
     testTimeout: 5000,
     hookTimeout: 10_000,
   },

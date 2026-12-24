@@ -19,6 +19,16 @@ impl Ownership {
         Self { ..self, second: true }
     }
 
+    action wait(self) -> Ownership {
+        require !self.first && !self.second && !self.done;
+        self
+    }
+
+    action hold(self) -> Ownership {
+        require self.first || self.second;
+        self
+    }
+
     action finish(self) -> Ownership {
         require self.first || self.second;
         Self { ..self, first: false, second: false, done: true }
@@ -30,7 +40,14 @@ impl Ownership {
     }
 
     action next(self) -> Ownership {
-        any { self.claim_first(), self.claim_second(), self.finish(), self.idle() }
+        any {
+            self.claim_first(),
+            self.claim_second(),
+            self.wait(),
+            self.hold(),
+            self.finish(),
+            self.idle(),
+        }
     }
 
     fn exclusive(self) -> Bool {

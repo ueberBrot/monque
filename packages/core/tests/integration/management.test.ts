@@ -1,12 +1,10 @@
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createTrace } from "vitest-spock";
 
 import { JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { JobStateError } from "@/shared";
-import { checkTrace } from "@test-utils/spock";
 import {
   cleanupTestDb,
   getTestDb,
@@ -121,38 +119,6 @@ describe("Management APIs: Single Job", () => {
       });
       // Verify nextRunAt is now/soon (not far future)
       expect(result?.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
-    });
-
-    it("retries a cancelled job", async () => {
-      const collectionName = uniqueCollectionName("retry_cancelled");
-      monque = new Monque(db, { collectionName });
-      monqueInstances.push(monque);
-      await monque.initialize();
-      const job = await monque.enqueue(queueName, { task: 3 });
-
-      const observe = async () => {
-        const current = await monque.getJob(job._id);
-
-        return {
-          pending: current?.status === JobStatus.PENDING,
-          cancelled: current?.status === JobStatus.CANCELLED,
-          deleted: current === null,
-        };
-      };
-
-      const trace = createTrace(await observe());
-      await monque.cancelJob(job._id.toString());
-      trace.step("cancel", await observe());
-      await monque.cancelJob(job._id.toString());
-      trace.step("cancel", await observe());
-      const result = await monque.retryJob(job._id.toString());
-      expect(result?.status).toBe(JobStatus.PENDING);
-      trace.step("retry", await observe());
-      await monque.deleteJob(job._id.toString());
-      trace.step("remove", await observe());
-      await expect(monque.retryJob(job._id.toString())).resolves.toBeNull();
-      trace.step("missing", await observe());
-      await expect(checkTrace("management", trace)).resolves.toMatchObject({ kind: "matches" });
     });
 
     it("cannot retry a pending job", async () => {

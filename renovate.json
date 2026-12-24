@@ -63,9 +63,8 @@
         "/^vitest$/",
         "/^@vitest/",
         "/^@testcontainers/",
-        "/^@faker-js/",
-        "/^fishery$/",
-        "@types/node"
+        "@types/node",
+        "fast-check"
       ]
     },
     {

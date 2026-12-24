@@ -1,9 +1,5 @@
-import * as Schema from "effect/Schema";
+import * as fc from "fast-check";
 import { ObjectId } from "mongodb";
 
-export const integer = (minimum: number, maximum: number) =>
-  Schema.Int.check(Schema.isBetween({ minimum, maximum }));
-
-export const objectIdBytes = Schema.Array(integer(0, 255)).check(Schema.isBetweenLength(12, 12));
-
-export const toObjectId = (bytes: readonly number[]) => new ObjectId(Uint8Array.from(bytes));
+export const objectId = () =>
+  fc.uint8Array({ minLength: 12, maxLength: 12 }).map((bytes) => new ObjectId(bytes));

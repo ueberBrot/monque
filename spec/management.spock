@@ -19,6 +19,11 @@ impl Management {
         Self { ..self, pending: true, cancelled: false }
     }
 
+    action rejected_retry(self) -> Management {
+        require self.pending;
+        self
+    }
+
     action remove(self) -> Management {
         require !self.deleted;
         Self { ..self, deleted: true, pending: false, cancelled: false }
@@ -30,7 +35,13 @@ impl Management {
     }
 
     action next(self) -> Management {
-        any { self.cancel(), self.retry(), self.remove(), self.missing() }
+        any {
+            self.cancel(),
+            self.retry(),
+            self.rejected_retry(),
+            self.remove(),
+            self.missing(),
+        }
     }
 
     fn single_status(self) -> Bool {

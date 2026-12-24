@@ -63,7 +63,7 @@ export default defineConfig({
         command: "vp test run --config vite.unit.config.ts",
         dependsOn: ["type-check"],
         cache: {
-          env: ["ARBITRARY_SEED", "CI", "TZ"],
+          env: ["PROPERTY_SEED", "CI", "TZ"],
           output: [],
         },
       },
@@ -124,8 +124,7 @@ export default defineConfig({
     include: ["tests/**/*.test.ts"],
     // Global setup for MongoDB Testcontainers (returns teardown function)
     globalSetup: ["./tests/setup/global-setup.ts"],
-    // Seed faker for deterministic tests
-    setupFiles: ["./tests/setup/arbitrary-seed.ts", "./tests/setup/mongodb-cleanup.ts"],
+    setupFiles: ["./tests/setup/property-seed.ts", "./tests/setup/mongodb-cleanup.ts"],
     // Increase timeout for integration tests (container startup can be slow)
     testTimeout: 30_000,
     hookTimeout: 60_000,

@@ -50,6 +50,25 @@ describe("scheduler counterexamples", () => {
       });
     },
   );
+
+  it.each([
+    { action: "stop", busy: false, draining: false, closed: false },
+    { action: "stop", busy: true, draining: false, closed: false },
+    { action: "dispose", busy: true, draining: false, closed: true },
+  ])(
+    "rejects $action with a running job and busy=$busy draining=$draining closed=$closed",
+    async ({ action, ...state }) => {
+      const idle = { running: false, busy: false, draining: false, closed: false };
+      const trace = createTrace(idle);
+      trace.step("start", { ...idle, running: true });
+      trace.step("begin_job", { ...idle, running: true, busy: true });
+      trace.step(action, { ...state, running: false });
+      await expect(checkTrace("lifecycle", trace)).resolves.toMatchObject({
+        kind: "diverges",
+        line: 4,
+      });
+    },
+  );
 });
 
 describe("queue counterexamples", () => {

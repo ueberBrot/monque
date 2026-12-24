@@ -17,8 +17,29 @@ impl Deduplication {
         Self { ..self, active: false }
     }
 
+    action finish(self) -> Deduplication {
+        require self.active;
+        Self { ..self, active: false }
+    }
+
+    action retry(self) -> Deduplication {
+        require !self.active;
+        Self { ..self, active: true }
+    }
+
+    action rejected_retry(self) -> Deduplication {
+        require self.active;
+        self
+    }
+
     action next(self) -> Deduplication {
-        any { self.enqueue(), self.cancel() }
+        any {
+            self.enqueue(),
+            self.cancel(),
+            self.finish(),
+            self.retry(),
+            self.rejected_retry(),
+        }
     }
 
     fn one_active_job(self) -> Bool {

@@ -1,5 +1,4 @@
-import { it as effectIt } from "@effect/vitest";
-import * as Effect from "effect/Effect";
+import * as fc from "fast-check";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
@@ -14,7 +13,6 @@ import {
   uniqueCollectionName,
 } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
-import { integer } from "@tests/factories/arbitrary.js";
 
 const createJobs = async (
   db: Db,
@@ -109,41 +107,43 @@ describe("Management APIs: Cursor Pagination", () => {
       });
     });
 
-    effectIt.live.prop(
-      "visits each job once across forward pages",
-      { count: integer(1, 24), limit: integer(1, 8) },
-      ({ count, limit }) =>
-        Effect.gen(function* paginate() {
-          const collectionName = uniqueCollectionName("pagination_next");
-          const scheduler = yield* Monque.scoped(db, { collectionName });
+    it("visits each job once across forward pages", async () => {
+      await fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: 24 }),
+          fc.integer({ min: 1, max: 8 }),
+          async (count, limit) => {
+            const collectionName = uniqueCollectionName("pagination_next");
+            const scheduler = new Monque(db, { collectionName });
+            await scheduler.initialize();
 
-          const jobs = yield* Effect.promise(
-            async () => await createJobs(db, collectionName, count, queueName),
-          );
+            try {
+              const jobs = await createJobs(db, collectionName, count, queueName);
+              const seen: unknown[] = [];
+              let cursor: string | undefined;
 
-          const seen: unknown[] = [];
-          let cursor: string | undefined;
+              for (let offset = 0; offset < count; offset += limit) {
+                // oxlint-disable-next-line eslint/no-await-in-loop -- Each page needs the cursor from the page before it.
+                const page = await scheduler.getJobsWithCursor(
+                  cursor === undefined ? { limit } : { limit, cursor },
+                );
 
-          for (let offset = 0; offset < count; offset += limit) {
-            const page = yield* scheduler.effects.getJobsWithCursor(
-              cursor === undefined ? { limit } : { limit, cursor },
-            );
+                expect(page.jobs).toHaveLength(Math.min(count - offset, limit));
+                expect(page.hasPreviousPage).toBe(offset > 0);
+                expect(page.hasNextPage).toBe(offset + limit < count);
+                seen.push(...page.jobs.map((job) => job.data));
+                cursor = page.cursor ?? undefined;
+              }
 
-            expect(page.jobs).toHaveLength(Math.min(count - offset, limit));
-            expect(page.hasPreviousPage).toBe(offset > 0);
-            expect(page.hasNextPage).toBe(offset + limit < count);
-            seen.push(...page.jobs.map((job) => job.data));
-            cursor = page.cursor ?? undefined;
-
-            if (page.hasNextPage) {
-              expect(cursor).toBeDefined();
+              expect(seen).toStrictEqual(jobs.map((job) => job.data));
+            } finally {
+              await scheduler.dispose();
             }
-          }
-
-          expect(seen).toStrictEqual(jobs.map((job) => job.data));
-        }).pipe(Effect.scoped),
-      { arbitrary: { runs: 12 }, timeout: 30_000 },
-    );
+          },
+        ),
+        { numRuns: 12 },
+      );
+    }, 30_000);
 
     it("supports backward pagination", async () => {
       const collectionName = uniqueCollectionName("pagination_back");

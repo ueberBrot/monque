@@ -98,6 +98,7 @@
     "@total-typescript/shoehorn": "catalog:",
     "@total-typescript/ts-reset": "catalog:",
     "@types/node": "catalog:",
+    "fast-check": "catalog:",
     "mongodb": "catalog:",
     "unplugin-unused": "catalog:",
     "vite": "catalog:",
