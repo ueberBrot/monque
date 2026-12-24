@@ -154,7 +154,7 @@ const configWithoutPacks = () =>
   readFileSync("semguard.toml", "utf-8")
     .replace(/^packs = .*$/mu, "packs = []")
     .split("\n")
-    .filter((line) => !/^"[a-z]+\//u.test(line.trim()))
+    .filter((line) => !/^"(?:structure|spock|typescript)\//u.test(line.trim()))
     .join("\n");
 
 const checkCases = () => {
