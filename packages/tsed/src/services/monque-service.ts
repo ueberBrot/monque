@@ -18,7 +18,7 @@ import type {
 } from "@monque/core";
 import { MonqueError } from "@monque/core";
 import { Injectable } from "@tsed/di";
-import { ObjectId } from "mongodb";
+import type { ObjectId } from "mongodb";
 
 /**
  * Adds, reads and changes jobs with the scheduler of the application. Use the full job name, for
@@ -143,16 +143,9 @@ export class MonqueService {
     return await this.monque.deleteJobs(filter);
   }
 
-  /**
-   * Read a job. Returns `null` if the job does not exist.
-   * @throws {MonqueError} If the ID is not valid
-   */
+  /** Read a job. Returns `null` if the job does not exist or the ID is not valid. */
   async getJob<T>(jobId: string | ObjectId): Promise<PersistedJob<T> | null> {
-    if (!ObjectId.isValid(jobId)) {
-      throw new MonqueError(`Invalid job ID format: ${String(jobId)}`);
-    }
-
-    return await this.monque.getJob(new ObjectId(jobId));
+    return await this.monque.getJob(jobId);
   }
 
   /** Read one page of jobs. Pass its `cursor` to read the next page. */

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { MonqueService } from "@/services";
 
-type SchedulerMethod = Exclude<keyof MonqueService & keyof Monque, "getJob">;
+type SchedulerMethod = keyof MonqueService & keyof Monque;
 
 type SchedulerCall = { [M in SchedulerMethod]: [M, ...Parameters<MonqueService[M]>] };
 
@@ -26,6 +26,7 @@ const calls: SchedulerCall = {
   cancelJobs: ["cancelJobs", filter],
   retryJobs: ["retryJobs", filter],
   deleteJobs: ["deleteJobs", filter],
+  getJob: ["getJob", id],
   getJobsWithCursor: ["getJobsWithCursor", page],
   getJobSummariesWithCursor: ["getJobSummariesWithCursor", page],
   getQueueStats: ["getQueueStats", { name: "mail" }],
@@ -64,20 +65,5 @@ describe(MonqueService, () => {
 
     expect(schedulerMethod.mock.calls).toStrictEqual([args]);
     expect(received).toBe(method === "pause" || method === "resume" ? undefined : result);
-  });
-
-  it.each([id, id.toHexString()])("getJob finds the job with the ID %j", async (jobId) => {
-    const job = {};
-    const getJob = vi.fn<(jobId: ObjectId) => Promise<object>>().mockResolvedValue(job);
-    service._setMonque(fromAny({ getJob }));
-
-    await expect(service.getJob(jobId)).resolves.toBe(job);
-    expect(getJob.mock.calls).toStrictEqual([[id]]);
-  });
-
-  it("getJob rejects an invalid ID", async () => {
-    await expect(service.getJob("invalid-hex-string")).rejects.toThrow(
-      "Invalid job ID format: invalid-hex-string",
-    );
   });
 });
