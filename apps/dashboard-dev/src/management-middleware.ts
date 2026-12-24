@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { buffer } from "node:stream/consumers";
 import type { Connect } from "vite";
-
-import { isString } from "../../../packages/dashboard/src/lib/type-guards.js";
 
 const MANAGEMENT_MOUNT_PATH = "/api";
 
@@ -16,12 +15,8 @@ type ManagementMiddleware = (
 const createFetchRequest = async (request: IncomingMessage): Promise<Request> => {
   const headers = new Headers();
 
-  for (const [name, value] of Object.entries(request.headers)) {
-    if (value === undefined) {
-      continue;
-    }
-
-    for (const entry of Array.isArray(value) ? value : [value]) {
+  for (const [name, value = []] of Object.entries(request.headers)) {
+    for (const entry of [value].flat()) {
       headers.append(name, entry);
     }
   }
@@ -29,32 +24,16 @@ const createFetchRequest = async (request: IncomingMessage): Promise<Request> =>
   const requestInit: RequestInit = { method: request.method ?? "GET", headers };
 
   if (requestInit.method !== "GET" && requestInit.method !== "HEAD") {
-    const chunks: Uint8Array[] = [];
+    const body = await buffer(request);
 
-    for await (const requestChunk of request) {
-      const chunk: unknown = requestChunk;
-
-      if (isString(chunk)) {
-        chunks.push(Buffer.from(chunk));
-      } else if (chunk instanceof Uint8Array) {
-        chunks.push(chunk);
-      } else {
-        throw new TypeError("Expected a byte chunk in the request body");
-      }
-    }
-
-    if (chunks.length) {
-      requestInit.body = new Blob([new Uint8Array(Buffer.concat(chunks))]);
+    if (body.length > 0) {
+      requestInit.body = body;
     }
   }
 
-  const path = request.url?.startsWith("/") === true ? request.url : `/${request.url ?? ""}`;
-
-  return await Promise.resolve(
-    new Request(
-      `http://${request.headers.host ?? "dashboard-dev.local"}${MANAGEMENT_MOUNT_PATH}${path}`,
-      requestInit,
-    ),
+  return new Request(
+    `http://${request.headers.host ?? "localhost"}${MANAGEMENT_MOUNT_PATH}${request.url ?? "/"}`,
+    requestInit,
   );
 };
 
@@ -67,15 +46,7 @@ const sendResponse = async (
   response.statusCode = result.status;
 
   for (const [name, value] of result.headers) {
-    if (name !== "set-cookie") {
-      response.setHeader(name, value);
-    }
-  }
-
-  const cookies = result.headers.getSetCookie();
-
-  if (cookies.length) {
-    response.setHeader("set-cookie", cookies);
+    response.appendHeader(name, value);
   }
 
   response.end(body);
@@ -85,12 +56,6 @@ const sendResponse = async (
 const createManagementMiddleware =
   (handle: ManagementRequestHandler): ManagementMiddleware =>
   async (request, response, next) => {
-    if (request.url === undefined || request.url === null || request.url === "") {
-      next();
-
-      return;
-    }
-
     try {
       const result = await handle(await createFetchRequest(request));
 

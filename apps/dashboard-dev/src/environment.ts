@@ -20,12 +20,7 @@ const DashboardDevServerEnvironmentSchema = z
     databaseName: z.string().min(1).default(DEFAULT_DATABASE_NAME),
   })
   .superRefine((config, context) => {
-    if (
-      config.environment.mode === "live" &&
-      (config.liveApiBaseUrl === undefined ||
-        config.liveApiBaseUrl === null ||
-        config.liveApiBaseUrl === "")
-    ) {
+    if (config.environment.mode === "live" && config.liveApiBaseUrl === undefined) {
       context.addIssue({
         code: "custom",
         path: ["liveApiBaseUrl"],
@@ -37,31 +32,19 @@ const DashboardDevServerEnvironmentSchema = z
 
 const readDashboardDevServerEnvironment = (
   env: Readonly<Record<string, string | undefined>>,
-): z.infer<typeof DashboardDevServerEnvironmentSchema> =>
-  DashboardDevServerEnvironmentSchema.parse({
+): z.infer<typeof DashboardDevServerEnvironmentSchema> => {
+  const read = (name: string) => (env[name] === "" ? undefined : env[name]);
+
+  return DashboardDevServerEnvironmentSchema.parse({
     environment: {
       mode: env["MONQUE_DASHBOARD_DEV_MODE"],
       scenarioId: env["MONQUE_DASHBOARD_DEV_SCENARIO"],
     },
-    liveApiBaseUrl:
-      env["MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL"] === undefined ||
-      env["MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL"] === null ||
-      env["MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL"] === ""
-        ? undefined
-        : env["MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL"],
-    mongoUri:
-      env["MONQUE_DASHBOARD_DEV_MONGO_URI"] === undefined ||
-      env["MONQUE_DASHBOARD_DEV_MONGO_URI"] === null ||
-      env["MONQUE_DASHBOARD_DEV_MONGO_URI"] === ""
-        ? undefined
-        : env["MONQUE_DASHBOARD_DEV_MONGO_URI"],
-    databaseName:
-      env["MONQUE_DASHBOARD_DEV_DATABASE_NAME"] === undefined ||
-      env["MONQUE_DASHBOARD_DEV_DATABASE_NAME"] === null ||
-      env["MONQUE_DASHBOARD_DEV_DATABASE_NAME"] === ""
-        ? undefined
-        : env["MONQUE_DASHBOARD_DEV_DATABASE_NAME"],
+    liveApiBaseUrl: read("MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL"),
+    mongoUri: read("MONQUE_DASHBOARD_DEV_MONGO_URI"),
+    databaseName: read("MONQUE_DASHBOARD_DEV_DATABASE_NAME"),
   });
+};
 
 export {
   type DashboardDevEnvironment,

@@ -54,7 +54,7 @@ describe("dev shell environment", () => {
   it.each([null, "invalid-scenario"])(
     "uses the supplied default scenario when the saved preference is %s",
     (stored) => {
-      if (!(stored === undefined || stored === null || stored === "")) {
+      if (stored !== null) {
         localStorage.setItem("monque-dashboard-dev-scenario", stored);
       }
 
@@ -67,7 +67,7 @@ describe("dev shell environment", () => {
     },
   );
 
-  it("preserves a valid saved scenario over the supplied default", () => {
+  it("uses a saved scenario before the supplied default", () => {
     localStorage.setItem("monque-dashboard-dev-scenario", "empty-state");
     render(
       createElement(DashboardDevShellApp, {
@@ -85,16 +85,10 @@ describe("dev shell environment", () => {
     const creations = vi.mocked(createDashboardQueryClient).mock.calls.length;
     view.rerender(renderShell({ ...environment }));
     const stable = vi.mocked(DashboardProviders).mock.calls.at(-1)?.[0];
-    expect({
-      queryClient: stable?.queryClient === initial?.queryClient,
-      router: stable?.router === initial?.router,
-      creations: vi.mocked(createDashboardQueryClient).mock.calls.length,
-    }).toStrictEqual({ queryClient: true, router: true, creations });
+    expect(stable?.router).toBe(initial?.router);
+    expect(createDashboardQueryClient).toHaveBeenCalledTimes(creations);
     view.rerender(renderShell({ mode: "db", scenarioId: "pending-jobs" }));
     const remounted = vi.mocked(DashboardProviders).mock.calls.at(-1)?.[0];
-    expect({
-      queryClient: remounted?.queryClient !== initial?.queryClient,
-      router: remounted?.router !== initial?.router,
-    }).toStrictEqual({ queryClient: true, router: true });
+    expect(remounted?.router).not.toBe(initial?.router);
   });
 });

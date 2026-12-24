@@ -27,9 +27,7 @@ const startDemoWorkload = async (monque: Monque): Promise<void> => {
     await Promise.all(
       ["demo-email", "demo-report", "demo-webhook", "demo-failure"].map(
         async (name) =>
-          await Promise.resolve(
-            monque.enqueue(name, { source: demoSource, batch }, { uniqueKey: batch }),
-          ),
+          await monque.enqueue(name, { source: demoSource, batch }, { uniqueKey: batch }),
       ),
     );
   });
