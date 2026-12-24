@@ -246,7 +246,7 @@ Operations use `Effect.tryPromise` with `Effect.uninterruptible`, so a started M
 - [x] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
 - [x] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
 - [x] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.
-- [ ] **Perf:** CPU per job with telemetry off. Fail: the median is above the top of the V4 range.
+- [x] **Perf:** 0.81 ms CPU per job with telemetry off (0.67 to 1.05). V4 measured 0.97 ms (0.84 to 1.36) in the same session. With `openTelemetry` and an exporter that drops its spans, it measured 1.00 ms.
 - [ ] **Review:** The maintainer approves the hook and the `openTelemetry` options.
 
 ## How V6 to V9 port the code
