@@ -117,7 +117,7 @@ export const stagePackages = async (
     await mkdir(stage, { recursive: true });
     await cp(source, stage, {
       recursive: true,
-      filter: (entry) => !["node_modules", ".vite"].includes(path.basename(entry)),
+      filter: (entry) => path.basename(entry) !== "node_modules",
     });
 
     const manifest = z

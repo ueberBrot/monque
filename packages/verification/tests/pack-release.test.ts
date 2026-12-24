@@ -15,6 +15,9 @@ const expectPackedAdapter = (archive: string, version: string) => {
     }),
   );
 
+  const files = execFileSync("/usr/bin/tar", ["-tf", archive], { encoding: "utf-8" });
+
+  expect(files.split("\n")).toContain("package/dist/client/.vite/manifest.json");
   expect(packed).toMatchObject({
     version,
     dependencies: { "@fixture/renderer": "^1.2.3", effect: "~4.2.1" },
@@ -85,6 +88,10 @@ describe("release packing", () => {
             );
           }),
         );
+
+        const assets = path.join(root, "packages/adapter/dist/client/.vite");
+        await mkdir(assets, { recursive: true });
+        await writeFile(path.join(assets, "manifest.json"), "{}");
 
         execFileSync("/usr/bin/git", ["init", "--initial-branch=main"], {
           cwd: root,
