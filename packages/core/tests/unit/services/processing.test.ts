@@ -113,6 +113,27 @@ describe(Processing, () => {
       expect(processing.running).toBe(true);
       expect(ctx.mockCollection.watch).toHaveBeenCalledOnce();
     });
+    it("sends no heartbeats when the clock stops it during the start", async () => {
+      const { clock, options } = ctx;
+      processing = new Processing({
+        ...ctx,
+        clock: {
+          ...clock,
+          setTimer: (callback, delay) => {
+            if (delay === options.heartbeatInterval) {
+              void processing.stop();
+            }
+
+            return clock.setTimer(callback, delay);
+          },
+        },
+      });
+      processing.start();
+      await vi.advanceTimersByTimeAsync(options.heartbeatInterval);
+      expect(processing.running).toBe(false);
+      expect(ctx.mockCollection.updateMany).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
     it.each([false, true])(
       "lets a listener stop it during the start (restart: %s)",
       async (restart) => {

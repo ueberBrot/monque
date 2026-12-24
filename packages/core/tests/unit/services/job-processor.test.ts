@@ -193,6 +193,45 @@ describe(JobProcessor, () => {
       }).toStrictEqual({ executions: 0, active: [] });
     });
 
+    it("reports nothing when the release of a closed run fails", async () => {
+      ctx.admission.register("email", () => {});
+      const claim = Promise.withResolvers<PersistedJob>();
+      ctx.mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
+      ctx.mockCollection.updateOne.mockRejectedValueOnce(new Error("Database closed"));
+      const polling = poll("email");
+      await vi.advanceTimersByTimeAsync(0);
+      run.abort();
+      claim.resolve(JobFactoryHelpers.processing({ name: "email" }));
+      await polling;
+      expect(ctx.mockCollection.updateOne).toHaveBeenCalledOnce();
+      expect(ctx.emitHistory).toStrictEqual([]);
+    });
+
+    it("skips a late claim that another scheduler recovered, without an error", async () => {
+      const handler = vi.fn<() => void>();
+      ctx.admission.register("email", handler);
+      ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+
+        return JobFactoryHelpers.processing({ name: "email" });
+      });
+      ctx.mockCollection.updateMany.mockImplementationOnce(async () => {
+        await vi.advanceTimersByTimeAsync(ctx.options.leaseDuration);
+
+        return {
+          acknowledged: true,
+          matchedCount: 0,
+          modifiedCount: 0,
+          upsertedCount: 0,
+          upsertedId: null,
+        };
+      });
+      await poll("email");
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
+      expect(handler).not.toHaveBeenCalled();
+      expect(ctx.emitHistory).toStrictEqual([]);
+    });
+
     it("releases an obsolete in-flight Claim and runs the current repoll", async () => {
       const handler = vi.fn<WorkerRegistration["handler"]>();
       ctx.admission.register("email", handler);
@@ -1152,6 +1191,8 @@ describe(JobProcessor, () => {
       expect(ctx.emitHistory).not.toContainEqual(
         objectContainingMatcher({ event: "job:complete" }),
       );
+      // The claim and the result. The job must not fail afterwards.
+      expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledTimes(2);
     });
     it("should not emit job:fail when failJob returns null (race condition)", async () => {
       const job = JobFactoryHelpers.processing({ failCount: 0 });

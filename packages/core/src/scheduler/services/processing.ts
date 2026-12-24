@@ -27,12 +27,13 @@ interface ProcessingDependencies {
 
 /** From one `start()` to the next `stop()`. */
 interface ProcessingRun {
+  /** A `stop()` during the start also finds this, because it reads it again after it waited. */
   maintenance?: MaintenanceRun;
 }
 
 /**
- * Starts and stops everything that runs in the background. Listeners run at once, so each of them
- * can stop or restart this before the next step.
+ * Starts and stops everything that runs in the background. Listeners and a custom clock run at
+ * once, so each of them can stop or restart this before the next step.
  */
 export class Processing {
   private readonly ctx: ProcessingDependencies;
@@ -120,7 +121,10 @@ export class Processing {
     this.notifications.close();
     clearStatsCache();
     run.maintenance?.beginDrain();
-    await waitAtMost(clock, options.shutdownTimeout, () => [this.streams.close(), drain.ended]);
+    await waitAtMost(clock, options.shutdownTimeout, () =>
+      // A callback above can restart the scheduler. That already replaced the stream.
+      this.run ? [drain.ended] : [this.streams.close(), drain.ended],
+    );
     run.maintenance?.stop();
     const incompleteJobs = drain.incompleteJobs();
 
