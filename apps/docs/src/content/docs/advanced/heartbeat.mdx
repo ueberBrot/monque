@@ -31,8 +31,8 @@ as its heartbeats get through.
 ## Stale Job Recovery
 
 Every scheduler looks for expired leases when it initializes and after each heartbeat. It
-returns the jobs to pending and clears their claim. After a crash, this takes up to one lease
-plus one heartbeat interval.
+returns the jobs to pending and clears their claim. After a crash, this usually takes up to one
+lease plus one heartbeat interval, or longer if the database is slow or unavailable.
 
 ```mermaid
 sequenceDiagram

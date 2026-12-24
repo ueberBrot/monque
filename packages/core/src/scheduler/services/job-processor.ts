@@ -12,7 +12,7 @@ import type { Collection } from "mongodb";
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { PayloadValidationError, toError } from "@/shared";
+import { ConnectionError, PayloadValidationError, toError } from "@/shared";
 import type { WorkerRegistration } from "@/workers";
 
 import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
@@ -320,19 +320,27 @@ export class JobProcessor {
     this: JobProcessor,
     job: PersistedJob,
     claimAge: Duration.Duration,
-  ): Effect.fn.Return<boolean, JobPersistenceError> {
-    let age = claimAge;
+  ): Effect.fn.Return<boolean, JobPersistenceError | ConnectionError> {
+    const { leaseDuration } = this.ctx.options;
 
-    while (Duration.toMillis(age) >= this.ctx.options.leaseDuration / 2) {
-      const [renewalAge, renewed] = yield* Effect.timed(
-        this.ownership.renewClaims([job.claimId ?? ""]),
+    if (Duration.toMillis(claimAge) < leaseDuration / 2) {
+      return true;
+    }
+
+    const [renewalAge, renewed] = yield* Effect.timed(
+      this.ownership.renewClaims([job.claimId ?? ""]),
+    );
+
+    if (renewed === 0) {
+      return false;
+    }
+
+    if (Duration.toMillis(renewalAge) >= leaseDuration) {
+      yield* this.ownership.releaseOwnedClaim(job);
+
+      return yield* Effect.fail(
+        new ConnectionError(`Released job "${job.name}": renewing it took longer than its lease`),
       );
-
-      if (renewed === 0) {
-        return false;
-      }
-
-      age = renewalAge;
     }
 
     return true;

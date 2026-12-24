@@ -2,4 +2,4 @@
 "@monque/core": patch
 ---
 
-Fix jobs that ran twice after handlers blocked the event loop longer than the lease. A scheduler now checks that it still owns a job before it starts one whose claim took at least half the lease.
+Fix a single scheduler that ran jobs twice after its handlers blocked the event loop longer than the lease. A scheduler also checks that it still owns a job before it starts one whose claim took at least half the lease.

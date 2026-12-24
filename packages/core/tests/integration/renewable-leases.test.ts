@@ -3,7 +3,7 @@ import { Collection } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { JobStatus, Monque } from "@/index";
+import { ConnectionError, JobStatus, Monque } from "@/index";
 import {
   cleanupTestDb,
   getTestDb,
@@ -13,6 +13,36 @@ import {
 } from "@test-utils/test-utils";
 
 import { forEachSequential, recoverClaim, requireValue } from "./helpers";
+
+const getCollectionMethods = () => {
+  // oxlint-disable-next-line typescript/unbound-method -- Every caller applies them to a collection.
+  const { findOneAndUpdate, updateMany } = Collection.prototype;
+
+  return { findOneAndUpdate, updateMany };
+};
+
+const slowDown = (delay: number) => {
+  const { findOneAndUpdate, updateMany } = getCollectionMethods();
+  vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementation(async function slowClaim(
+    this: Collection,
+    ...args
+  ) {
+    const job: unknown = await findOneAndUpdate.apply(this, args);
+    await setTimeout(delay);
+
+    return job;
+  });
+
+  return vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function slowRenewal(
+    this: Collection,
+    ...args
+  ) {
+    const result = await updateMany.apply(this, args);
+    await setTimeout(delay);
+
+    return result;
+  });
+};
 
 describe("renewable leases", () => {
   let db: Db;
@@ -132,42 +162,87 @@ describe("renewable leases", () => {
     await expect(recovered).resolves.not.toBe(claimIds[0]);
   });
 
-  it("starts jobs when every response takes longer than a heartbeat", async () => {
-    const collectionName = uniqueCollectionName("slow-database");
-    const monque = new Monque(db, { collectionName, leaseDuration: 1000 });
+  it("does not recover its own running job when renewals fail", async () => {
+    const collectionName = uniqueCollectionName("failed-renewals");
+    const monque = new Monque(db, { collectionName, leaseDuration: 200 });
     instances.push(monque);
     await monque.initialize();
-    // oxlint-disable-next-line typescript/unbound-method -- Called with its collection through call.
-    const claim = Collection.prototype.findOneAndUpdate;
-    // oxlint-disable-next-line typescript/unbound-method -- Called with its collection through call.
-    const renew = Collection.prototype.updateMany;
-    vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementation(async function slowClaim(
+    const recovered = vi.fn<() => void>();
+    monque.on("stale:recovered", recovered);
+    const { updateMany } = getCollectionMethods();
+    let recoveries = 0;
+    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRenewals(
       this: Collection,
       ...args
     ) {
-      await setTimeout(200);
-      const job: unknown = await claim.apply(this, args);
+      if (!("$or" in args[0])) {
+        return {
+          acknowledged: true,
+          matchedCount: 0,
+          modifiedCount: 0,
+          upsertedCount: 0,
+          upsertedId: null,
+        };
+      }
 
-      return job;
-    });
-    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function slowRenewal(
-      this: Collection,
-      ...args
-    ) {
-      await setTimeout(200);
+      recoveries += 1;
 
-      return await renew.apply(this, args);
+      return await updateMany.apply(this, args);
     });
-    const worker = vi.fn<() => void>();
-    monque.register("work", worker);
-    await monque.enqueue("work", {});
+    monque.register("work", async () => {
+      await setTimeout(600);
+    });
+    const { _id } = await monque.enqueue("work", {});
     monque.start();
     await waitFor(async () => {
-      const { completed } = await monque.getQueueStats();
+      const job = await monque.getJob(_id);
 
-      return completed === 1;
+      return job?.status === JobStatus.COMPLETED;
     });
-    expect(worker).toHaveBeenCalledOnce();
+    expect(recoveries).toBeGreaterThan(10);
+    expect(recovered).not.toHaveBeenCalled();
+  });
+
+  describe("with a slow database", () => {
+    it.each([200, 600])(
+      "starts jobs when each response takes %i ms of a lease of 1000 ms",
+      async (delay) => {
+        const collectionName = uniqueCollectionName("slow-database");
+        const monque = new Monque(db, { collectionName, leaseDuration: 1000 });
+        instances.push(monque);
+        await monque.initialize();
+        slowDown(delay);
+        const worker = vi.fn<() => void>();
+        monque.register("work", worker);
+        await monque.enqueue("work", {});
+        monque.start();
+        await waitFor(async () => {
+          const { completed } = await monque.getQueueStats();
+
+          return completed === 1;
+        });
+        expect(worker).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("releases a claim that it cannot confirm within the lease", async () => {
+      const collectionName = uniqueCollectionName("unconfirmed");
+      const monque = new Monque(db, { collectionName, leaseDuration: 100, pollInterval: 60_000 });
+      instances.push(monque);
+      await monque.initialize();
+      slowDown(150);
+      const failed = Promise.withResolvers<Error>();
+      monque.on("job:error", ({ error }) => {
+        failed.resolve(error);
+      });
+      const worker = vi.fn<() => void>();
+      monque.register("work", worker);
+      const { _id } = await monque.enqueue("work", {});
+      monque.start();
+      await expect(failed.promise).resolves.toBeInstanceOf(ConnectionError);
+      await expect(monque.getJob(_id)).resolves.toMatchObject({ status: JobStatus.PENDING });
+      expect(worker).not.toHaveBeenCalled();
+    });
   });
 
   it("runs a job that outlives its lease only once", async () => {
