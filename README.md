@@ -91,7 +91,7 @@ monque.start();
 await monque.enqueue("log-message", { message: "Hello from Monque" });
 
 async function shutdown() {
-  await monque.stop();
+  await monque.dispose();
   await client.close();
 }
 

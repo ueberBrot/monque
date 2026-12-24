@@ -461,6 +461,8 @@ export class JobProcessor {
           effectHandler
             ? Effect.suspend(() => effectHandler(handlerJob)).pipe(Effect.interruptible)
             : fromPromise(async () => {
+                // Payload validation can outlast the shutdown timeout.
+                controller.signal.throwIfAborted();
                 await worker.handler(handlerJob, { signal: controller.signal });
               }),
         );

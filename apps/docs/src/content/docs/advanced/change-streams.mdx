@@ -125,7 +125,7 @@ wait when workers are busy.
 | Jobs wait despite an active stream        | Check worker registration, concurrency limits, `nextRunAt`, and handler duration.                                  |
 | Jobs process but Health shows unavailable | Check that Management uses the started scheduler instance rather than a separate read-only instance.               |
 
-Call `await monque.stop()` before closing the MongoDB client. This closes the stream and
+Call `await monque.dispose()` before closing the MongoDB client. This closes the stream and
 stops scheduler polling as part of shutdown.
 
 See [Workers](/monque/core-concepts/workers/) for concurrency settings and

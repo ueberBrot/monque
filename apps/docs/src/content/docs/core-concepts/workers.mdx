@@ -174,8 +174,8 @@ monque.register<{ url: string }>("import-feed", async (job, { signal }) => {
 
 `dispose()` waits up to `shutdownTimeout` for running jobs. Then it aborts the signal of every
 job that still runs and waits for the handlers to finish. A handler that rejects because of the
-signal counts as a failed attempt, and the job is retried as usual. A handler that ignores the
-signal delays `dispose()` until it finishes.
+signal counts as a failed attempt. The job is retried, or becomes `failed` if it was the last
+attempt. A handler that ignores the signal delays `dispose()` until it finishes.
 
 `stop()` never aborts the signal, because you can start the scheduler again.
 

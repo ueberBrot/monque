@@ -1,7 +1,8 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import type { Db } from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { JobStatus, Monque } from "@/index";
 import type { PersistedJob } from "@/index";
@@ -107,6 +108,36 @@ describe("abort signal", () => {
 
     expect(signal.aborted).toBe(false);
     await expect(collection.findOne()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+  });
+
+  it("does not start a handler when dispose() aborts during payload validation", async () => {
+    const { monque, collection, passShutdownTimeout } = await createScheduler();
+    const validating: PromiseWithResolvers<void> = Promise.withResolvers();
+    const validated: PromiseWithResolvers<void> = Promise.withResolvers();
+    const handler = vi.fn<() => void>();
+    monque.register("work", handler, {
+      schema: z.object({}).refine(async () => {
+        validating.resolve();
+        await validated.promise;
+
+        return true;
+      }),
+    });
+    await monque.enqueue("work", {});
+    monque.start();
+    await validating.promise;
+
+    const disposing = monque.dispose();
+    await passShutdownTimeout();
+    await nextTurn();
+    validated.resolve();
+    await disposing;
+
+    expect(handler).not.toHaveBeenCalled();
+    await expect(collection.findOne()).resolves.toMatchObject({
+      status: JobStatus.PENDING,
+      failCount: 1,
+    });
   });
 
   it("keeps handlers running when stop() times out, until dispose()", async () => {

@@ -52,7 +52,7 @@ app.listen(3000);
 
 Open **http://localhost:3000/ops/dashboard**. Register your application's workers before
 `monque.start()` and enqueue or schedule jobs through Monque. On application shutdown,
-call `await monque.stop()` before closing the MongoDB client.
+call `await monque.dispose()` before closing the MongoDB client.
 See the [core README](../core/README.md) for workers and scheduling.
 
 ## Configuration

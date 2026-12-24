@@ -159,7 +159,7 @@ const isRetentionUnset = (duration: number | null | undefined): duration is null
  *
  * // Graceful shutdown
  * process.on('SIGTERM', async () => {
- *   await monque.stop();
+ *   await monque.dispose();
  *   await client.close();
  *   process.exit(0);
  * });
@@ -1221,21 +1221,18 @@ export class Monque extends EventEmitter {
    *
    * @returns Promise that resolves when all jobs complete or timeout is reached
    *
-   * @example Graceful application shutdown
+   * @example Pause processing during maintenance
    * ```typescript
-   * process.on('SIGTERM', async () => {
-   *   console.log('Shutting down gracefully...');
-   *   await monque.stop(); // Wait for jobs to complete
-   *   await mongoClient.close();
-   *   process.exit(0);
-   * });
+   * await monque.stop();
+   * await runMaintenance();
+   * monque.start();
    * ```
    *
    * @example With timeout handling
    * ```typescript
    * monque.on('job:error', ({ error }) => {
    *   if (error.name === 'ShutdownTimeoutError') {
-   *     logger.warn('Forced shutdown after timeout:', error.incompleteJobs);
+   *     logger.warn('Jobs still running:', error.incompleteJobs);
    *   }
    * });
    *

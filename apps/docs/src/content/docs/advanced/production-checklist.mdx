@@ -503,7 +503,7 @@ for direct links. See [Dashboard configuration](/monque/dashboard/configuration/
 - [ ] Workers are idempotent (safe for duplicate execution)
 - [ ] Scheduled jobs use `uniqueKey`
 - [ ] MongoDB is a replica set (for Change Streams)
-- [ ] `SIGTERM` handler calls `monque.stop()`
+- [ ] `SIGTERM` handler calls `monque.dispose()`
 - [ ] The lease is longer than any pause of the event loop or the database
 - [ ] External API rate limits are enforced across all callers separately from concurrency
 - [ ] Concurrency matches workload characteristics

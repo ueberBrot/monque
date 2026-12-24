@@ -4,18 +4,15 @@ import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
- * Error thrown when graceful shutdown times out.
- * Includes information about jobs that were still in progress.
+ * Payload of `job:error` when jobs still run after `shutdownTimeout`. `incompleteJobs` lists them.
  *
  * @example
  * ```typescript
- * try {
- *   await monque.stop();
- * } catch (error) {
+ * monque.on('job:error', ({ error }) => {
  *   if (error instanceof ShutdownTimeoutError) {
  *     console.error('Incomplete jobs:', error.incompleteJobs.length);
  *   }
- * }
+ * });
  * ```
  */
 export class ShutdownTimeoutError extends MonqueError {
