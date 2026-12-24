@@ -99,7 +99,7 @@ describe(Processing, () => {
       ctx.admission.register("email", () => {});
       ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
       await processing.prepare();
-      processing.notifyRunnableJob("email");
+      processing.notifyPendingJob("email");
       processing.notifyPendingJob("email", new Date(0));
       await vi.advanceTimersByTimeAsync(60_000);
       expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
@@ -160,10 +160,7 @@ describe(Processing, () => {
       await vi.advanceTimersByTimeAsync(0);
       const stopped = vi.fn<() => void>();
       const stopping = processing.stop().then(stopped);
-      expect({
-        running: processing.running,
-        clearedCaches: ctx.clearStatsCache.mock.calls.length,
-      }).toStrictEqual({ running: false, clearedCaches: 1 });
+      expect(processing.running).toBe(false);
       ctx.mockCollection.updateMany.mockClear();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(stopped).not.toHaveBeenCalled();

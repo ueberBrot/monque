@@ -1,5 +1,4 @@
 import type { MonqueEventMap } from "@/events";
-import { JobStatus } from "@/jobs";
 
 import type { MonqueOptions } from "../types.js";
 
@@ -23,5 +22,3 @@ export interface ResolvedMonqueOptions
   /** A tenth of `leaseDuration`, at most 30 seconds. */
   heartbeatInterval: number;
 }
-
-export const RETRYABLE_JOB_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED] as const;

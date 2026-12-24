@@ -1,7 +1,7 @@
 import { CronExpressionParser } from "cron-parser";
 import type { CronExpressionOptions } from "cron-parser";
 
-import { InvalidCronError } from "../errors.js";
+import { InvalidCronError } from "../errors/invalid-cron-error.js";
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native cron parsing can throw any value; retain the established fallback message for non-Errors.
 const handleCronParseError = (expression: string, error: unknown): never => {

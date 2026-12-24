@@ -64,10 +64,10 @@ describe(PendingNotificationRouter, () => {
   it("routes notifications received synchronously while the previous batch starts polling", () => {
     vi.mocked(onPoll).mockImplementationOnce(
       nativeAsyncMock<PollCallback>(() => {
-        router.notifyRunnableJob("sms");
+        router.notifyPendingJob("sms");
       }),
     );
-    router.notifyRunnableJob("email");
+    router.notifyPendingJob("email");
     vi.advanceTimersByTime(100);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
     vi.advanceTimersByTime(100);
@@ -114,7 +114,7 @@ describe(PendingNotificationRouter, () => {
 
   it("polls within a bounded window while notifications keep arriving", () => {
     for (let i = 0; i < 20; i += 1) {
-      router.notifyRunnableJob(i % 2 === 0 ? "email" : "sms");
+      router.notifyPendingJob(i % 2 === 0 ? "email" : "sms");
       vi.advanceTimersByTime(50);
     }
 
@@ -131,13 +131,13 @@ describe(PendingNotificationRouter, () => {
 
   it("does not route runnable notifications when the scheduler is stopped", () => {
     vi.mocked(ctx.isRunning).mockReturnValue(false);
-    router.notifyRunnableJob("email");
+    router.notifyPendingJob("email");
     vi.advanceTimersByTime(150);
     expect(onPoll).not.toHaveBeenCalled();
   });
 
   it("routes runnable notifications without a Job Name as a full poll", () => {
-    router.notifyRunnableJob();
+    router.notifyPendingJob();
     vi.advanceTimersByTime(150);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
   });
@@ -148,12 +148,12 @@ describe(PendingNotificationRouter, () => {
       const names = unnamedFirst ? [undefined, "email"] : ["email", undefined];
 
       for (const name of names) {
-        router.notifyRunnableJob(name);
+        router.notifyPendingJob(name);
       }
 
       vi.advanceTimersByTime(100);
       expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-      router.notifyRunnableJob("sms");
+      router.notifyPendingJob("sms");
       vi.advanceTimersByTime(100);
       expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
     },
@@ -311,7 +311,7 @@ describe(PendingNotificationRouter, () => {
     await vi.advanceTimersByTimeAsync(0);
 
     for (let i = 0; i < 20; i += 1) {
-      router.notifyRunnableJob("email");
+      router.notifyPendingJob("email");
       // oxlint-disable-next-line eslint/no-await-in-loop -- Each notification must follow the preceding 500 ms of timer and Promise processing to model a sustained stream.
       await vi.advanceTimersByTimeAsync(500);
     }
@@ -366,7 +366,7 @@ describe(PendingNotificationRouter, () => {
 
     try {
       router.start();
-      router.notifyRunnableJob("email");
+      router.notifyPendingJob("email");
       router.notifyPendingJob("sms", new Date(Date.now() + 100));
       router.notifyPendingJob("push", new Date(Date.now() + 500));
       await vi.advanceTimersByTimeAsync(1000);
@@ -389,7 +389,7 @@ describe(PendingNotificationRouter, () => {
     const pending: PromiseWithResolvers<void> = Promise.withResolvers();
     vi.mocked(onPoll).mockReturnValueOnce(pending.promise);
     router.start();
-    router.notifyRunnableJob("email");
+    router.notifyPendingJob("email");
     router.notifyPendingJob("future", new Date(Date.now() + 2000));
     router.close();
     pending.resolve();
@@ -517,7 +517,7 @@ describe(PendingNotificationRouter, () => {
     first.resolve(undefined);
     await disposal;
     router.start();
-    router.notifyRunnableJob("email");
+    router.notifyPendingJob("email");
     expect(onPoll).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });

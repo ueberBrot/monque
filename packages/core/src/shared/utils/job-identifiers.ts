@@ -1,4 +1,4 @@
-import { InvalidJobIdentifierError } from "../errors.js";
+import { InvalidJobIdentifierError } from "../errors/invalid-job-identifier-error.js";
 
 const MAX_JOB_NAME_LENGTH = 255;
 const JOB_NAME_PATTERN = /^[^\s\p{Cc}]+$/u;

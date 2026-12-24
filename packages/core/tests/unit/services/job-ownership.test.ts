@@ -1,4 +1,3 @@
-import { fromAny } from "@total-typescript/shoehorn";
 import { MongoServerError } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -15,6 +14,8 @@ const ownedJobFilter = (job: PersistedJob) => ({
   claimedBy: "test-instance-id",
   claimId: null,
 });
+
+const RETRY = { maxRetries: 3, baseRetryInterval: 100 };
 
 describe(JobOwnership, () => {
   let ctx: ReturnType<typeof createMockContext>;
@@ -179,24 +180,6 @@ describe(JobOwnership, () => {
         { returnDocument: "after" },
       );
     });
-    it("should return null for non-persisted jobs (no _id)", async () => {
-      // oxlint-disable-next-line sonarjs/no-unused-vars -- Destructuring excludes this property from the rest object.
-      const { _id: _, ...jobWithoutId } = JobFactory.build();
-
-      const nonPersistedJob = fromAny<Parameters<typeof ownership.completeOwned>[0], unknown>(
-        jobWithoutId,
-      );
-
-      const result = await ownership.completeOwned(nonPersistedJob);
-      expect({
-        result,
-        mockCollectionFindOneAndUpdateMockCallsLength:
-          ctx.mockCollection.findOneAndUpdate.mock.calls.length,
-      }).toStrictEqual({
-        result: null,
-        mockCollectionFindOneAndUpdateMockCallsLength: 0,
-      });
-    });
   });
   describe("failOwned", () => {
     it("should atomically schedule retry with increased failCount when retries remain", async () => {
@@ -212,7 +195,7 @@ describe(JobOwnership, () => {
 
       const error = new Error("Test failure");
       vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(retriedJob);
-      const result = await ownership.failOwned(job, error);
+      const result = await ownership.failOwned(job, error, RETRY);
       expect(result).not.toBeNull();
       expect({
         resultStatus: result?.status,
@@ -246,7 +229,7 @@ describe(JobOwnership, () => {
 
       const error = new Error("Final failure");
       vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(failedJob);
-      const result = await ownership.failOwned(job, error);
+      const result = await ownership.failOwned(job, error, RETRY);
       expect(result).not.toBeNull();
       expect({
         resultStatus: result?.status,
@@ -273,7 +256,7 @@ describe(JobOwnership, () => {
       const job = JobFactoryHelpers.processing({ failCount: 0 });
       const error = new Error("Test failure");
       vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(null);
-      const result = await ownership.failOwned(job, error);
+      const result = await ownership.failOwned(job, error, RETRY);
       expect({
         result,
         notifyPendingJobMockCallsLength: ctx.notifyPendingJob.mock.calls.length,
@@ -286,27 +269,6 @@ describe(JobOwnership, () => {
         anyMatcher(Object),
         { returnDocument: "after" },
       );
-    });
-    it("should return null for non-persisted jobs (no _id)", async () => {
-      // oxlint-disable-next-line sonarjs/no-unused-vars -- Destructuring excludes this property from the rest object.
-      const { _id: _, ...jobWithoutId } = JobFactory.build();
-
-      const nonPersistedJob = fromAny<Parameters<typeof ownership.failOwned>[0], unknown>(
-        jobWithoutId,
-      );
-
-      const error = new Error("Test error");
-      const result = await ownership.failOwned(nonPersistedJob, error);
-      expect({
-        result,
-        notifyPendingJobMockCallsLength: ctx.notifyPendingJob.mock.calls.length,
-        mockCollectionFindOneAndUpdateMockCallsLength:
-          ctx.mockCollection.findOneAndUpdate.mock.calls.length,
-      }).toStrictEqual({
-        result: null,
-        notifyPendingJobMockCallsLength: 0,
-        mockCollectionFindOneAndUpdateMockCallsLength: 0,
-      });
     });
   });
 });

@@ -4,18 +4,6 @@ import { isValidJobStatus } from "@/jobs";
 import type { JobCursorFilter, JobSelector, JobStatusType } from "@/jobs";
 import { InvalidJobQueryError } from "@/shared";
 
-const MAX_QUERY_LIMIT = 1000;
-
-export const resolveQueryLimit = (limit: number | undefined, defaultLimit: number): number => {
-  const { value = defaultLimit } = { value: limit };
-
-  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_QUERY_LIMIT) {
-    throw new InvalidJobQueryError(`limit must be an integer between 1 and ${MAX_QUERY_LIMIT}`);
-  }
-
-  return value;
-};
-
 type CursorQueryFilter = JobSelector | JobCursorFilter;
 
 const isRecord = (value: unknown): value is { readonly name?: unknown } =>

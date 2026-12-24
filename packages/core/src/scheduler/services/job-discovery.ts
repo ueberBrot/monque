@@ -4,6 +4,7 @@ import { JobStatus } from "@/jobs";
 import { toError } from "@/shared";
 
 import type { MonqueClock } from "../types.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 import type { EmitEvent } from "./types.js";
 
 const DISCOVERY_READ_OPTIONS = {
@@ -15,7 +16,7 @@ interface DiscoveryContext {
   readonly collection: Collection;
   readonly clock: Pick<MonqueClock, "now">;
   readonly emit: EmitEvent;
-  readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
+  readonly notifyPendingJob: NotifyPendingJob;
 }
 
 const hasSimpleCollation = (value: unknown): value is { locale: "simple" } =>

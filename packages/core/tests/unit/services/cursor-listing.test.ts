@@ -11,7 +11,6 @@ import { ConnectionError, InvalidCursorError, InvalidJobQueryError } from "@/sha
 import { createMockContext, JobFactory } from "@tests/factories";
 import { objectId } from "@tests/factories/arbitrary.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
-import type { MockFunction } from "@tests/setup/mock-function.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 const BY_UPDATE = {
@@ -24,13 +23,17 @@ const cursorOf = (
   prefix: "F" | "B" = "F",
 ): string => `${prefix}${Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url")}`;
 
+const readOptions = (sort: Record<string, number>, limit = 50) => ({
+  sort,
+  limit: limit + 1,
+  maxTimeMS: 30_000,
+});
+
 describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;
 
   const returnJobs = (jobs: WithId<Document>[]) => {
     const cursor = {
-      sort: vi.fn<MockFunction<FindCursor["sort"]>>().mockReturnThis(),
-      limit: vi.fn<MockFunction<FindCursor["limit"]>>().mockReturnThis(),
       toArray: nativeAsyncMock<FindCursor["toArray"]>(() => [...jobs]),
     };
 
@@ -71,7 +74,7 @@ describe(CursorListing, () => {
             await listing.getJobsWithCursor({ cursor, direction });
             expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
               { _id: forward ? { $gt: id } : { $lt: id } },
-              { maxTimeMS: 30_000 },
+              readOptions({ _id: forward ? 1 : -1 }),
             );
           },
         ),
@@ -86,7 +89,7 @@ describe(CursorListing, () => {
         hasNextPage: false,
         hasPreviousPage: false,
       });
-      expect(ctx.mockCollection.find).toHaveBeenCalledWith({}, { maxTimeMS: 30_000 });
+      expect(ctx.mockCollection.find).toHaveBeenCalledWith({}, readOptions({ _id: 1 }));
     });
     it.each([
       "XUH8fd7z4bNeZQ5AR",
@@ -121,12 +124,13 @@ describe(CursorListing, () => {
         },
       );
       await listing.getJobsWithCursor({ cursor, sort });
-      const operator = sort.direction === JobCursorSortDirection.ASC ? "$gt" : "$lt";
+      const order = sort.direction === JobCursorSortDirection.ASC ? 1 : -1;
+      const operator = order === 1 ? "$gt" : "$lt";
       expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
         {
           $or: [{ [sort.by]: { [operator]: date } }, { [sort.by]: date, _id: { [operator]: id } }],
         },
-        { maxTimeMS: 30_000 },
+        readOptions({ [sort.by]: order, _id: order }),
       );
     });
     it("stores a sort whose direction is a getter", async () => {
@@ -146,7 +150,7 @@ describe(CursorListing, () => {
       await listing.getJobsWithCursor({ cursor, sort });
       expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
         { _id: { $lt: job._id } },
-        { maxTimeMS: 30_000 },
+        readOptions({ _id: -1 }),
       );
     });
     it("reads its own cursor for descending listings", async () => {
@@ -162,7 +166,7 @@ describe(CursorListing, () => {
       await listing.getJobsWithCursor({ cursor, sort });
       expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
         { _id: { $lt: id } },
-        { maxTimeMS: 30_000 },
+        readOptions({ _id: -1 }),
       );
     });
     it.each([
@@ -262,7 +266,7 @@ describe(CursorListing, () => {
       expect(summary.jobs[0]).not.toHaveProperty("data");
       expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
         {},
-        { maxTimeMS: 30_000, projection: { data: 0 } },
+        { ...readOptions({ _id: 1 }), projection: { data: 0 } },
       );
     });
     it.each([0, -1, 1.5, 1001, Number.NaN])(
@@ -317,7 +321,7 @@ describe(CursorListing, () => {
         updatedAt: new Date("2026-02-01T00:00:00.000Z"),
       });
 
-      const mockCursor = returnJobs(jobs);
+      returnJobs(jobs);
       await listing.getJobsWithCursor({
         limit: 10,
         sort: {
@@ -334,12 +338,8 @@ describe(CursorListing, () => {
             $gte: new Date("2026-01-01T00:00:00.000Z"),
           },
         },
-        { maxTimeMS: 30_000 },
+        readOptions({ updatedAt: -1, _id: -1 }, 10),
       );
-      expect(mockCursor.sort).toHaveBeenCalledWith({
-        updatedAt: -1,
-        _id: -1,
-      });
     });
     it("should throw ConnectionError when database operation fails", async () => {
       returnJobs([]).toArray.mockRejectedValueOnce(new Error("Database error"));

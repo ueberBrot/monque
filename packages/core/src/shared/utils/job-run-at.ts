@@ -1,4 +1,4 @@
-import { MonqueError } from "../errors.js";
+import { MonqueError } from "../errors/monque-error.js";
 
 /** The driver would store an invalid Date as a time in the past, so the job would run at once. */
 export const validateJobRunAt = (runAt: Date): void => {

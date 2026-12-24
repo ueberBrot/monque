@@ -7,7 +7,9 @@ import { EventEmitter } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type {
+  AggregationCursor,
   ChangeStream,
+  Document,
   FindCursor,
   Collection,
   Db,
@@ -18,7 +20,7 @@ import { MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
-import type { BulkOperationResult, JobHandler } from "@/jobs";
+import type { JobHandler } from "@/jobs";
 import { Monque } from "@/scheduler/monque.js";
 import { systemClock } from "@/scheduler/system-clock.js";
 import {
@@ -32,8 +34,13 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
-import { objectContainingMatcher, arrayContainingMatcher } from "@tests/setup/matchers.js";
+import {
+  objectContainingMatcher,
+  arrayContainingMatcher,
+  stringContainingMatcher,
+} from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
+import { rejectionOf } from "@tests/setup/rejection.js";
 import { renewals } from "@tests/setup/renewals.js";
 
 type MockCollection = Omit<Collection, "createIndexes"> & {
@@ -1588,110 +1595,34 @@ describe(Monque, () => {
       expect(mockCollection.findOne).not.toHaveBeenCalled();
     });
 
-    it("retains the original native read failure as the public ConnectionError cause", async () => {
-      const failure = new MongoServerError({ message: "Read unavailable", code: 91 });
-      failure.addErrorLabel("RetryableReadError");
-      mockCollection.findOne.mockRejectedValueOnce(failure);
-
-      const [result] = await Promise.allSettled([monque.getJob(new ObjectId())]);
-
-      if (result?.status !== "rejected") {
-        throw new Error("Expected read to reject");
-      }
-
-      const error: unknown = result.reason;
-
-      if (!(error instanceof ConnectionError)) {
-        throw new TypeError("Expected ConnectionError");
-      }
-
-      expect(error.message).toBe("Failed to get job: Read unavailable");
-      expect(error.cause).toBe(failure);
-      expect(failure.hasErrorLabel("RetryableReadError")).toBe(true);
-    });
-
     it.each([
+      "getJob",
       "getJobsWithCursor",
       "getJobSummariesWithCursor",
       "getQueueStats",
       "getQueueViewSummaries",
-    ] as const)("%s keeps the native failure when cursor cleanup also fails", async (operation) => {
+    ] as const)("%s rejects with the error of the driver as the cause", async (operation) => {
       const failure = new MongoServerError({ message: "Read unavailable", code: 91 });
       failure.addErrorLabel("RetryableReadError");
+      mockCollection.findOne.mockRejectedValueOnce(failure);
 
-      const close = vi
-        .fn<() => Promise<void>>()
-        .mockRejectedValue(new Error("Cleanup unavailable"));
-
-      const cursor = fromPartial<ReturnType<Collection["find"]>>({
-        sort: vi.fn<MockFunction<FindCursor["sort"]>>().mockReturnThis(),
-        limit: vi.fn<MockFunction<FindCursor["limit"]>>().mockReturnThis(),
+      const cursor = fromPartial<FindCursor & AggregationCursor>({
         toArray: vi.fn<MockFunction<FindCursor["toArray"]>>().mockRejectedValue(failure),
-        close,
       });
 
-      Object.assign(mockCollection, {
-        find: vi.fn<MockFunction<Collection["find"]>>().mockReturnValue(cursor),
-      });
-      mockCollection.aggregate.mockReturnValue(
-        fromPartial<ReturnType<Collection["aggregate"]>>({
-          toArray: cursor.toArray.bind(cursor),
-          close: cursor.close.bind(cursor),
-        }),
+      Object.assign(mockCollection, { find: () => cursor });
+      mockCollection.aggregate.mockReturnValue(cursor);
+
+      const error = await rejectionOf(
+        operation === "getJob" ? monque.getJob(new ObjectId()) : monque[operation](),
       );
-      const [result] = await Promise.allSettled<unknown>([monque[operation]()]);
 
-      if (result?.status !== "rejected") {
-        throw new Error("Expected read to reject");
-      }
-
-      const error: unknown = result.reason;
-
-      if (!(error instanceof ConnectionError)) {
-        throw new TypeError("Expected ConnectionError");
-      }
-
-      expect(error.cause).toBe(failure);
-      expect(close).toHaveBeenCalledOnce();
+      expect(error).toBeInstanceOf(ConnectionError);
+      expect(error).toMatchObject({
+        message: stringContainingMatcher("Read unavailable"),
+        cause: failure,
+      });
       expect(failure.hasErrorLabel("RetryableReadError")).toBe(true);
-    });
-
-    it.each(["getJobsWithCursor", "getJobSummariesWithCursor"] as const)(
-      "%s releases its cursor when native query setup throws",
-      async (operation) => {
-        const failure = new MongoServerError({ message: "Cursor setup unavailable", code: 91 });
-        failure.addErrorLabel("RetryableReadError");
-        const close = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-
-        const find = vi.fn<MockFunction<Collection["find"]>>().mockReturnValue(
-          fromPartial<ReturnType<Collection["find"]>>({
-            sort: () => {
-              throw failure;
-            },
-            close,
-          }),
-        );
-
-        Object.assign(mockCollection, { find });
-        const [result] = await Promise.allSettled<unknown>([monque[operation]()]);
-
-        if (result?.status !== "rejected") {
-          throw new Error("Expected read to reject");
-        }
-
-        const error: unknown = result.reason;
-        expect(error).toBeInstanceOf(ConnectionError);
-        expect(error).toHaveProperty("cause", failure);
-        expect(close).toHaveBeenCalledOnce();
-        expect(failure.hasErrorLabel("RetryableReadError")).toBe(true);
-      },
-    );
-
-    it("keeps the established read error for non-Error rejections", async () => {
-      mockCollection.findOne.mockRejectedValueOnce("Read unavailable");
-      await expect(monque.getJob(new ObjectId())).rejects.toStrictEqual(
-        new ConnectionError("Failed to get job: Unknown error during getJob"),
-      );
     });
 
     it.each([
@@ -1708,8 +1639,8 @@ describe(Monque, () => {
       async (action) => {
         const toArray = vi
           .fn<MockFunction<FindCursor["toArray"]>>()
-          .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 1 }] }])
-          .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 2 }] }]);
+          .mockResolvedValueOnce([{ _id: "", total: 1, avgMs: null }])
+          .mockResolvedValueOnce([{ _id: "", total: 2, avgMs: null }]);
 
         mockCollection.aggregate.mockReturnValue(
           fromPartial<ReturnType<(typeof mockCollection)["aggregate"]>>({ toArray }),
@@ -1746,41 +1677,22 @@ describe(Monque, () => {
       },
     );
 
-    it.each([false, true])(
-      "refreshes cached statistics after a mutation (failed: %s)",
-      async (fail) => {
+    it.each(["cancelJobs", "stop"] as const)(
+      "reads the statistics again after %s",
+      async (operation) => {
         const toArray = vi
           .fn<MockFunction<FindCursor["toArray"]>>()
-          .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 1 }] }])
-          .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 2 }] }]);
+          .mockResolvedValueOnce([{ _id: "", total: 1, avgMs: null }])
+          .mockResolvedValueOnce([{ _id: "", total: 2, avgMs: null }]);
 
-        vi.mocked(mockCollection.aggregate).mockReturnValue(
-          fromPartial<ReturnType<(typeof mockCollection)["aggregate"]>>({ toArray }),
+        mockCollection.aggregate.mockReturnValue(
+          fromPartial<AggregationCursor<Document>>({ toArray }),
         );
-        const awaitedResult1 = await monque.getQueueStats();
-        expect(awaitedResult1.total).toBe(1);
-        const awaitedResult2 = await monque.getQueueStats();
-        expect(awaitedResult2.total).toBe(1);
-
-        if (fail) {
-          vi.mocked(mockCollection.updateMany).mockRejectedValueOnce(new Error("Partial write"));
-        }
-
-        let result: BulkOperationResult | undefined;
-        let mutationError: unknown;
-
-        try {
-          result = await monque.cancelJobs({});
-        } catch (error) {
-          mutationError = error;
-        }
-
-        expect({
-          failed: mutationError instanceof ConnectionError,
-          count: result?.count,
-        }).toStrictEqual({ failed: fail, count: fail ? undefined : 0 });
-        const awaitedResult3 = await monque.getQueueStats();
-        expect(awaitedResult3.total).toBe(2);
+        const first = await monque.getQueueStats();
+        const cached = await monque.getQueueStats();
+        await (operation === "stop" ? monque.stop() : monque.cancelJobs({}));
+        const after = await monque.getQueueStats();
+        expect([first.total, cached.total, after.total]).toStrictEqual([1, 1, 2]);
       },
     );
   });

@@ -18,14 +18,15 @@ import {
   PayloadTooLargeError,
   toError,
   validateJobName,
+  validateJobPriority,
+  validateJobRunAt,
   validateUniqueKey,
 } from "@/shared";
-import { validateJobPriority } from "@/shared/utils/job-priority.js";
-import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
 import type { MonqueClock, MonqueOptions } from "../types.js";
+import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./job-indexes.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
-import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./unique-job-index.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 
 type NewJob<T = unknown> = Omit<Job<T>, "_id">;
 
@@ -41,7 +42,7 @@ export interface JobIntakeDependencies {
   readonly collection: Collection;
   readonly options: Pick<MonqueOptions, "maxPayloadSize">;
   readonly clock: Pick<MonqueClock, "now">;
-  readonly notifyPendingJob: (name: string, nextRunAt: Date) => void;
+  readonly notifyPendingJob: NotifyPendingJob;
   readonly observe: ObserveOperation;
 }
 

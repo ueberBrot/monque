@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import type { ObjectId, Collection, Db } from "mongodb";
 
 import type { MonqueEventMap } from "@/events";
-import { JobStatus } from "@/jobs";
 import type {
   BulkOperationResult,
   CursorOptions,
@@ -24,48 +22,30 @@ import type {
 import { ConnectionError, toError } from "@/shared";
 import type { WorkerOptions } from "@/workers";
 
+import { resolveOptions } from "./options.js";
+import { CursorListing } from "./services/cursor-listing.js";
+import { jobIndexes } from "./services/job-indexes.js";
 import { JobIntake } from "./services/job-intake.js";
 import { JobManager } from "./services/job-manager.js";
 import { JobOwnership } from "./services/job-ownership.js";
 import { JobQueryService } from "./services/job-query.js";
-import { CLEANUP_STATUSES } from "./services/lifecycle-manager.js";
 import { makeOperationObserver } from "./services/operation-telemetry.js";
 import type { ObserveOperation } from "./services/operation-telemetry.js";
+import type { NotifyPendingJob } from "./services/pending-notification-router.js";
 import { Processing } from "./services/processing.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./services/types.js";
 import { WorkerAdmission } from "./services/worker-admission.js";
 import { systemClock, systemRandom } from "./system-clock.js";
 import type { MonqueClock, MonqueOptions, ProcessingState } from "./types.js";
-import { validateOptions } from "./validate-options.js";
-
-/**
- * Default configuration values
- */
-const DEFAULTS = {
-  collectionName: "monque_jobs",
-  pollInterval: 1000,
-  safetyPollInterval: 30_000,
-  maxRetries: 10,
-  baseRetryInterval: 1000,
-  shutdownTimeout: 30_000,
-  workerConcurrency: 5,
-  // 5 minutes
-  leaseDuration: 300_000,
-} as const;
-
-/** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
-const MAX_HEARTBEAT_INTERVAL = 30_000;
 
 /** Published together after initialization succeeds. */
 interface Initialized {
   readonly processing: Processing;
   readonly intake: JobIntake;
   readonly queries: JobQueryService;
+  readonly listing: CursorListing;
   readonly manager: JobManager;
 }
-
-const isRetentionUnset = (duration: number | null | undefined): duration is null | undefined =>
-  duration === null || duration === undefined;
 
 /**
  * Monque - MongoDB-backed job scheduler
@@ -152,27 +132,7 @@ export class Monque extends EventEmitter {
     this.#clock = options.clock ?? systemClock;
     this.#random = options.random ?? systemRandom;
     this.#observe = makeOperationObserver(options.instrumentation, this.#clock);
-    const leaseDuration = options.leaseDuration ?? DEFAULTS.leaseDuration;
-
-    this.options = {
-      leaseDuration,
-      collectionName: options.collectionName ?? DEFAULTS.collectionName,
-      pollInterval: options.pollInterval ?? DEFAULTS.pollInterval,
-      safetyPollInterval: options.safetyPollInterval ?? DEFAULTS.safetyPollInterval,
-      maxRetries: options.maxRetries ?? DEFAULTS.maxRetries,
-      baseRetryInterval: options.baseRetryInterval ?? DEFAULTS.baseRetryInterval,
-      shutdownTimeout: options.shutdownTimeout ?? DEFAULTS.shutdownTimeout,
-      workerConcurrency: options.workerConcurrency ?? DEFAULTS.workerConcurrency,
-      maxBackoffDelay: options.maxBackoffDelay,
-      instanceConcurrency: options.instanceConcurrency,
-      schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
-      heartbeatInterval: Math.min(MAX_HEARTBEAT_INTERVAL, Math.floor(leaseDuration / 10)),
-      jobRetention: options.jobRetention,
-      skipIndexCreation: options.skipIndexCreation ?? false,
-      maxPayloadSize: options.maxPayloadSize,
-      statsCacheTtlMs: options.statsCacheTtlMs ?? 5000,
-    };
-    validateOptions(this.options);
+    this.options = resolveOptions(options);
     this.#admission = new WorkerAdmission(this.options);
   }
   /**
@@ -236,21 +196,16 @@ export class Monque extends EventEmitter {
 
     const queries = new JobQueryService({
       ...shared,
-      workerObservations: (name) => this.#admission.workerObservations(name),
+      workerSummaries: (name) => this.#admission.workerSummaries(name),
     });
-
-    const clearStatsCache = () => {
-      queries.clearStatsCache();
-    };
 
     const processing = new Processing({
       ...shared,
-      clearStatsCache,
       admission: this.#admission,
       ownership: new JobOwnership({ ...shared, random: this.#random }),
     });
 
-    const notifyPendingJob = (name: string | undefined, nextRunAt: Date) => {
+    const notifyPendingJob: NotifyPendingJob = (name, nextRunAt) => {
       processing.notifyPendingJob(name, nextRunAt);
     };
 
@@ -258,7 +213,14 @@ export class Monque extends EventEmitter {
       processing,
       queries,
       intake: new JobIntake({ ...shared, notifyPendingJob }),
-      manager: new JobManager({ ...shared, clearStatsCache, notifyPendingJob }),
+      listing: new CursorListing(collection),
+      manager: new JobManager({
+        ...shared,
+        notifyPendingJob,
+        clearStatsCache: () => {
+          queries.clearStatsCache();
+        },
+      }),
     };
   }
   // ─────────────────────────────────────────────────────────────────────────────
@@ -288,83 +250,8 @@ export class Monque extends EventEmitter {
     }
   }
 
-  /**
-   * Create required MongoDB indexes for efficient job processing.
-   *
-   * The following indexes are created:
-   * - `{status, nextRunAt}` - For efficient job polling queries
-   * - `{name, uniqueKey}` - Partial unique index for deduplication (pending/processing only)
-   * - `{name, status}` - For job lookup by type
-   * - `{createdAt, _id}` - For dashboard browsing sorted by creation time
-   * - `{updatedAt, _id}` - For dashboard browsing sorted by update time
-   * - `{nextRunAt, _id}` - For dashboard browsing sorted by next run time
-   * - `{claimedBy, status}` - For finding jobs owned by a specific scheduler instance
-   * - `{lastHeartbeat, status}` - For monitoring/debugging queries (e.g., inspecting heartbeat age)
-   * - `{name, status, nextRunAt, claimedBy}` - For atomic claim queries (find unclaimed pending jobs per worker)
-   * - `{lockedAt, lastHeartbeat, status}` - Supports recovery scans and monitoring access patterns
-   */
   private async createIndexes(collection: Collection): Promise<void> {
-    await collection.createIndexes([
-      // Compound index for job polling - status + nextRunAt for efficient queries
-      { key: { status: 1, nextRunAt: 1 }, background: true },
-      // Partial unique index for deduplication - scoped by name + uniqueKey
-      // Only enforced where uniqueKey exists and status is pending/processing
-      {
-        key: { name: 1, uniqueKey: 1 },
-        unique: true,
-        partialFilterExpression: {
-          uniqueKey: { $exists: true },
-          status: { $in: [JobStatus.PENDING, JobStatus.PROCESSING] },
-        },
-        background: true,
-      },
-      // Index for job lookup by name
-      { key: { name: 1, status: 1 }, background: true },
-      // Dashboard-grade listing indexes with a stable identifier tie-breaker.
-      { key: { createdAt: -1, _id: -1 }, background: true },
-      { key: { name: 1, createdAt: -1, _id: -1 }, background: true },
-      { key: { status: 1, createdAt: -1, _id: -1 }, background: true },
-      { key: { updatedAt: -1, _id: -1 }, background: true },
-      { key: { nextRunAt: -1, _id: -1 }, background: true },
-      // Compound index for finding jobs claimed by a specific scheduler instance.
-      // Used for heartbeat updates and cleanup on shutdown.
-      { key: { claimedBy: 1, status: 1 }, background: true },
-      // Compound index for monitoring/debugging via heartbeat timestamps.
-      { key: { lastHeartbeat: 1, status: 1 }, background: true },
-      // Compound index for atomic claim queries.
-      // Prefix with `name` to match the acquireJob query shape: { name, status, nextRunAt, claimedBy }.
-      // This enables per-worker index prefix scans instead of scanning across all job types.
-      { key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 }, background: true },
-      // Ordered claims need their own index; retain the deadline-first index above
-      // for discovery and future wakeups independently of priority.
-      { key: { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 }, background: true },
-      // Expanded index that supports recovery scans (status + lockedAt) plus heartbeat monitoring patterns.
-      { key: { status: 1, lockedAt: 1, lastHeartbeat: 1 }, background: true },
-      // Index for efficient lifecycle manager cleanup when jobRetention is configured.
-      // Allows fast queries for deleteMany({ status, updatedAt: { $lt: cutoff } }).
-      ...(this.options.jobRetention
-        ? [
-            {
-              key: { status: 1, updatedAt: 1 } as const,
-              background: true,
-              partialFilterExpression: {
-                status: { $in: CLEANUP_STATUSES },
-                updatedAt: { $exists: true },
-              },
-            },
-          ]
-        : []),
-      ...(isRetentionUnset(this.options.jobRetention?.cancelled)
-        ? []
-        : [
-            {
-              key: { updatedAt: 1 } as const,
-              name: "monque_cancelled_retention",
-              background: true,
-              partialFilterExpression: { status: JobStatus.CANCELLED },
-            },
-          ]),
-    ]);
+    await collection.createIndexes(jobIndexes(this.options.jobRetention));
   }
   // ─────────────────────────────────────────────────────────────────────────────
   // Public API - Job Scheduling (delegates to JobIntake)
@@ -762,11 +649,11 @@ export class Monque extends EventEmitter {
    * @see {@link JobQueryService.getJobsWithCursor}
    */
   async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
-    return await this.#run(async ({ queries }) => await queries.getJobsWithCursor<T>(options));
+    return await this.#run(async ({ listing }) => await listing.getJobsWithCursor<T>(options));
   }
   /** List job metadata without reading payloads; shares the full listing cursor format. */
   async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    return await this.#run(async ({ queries }) => await queries.getJobSummariesWithCursor(options));
+    return await this.#run(async ({ listing }) => await listing.getJobSummariesWithCursor(options));
   }
   /**
    * Get aggregate statistics for the job queue.
@@ -910,7 +797,7 @@ export class Monque extends EventEmitter {
   resume(name?: string): void {
     this.#assertLive();
     this.#admission.resume(name);
-    this.#initialized?.processing.notifyRunnableJob(name);
+    this.#initialized?.processing.notifyPendingJob(name);
   }
   /** Whether the local instance, or the named worker, is effectively paused. */
   isPaused(name?: string): boolean {
@@ -1009,7 +896,9 @@ export class Monque extends EventEmitter {
       return;
     }
 
-    const stopping = this.#initialized.processing.stop();
+    const { processing, queries } = this.#initialized;
+    const stopping = processing.stop();
+    queries.clearStatsCache();
 
     this.#stops.add(stopping);
 

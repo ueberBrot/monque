@@ -5,10 +5,13 @@ import { toError } from "@/shared";
 
 import type { MonqueClock } from "../types.js";
 import type { JobOwnership } from "./job-ownership.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 import { setRepeatingTimer } from "./timers.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
+
+const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED] as const;
 
 /**
  * A heartbeat does not wait for the previous one, because a slow response must not leave newer
@@ -16,9 +19,6 @@ const DEFAULT_RETENTION_INTERVAL = 3_600_000;
  * intervals are a full lease, or 5 minutes for longer leases.
  */
 const MAX_CONCURRENT_HEARTBEATS = 10;
-
-/** Statuses covered by the completed/failed retention index. */
-export const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED] as const;
 
 /** When the scheduler stops, this run ends after its jobs, even if another run has started. */
 export interface MaintenanceRun {
@@ -34,7 +34,7 @@ interface MaintenanceDependencies {
   readonly clock: MonqueClock;
   readonly activeClaimIds: () => readonly string[];
   readonly emit: EmitEvent;
-  readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
+  readonly notifyPendingJob: NotifyPendingJob;
 }
 
 /** Renews claims, recovers expired ones and deletes old jobs while the scheduler runs. */
@@ -115,7 +115,7 @@ export class SchedulerMaintenance {
     const now = clock.now();
     this.cleaning = true;
 
-    const deletions = [...CLEANUP_STATUSES, JobStatus.CANCELLED].map(async (status) => {
+    const deletions = CLEANUP_STATUSES.map(async (status) => {
       const age = options.jobRetention?.[status];
 
       if (age !== null && age !== undefined) {
@@ -163,7 +163,7 @@ export class SchedulerMaintenance {
 
       if (count > 0) {
         this.ctx.emit("stale:recovered", { count });
-        this.ctx.notifyPendingJob(undefined, new Date(this.ctx.clock.now()));
+        this.ctx.notifyPendingJob();
       }
     } finally {
       this.recovering = false;

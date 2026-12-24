@@ -14,29 +14,29 @@ describe("worker admission", () => {
       JobFactoryHelpers.processing({ claimId: "running" }),
     );
 
-    const before = admission.workerObservations("work");
+    const before = admission.workerSummaries("work").get("work");
     admission.pause("work");
     admission.register("work", () => {}, { replace: true, concurrency: 3 });
     admission.register("later", () => {});
     expect({
       before,
-      after: admission.workerObservations("work"),
+      after: admission.workerSummaries("work").get("work"),
       claimIds: admission.activeClaimIds(),
       slots: admission.availableSlots("later"),
     }).toMatchObject({
-      before: [{ concurrency: 2, activeCount: 1, paused: false }],
-      after: [{ concurrency: 3, activeCount: 1, paused: true }],
+      before: { concurrency: 2, activeCount: 1, paused: false },
+      after: { concurrency: 3, activeCount: 1, paused: true },
       claimIds: ["running"],
       slots: 0,
     });
     finish();
     expect({
-      observations: admission.workerObservations(),
+      observations: [...admission.workerSummaries()],
       slots: admission.availableSlots("later"),
     }).toMatchObject({
       observations: [
-        { name: "work", activeCount: 0 },
-        { name: "later", activeCount: 0 },
+        ["work", { activeCount: 0 }],
+        ["later", { activeCount: 0 }],
       ],
       slots: 1,
     });
@@ -101,8 +101,8 @@ describe("worker admission", () => {
     const { admission } = createMockContext();
     admission.register("work", () => {});
 
-    expect(admission.workerObservations("work")).toMatchObject([
-      { maxBackoffDelay: DEFAULT_MAX_BACKOFF_DELAY },
-    ]);
+    expect(admission.workerSummaries("work").get("work")).toMatchObject({
+      maxBackoffDelay: DEFAULT_MAX_BACKOFF_DELAY,
+    });
   });
 });

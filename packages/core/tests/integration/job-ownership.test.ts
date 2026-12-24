@@ -13,6 +13,8 @@ import { createManualClock } from "@tests/setup/clock.js";
 
 import { requireValue } from "./helpers";
 
+const RETRY = { maxRetries: 3, baseRetryInterval: 1000 };
+
 const makeOwnership = (collection: Collection, clock: Pick<MonqueClock, "now">) => {
   const ctx = createMockContext();
 
@@ -26,7 +28,6 @@ const makeOwnership = (collection: Collection, clock: Pick<MonqueClock, "now">) 
       schedulerInstanceId: "$clock-owner",
       leaseDuration: 30_000,
       heartbeatInterval: 3000,
-      baseRetryInterval: 1000,
     },
   });
 };
@@ -108,7 +109,7 @@ describe(JobOwnership, () => {
 
     const lateWrites = [
       await ownership.completeOwned(claimed),
-      await ownership.failOwned(claimed, new Error("late")),
+      await ownership.failOwned(claimed, new Error("late"), RETRY),
     ];
 
     expect(lateWrites).toStrictEqual([null, null]);
@@ -143,7 +144,7 @@ describe(JobOwnership, () => {
     const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 7));
     const ownership = makeOwnership(collection, clock);
     const claimed = requireValue(await ownership.claimNext("work", "claim-1"));
-    const retried = await ownership.failOwned(claimed, new Error("retry me"));
+    const retried = await ownership.failOwned(claimed, new Error("retry me"), RETRY);
     expect(retried).toMatchObject({
       status: JobStatus.PENDING,
       priority: 7,

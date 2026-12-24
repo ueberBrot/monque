@@ -25,7 +25,6 @@ const createStream = (closing = Promise.resolve()) =>
 
 const recordingSink = () => ({
   notifyPendingJob: vi.fn<PendingNotificationSink["notifyPendingJob"]>(),
-  notifyRunnableJob: vi.fn<PendingNotificationSink["notifyRunnableJob"]>(),
   setChangeStreamActive: vi.fn<PendingNotificationSink["setChangeStreamActive"]>(),
 });
 
@@ -236,7 +235,7 @@ describe(ChangeStreamHandler, () => {
       staleChange?.({ operationType: "insert", fullDocument: { status: JobStatus.PENDING } });
       staleError?.(new Error("Obsolete cursor"));
       expect(ctx.emitHistory).toStrictEqual([]);
-      expect(pendingNotifications.notifyRunnableJob).not.toHaveBeenCalled();
+      expect(pendingNotifications.notifyPendingJob).not.toHaveBeenCalled();
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
@@ -282,7 +281,7 @@ describe(ChangeStreamHandler, () => {
           operationType: "insert",
           fullDocument: { status: JobStatus.PENDING, name: "replacement" },
         });
-        expect(pendingNotifications.notifyRunnableJob).toHaveBeenCalledExactlyOnceWith(
+        expect(pendingNotifications.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
         );
         expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
@@ -339,7 +338,7 @@ describe(ChangeStreamHandler, () => {
       });
       await vi.advanceTimersByTimeAsync(150);
       expect({
-        notifications: pendingNotifications.notifyRunnableJob.mock.calls.length,
+        notifications: pendingNotifications.notifyPendingJob.mock.calls.length,
         streamCloseMockCallsLength: stream.close.mock.calls.length,
       }).toStrictEqual({
         notifications: 0,
@@ -497,11 +496,9 @@ describe(ChangeStreamHandler, () => {
     ])("forwards $label synchronously", ({ event, name, date }) => {
       handler.setup();
       stream.emit("change", event);
-      expect(pendingNotifications.notifyPendingJob.mock.calls).toStrictEqual(
-        date ? [[name, date]] : [],
-      );
-      expect(pendingNotifications.notifyRunnableJob.mock.calls).toStrictEqual(date ? [] : [[name]]);
-      expect(pendingNotifications.notifyPendingJob.mock.calls[0]?.[1]).toBe(date);
+      expect(pendingNotifications.notifyPendingJob.mock.calls).toStrictEqual([
+        date ? [name, date] : [name],
+      ]);
     });
 
     it.each(["stopped", "processing"])(
@@ -524,7 +521,6 @@ describe(ChangeStreamHandler, () => {
               },
         );
         expect(pendingNotifications.notifyPendingJob).not.toHaveBeenCalled();
-        expect(pendingNotifications.notifyRunnableJob).not.toHaveBeenCalled();
       },
     );
   });
@@ -614,7 +610,7 @@ describe(ChangeStreamHandler, () => {
       vi.advanceTimersByTime(1000);
       expect({
         streamsLength: streams.length,
-        notifications: pendingNotifications.notifyRunnableJob.mock.calls.length,
+        notifications: pendingNotifications.notifyPendingJob.mock.calls.length,
       }).toStrictEqual({
         streamsLength: 2,
         notifications: 0,
@@ -821,7 +817,7 @@ describe(ChangeStreamHandler, () => {
           operationType: "insert",
           fullDocument: { status: JobStatus.PENDING, name: "replacement" },
         });
-        expect(pendingNotifications.notifyRunnableJob).toHaveBeenCalledExactlyOnceWith(
+        expect(pendingNotifications.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
         );
       },
@@ -846,7 +842,6 @@ describe(ChangeStreamHandler, () => {
         oldStream.emit("error", new Error("Closing cursor failed"));
         await vi.advanceTimersByTimeAsync(100);
         expect(pendingNotifications.notifyPendingJob).not.toHaveBeenCalled();
-        expect(pendingNotifications.notifyRunnableJob).not.toHaveBeenCalled();
         expect(ctx.emitHistory).not.toContainEqual(
           objectContainingMatcher({ event: "changestream:error" }),
         );
@@ -857,7 +852,7 @@ describe(ChangeStreamHandler, () => {
           operationType: "insert",
           fullDocument: { status: JobStatus.PENDING, name: "replacement" },
         });
-        expect(pendingNotifications.notifyRunnableJob).toHaveBeenCalledExactlyOnceWith(
+        expect(pendingNotifications.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
           "replacement",
         );
         expect(replacement.close).not.toHaveBeenCalled();

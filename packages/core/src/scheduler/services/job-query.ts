@@ -1,45 +1,52 @@
 import { ObjectId } from "mongodb";
-import type { Collection, Document } from "mongodb";
+import type { Collection } from "mongodb";
 
-import { documentToPersistedJob, isValidJobStatus, JobStatus } from "@/jobs";
+import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type {
-  CursorOptions,
-  CursorPage,
   JobSelector,
-  JobSummaryPage,
+  JobStatusType,
   PersistedJob,
   QueueStats,
   QueueViewSummary,
+  QueueViewWorkerSummary,
 } from "@/jobs";
 import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
 import { parseJobNameFilter } from "../helpers.js";
 import type { MonqueClock } from "../types.js";
-import { CursorListing } from "./cursor-listing.js";
 import { QueryCache } from "./query-cache.js";
-import { readJobCursor } from "./read-job-cursor.js";
 import type { ResolvedMonqueOptions } from "./types.js";
-import type { WorkerObservation } from "./worker-admission.js";
 
-/** Borrowed read-only inputs; local Worker/admission state has a separate owner. */
 export interface JobQueryDependencies {
   readonly collection: Collection;
   readonly options: Pick<ResolvedMonqueOptions, "statsCacheTtlMs">;
   readonly clock: Pick<MonqueClock, "monotonicNow">;
-  readonly workerObservations: (name?: string) => readonly WorkerObservation[];
+  /** The local workers by job name, or only the one with this name. */
+  readonly workerSummaries: (name?: string) => ReadonlyMap<string, QueueViewWorkerSummary>;
 }
 
-const isProcessingDuration = (value: number | null | undefined): value is number =>
-  typeof value === "number" && !Number.isNaN(value);
+type StatsByGroup = ReadonlyMap<string, QueueStats>;
 
-const createEmptyQueueStats = (): QueueStats => ({
+type StatsDocument = Record<JobStatusType | "total", number> & {
+  readonly _id: string;
+  readonly avgMs: number | null;
+};
+
+/** Group of the statistics for all jobs. No job can have this name. */
+const ALL_JOBS = "";
+
+const EMPTY_STATS: Readonly<QueueStats> = {
   pending: 0,
   processing: 0,
   completed: 0,
   failed: 0,
   cancelled: 0,
   total: 0,
-});
+};
+
+const hasStatus = (status: JobStatusType) => ({ $eq: ["$status", status] });
+
+const countStatus = (status: JobStatusType) => ({ $sum: { $cond: [hasStatus(status), 1, 0] } });
 
 type MongoErrorWithTimeoutCode = Error & {
   code?: unknown;
@@ -60,47 +67,16 @@ const isMongoMaxTimeMSExpiredError = (error: Error): boolean => {
   );
 };
 
-const aggregationError = (cause: unknown, operation: string) => {
-  const error = toError(cause);
-
-  return isMongoMaxTimeMSExpiredError(error)
-    ? new AggregationTimeoutError(undefined, { cause: error })
-    : new ConnectionError(`Failed to get ${operation}: ${error.message}`, { cause: error });
-};
-
-interface QueueViewStatsDocument {
-  _id: string;
-  pending?: number;
-  processing?: number;
-  completed?: number;
-  failed?: number;
-  cancelled?: number;
-  total?: number;
-  completedDurationTotal?: number;
-  completedDurationCount?: number;
-}
-
-/**
- * Internal service for job query operations.
- *
- * Provides read-only access to jobs with filtering and cursor-based pagination.
- * All queries use efficient index-backed access patterns.
- *
- * Not part of public API - use Monque class methods instead.
- * @internal
- */
+/** Reads single jobs, statistics and Queue Views. */
 export class JobQueryService {
-  private readonly statsCache: QueryCache<QueueStats>;
-  private readonly queueViewCache: QueryCache<ReadonlyMap<string, QueueStats>>;
-  private readonly cursorListing: CursorListing;
+  private readonly queueStats: QueryCache<StatsByGroup>;
+  private readonly queueViews: QueryCache<StatsByGroup>;
   private readonly ctx: JobQueryDependencies;
   constructor(ctx: JobQueryDependencies) {
-    this.statsCache = new QueryCache(ctx.clock);
-    this.queueViewCache = new QueryCache(ctx.clock);
+    this.queueStats = new QueryCache(ctx.clock, ctx.options.statsCacheTtlMs);
+    this.queueViews = new QueryCache(ctx.clock, ctx.options.statsCacheTtlMs);
     this.ctx = ctx;
-    this.cursorListing = new CursorListing(ctx.collection);
   }
-  /** Get one job, or `null` for an unknown or invalid ID. */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
     if (!ObjectId.isValid(id)) {
       return null;
@@ -119,295 +95,101 @@ export class JobQueryService {
       );
     }
   }
-  /**
-   * Get a paginated list of jobs using opaque cursors.
-   *
-   * Provides stable pagination for large job lists. Supports forward and backward
-   * navigation, filtering, and efficient database access via index-based cursor queries.
-   *
-   * @template T - The job data payload type
-   * @param options - Pagination options (cursor, limit, direction, filter)
-   * @returns Page of jobs with next/prev cursors
-   * @throws {InvalidCursorError} If the provided cursor is malformed
-   * @throws {ConnectionError} If database operation fails or scheduler not initialized
-   *
-   * @example List pending jobs
-   * ```typescript
-   * const page = await monque.getJobsWithCursor({
-   *   limit: 20,
-   *   filter: { status: 'pending' }
-   * });
-   * const jobs = page.jobs;
-   *
-   * // Get next page
-   * if (page.hasNextPage) {
-   *   const page2 = await monque.getJobsWithCursor({
-   *     cursor: page.cursor,
-   *     limit: 20
-   *   });
-   * }
-   * ```
-   */
-  async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
-    return await this.cursorListing.getJobsWithCursor<T>(options);
-  }
-  /** List job metadata using the same cursor as full listings, without reading payloads. */
-  async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    return await this.cursorListing.getJobSummariesWithCursor(options);
-  }
-  /**
-   * Clear statistics and Queue View snapshots, including in-flight cache writes.
-   * Called on scheduler stop() for clean state on restart.
-   * @internal
-   */
+  /** Also keeps reads that still run from filling the cache. */
   clearStatsCache(): void {
-    this.statsCache.clear();
-    this.queueViewCache.clear();
+    this.queueStats.clear();
+    this.queueViews.clear();
   }
-  /**
-   * Get aggregate statistics for the job queue.
-   *
-   * Uses MongoDB aggregation pipeline for efficient server-side calculation.
-   * Returns counts per status and optional average processing duration for completed jobs.
-   *
-   * Results are cached per unique filter with a configurable TTL (default 5s).
-   * Set `statsCacheTtlMs: 0` to disable caching.
-   *
-   * @param filter - Optional filter to scope statistics by job name
-   * @throws {AggregationTimeoutError} If aggregation exceeds 30 second timeout
-   * @throws {ConnectionError} If database operation fails
-   *
-   * @example Get overall queue statistics
-   * ```typescript
-   * const stats = await monque.getQueueStats();
-   * console.log(`Pending: ${stats.pending}, Failed: ${stats.failed}`);
-   * ```
-   *
-   * @example Get statistics for a specific job type
-   * ```typescript
-   * const emailStats = await monque.getQueueStats({ name: 'send-email' });
-   * console.log(`${emailStats.total} email jobs in queue`);
-   * ```
-   */
   async getQueueStats(filter: Pick<JobSelector, "name"> = {}): Promise<QueueStats> {
     const name = parseJobNameFilter(filter);
 
-    const stats = await this.statsCache.get(
-      name ?? "",
-      this.ctx.options.statsCacheTtlMs,
-      async () => await this.loadQueueStats(name),
+    const stats = await this.queueStats.get(
+      name ?? ALL_JOBS,
+      async () => await this.loadStats("queue stats", ALL_JOBS, name),
     );
 
-    return { ...stats };
+    return { ...(stats.get(ALL_JOBS) ?? EMPTY_STATS) };
   }
-  private async loadQueueStats(name?: string): Promise<QueueStats> {
-    const pipeline: Document[] = [
-      // Optional match stage for filtering by name
-      ...(name === undefined ? [] : [{ $match: { name } }]),
-      // Facet to calculate counts and avg processing duration in parallel
-      {
-        $facet: {
-          // Count by status
-          statusCounts: [
-            {
-              $group: {
-                _id: "$status",
-                count: { $sum: 1 },
-              },
-            },
-          ],
-          // Calculate average job lifetime for completed jobs.
-          // Uses createdAt → updatedAt (total lifetime = queue wait + processing)
-          // since completeJob() unsets lockedAt, making pure processing time unavailable.
-          avgDuration: [
-            {
-              $match: {
-                status: JobStatus.COMPLETED,
-              },
-            },
-            {
-              $group: {
-                _id: null,
-                avgMs: {
-                  $avg: {
-                    $subtract: ["$updatedAt", "$createdAt"],
-                  },
-                },
-              },
-            },
-          ],
-          // Total count
-          total: [{ $count: "count" }],
-        },
-      },
-    ];
-
-    try {
-      const results = await readJobCursor(
-        this.ctx.collection.aggregate<{
-          statusCounts: {
-            _id: string;
-            count: number;
-          }[];
-          total: {
-            count: number;
-          }[];
-          avgDuration: {
-            avgMs: number | null;
-          }[];
-        }>(pipeline, { maxTimeMS: 30_000 }),
-        async (cursor) => await cursor.toArray(),
-      );
-
-      const [result] = results;
-      const stats = createEmptyQueueStats();
-
-      if (!result) {
-        return stats;
-      }
-
-      for (const { _id, count } of result.statusCounts) {
-        if (isValidJobStatus(_id)) {
-          stats[_id] = count;
-        }
-      }
-
-      stats.total = result.total[0]?.count ?? 0;
-      const avgMs = result.avgDuration[0]?.avgMs;
-
-      if (isProcessingDuration(avgMs)) {
-        stats.avgProcessingDurationMs = Math.round(avgMs);
-      }
-
-      return stats;
-    } catch (error) {
-      throw aggregationError(error, "queue stats");
-    }
-  }
-  /**
-   * Get operator-facing Queue View summaries grouped by Job Name.
-   *
-   * Includes every persisted Job Name and every locally registered Worker name.
-   * Summaries are sorted by Job Name and contain immutable statistics and Worker
-   * observability snapshots.
-   */
+  /** One summary for each name that has stored jobs or a local worker, sorted by name. */
   async getQueueViewSummaries(
     filter: Pick<JobSelector, "name"> = {},
   ): Promise<readonly QueueViewSummary[]> {
     const nameFilter = parseJobNameFilter(filter);
 
-    const persistedStats = await this.queueViewCache.get(
-      JSON.stringify(nameFilter ?? null),
-      this.ctx.options.statsCacheTtlMs,
-      async () => await this.loadQueueViewStats(nameFilter),
+    const stats = await this.queueViews.get(
+      nameFilter ?? ALL_JOBS,
+      async () => await this.loadStats("queue view summaries", "$name", nameFilter),
     );
 
-    const workers = new Map(
-      this.ctx.workerObservations(nameFilter).map((worker) => [worker.name, worker]),
-    );
+    const workers = this.ctx.workerSummaries(nameFilter);
 
-    const names = new Set([...persistedStats.keys(), ...workers.keys()]);
-
-    const summaries = [...names]
+    const summaries = [...new Set([...stats.keys(), ...workers.keys()])]
       .toSorted((a, b) => a.localeCompare(b))
       .map((name): QueueViewSummary => {
         const worker = workers.get(name);
 
-        const workerSummary = worker
-          ? {
-              concurrency: worker.concurrency,
-              activeCount: worker.activeCount,
-              paused: worker.paused,
-              hasSchema: worker.hasSchema,
-              maxRetries: worker.maxRetries,
-              baseRetryInterval: worker.baseRetryInterval,
-              maxBackoffDelay: worker.maxBackoffDelay,
-            }
-          : null;
-
         return Object.freeze({
           name,
-          hasPersistedJobs: persistedStats.has(name),
+          hasPersistedJobs: stats.has(name),
           hasRegisteredWorker: worker !== undefined,
-          stats: Object.freeze({ ...(persistedStats.get(name) ?? createEmptyQueueStats()) }),
-          worker: workerSummary ? Object.freeze(workerSummary) : null,
+          stats: Object.freeze({ ...(stats.get(name) ?? EMPTY_STATS) }),
+          worker: worker ? Object.freeze(worker) : null,
         });
       });
 
     return Object.freeze(summaries);
   }
-  private async loadQueueViewStats(name?: string): Promise<ReadonlyMap<string, QueueStats>> {
-    const persistedStats = new Map<string, QueueStats>();
-
+  private async loadStats(
+    subject: string,
+    group: "$name" | typeof ALL_JOBS,
+    name: string | undefined,
+  ): Promise<StatsByGroup> {
     try {
-      const results = await readJobCursor(
-        this.ctx.collection.aggregate<QueueViewStatsDocument>(
+      const results = await this.ctx.collection
+        .aggregate<StatsDocument>(
           [
             ...(name === undefined ? [] : [{ $match: { name } }]),
             {
               $group: {
-                _id: "$name",
-                pending: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.PENDING] }, 1, 0] },
-                },
-                processing: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.PROCESSING] }, 1, 0] },
-                },
-                completed: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
-                },
-                failed: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.FAILED] }, 1, 0] },
-                },
-                cancelled: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.CANCELLED] }, 1, 0] },
-                },
+                _id: group,
+                pending: countStatus(JobStatus.PENDING),
+                processing: countStatus(JobStatus.PROCESSING),
+                completed: countStatus(JobStatus.COMPLETED),
+                failed: countStatus(JobStatus.FAILED),
+                cancelled: countStatus(JobStatus.CANCELLED),
                 total: { $sum: 1 },
-                completedDurationTotal: {
-                  $sum: {
+                // The time in the queue counts too, because a completed job has no `lockedAt`.
+                avgMs: {
+                  $avg: {
                     $cond: [
-                      { $eq: ["$status", JobStatus.COMPLETED] },
+                      hasStatus(JobStatus.COMPLETED),
                       { $subtract: ["$updatedAt", "$createdAt"] },
-                      0,
+                      null,
                     ],
                   },
-                },
-                completedDurationCount: {
-                  $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
                 },
               },
             },
           ],
           { maxTimeMS: 30_000 },
-        ),
-        async (cursor) => await cursor.toArray(),
+        )
+        .toArray();
+
+      return new Map(
+        results.map(({ _id, avgMs, ...counts }) => [
+          _id,
+          // MongoDB can store dates that are NaN in JavaScript.
+          avgMs === null || Number.isNaN(avgMs)
+            ? counts
+            : { ...counts, avgProcessingDurationMs: Math.round(avgMs) },
+        ]),
       );
-
-      for (const result of results) {
-        const stats: QueueStats = {
-          pending: result.pending ?? 0,
-          processing: result.processing ?? 0,
-          completed: result.completed ?? 0,
-          failed: result.failed ?? 0,
-          cancelled: result.cancelled ?? 0,
-          total: result.total ?? 0,
-        };
-
-        const completedDurationCount = result.completedDurationCount ?? 0;
-        const completedDurationTotal = result.completedDurationTotal ?? 0;
-
-        if (completedDurationCount > 0) {
-          stats.avgProcessingDurationMs = Math.round(
-            completedDurationTotal / completedDurationCount,
-          );
-        }
-
-        persistedStats.set(result._id, stats);
-      }
-
-      return persistedStats;
     } catch (error) {
-      throw aggregationError(error, "queue view summaries");
+      const cause = toError(error);
+
+      throw isMongoMaxTimeMSExpiredError(cause)
+        ? new AggregationTimeoutError(undefined, { cause })
+        : new ConnectionError(`Failed to get ${subject}: ${cause.message}`, { cause });
     }
   }
 }

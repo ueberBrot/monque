@@ -49,6 +49,6 @@ export interface WorkerRegistration<T = unknown> {
     Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
   /** Optional payload validator for this worker's executions */
   readonly schema?: StandardSchemaV1<unknown, T>;
-  /** Map of active claim IDs to their job data */
-  readonly activeJobs: Map<string, PersistedJob<T>>;
+  /** The jobs that run now. A replacement worker takes over the same set. */
+  readonly activeJobs: Set<PersistedJob<T>>;
 }

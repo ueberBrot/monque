@@ -11,6 +11,7 @@ import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
+import type { NotifyPendingJob } from "./pending-notification-router.js";
 import type { EmitEvent, ResolvedMonqueOptions } from "./types.js";
 import type { WorkerAdmission } from "./worker-admission.js";
 
@@ -43,8 +44,7 @@ interface ProcessorDependencies {
   readonly observe: ObserveOperation;
   readonly emit: EmitEvent;
   readonly isRunning: () => boolean;
-  readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
-  readonly notifyJobFinished: (name: string) => void;
+  readonly notifyPendingJob: NotifyPendingJob;
   readonly options: Pick<
     ResolvedMonqueOptions,
     "instanceConcurrency" | "leaseDuration" | "heartbeatInterval"
@@ -264,7 +264,7 @@ export class JobProcessor {
   }
   /** Run a job in the background. Rejects only if a listener throws. */
   private async execute(job: PersistedJob, { name, worker }: ClaimRound): Promise<void> {
-    const { admission, emit, notifyJobFinished, observe } = this.ctx;
+    const { admission, emit, notifyPendingJob, observe } = this.ctx;
     const finish = admission.beginExecution(name, job);
     const execution: Execution = { job, ended: Promise.withResolvers() };
     this.executions.add(execution);
@@ -282,7 +282,8 @@ export class JobProcessor {
     } finally {
       this.executions.delete(execution);
       finish();
-      notifyJobFinished(job.name);
+      // A waiting job can use the slot.
+      notifyPendingJob(job.name);
       execution.ended.resolve();
     }
   }

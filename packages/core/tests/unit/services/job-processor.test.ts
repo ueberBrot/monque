@@ -28,8 +28,8 @@ describe(JobProcessor, () => {
   const observeJobCompletion = async (count = 1) => {
     const finished: PromiseWithResolvers<void> = Promise.withResolvers();
     let remaining = count;
-    vi.mocked(ctx.notifyJobFinished).mockImplementation(() => {
-      remaining -= 1;
+    ctx.notifyPendingJob.mockImplementation((_name, nextRunAt) => {
+      remaining -= nextRunAt ? 0 : 1;
 
       if (remaining === 0) {
         finished.resolve();
@@ -464,10 +464,7 @@ describe(JobProcessor, () => {
     );
     it("uses an available collation-equivalent worker when the notified worker is full", async () => {
       const job = JobFactoryHelpers.processing({ name: "EMAIL" });
-      ctx.registerWorker(
-        "EMAIL",
-        createWorker({ activeJobs: new Map([[job._id.toHexString(), job]]) }),
-      );
+      ctx.registerWorker("EMAIL", createWorker({ activeJobs: new Set([job]) }));
       ctx.registerWorker("email", createWorker());
       vi.mocked(ctx.mockCollection.options).mockResolvedValue({
         collation: { locale: "en", strength: 2 },
@@ -554,6 +551,7 @@ describe(JobProcessor, () => {
     it("continues processing after a job:start listener throws with one global slot", async () => {
       ctx.options.instanceConcurrency = 1;
       const first = JobFactoryHelpers.processing({ name: "test-job" });
+      const retry = JobFactoryHelpers.pending({ _id: first._id, name: first.name, failCount: 1 });
       const next = JobFactoryHelpers.processing({ name: "test-job" });
 
       const handler = vi
@@ -573,7 +571,7 @@ describe(JobProcessor, () => {
       });
       vi.spyOn(ctx.mockCollection, "findOneAndUpdate")
         .mockResolvedValueOnce(first)
-        .mockResolvedValueOnce(JobFactoryHelpers.pending({ _id: first._id, failCount: 1 }))
+        .mockResolvedValueOnce(retry)
         .mockResolvedValueOnce(next)
         .mockResolvedValueOnce(JobFactoryHelpers.completed({ _id: next._id }));
       const firstFinished = observeJobCompletion();
@@ -587,10 +585,10 @@ describe(JobProcessor, () => {
       });
       expect({
         workerActiveJobsSize: worker.activeJobs.size,
-        notifyJobFinishedMockCallsLength: ctx.notifyJobFinished.mock.calls.length,
+        notifications: ctx.notifyPendingJob.mock.calls,
       }).toStrictEqual({
         workerActiveJobsSize: 0,
-        notifyJobFinishedMockCallsLength: 2,
+        notifications: [["test-job", retry.nextRunAt], ["test-job"], ["test-job"]],
       });
     });
     it("does not issue another Claim after a synchronous start listener pauses its Worker", async () => {
@@ -632,7 +630,7 @@ describe(JobProcessor, () => {
         "test-job",
         createWorker({
           concurrency: 1,
-          activeJobs: new Map<string, PersistedJob>([["job-1", job]]),
+          activeJobs: new Set([job]),
         }),
       );
       await poll();
@@ -1249,7 +1247,7 @@ describe(JobProcessor, () => {
         await poll(job.name);
         await finished;
         expect(ctx.notifyPendingJob.mock.calls).toStrictEqual(
-          status === "pending" ? [[job.name, nextRunAt]] : [],
+          status === "pending" ? [[job.name, nextRunAt], [job.name]] : [[job.name]],
         );
       },
     );
@@ -1272,10 +1270,10 @@ describe(JobProcessor, () => {
       await finished;
       expect({
         workerActiveJobsSize: worker.activeJobs.size,
-        notifyJobFinishedMockCallsLength: ctx.notifyJobFinished.mock.calls.length,
+        notifications: ctx.notifyPendingJob.mock.calls,
       }).toStrictEqual({
         workerActiveJobsSize: 0,
-        notifyJobFinishedMockCallsLength: 1,
+        notifications: [[job.name]],
       });
     });
     it("should call notifyJobFinished after failure", async () => {
@@ -1304,10 +1302,10 @@ describe(JobProcessor, () => {
       await finished;
       expect({
         workerActiveJobsSize: worker.activeJobs.size,
-        notifyJobFinishedMockCallsLength: ctx.notifyJobFinished.mock.calls.length,
+        notifications: ctx.notifyPendingJob.mock.calls,
       }).toStrictEqual({
         workerActiveJobsSize: 0,
-        notifyJobFinishedMockCallsLength: 1,
+        notifications: [[job.name, failedJob.nextRunAt], [job.name]],
       });
     });
   });

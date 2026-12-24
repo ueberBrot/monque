@@ -260,14 +260,14 @@ export class ChangeStreamHandler {
       if (name !== undefined && nextRunAt instanceof Date) {
         this.pendingNotifications.notifyPendingJob(name, nextRunAt);
       } else {
-        this.pendingNotifications.notifyRunnableJob(name);
+        this.pendingNotifications.notifyPendingJob(name);
       }
     } else if (
       operationType === "update" &&
       (status === JobStatus.COMPLETED || status === JobStatus.FAILED)
     ) {
       // A finished job frees a slot, so a waiting job can start.
-      this.pendingNotifications.notifyRunnableJob(name);
+      this.pendingNotifications.notifyPendingJob(name);
     }
   }
   private handleError(lifetime: StreamLifetime, cursor: StreamCursor, error: Error): void {

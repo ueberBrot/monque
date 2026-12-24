@@ -26,7 +26,7 @@ const createMaintenance = (ctx: ReturnType<typeof createMockContext>, clock = sy
       const claimIds: string[] = [];
 
       for (const worker of ctx.workers.values()) {
-        for (const job of worker.activeJobs.values()) {
+        for (const job of worker.activeJobs) {
           if (job.claimId !== undefined && job.claimId !== "") {
             claimIds.push(job.claimId);
           }
@@ -147,7 +147,7 @@ describe("scheduler maintenance", () => {
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(9);
       expect(ctx.emitHistory).toContainEqual({ event: "stale:recovered", payload: { count: 2 } });
-      expect(ctx.notifyPendingJob).toHaveBeenCalledWith(undefined, anyMatcher(Date));
+      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith();
     });
 
     it("sends one heartbeat per interval when timers fire early", async () => {
