@@ -18,25 +18,22 @@ import type { JobOwnership } from "./job-ownership.js";
 import { JobPersistenceError } from "./job-persistence-error.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 
-const monotonicFixed = (interval: number): Schedule.Schedule<number> =>
-  Schedule.fromStep(
-    Effect.gen(function* advanceMonotonicInterval() {
-      const clock = yield* Clock.Clock;
-      const step = yield* Schedule.toStep(Schedule.fixed(interval));
-
-      return (_now: number, input: Parameters<typeof step>[1]) =>
-        step(Number(clock.monotonicTimeNanosUnsafe()) / 1_000_000, input);
-    }),
-  );
-
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
+
+/**
+ * A heartbeat does not wait for the previous one, because a slow response must not leave newer
+ * claims without a renewal. The limit keeps an unresponsive database from piling up writes. Ten
+ * intervals are a full lease, or 5 minutes for longer leases.
+ */
+const MAX_CONCURRENT_HEARTBEATS = 10;
 
 /** Statuses covered by the completed/failed retention index. */
 export const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED] as const;
 
 /** A stop call keeps this handle across its execution drain, including restarts. */
 export interface MaintenanceRun {
-  readonly beginDrain: (keepHeartbeat: boolean) => Effect.Effect<void>;
+  /** Stops recovery and cleanup. Heartbeats continue, so draining jobs keep their leases. */
+  readonly beginDrain: Effect.Effect<void>;
   readonly stop: Effect.Effect<void>;
 }
 
@@ -46,10 +43,7 @@ export interface SchedulerMaintenance {
 }
 
 interface MaintenanceDependencies {
-  readonly options: Pick<
-    ResolvedMonqueOptions,
-    "heartbeatInterval" | "leaseDuration" | "recoverStaleJobs" | "jobRetention"
-  >;
+  readonly options: Pick<ResolvedMonqueOptions, "heartbeatInterval" | "jobRetention">;
   readonly collection: Collection;
   readonly ownership: JobOwnership["Service"];
   /** The execution owner supplies a fresh snapshot; maintenance owns no Claim registry. */
@@ -69,9 +63,21 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
 ): Effect.fn.Return<SchedulerMaintenance, never, Scope.Scope> {
   const { options, ownership, collection, activeClaimIds, emit, notifyPendingJob } = dependencies;
   const instanceScope = yield* Scope.Scope;
-  const heartbeatPermit = yield* Semaphore.make(1);
+  const heartbeatPermits = yield* Semaphore.make(MAX_CONCURRENT_HEARTBEATS);
+  const recoveryPermit = yield* Semaphore.make(1);
   const cleanupPermit = yield* Semaphore.make(1);
   let current: MaintenanceRun | undefined;
+  /** Survives restarts, so that a restart does not postpone the next heartbeat. */
+  let lastHeartbeatAt: bigint | undefined;
+
+  const untilNextHeartbeat = Clock.monotonicTimeNanos.pipe(
+    Effect.map((now) => {
+      lastHeartbeatAt ??= now;
+      const elapsed = Number(now - lastHeartbeatAt) / 1_000_000;
+
+      return Math.max(0, options.heartbeatInterval - elapsed);
+    }),
+  );
 
   const reportFailure = <A, E>(operation: Effect.Effect<A, E>) =>
     operation.pipe(
@@ -146,13 +152,9 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     });
 
     const run: MaintenanceRun = {
-      beginDrain: Effect.fnUntraced(function* beginMaintenanceDrain(keepHeartbeat: boolean) {
+      beginDrain: Effect.gen(function* beginMaintenanceDrain() {
         recovering = false;
         yield* Scope.close(cleanupScope, Exit.void);
-
-        if (!keepHeartbeat) {
-          yield* Scope.close(heartbeatScope, Exit.void);
-        }
       }),
       stop,
     };
@@ -160,24 +162,31 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
     // Publish before immediate cleanup can synchronously reenter the adapter.
     current = run;
 
-    const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
-      const claimIds = yield* Effect.sync(activeClaimIds);
-      yield* ownership.updateOwnedHeartbeats(claimIds);
+    const recovery = Effect.gen(function* recoverExpiredClaims() {
+      const count = yield* ownership.recoverStaleJobs(activeClaimIds());
 
-      if (recovering && options.leaseDuration !== undefined && options.recoverStaleJobs) {
-        const count = yield* ownership.recoverStaleJobs;
-
-        if (count > 0) {
-          const now = yield* Clock.currentTimeMillis;
-          yield* notifyRecovery(count, new Date(now));
-        }
+      if (count > 0) {
+        const now = yield* Clock.currentTimeMillis;
+        yield* notifyRecovery(count, new Date(now));
       }
-    }).pipe(heartbeatPermit.withPermitsIfAvailable(1), reportFailure);
+    }).pipe(recoveryPermit.withPermitsIfAvailable(1), reportFailure);
+
+    const heartbeat = Effect.gen(function* refreshOwnedHeartbeats() {
+      lastHeartbeatAt = yield* Clock.monotonicTimeNanos;
+      yield* ownership.renewClaims(activeClaimIds());
+
+      if (recovering) {
+        // A slow recovery must not hold up the next renewal.
+        yield* dispatch(recovery);
+      }
+    }).pipe(heartbeatPermits.withPermitsIfAvailable(1), reportFailure);
 
     yield* Effect.forkIn(
-      Effect.sleep(options.heartbeatInterval).pipe(
+      untilNextHeartbeat.pipe(
+        Effect.flatMap(Effect.sleep),
         Effect.andThen(
-          dispatch(heartbeat).pipe(Effect.repeat(monotonicFixed(options.heartbeatInterval))),
+          // `Schedule.fixed` runs twice when a timer fires a fraction of a millisecond early.
+          dispatch(heartbeat).pipe(Effect.repeat(Schedule.spaced(options.heartbeatInterval))),
         ),
       ),
       heartbeatScope,
@@ -188,7 +197,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
       yield* Effect.forkIn(
         dispatch(reportFailure(cleanupJobs)).pipe(
           Effect.repeat(
-            monotonicFixed(options.jobRetention.interval ?? DEFAULT_RETENTION_INTERVAL),
+            Schedule.spaced(options.jobRetention.interval ?? DEFAULT_RETENTION_INTERVAL),
           ),
         ),
         cleanupScope,

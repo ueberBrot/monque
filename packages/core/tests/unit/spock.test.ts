@@ -23,20 +23,33 @@ describe("scheduler counterexamples", () => {
   );
 
   it.each([
-    { processing: true, completed: false, stale_event: true },
-    { processing: false, completed: true, stale_event: false },
-    { processing: false, completed: false, stale_event: false },
+    { action: "late_result", processing: true, owned: false, results: 1 },
+    { action: "late_result", processing: false, owned: false, results: 1 },
+    { action: "late_result", processing: false, owned: false, results: 0 },
+    { action: "renew", processing: true, owned: true, results: 0 },
   ])(
-    "rejects a stale result with processing=$processing completed=$completed stale_event=$stale_event",
-    async (state) => {
-      const trace = createTrace({ processing: true, completed: false, stale_event: false });
-      trace.step("late_result", state);
+    "rejects $action after a reclaim with processing=$processing owned=$owned results=$results",
+    async ({ action, ...state }) => {
+      const claimed = { processing: true, expired: false, owned: true, results: 0 };
+      const trace = createTrace(claimed);
+      trace.step("expire", { ...claimed, expired: true });
+      trace.step("recover", { ...claimed, processing: false, owned: false });
+      trace.step("reclaim", { ...claimed, owned: false });
+      trace.step(action, { ...state, expired: false });
       await expect(checkTrace("lease", trace)).resolves.toMatchObject({
         kind: "diverges",
-        line: 2,
+        line: 5,
       });
     },
   );
+
+  it("accepts a result after the lease expires, as long as nobody recovered the job", async () => {
+    const claimed = { processing: true, expired: false, owned: true, results: 0 };
+    const trace = createTrace(claimed);
+    trace.step("expire", { ...claimed, expired: true });
+    trace.step("complete", { processing: false, expired: false, owned: false, results: 1 });
+    await expect(checkTrace("lease", trace)).resolves.toMatchObject({ kind: "matches" });
+  });
 
   it.each(["start", "rejected_start", "stop"])(
     "rejects a running scheduler after disposal and %s",

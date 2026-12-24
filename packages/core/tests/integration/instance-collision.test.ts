@@ -1,16 +1,12 @@
-/**
- * Integration tests for instance collision detection with real MongoDB.
- *
- * Verifies:
- * - Second instance with same schedulerInstanceId is rejected when first is active
- * - Second instance allowed after first stops (no false positive)
- * - Second instance allowed after crash recovery (stale heartbeat)
- */
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import { TestClock } from "effect/testing";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
+import { JobOwnership, makeNativeJobOwnershipLayer } from "@/scheduler/services/job-ownership.js";
 import { ConnectionError } from "@/shared";
 import { TEST_CONSTANTS } from "@test-utils/constants.js";
 import {
@@ -54,8 +50,6 @@ describe("Instance Collision Detection", () => {
         collectionName,
         schedulerInstanceId: sharedId,
         pollInterval: 100,
-        heartbeatInterval: 200,
-        lockTimeout: 60_000,
       });
 
       monqueInstances.push(monque1);
@@ -77,8 +71,6 @@ describe("Instance Collision Detection", () => {
         collectionName,
         schedulerInstanceId: sharedId,
         pollInterval: 100,
-        heartbeatInterval: 200,
-        lockTimeout: 60_000,
       });
 
       monqueInstances.push(monque2);
@@ -89,8 +81,6 @@ describe("Instance Collision Detection", () => {
           collectionName,
           schedulerInstanceId: sharedId,
           pollInterval: 100,
-          heartbeatInterval: 200,
-          lockTimeout: 60_000,
         }).initialize(),
       ).rejects.toThrow(/schedulerInstanceId/u);
     } finally {
@@ -106,8 +96,6 @@ describe("Instance Collision Detection", () => {
       collectionName,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
-      heartbeatInterval: 200,
-      lockTimeout: 60_000,
     });
 
     monqueInstances.push(monque1);
@@ -128,8 +116,6 @@ describe("Instance Collision Detection", () => {
       collectionName,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
-      heartbeatInterval: 200,
-      lockTimeout: 60_000,
     });
 
     monqueInstances.push(monque2);
@@ -139,12 +125,10 @@ describe("Instance Collision Detection", () => {
   it("allows second instance after crash recovery (stale heartbeat)", async () => {
     collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
     const sharedId = "crashed-instance-id";
-    const lockTimeout = 1000;
     // Insert a fake processing document with an old heartbeat directly into the collection
     // This simulates a crashed instance that left a processing job behind
     const collection = db.collection<Job>(collectionName);
-    // 60 seconds ago
-    const staleTime = new Date(Date.now() - 60_000);
+    const staleTime = new Date(Date.now() - 31 * 60_000);
 
     const staleJob = JobFactoryHelpers.processing({
       name: "stale-crash-job",
@@ -160,16 +144,12 @@ describe("Instance Collision Detection", () => {
 
     await collection.insertOne(staleJob);
 
-    // Create monque2 with stale recovery enabled (default)
     // Stale recovery runs first (resets the old doc to pending),
     // then collision check finds no active processing jobs → success
     const monque2 = new Monque(db, {
       collectionName,
-      lockTimeout,
       schedulerInstanceId: sharedId,
       pollInterval: 100,
-      heartbeatInterval: 200,
-      recoverStaleJobs: true,
     });
 
     monqueInstances.push(monque2);
@@ -184,4 +164,77 @@ describe("Instance Collision Detection", () => {
       docClaimedBy: undefined,
     });
   });
+
+  it.each([
+    { age: 45, claim: { heartbeatInterval: 30_000 }, active: true },
+    { age: 75, claim: { heartbeatInterval: 30_000 }, active: false },
+    { age: 75, claim: {}, active: false },
+  ])(
+    "uses the heartbeat interval of the claim (heartbeat $age s old, $claim)",
+    async ({ age, claim, active }) => {
+      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+      const heartbeat = new Date(Date.now() - age * 1000);
+
+      await db.collection<Job>(collectionName).insertOne(
+        JobFactoryHelpers.processing({
+          claimedBy: "long-lease-id",
+          lockedAt: heartbeat,
+          lastHeartbeat: heartbeat,
+          ...claim,
+          leaseExpiresAt: new Date(heartbeat.getTime() + 300_000),
+        }),
+      );
+
+      const monque = new Monque(db, {
+        collectionName,
+        schedulerInstanceId: "long-lease-id",
+        leaseDuration: 5000,
+      });
+
+      monqueInstances.push(monque);
+      const [result] = await Promise.allSettled([monque.initialize()]);
+      expect(result.status).toBe(active ? "rejected" : "fulfilled");
+    },
+  );
+
+  effectIt.effect.each([
+    { lease: "unleased", heartbeat: "application", active: true },
+    { lease: "unleased", heartbeat: "server", active: false },
+    { lease: "leased", heartbeat: "application", active: true },
+    { lease: "leased", heartbeat: "server", active: true },
+  ])(
+    "compares an $lease heartbeat of the $heartbeat clock when the clocks differ",
+    ({ lease, heartbeat, active }) =>
+      Effect.gen(function* skewedClocks() {
+        collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+        const applicationTime = new Date(Date.UTC(2099, 0, 1));
+        const lastHeartbeat = heartbeat === "server" ? new Date() : applicationTime;
+        yield* TestClock.setTime(applicationTime.getTime());
+        yield* Effect.promise(
+          async () =>
+            await db.collection<Job>(collectionName).insertOne(
+              JobFactoryHelpers.processing({
+                name: "claimed",
+                claimedBy: "skewed-id",
+                heartbeatInterval: 30_000,
+                lastHeartbeat,
+                ...(lease === "leased" && { leaseExpiresAt: lastHeartbeat }),
+              }),
+            ),
+        );
+
+        const found = yield* JobOwnership.use((ownership) => ownership.findActiveInstanceJob).pipe(
+          Effect.provide(
+            makeNativeJobOwnershipLayer(db.collection(collectionName), "skewed-id", {
+              leaseDuration: 300_000,
+              heartbeatInterval: 30_000,
+              maxRetries: 10,
+              baseRetryInterval: 1000,
+            }),
+          ),
+        );
+
+        expect(found).toBe(active ? "claimed" : null);
+      }),
+  );
 });

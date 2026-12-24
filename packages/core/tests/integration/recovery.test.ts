@@ -1,16 +1,7 @@
-/**
- * Tests for job recovery and cleanup in the Monque scheduler.
- *
- * These tests verify:
- * - Stale job recovery on initialization
- * - Emission of stale:recovered event
- * - Cleanup of failReason on successful completion
- *
- * @see {@link ../../src/scheduler/monque.ts}
- */
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import type { MonqueEventMap } from "@/events";
 import type { Job } from "@/jobs";
 import { JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
@@ -24,6 +15,8 @@ import {
   waitFor,
 } from "@test-utils/test-utils.js";
 import { JobFactory, JobFactoryHelpers } from "@tests/factories/job.factory.js";
+
+const minutesFromNow = (minutes: number) => new Date(Date.now() + minutes * 60_000);
 
 describe("recovery and cleanup", () => {
   let db: Db;
@@ -44,81 +37,34 @@ describe("recovery and cleanup", () => {
   afterAll(async () => {
     await cleanupTestDb(db);
   });
-  describe("stale job recovery", () => {
-    it("should recover stale jobs and emit stale:recovered event", async () => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+  it("returns expired claims to pending on startup and leaves other claims alone", async () => {
+    collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
+    const collection = db.collection<Job>(collectionName);
 
-      // Use a short lock timeout for testing
-      const monque = new Monque(db, {
-        collectionName,
-        lockTimeout: 1000,
-        recoverStaleJobs: true,
-      });
+    const claims = [
+      { name: "expired lease", lockedAt: minutesFromNow(-6), leaseExpiresAt: minutesFromNow(-1) },
+      { name: "renewed lease", lockedAt: minutesFromNow(-120), leaseExpiresAt: minutesFromNow(4) },
+      { name: "old claim without a lease", lockedAt: minutesFromNow(-31) },
+      { name: "recent claim without a lease", lockedAt: minutesFromNow(-29) },
+    ];
 
-      monqueInstances.push(monque);
-      // We need to initialize the collection first to insert data
-      // But we want to test recovery during initialize(), so we'll use a separate instance or direct DB access
-      // Since initialize() creates indexes, we can just use direct DB access to insert data
-      const collection = db.collection<Job>(collectionName);
-      const now = new Date();
-      // Older than lockTimeout (1000ms)
-      const staleTime = new Date(now.getTime() - 2000);
-      await collection.insertOne(
-        JobFactoryHelpers.processing({
-          name: TEST_CONSTANTS.JOB_NAME,
-          nextRunAt: staleTime,
-          lockedAt: staleTime,
-          createdAt: staleTime,
-          updatedAt: staleTime,
-        }),
-      );
-      const staleRecoveredSpy = vi.fn<() => void>();
-      monque.on("stale:recovered", staleRecoveredSpy);
-      await monque.initialize();
-      expect(staleRecoveredSpy).toHaveBeenCalledExactlyOnceWith({ count: 1 });
-      // Verify job is reset to pending
-      const job = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-      expect({
-        jobStatus: job?.status,
-        jobLockedAt: job?.lockedAt,
-      }).toStrictEqual({
-        jobStatus: JobStatus.PENDING,
-        jobLockedAt: undefined,
-      });
-    });
+    await collection.insertMany(
+      claims.map((claim) => JobFactoryHelpers.processing({ ...claim, claimedBy: "other" })),
+    );
+    const monque = new Monque(db, { collectionName });
+    monqueInstances.push(monque);
+    const recovered = vi.fn<(payload: MonqueEventMap["stale:recovered"]) => void>();
+    monque.on("stale:recovered", recovered);
+    await monque.initialize();
 
-    it("should not recover non-stale jobs", async () => {
-      collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
-
-      const monque = new Monque(db, {
-        collectionName,
-        lockTimeout: 5000,
-        recoverStaleJobs: true,
-      });
-
-      monqueInstances.push(monque);
-      const collection = db.collection<Job>(collectionName);
-      const now = new Date();
-      // Newer than lockTimeout (5000ms)
-      const activeTime = new Date(now.getTime() - 1000);
-      await collection.insertOne(
-        JobFactoryHelpers.processing({
-          name: TEST_CONSTANTS.JOB_NAME,
-          nextRunAt: activeTime,
-          lockedAt: activeTime,
-          createdAt: activeTime,
-          updatedAt: activeTime,
-        }),
-      );
-      const staleRecoveredSpy = vi.fn<() => void>();
-      monque.on("stale:recovered", staleRecoveredSpy);
-      await monque.initialize();
-      expect(staleRecoveredSpy).not.toHaveBeenCalled();
-      // Verify job remains processing
-      const job = await collection.findOne({ name: TEST_CONSTANTS.JOB_NAME });
-      expect(job?.status).toBe(JobStatus.PROCESSING);
-      expect(job?.lockedAt).not.toBeNull();
-    });
+    expect(recovered).toHaveBeenCalledExactlyOnceWith({ count: 2 });
+    const jobs = await collection.find().sort({ _id: 1 }).toArray();
+    expect(jobs.map(({ name, status, claimedBy }) => ({ name, status, claimedBy }))).toStrictEqual([
+      { name: "expired lease", status: JobStatus.PENDING, claimedBy: undefined },
+      { name: "renewed lease", status: JobStatus.PROCESSING, claimedBy: "other" },
+      { name: "old claim without a lease", status: JobStatus.PENDING, claimedBy: undefined },
+      { name: "recent claim without a lease", status: JobStatus.PROCESSING, claimedBy: "other" },
+    ]);
   });
   describe("failReason cleanup", () => {
     it("should remove failReason on successful completion", async () => {

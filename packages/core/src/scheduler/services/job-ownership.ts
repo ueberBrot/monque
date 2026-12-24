@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -24,13 +23,10 @@ import type { ResolvedMonqueOptions } from "./types.js";
 const persist = <A>(operation: () => Promise<A>): Effect.Effect<A, JobPersistenceError> =>
   Effect.tryPromise({ try: operation, catch: (cause) => new JobPersistenceError({ cause }) });
 
-const protectActiveLease = (filter: Filter<Document>, enabled: boolean): Filter<Document> => {
-  if (enabled) {
-    filter["$expr"] = { $gt: ["$leaseExpiresAt", "$$NOW"] };
-  }
+/** How long a claim from a 1.x scheduler without `leaseDuration` can stay in processing. */
+const UNLEASED_CLAIM_TIMEOUT = 1_800_000;
 
-  return filter;
-};
+const LEASE_EXPIRY = "$leaseExpiresAt";
 
 export const CLAIM_CLEANUP_FIELDS = {
   lockedAt: "",
@@ -44,7 +40,10 @@ export const CLAIM_CLEANUP_FIELDS = {
 export class JobOwnership extends Context.Service<
   JobOwnership,
   {
-    readonly claimNext: (name: string) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
+    readonly claimNext: (
+      name: string,
+      claimId: string,
+    ) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
     readonly releaseOwnedClaim: (job: PersistedJob) => Effect.Effect<void, JobPersistenceError>;
     readonly completeOwned: (
       job: Job,
@@ -54,22 +53,19 @@ export class JobOwnership extends Context.Service<
       error: Error,
       options?: RetryOptions,
     ) => Effect.Effect<PersistedJob | null, JobPersistenceError>;
-    readonly updateOwnedHeartbeats: (
+    readonly renewClaims: (
       claimIds: readonly string[],
-    ) => Effect.Effect<void, JobPersistenceError>;
-    readonly recoverStaleJobs: Effect.Effect<number, JobPersistenceError>;
+    ) => Effect.Effect<number, JobPersistenceError>;
+    readonly recoverStaleJobs: (
+      activeClaimIds: readonly string[],
+    ) => Effect.Effect<number, JobPersistenceError>;
     readonly findActiveInstanceJob: Effect.Effect<string | null, JobPersistenceError>;
   }
 >()("@monque/core/scheduler/JobOwnership") {}
 
 type OwnershipOptions = Pick<
   ResolvedMonqueOptions,
-  | "leaseDuration"
-  | "heartbeatInterval"
-  | "lockTimeout"
-  | "maxRetries"
-  | "baseRetryInterval"
-  | "maxBackoffDelay"
+  "leaseDuration" | "heartbeatInterval" | "maxRetries" | "baseRetryInterval" | "maxBackoffDelay"
 >;
 
 /** Borrows the collection; acquires no connection, session or background resources. */
@@ -81,17 +77,15 @@ export const makeNativeJobOwnership = (
 ): JobOwnership["Service"] => {
   /**
    * MongoDB precondition for mutating a job owned by this scheduler.
+   * Recovery removes the claim ID, so a match proves that nobody else took the job,
+   * even when the lease has expired.
    */
-  const ownedJobFilter = (job: PersistedJob): Filter<Document> =>
-    protectActiveLease(
-      {
-        _id: job._id,
-        status: JobStatus.PROCESSING,
-        claimedBy: instanceId,
-        claimId: job.claimId ?? null,
-      },
-      job.leaseExpiresAt !== undefined,
-    );
+  const ownedJobFilter = (job: PersistedJob): Filter<Document> => ({
+    _id: job._id,
+    status: JobStatus.PROCESSING,
+    claimedBy: instanceId,
+    claimId: job.claimId ?? null,
+  });
 
   const retryDate = Effect.fnUntraced(function* calculateRetryDate(
     failCount: number,
@@ -118,19 +112,9 @@ export const makeNativeJobOwnership = (
     claimNext: Effect.fnUntraced(
       function* claimNextJob(
         name: string,
+        claimId: string,
       ): Effect.fn.Return<PersistedJob | null, JobPersistenceError> {
         const now = yield* DateTime.nowAsDate;
-        const { leaseDuration } = defaults;
-
-        const claim = {
-          status: JobStatus.PROCESSING,
-          claimedBy: instanceId,
-          claimId: randomUUID(),
-          lockedAt: now,
-          lastHeartbeat: now,
-          heartbeatInterval: defaults.heartbeatInterval,
-          updatedAt: now,
-        };
 
         const result = yield* persist(
           async () =>
@@ -140,20 +124,20 @@ export const makeNativeJobOwnership = (
                 status: JobStatus.PENDING,
                 nextRunAt: { $lte: now },
               },
-              leaseDuration === undefined
-                ? { $set: claim, $unset: { leaseExpiresAt: "" } }
-                : [
-                    {
-                      $set: {
-                        ...claim,
-                        claimedBy: { $literal: instanceId },
-                        lockedAt: "$$NOW",
-                        lastHeartbeat: "$$NOW",
-                        updatedAt: "$$NOW",
-                        leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
-                      },
-                    },
-                  ],
+              [
+                {
+                  $set: {
+                    status: JobStatus.PROCESSING,
+                    claimedBy: { $literal: instanceId },
+                    claimId: { $literal: claimId },
+                    lockedAt: "$$NOW",
+                    lastHeartbeat: "$$NOW",
+                    heartbeatInterval: defaults.heartbeatInterval,
+                    updatedAt: "$$NOW",
+                    leaseExpiresAt: { $add: ["$$NOW", defaults.leaseDuration] },
+                  },
+                },
+              ],
               {
                 sort: { priority: -1, nextRunAt: 1, _id: 1 },
                 returnDocument: "after",
@@ -284,104 +268,114 @@ export const makeNativeJobOwnership = (
       (body) => telemetry.observe("result.fail", body),
     ),
     /**
-     * Refresh heartbeat timestamps for jobs owned by this scheduler instance.
+     * Renew the leases of claims that this scheduler instance still owns, and count them.
      */
-    updateOwnedHeartbeats: Effect.fnUntraced(function* refreshOwnedJobHeartbeats(
+    renewClaims: Effect.fnUntraced(function* renewOwnedClaims(
       claimIds: readonly string[],
-    ): Effect.fn.Return<void, JobPersistenceError> {
+    ): Effect.fn.Return<number, JobPersistenceError> {
       if (claimIds.length === 0) {
-        return;
+        return 0;
       }
-
-      const now = yield* DateTime.nowAsDate;
-      const { leaseDuration } = defaults;
-      yield* persist(
-        async () =>
-          await collection.updateMany(
-            protectActiveLease(
-              {
-                claimedBy: instanceId,
-                claimId: { $in: claimIds },
-                status: JobStatus.PROCESSING,
-              },
-              leaseDuration !== undefined,
-            ),
-            leaseDuration === undefined
-              ? {
-                  $set: {
-                    lastHeartbeat: now,
-                    updatedAt: now,
-                  },
-                }
-              : [
-                  {
-                    $set: {
-                      lastHeartbeat: "$$NOW",
-                      updatedAt: "$$NOW",
-                      leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
-                    },
-                  },
-                ],
-          ),
-      );
-    }),
-    /**
-     * Recover processing jobs whose ownership lock has expired.
-     */
-    recoverStaleJobs: Effect.gen(function* recoverStaleClaims(): Effect.fn.Return<
-      number,
-      JobPersistenceError
-    > {
-      const now = yield* DateTime.now;
-
-      const staleThreshold = DateTime.toDateUtc(
-        DateTime.subtractDuration(now, defaults.lockTimeout),
-      );
 
       const result = yield* persist(
         async () =>
           await collection.updateMany(
             {
+              claimedBy: instanceId,
+              claimId: { $in: claimIds },
               status: JobStatus.PROCESSING,
-              $or: [
-                { leaseExpiresAt: { $exists: false }, lockedAt: { $lt: staleThreshold } },
-                {
-                  leaseExpiresAt: { $exists: true },
-                  $expr: { $lte: ["$leaseExpiresAt", "$$NOW"] },
+            },
+            [
+              {
+                // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
+                // that finishes last must not shorten the lease.
+                $set: {
+                  lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
+                  updatedAt: { $max: ["$updatedAt", "$$NOW"] },
+                  leaseExpiresAt: {
+                    $max: [LEASE_EXPIRY, { $add: ["$$NOW", defaults.leaseDuration] }],
+                  },
                 },
-              ],
-            },
-            {
-              $set: {
-                status: JobStatus.PENDING,
-                updatedAt: DateTime.toDateUtc(now),
               },
-              $unset: CLAIM_CLEANUP_FIELDS,
-            },
+            ],
           ),
       );
 
-      return result.modifiedCount;
-    }).pipe((body) => telemetry.observe("recovery", body)),
+      return result.matchedCount;
+    }),
     /**
-     * Guard startup against another active scheduler using this instance id.
+     * Recover processing jobs whose claim has expired. A blocked event loop can delay this
+     * instance's own renewals, so the claims of its running handlers stay out.
+     */
+    recoverStaleJobs: Effect.fnUntraced(
+      function* recoverStaleClaims(
+        activeClaimIds: readonly string[],
+      ): Effect.fn.Return<number, JobPersistenceError> {
+        const now = yield* DateTime.now;
+
+        const staleThreshold = DateTime.toDateUtc(
+          DateTime.subtractDuration(now, UNLEASED_CLAIM_TIMEOUT),
+        );
+
+        const result = yield* persist(
+          async () =>
+            await collection.updateMany(
+              {
+                status: JobStatus.PROCESSING,
+                claimId: { $nin: activeClaimIds },
+                $or: [
+                  { leaseExpiresAt: { $exists: false }, lockedAt: { $lt: staleThreshold } },
+                  {
+                    leaseExpiresAt: { $exists: true },
+                    $expr: { $lte: [LEASE_EXPIRY, "$$NOW"] },
+                  },
+                ],
+              },
+              {
+                $set: {
+                  status: JobStatus.PENDING,
+                  updatedAt: DateTime.toDateUtc(now),
+                },
+                $unset: CLAIM_CLEANUP_FIELDS,
+              },
+            ),
+        );
+
+        return result.modifiedCount;
+      },
+      (body) => telemetry.observe("recovery", body),
+    ),
+    /**
+     * Guard startup against another active scheduler using this instance id. 1.x schedulers
+     * without leases write heartbeats with their own clock, all others with MongoDB's.
      */
     findActiveInstanceJob: Effect.gen(function* checkInstanceCollision(): Effect.fn.Return<
       string | null,
       JobPersistenceError
     > {
-      const now = yield* DateTime.now;
-
-      const aliveThreshold = DateTime.toDateUtc(
-        DateTime.subtractDuration(now, defaults.heartbeatInterval * 2),
-      );
+      const now = yield* DateTime.nowAsDate;
 
       const activeJob = yield* persist(
         async () =>
           await collection.findOne({
             claimedBy: instanceId,
             status: JobStatus.PROCESSING,
-            lastHeartbeat: { $gte: aliveThreshold },
+            $expr: {
+              $gte: [
+                "$lastHeartbeat",
+                {
+                  $subtract: [
+                    { $cond: [{ $ifNull: [LEASE_EXPIRY, false] }, "$$NOW", now] },
+                    {
+                      $multiply: [
+                        { $ifNull: ["$heartbeatInterval", defaults.heartbeatInterval] },
+                        2,
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
           }),
       );
 

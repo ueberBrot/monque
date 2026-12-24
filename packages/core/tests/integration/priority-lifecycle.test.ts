@@ -315,7 +315,7 @@ describe("priority across Job intake and lifecycle", () => {
   it("retains priority while stale recovery clears ownership and makes work claimable again", async () => {
     const collectionName = uniqueCollectionName("stale");
     const id = new ObjectId();
-    const timestamp = new Date(Date.now() - 60_000);
+    const timestamp = new Date(Date.now() - 31 * 60_000);
     await db.collection(collectionName).insertOne({
       _id: id,
       name: "work",
@@ -331,7 +331,7 @@ describe("priority across Job intake and lifecycle", () => {
       claimId: "stale-claim",
       lastHeartbeat: timestamp,
     });
-    const monque = new Monque(db, { collectionName, lockTimeout: 1000 });
+    const monque = new Monque(db, { collectionName });
     instances.push(monque);
     await monque.initialize();
     const recovered = await monque.getJob(id);

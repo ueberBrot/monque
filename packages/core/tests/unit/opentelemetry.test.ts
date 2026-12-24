@@ -39,7 +39,6 @@ describe("OpenTelemetry", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation: openTelemetry(provider),
     });
 
@@ -71,7 +70,6 @@ describe("OpenTelemetry", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
     });
 
     await scheduler.initialize();
@@ -100,7 +98,6 @@ describe("telemetry failure isolation", () => {
 
       const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
         skipIndexCreation: true,
-        recoverStaleJobs: false,
         ...options,
       });
 
@@ -147,7 +144,6 @@ describe("telemetry failure isolation", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation: openTelemetry(provider),
     });
 
@@ -176,7 +172,6 @@ describe("telemetry failure isolation", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation: openTelemetry(provider),
     });
 
@@ -221,7 +216,6 @@ describe("host sampling", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation: openTelemetry(provider),
     });
 

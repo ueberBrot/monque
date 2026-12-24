@@ -38,7 +38,13 @@ describe("Monque Shutdown Race Condition", () => {
         }),
       ),
       watch: vi.fn<MockFunction<Collection["watch"]>>(),
-      updateMany: vi.fn<MockFunction<Collection["updateMany"]>>(),
+      updateMany: vi.fn<MockFunction<Collection["updateMany"]>>().mockResolvedValue({
+        acknowledged: true,
+        matchedCount: 0,
+        modifiedCount: 0,
+        upsertedCount: 0,
+        upsertedId: null,
+      }),
       updateOne: vi.fn<MockFunction<Collection["updateOne"]>>(),
       deleteMany: vi.fn<MockFunction<Collection["deleteMany"]>>(),
       find: vi.fn<MockFunction<Collection["find"]>>(),
@@ -70,7 +76,6 @@ describe("Monque Shutdown Race Condition", () => {
     "disposes active work (timeout: $timeout, concurrent stop: $concurrentStop)",
     async ({ timeout, concurrentStop }) => {
       monque = new Monque(fromPartial<Db>(db), {
-        recoverStaleJobs: false,
         workerConcurrency: 1,
         shutdownTimeout: 10,
       });
@@ -126,7 +131,7 @@ describe("Monque Shutdown Race Condition", () => {
   it.each([false, true])(
     "clears the shutdown deadline when a handler drains (failure: %s)",
     async (fail) => {
-      monque = new Monque(fromPartial<Db>(db), { recoverStaleJobs: false, workerConcurrency: 1 });
+      monque = new Monque(fromPartial<Db>(db), { workerConcurrency: 1 });
       await monque.initialize();
       const started: PromiseWithResolvers<void> = Promise.withResolvers();
       const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -154,10 +159,8 @@ describe("Monque Shutdown Race Condition", () => {
 
   it("drains workers and stops lease renewal when a change stream closed listener throws", async () => {
     monque = new Monque(fromPartial<Db>(db), {
-      recoverStaleJobs: false,
       workerConcurrency: 1,
       leaseDuration: 1000,
-      heartbeatInterval: 20,
     });
 
     // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB ChangeStream extends Node's EventEmitter, including synchronous listener exceptions.
@@ -267,7 +270,7 @@ describe("Monque Shutdown Race Condition", () => {
     expect(started).not.toHaveBeenCalled();
     // Ensure the claim was reverted correctly
     expect(collection.updateOne).toHaveBeenCalledWith(
-      { _id: "job-1", status: JobStatus.PROCESSING, claimedBy: anyMatcher(String), claimId: null },
+      objectContainingMatcher({ _id: "job-1", claimedBy: anyMatcher(String), claimId: null }),
       {
         $set: objectContainingMatcher({ status: JobStatus.PENDING }),
         $unset: { lockedAt: "", claimedBy: "", claimId: "", leaseExpiresAt: "", lastHeartbeat: "" },
@@ -279,7 +282,7 @@ describe("Monque Shutdown Race Condition", () => {
   });
 
   it("applies synchronous pause and inspection while a Claim is pending", async () => {
-    monque = new Monque(fromPartial<Db>(db), { recoverStaleJobs: false });
+    monque = new Monque(fromPartial<Db>(db));
     await monque.initialize();
     const claim = Promise.withResolvers<WithId<Document> | null>();
     const handler = vi.fn<() => void>();
@@ -324,7 +327,6 @@ describe("Monque Shutdown Race Condition", () => {
 
   it("releases capacity when a synchronous start listener changes the delivered Claim", async () => {
     monque = new Monque(fromPartial<Db>(db), {
-      recoverStaleJobs: false,
       workerConcurrency: 1,
       shutdownTimeout: 0,
     });

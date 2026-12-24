@@ -37,14 +37,11 @@ describe("job retention", () => {
   it("should delete completed jobs older than specified retention", async () => {
     collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
 
-    // Configure retention to clean up every 100ms, keeping completed jobs for 5000ms
     const monque = new Monque(db, {
       collectionName,
       pollInterval: 1000,
       jobRetention: {
-        // 5000ms retention
-        completed: 5000,
-        // Check every 100ms
+        completed: 60_000,
         interval: 100,
       },
     });
@@ -52,10 +49,8 @@ describe("job retention", () => {
     monqueInstances.push(monque);
     const collection = db.collection<Job>(collectionName);
     const now = new Date();
-    // 6s ago (should be deleted)
-    const oldDate = new Date(now.getTime() - 6000);
-    // 100ms ago (should be kept)
-    const recentDate = new Date(now.getTime() - 100);
+    const oldDate = new Date(now.getTime() - 120_000);
+    const recentDate = now;
     // Insert old completed job
     await collection.insertOne(
       JobFactoryHelpers.completed({
@@ -94,9 +89,7 @@ describe("job retention", () => {
       collectionName,
       pollInterval: 1000,
       jobRetention: {
-        // 5000ms retention
-        failed: 5000,
-        // Check every 100ms
+        failed: 60_000,
         interval: 100,
       },
     });
@@ -104,8 +97,8 @@ describe("job retention", () => {
     monqueInstances.push(monque);
     const collection = db.collection<Job>(collectionName);
     const now = new Date();
-    const oldDate = new Date(now.getTime() - 6000);
-    const recentDate = new Date(now.getTime() - 100);
+    const oldDate = new Date(now.getTime() - 120_000);
+    const recentDate = now;
     await collection.insertOne(
       JobFactoryHelpers.failed({
         name: "old-failed-job",
@@ -138,8 +131,8 @@ describe("job retention", () => {
     collectionName = uniqueCollectionName(TEST_CONSTANTS.COLLECTION_NAME);
 
     const retentionConfig = {
-      completed: 5000,
-      failed: 5000,
+      completed: 60_000,
+      failed: 60_000,
       interval: 100,
     };
 
@@ -158,10 +151,8 @@ describe("job retention", () => {
     monqueInstances.push(monque1, monque2);
     const collection = db.collection<Job>(collectionName);
     const now = new Date();
-    // 6s ago — should be deleted
-    const oldDate = new Date(now.getTime() - 6000);
-    // 100ms ago — should survive
-    const recentDate = new Date(now.getTime() - 100);
+    const oldDate = new Date(now.getTime() - 120_000);
+    const recentDate = now;
     // Seed jobs for retention test
     await collection.insertMany([
       // Old completed jobs (should be deleted)

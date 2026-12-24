@@ -52,14 +52,12 @@ describe("OpenTelemetry metrics", () => {
     const first = new Monque(db, {
       schedulerInstanceId: "first",
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation,
     });
 
     const second = new Monque(db, {
       schedulerInstanceId: "second",
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation,
     });
 
@@ -272,7 +270,6 @@ describe("metric failure isolation", () => {
 
     const scheduler = new Monque(fromPartial<Db>({ collection: () => ctx.collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
       instrumentation,
     });
 

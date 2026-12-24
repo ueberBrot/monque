@@ -76,18 +76,14 @@ export interface MonqueOptions {
    */
   workerConcurrency?: number;
   /**
-   * Maximum time in milliseconds a job can be in 'processing' status before
-   * being considered stale and eligible for recovery.
+   * How long a claim stays valid without a heartbeat, in milliseconds.
    *
-   * Applies to claims without a renewable lease. This is an absolute time locked
-   * limit based on `lockedAt`, not a heartbeat timeout.
-   * @default 1800000 (30 minutes)
-   */
-  lockTimeout?: number;
-  /**
-   * Opt into renewable claims and periodic stale recovery, in milliseconds.
-   * Must exceed heartbeatInterval. Upgrade all schedulers sharing the collection
-   * before enabling this option. Omit to keep absolute lockTimeout behavior.
+   * While a worker runs, a heartbeat extends the lease every tenth of this time, but at least
+   * every 30 seconds, so a job can run longer than the lease. After a crash, another instance
+   * runs the job once the lease expires. Choose a lease longer than any time your workers
+   * block the event loop.
+   *
+   * @default 300000 (5 minutes)
    */
   leaseDuration?: number;
   /**
@@ -97,23 +93,6 @@ export interface MonqueOptions {
    * @default crypto.randomUUID()
    */
   schedulerInstanceId?: string;
-  /**
-   * Interval in milliseconds for heartbeat updates during job processing.
-   * The scheduler periodically updates `lastHeartbeat` for all jobs it is processing
-   * to indicate liveness for monitoring/debugging.
-   *
-   * With `leaseDuration`, each heartbeat also extends the claim's lease.
-   * Otherwise, recovery uses `lockedAt` + `lockTimeout`, not `lastHeartbeat`.
-   * @default 30000 (30 seconds)
-   */
-  heartbeatInterval?: number;
-  /**
-   * Whether to recover stale processing jobs on startup and, with `leaseDuration`,
-   * after each heartbeat. Expired leases and unleased claims older than
-   * `lockTimeout` are reset to pending.
-   * @default true
-   */
-  recoverStaleJobs?: boolean;
   /**
    * Configuration for automatic cleanup of completed, failed, and cancelled jobs.
    * If undefined, no cleanup is performed.
@@ -201,8 +180,6 @@ export interface MonqueOptions {
    * notification mechanism and only polls at this longer interval as a safety net
    * to catch any missed events. When change streams are unavailable, the scheduler
    * falls back to the standard `pollInterval`.
-   *
-   * This is separate from `heartbeatInterval`, which updates job liveness signals.
    *
    * @default 30000 (30 seconds)
    */

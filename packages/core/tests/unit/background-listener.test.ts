@@ -41,6 +41,7 @@ describe("background listener rejection delivery", () => {
 
       let claims = 0;
       let heartbeats = 0;
+      let working = false;
 
       const collection = {
         options: nativeAsyncMock<Collection["options"]>(() => ({})),
@@ -70,7 +71,7 @@ describe("background listener rejection delivery", () => {
         watch: () => stream,
         deleteMany: vi.fn<Collection["deleteMany"]>().mockRejectedValue(sourceError),
         updateMany: nativeAsyncMock<Collection["updateMany"]>((filter) => {
-          const heartbeat = !("priority" in filter);
+          const heartbeat = working && !("$or" in filter);
 
           if (heartbeat) {
             heartbeats += 1;
@@ -94,8 +95,7 @@ describe("background listener rejection delivery", () => {
 
       const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
         skipIndexCreation: true,
-        recoverStaleJobs: false,
-        heartbeatInterval: 5,
+        leaseDuration: 50,
         pollInterval: 100_000,
         safetyPollInterval: 100_000,
         workerConcurrency: 1,
@@ -114,6 +114,7 @@ describe("background listener rejection delivery", () => {
       });
 
       const worker = vi.fn<WorkerRegistration["handler"]>(async () => {
+        working = true;
         await release.promise;
       });
 

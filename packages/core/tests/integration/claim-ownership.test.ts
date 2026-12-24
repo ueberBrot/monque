@@ -12,6 +12,8 @@ import {
   waitFor,
 } from "@test-utils/test-utils";
 
+import { expireLease, recoverClaim } from "./helpers";
+
 describe("claim ownership", () => {
   let db: Db;
   const instances: Monque[] = [];
@@ -40,17 +42,20 @@ describe("claim ownership", () => {
       };
 
       const original = new Monque(db, options);
-      const replacement = new Monque(db, { ...options, lockTimeout: 0 });
+      const replacement = new Monque(db, options);
       instances.push(original, replacement);
       await original.initialize();
       const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
       const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
       const firstRelease: PromiseWithResolvers<void> = Promise.withResolvers();
       const secondRelease: PromiseWithResolvers<void> = Promise.withResolvers();
-      const completed = vi.fn<() => void>();
-      const failed = vi.fn<() => void>();
-      original.on("job:complete", completed);
-      original.on("job:fail", failed);
+      const results = vi.fn<() => void>();
+
+      for (const scheduler of instances) {
+        scheduler.on("job:complete", results);
+        scheduler.on("job:fail", results);
+      }
+
       original.register("work", async () => {
         firstStarted.resolve();
         await firstRelease.promise;
@@ -68,39 +73,38 @@ describe("claim ownership", () => {
 
       try {
         await firstStarted.promise;
-        await original.stop();
-        await replacement.initialize();
-        replacement.start();
-        await secondStarted.promise;
+        const claimed = await original.getJob(job._id);
 
         const observe = async () => {
-          const current = await replacement.getJob(job._id);
+          const current = await original.getJob(job._id);
+          const lease = current?.leaseExpiresAt;
 
           return {
             processing: current?.status === JobStatus.PROCESSING,
-            completed: current?.status === JobStatus.COMPLETED,
-            stale_event: completed.mock.calls.length > 0 || failed.mock.calls.length > 0,
+            expired: lease instanceof Date && lease <= new Date(),
+            owned: current?.claimId !== undefined && current.claimId === claimed?.claimId,
+            results: results.mock.calls.length,
           };
         };
 
         const trace = createTrace(await observe());
+        await original.stop();
+        await expireLease(db.collection(options.collectionName), job._id);
+        trace.step("expire", await observe());
+        await replacement.initialize();
+        trace.step("recover", await observe());
+        replacement.start();
+        await secondStarted.promise;
+        trace.step("reclaim", await observe());
         firstRelease.resolve();
         await waitFor(async () => {
           const awaitedResult1 = await original.getQueueViewSummaries();
 
           return awaitedResult1[0]?.worker?.activeCount === 0;
         });
-        const awaitedResult2 = await replacement.getJob(job._id);
-        expect(awaitedResult2?.status).toBe(JobStatus.PROCESSING);
-        expect(completed).not.toHaveBeenCalled();
-        expect(failed).not.toHaveBeenCalled();
         trace.step("late_result", await observe());
         secondRelease.resolve();
-        await waitFor(async () => {
-          const awaitedResult3 = await replacement.getJob(job._id);
-
-          return awaitedResult3?.status === JobStatus.COMPLETED;
-        });
+        await waitFor(() => results.mock.calls.length > 0);
         trace.step("complete", await observe());
         await expect(checkTrace("lease", trace)).resolves.toMatchObject({ kind: "matches" });
       } finally {
@@ -122,13 +126,12 @@ describe("claim ownership", () => {
     const monque = new Monque(db, {
       collectionName,
       workerConcurrency: 2,
-      heartbeatInterval: 20,
+      leaseDuration: 5000,
       pollInterval: 20,
       safetyPollInterval: 20,
     });
 
-    const recovery = new Monque(db, { collectionName, lockTimeout: 0 });
-    instances.push(monque, recovery);
+    instances.push(monque);
     await monque.initialize();
     const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
     const secondStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -149,7 +152,7 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
-      await recovery.initialize();
+      await recoverClaim(db.collection(collectionName), job._id);
       await secondStarted.promise;
       const awaitedResult5 = await monque.getQueueViewSummaries();
       expect(awaitedResult5[0]?.worker?.activeCount).toBe(2);
@@ -188,8 +191,8 @@ describe("claim ownership", () => {
       safetyPollInterval: 20,
     };
 
-    const original = new Monque(db, { ...options, heartbeatInterval: 20 });
-    const replacement = new Monque(db, { ...options, lockTimeout: 0, heartbeatInterval: 30_000 });
+    const original = new Monque(db, { ...options, leaseDuration: 5000 });
+    const replacement = new Monque(db, options);
     instances.push(original, replacement);
     await original.initialize();
     const firstStarted: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -213,6 +216,7 @@ describe("claim ownership", () => {
 
     try {
       await firstStarted.promise;
+      await recoverClaim(db.collection(options.collectionName), job._id);
       await replacement.initialize();
       replacement.start();
       await secondStarted.promise;

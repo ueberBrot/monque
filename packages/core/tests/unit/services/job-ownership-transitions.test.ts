@@ -4,10 +4,18 @@ import * as Effect from "effect/Effect";
 import { beforeEach, describe, expect, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
+import type { PersistedJob } from "@/jobs";
 import { makeNativeJobOwnership } from "@/scheduler/services/job-ownership.js";
 import type { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { createMockContext, JobFactory, JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
+
+const ownedJobFilter = (job: PersistedJob) => ({
+  _id: job._id,
+  status: JobStatus.PROCESSING,
+  claimedBy: "test-instance-id",
+  claimId: null,
+});
 
 describe(makeNativeJobOwnership, () => {
   let ctx: ReturnType<typeof createMockContext>;
@@ -21,7 +29,7 @@ describe(makeNativeJobOwnership, () => {
       Effect.gen(function* effectWorkflow1() {
         const pendingJob = JobFactory.build({ name: "email" });
         vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(pendingJob);
-        const job = yield* ownership.claimNext("email");
+        const job = yield* ownership.claimNext("email", "claim-1");
         expect(job?.name).toBe("email");
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
           objectContainingMatcher({
@@ -29,15 +37,16 @@ describe(makeNativeJobOwnership, () => {
             status: JobStatus.PENDING,
             nextRunAt: { $lte: anyMatcher(Date) },
           }),
-          objectContainingMatcher({
-            $set: objectContainingMatcher({
-              status: JobStatus.PROCESSING,
-              claimedBy: "test-instance-id",
-              lockedAt: anyMatcher(Date),
-              lastHeartbeat: anyMatcher(Date),
-              heartbeatInterval: ctx.options.heartbeatInterval,
-            }),
-          }),
+          [
+            {
+              $set: objectContainingMatcher({
+                status: JobStatus.PROCESSING,
+                claimedBy: { $literal: "test-instance-id" },
+                heartbeatInterval: ctx.options.heartbeatInterval,
+                leaseExpiresAt: { $add: ["$$NOW", ctx.options.leaseDuration] },
+              }),
+            },
+          ],
           {
             sort: { priority: -1, nextRunAt: 1, _id: 1 },
             returnDocument: "after",
@@ -74,7 +83,7 @@ describe(makeNativeJobOwnership, () => {
     it.effect("should return null when no jobs available", () =>
       Effect.gen(function* effectWorkflow6() {
         vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockResolvedValueOnce(null);
-        const job = yield* ownership.claimNext("test-job");
+        const job = yield* ownership.claimNext("test-job", "claim-1");
         expect(job).toBeNull();
       }),
     );
@@ -101,12 +110,7 @@ describe(makeNativeJobOwnership, () => {
           notifyPendingJobMockCallsLength: 0,
         });
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           objectContainingMatcher({
             $set: objectContainingMatcher({ status: JobStatus.COMPLETED }),
           }),
@@ -131,12 +135,7 @@ describe(makeNativeJobOwnership, () => {
         expect(result).not.toBeNull();
         expect(result?.status).toBe(JobStatus.PENDING);
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           objectContainingMatcher({
             $set: objectContainingMatcher({ status: JobStatus.PENDING, failCount: 0 }),
           }),
@@ -151,12 +150,7 @@ describe(makeNativeJobOwnership, () => {
         const result = yield* ownership.completeOwned(job);
         expect(result).toBeNull();
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           anyMatcher(Object),
           { returnDocument: "after" },
         );
@@ -208,12 +202,7 @@ describe(makeNativeJobOwnership, () => {
           resultFailCount: 1,
         });
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           objectContainingMatcher({
             $set: objectContainingMatcher({
               status: JobStatus.PENDING,
@@ -251,12 +240,7 @@ describe(makeNativeJobOwnership, () => {
           notifyPendingJobMockCallsLength: 0,
         });
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           objectContainingMatcher({
             $set: objectContainingMatcher({
               status: JobStatus.FAILED,
@@ -282,12 +266,7 @@ describe(makeNativeJobOwnership, () => {
           notifyPendingJobMockCallsLength: 0,
         });
         expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledWith(
-          {
-            _id: job._id,
-            status: JobStatus.PROCESSING,
-            claimedBy: "test-instance-id",
-            claimId: null,
-          },
+          ownedJobFilter(job),
           anyMatcher(Object),
           { returnDocument: "after" },
         );

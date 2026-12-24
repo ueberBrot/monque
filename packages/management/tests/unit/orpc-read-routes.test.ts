@@ -85,7 +85,7 @@ describe("oRPC Management read routes", () => {
   const deadlines = [new Date("2026-09-27T12:00:00Z"), undefined];
 
   it.each(deadlines.flatMap((leaseExpiresAt) => views.map((view) => ({ leaseExpiresAt, view }))))(
-    "serializes renewable lease deadline $leaseExpiresAt in the $view view",
+    "serializes lease deadline $leaseExpiresAt in the $view view",
     async ({ leaseExpiresAt, view }) => {
       const job = createManagementJob({ status: "processing" });
 

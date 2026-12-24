@@ -33,7 +33,7 @@ export interface MonqueEventMap {
     job?: Job;
   };
   /**
-   * Emitted when stale jobs are recovered on startup.
+   * Emitted when jobs with an expired lease return to pending.
    */
   "stale:recovered": {
     count: number;

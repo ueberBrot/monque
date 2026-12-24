@@ -1,34 +1,68 @@
+// One job, and whether its first claim still owns it.
 struct Lease {
     processing: Bool,
-    completed: Bool,
-    stale_event: Bool,
+    expired: Bool,
+    owned: Bool,
+    results: Int,
 }
 
 impl Lease {
     action init() -> Lease {
-        Lease { processing: true, completed: false, stale_event: false }
+        Lease { processing: true, expired: false, owned: true, results: 0 }
+    }
+
+    action renew(self) -> Lease {
+        require self.processing;
+        Self { ..self, expired: false }
+    }
+
+    action expire(self) -> Lease {
+        require self.processing && !self.expired;
+        Self { ..self, expired: true }
+    }
+
+    action recover(self) -> Lease {
+        require self.processing && self.expired;
+        Self { ..self, processing: false, expired: false, owned: false }
+    }
+
+    action reclaim(self) -> Lease {
+        require !self.processing && self.results == 0;
+        Self { ..self, processing: true }
     }
 
     action late_result(self) -> Lease {
+        require !self.owned;
         self
     }
 
     action complete(self) -> Lease {
         require self.processing;
-        Self { ..self, processing: false, completed: true }
+        Lease { processing: false, expired: false, owned: false, results: self.results + 1 }
     }
 
     action next(self) -> Lease {
-        any { self.late_result(), self.complete() }
+        any {
+            self.renew(),
+            self.expire(),
+            self.recover(),
+            self.reclaim(),
+            self.late_result(),
+            self.complete(),
+        }
     }
 
-    fn current_claim_only(self) -> Bool {
-        !self.stale_event && (self.processing != self.completed)
+    fn one_result(self) -> Bool {
+        self.results <= 1 && (self.processing ==> self.results == 0)
+    }
+
+    fn claim_needs_processing(self) -> Bool {
+        (self.owned || self.expired) ==> self.processing
     }
 }
 
 model lease {
     init = Lease::init;
     next = Lease::next;
-    invariants = [Lease::current_claim_only];
+    invariants = [Lease::one_result, Lease::claim_needs_processing];
 }

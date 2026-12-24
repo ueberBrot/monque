@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -12,7 +13,7 @@ import type { Collection } from "mongodb";
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { PayloadValidationError, toError } from "@/shared";
+import { ConnectionError, PayloadValidationError, toError } from "@/shared";
 import type { WorkerRegistration } from "@/workers";
 
 import { attempt, fromPromise, observeBackgroundFailure } from "../effects.js";
@@ -49,7 +50,10 @@ export interface ExecutionDependencies {
   readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
   readonly notifyJobFinished: (name: string) => void;
-  readonly options: Pick<ResolvedMonqueOptions, "instanceConcurrency">;
+  readonly options: Pick<
+    ResolvedMonqueOptions,
+    "instanceConcurrency" | "leaseDuration" | "heartbeatInterval"
+  >;
 }
 
 /** A stop captures its original admission identities before any asynchronous wait. */
@@ -266,22 +270,36 @@ export class JobProcessor {
         let acquisitionFailed = false;
         yield* forEachEffect(
           Array.from({ length: size }),
-          () =>
-            Effect.suspend(() =>
-              canClaim() && !this.admission.isPaused(name)
-                ? this.ownership.claimNext(name).pipe(Effect.mapError((failure) => failure.cause))
-                : Effect.succeed(null),
-            ).pipe(
-              Effect.flatMap((job) => {
-                if (!job) {
-                  return Effect.void;
-                }
+          () => {
+            const claimId = randomUUID();
+            // Heartbeats renew the claim from the moment it is sent until its handler starts.
+            const release = this.admission.holdClaim(claimId);
 
-                found += 1;
-                this.admission.noteClaim(name);
+            return Effect.gen({ self: this }, function* claimJob() {
+              if (!canClaim() || this.admission.isPaused(name)) {
+                return;
+              }
 
-                return this.dispatchClaim(job, worker, name, isCurrent);
-              }),
+              const [age, job] = yield* Effect.timed(this.ownership.claimNext(name, claimId));
+
+              if (!job) {
+                return;
+              }
+
+              found += 1;
+              this.admission.noteClaim(name);
+
+              if (!this.canDispatch(name, isCurrent)) {
+                yield* this.releaseClaim(job);
+              } else if (Duration.toMillis(age) < this.ctx.options.heartbeatInterval) {
+                yield* this.dispatchClaim(job, worker, name, isCurrent);
+              } else {
+                yield* this.confirmAndDispatch(job, worker, name, isCurrent);
+              }
+            }).pipe(
+              Effect.mapError((failure) =>
+                failure instanceof JobPersistenceError ? failure.cause : failure,
+              ),
               (body) => this.telemetry.observe("dispatch", body),
               Effect.catchCause((cause) =>
                 attempt(() => {
@@ -290,7 +308,9 @@ export class JobProcessor {
                 }),
               ),
               Effect.exit,
-            ),
+              Effect.ensuring(Effect.sync(release)),
+            );
+          },
           { concurrency: "unbounded", discard: true },
         ).pipe(Effect.uninterruptible);
 
@@ -306,6 +326,68 @@ export class JobProcessor {
       }
     }
   });
+  /**
+   * Renew a claim whose response took a heartbeat interval or longer, for example because a
+   * handler blocked the event loop. Another scheduler can have recovered it in the meantime.
+   */
+  private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
+    this: JobProcessor,
+    job: PersistedJob,
+  ): Effect.fn.Return<boolean, JobPersistenceError | ConnectionError> {
+    const { leaseDuration, heartbeatInterval } = this.ctx.options;
+
+    const [renewalAge, renewed] = yield* Effect.timed(
+      this.ownership.renewClaims([job.claimId ?? ""]),
+    );
+
+    if (renewed === 0) {
+      return false;
+    }
+
+    // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
+    if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
+      return yield* Effect.fail(
+        new ConnectionError(`Did not start job "${job.name}": its lease was renewed too slowly`),
+      );
+    }
+
+    return true;
+  });
+  private readonly confirmAndDispatch = Effect.fnUntraced(function* dispatchLateClaim(
+    this: JobProcessor,
+    job: PersistedJob,
+    worker: WorkerRegistration,
+    name: string,
+    isCurrent: () => boolean,
+  ): Effect.fn.Return<void, unknown> {
+    const confirmed = yield* this.confirmClaim(job).pipe(
+      Effect.tapError(() => this.ownership.releaseOwnedClaim(job).pipe(Effect.ignore)),
+    );
+
+    if (confirmed) {
+      yield* this.dispatchClaim(job, worker, name, isCurrent);
+    }
+  });
+  private canDispatch(name: string, isCurrent: () => boolean): boolean {
+    return (
+      isCurrent() &&
+      this.admission.running &&
+      !this.admission.isPaused(name) &&
+      this.executionScope.state._tag !== "Closed"
+    );
+  }
+  private releaseClaim(job: PersistedJob): Effect.Effect<void, unknown> {
+    return this.ownership.releaseOwnedClaim(job).pipe(
+      Effect.mapError((failure) => failure.cause),
+      Effect.catchCause((cause) =>
+        attempt(() => {
+          if (this.admission.running) {
+            this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
+          }
+        }),
+      ),
+    );
+  }
   private readonly dispatchClaim = Effect.fnUntraced(function* dispatchClaimedJob(
     this: JobProcessor,
     job: PersistedJob,
@@ -313,22 +395,9 @@ export class JobProcessor {
     name: string,
     isCurrent: () => boolean,
   ): Effect.fn.Return<void, unknown> {
-    if (
-      !isCurrent() ||
-      !this.admission.running ||
-      this.admission.isPaused(name) ||
-      this.executionScope.state._tag === "Closed"
-    ) {
-      yield* this.ownership.releaseOwnedClaim(job).pipe(
-        Effect.mapError((failure) => failure.cause),
-        Effect.catchCause((cause) =>
-          attempt(() => {
-            if (this.admission.running) {
-              this.ctx.emit("job:error", { error: toError(Cause.squash(cause)), job });
-            }
-          }),
-        ),
-      );
+    // The scheduler can stop or pause while a claim is confirmed.
+    if (!this.canDispatch(name, isCurrent)) {
+      yield* this.releaseClaim(job);
 
       return;
     }

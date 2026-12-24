@@ -65,7 +65,9 @@ const createScenario = (name: ScenarioName): WithId<Job>[] => {
             claimedBy: "seed-worker",
             lockedAt: new Date(),
             lastHeartbeat: new Date(),
-            heartbeatInterval: 15_000,
+            heartbeatInterval: 30_000,
+            // Keeps the seeded jobs in processing for a day.
+            leaseExpiresAt: new Date(Date.now() + 86_400_000),
           });
         }
 

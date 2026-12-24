@@ -87,8 +87,6 @@ describe(ChangeStreamHandler, () => {
     Effect.gen(function* ownedStreamScope() {
       const scope = yield* Scope.fork(yield* Effect.scope);
 
-      ctx.options.recoverStaleJobs = false;
-
       const owned = yield* makeChangeStreamHandler(ctx, pendingNotifications).pipe(
         Scope.provide(scope),
       );

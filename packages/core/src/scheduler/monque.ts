@@ -32,7 +32,6 @@ import type {
 } from "@/jobs";
 import type { MonqueError } from "@/shared";
 import { ConnectionError, toError } from "@/shared";
-import { definedProperty } from "@/shared/utils/defined-property.js";
 import type { WorkerOptions } from "@/workers";
 
 import { attempt, fromPromise } from "./effects.js";
@@ -61,12 +60,12 @@ const DEFAULTS = {
   baseRetryInterval: 1000,
   shutdownTimeout: 30_000,
   workerConcurrency: 5,
-  // 30 minutes
-  lockTimeout: 1_800_000,
-  recoverStaleJobs: true,
-  // 30 seconds
-  heartbeatInterval: 30_000,
+  // 5 minutes
+  leaseDuration: 300_000,
 } as const;
+
+/** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
+const MAX_HEARTBEAT_INTERVAL = 30_000;
 
 const nativeAttempt = <A, E extends MonqueError>(
   operation: () => A,
@@ -190,7 +189,10 @@ export class Monque extends EventEmitter {
     this.setMaxListeners(20);
     this.db = db;
     this.#instrumentation = options.instrumentation;
+    const leaseDuration = options.leaseDuration ?? DEFAULTS.leaseDuration;
+
     this.options = {
+      leaseDuration,
       collectionName: options.collectionName ?? DEFAULTS.collectionName,
       pollInterval: options.pollInterval ?? DEFAULTS.pollInterval,
       safetyPollInterval: options.safetyPollInterval ?? DEFAULTS.safetyPollInterval,
@@ -198,13 +200,10 @@ export class Monque extends EventEmitter {
       baseRetryInterval: options.baseRetryInterval ?? DEFAULTS.baseRetryInterval,
       shutdownTimeout: options.shutdownTimeout ?? DEFAULTS.shutdownTimeout,
       workerConcurrency: options.workerConcurrency ?? DEFAULTS.workerConcurrency,
-      lockTimeout: options.lockTimeout ?? DEFAULTS.lockTimeout,
-      ...definedProperty(options, "leaseDuration"),
-      recoverStaleJobs: options.recoverStaleJobs ?? DEFAULTS.recoverStaleJobs,
       maxBackoffDelay: options.maxBackoffDelay,
       instanceConcurrency: options.instanceConcurrency,
       schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
-      heartbeatInterval: options.heartbeatInterval ?? DEFAULTS.heartbeatInterval,
+      heartbeatInterval: Math.min(MAX_HEARTBEAT_INTERVAL, Math.floor(leaseDuration / 10)),
       jobRetention: options.jobRetention,
       skipIndexCreation: options.skipIndexCreation ?? false,
       maxPayloadSize: options.maxPayloadSize,
@@ -556,7 +555,6 @@ export class Monque extends EventEmitter {
           // Used for heartbeat updates and cleanup on shutdown.
           { key: { claimedBy: 1, status: 1 }, background: true },
           // Compound index for monitoring/debugging via heartbeat timestamps.
-          // Note: stale recovery uses lockedAt + lockTimeout as the source of truth.
           { key: { lastHeartbeat: 1, status: 1 }, background: true },
           // Compound index for atomic claim queries.
           // Prefix with `name` to match the acquireJob query shape: { name, status, nextRunAt, claimedBy }.

@@ -9,23 +9,23 @@ Before deploying, check how your workers handle retries, shutdown, and jobs left
 
 Numeric scheduler options must be finite and non-negative. Concurrency, retry counts,
 and payload byte limits must be safe integers; durations accept fractional milliseconds.
-Polling, heartbeat, and retention check intervals must be at least 1 ms; these timers and `shutdownTimeout`
-cannot exceed 2,147,483,647 ms (about 24.8 days). Invalid options throw `MonqueError`
+Polling and retention check intervals must be at least 1 ms, and `leaseDuration` at least 10 ms. These
+settings and `shutdownTimeout` cannot exceed 2,147,483,647 ms (about 24.8 days). Invalid options throw `MonqueError`
 when constructing Monque or registering a worker, including through Ts.ED.
 
-Zero remains valid for limits and durations outside those repeating timers: for example,
+Zero is valid for all other limits and durations: for example,
 `statsCacheTtlMs: 0` disables statistics caching, zero concurrency prevents new claims,
 and a retention age of zero makes terminal jobs eligible at the next cleanup.
 
 ## Quick Reference
 
-| Topic         | Key Point                                                                                          |
-| ------------- | -------------------------------------------------------------------------------------------------- |
-| Idempotency   | Workers must handle duplicate execution safely                                                     |
-| Deduplication | Use [`uniqueKey`](/monque/api/interfaces/enqueueoptions/#uniquekey) to prevent duplicate jobs      |
-| Replica Set   | Required for [Change Streams](/monque/advanced/change-streams/)                                    |
-| Shutdown      | Configure [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout) appropriately |
-| Recovery      | Choose absolute locks or renewable leases; allow for slow runs and renewal delays                  |
+| Topic         | Key Point                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------- |
+| Idempotency   | Workers must handle duplicate execution safely                                                                  |
+| Deduplication | Use [`uniqueKey`](/monque/api/interfaces/enqueueoptions/#uniquekey) to prevent duplicate jobs                   |
+| Replica Set   | Required for [Change Streams](/monque/advanced/change-streams/)                                                 |
+| Shutdown      | Configure [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout) appropriately              |
+| Recovery      | Keep [`leaseDuration`](/monque/api/interfaces/monqueoptions/#leaseduration) above your longest event-loop pause |
 
 ---
 
@@ -233,10 +233,8 @@ process.on("SIGTERM", async () => {
 <Aside type="note">
   If [`stop()`](/monque/api/classes/monque/#stop) hits the configured
   [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout), in-progress jobs can
-  remain in `processing` status. [Recovery](/monque/advanced/heartbeat/) can reclaim them after
-  their claim expires: during initialization by default, or during heartbeat maintenance when a
-  surviving scheduler has renewable leases and recovery enabled. The timeout does not forcibly stop
-  application code.
+  remain in `processing` status until their lease expires and another scheduler [recovers
+  them](/monque/advanced/heartbeat/). The timeout does not forcibly stop application code.
 </Aside>
 
 ### Kubernetes Considerations
@@ -256,56 +254,33 @@ spec:
 
 ---
 
-## 5. Tune `lockTimeout` for Your Workload
+## 5. Tune the Lease Duration
 
-By default, [`lockTimeout`](/monque/api/interfaces/monqueoptions/#locktimeout) is an
-absolute limit measured from `lockedAt`. With `recoverStaleJobs: true`, initialization
-returns expired processing jobs to pending. Heartbeats update liveness information but
-do not extend an absolute lock. Expiry alone does not trigger recovery on a running
-scheduler that has leases disabled.
+A scheduler holds a lease on each job it runs and renews it with heartbeats. The default
+lease of 5 minutes fits most workloads, including jobs that run for hours. Another
+scheduler picks up a crashed job after about 5 minutes.
 
-Set the timeout above your longest expected run, with headroom for delays. Twice that
-duration can be a starting point, but it cannot guarantee that a slow handler will finish
-before recovery. Another initializing scheduler can recover an expired claim while its
-original handler still runs.
+Increase [`leaseDuration`](/monque/api/interfaces/monqueoptions/#leaseduration) if handlers
+block the event loop for minutes, or if database outages last longer. Decrease it to recover
+sooner.
 
 ```typescript
 const monque = new Monque(db, {
-  lockTimeout: 3600000, // Absolute timeout: 1 hour
-  heartbeatInterval: 30000, // Liveness update; does not extend lockTimeout
+  leaseDuration: 60_000, // Recover crashed jobs after about 1 minute
 });
 ```
 
-### Renewable leases
-
-Enable `leaseDuration` for jobs with variable runtimes or recovery without restarting a
-surviving scheduler. Upgrade every scheduler sharing the collection before enabling it.
-Older versions do not recognize renewed leases.
-
-```typescript
-const monque = new Monque(db, {
-  heartbeatInterval: 30000,
-  leaseDuration: 90000, // Allow several heartbeats of renewal headroom
-  recoverStaleJobs: true,
-});
-```
-
-Heartbeats renew `leaseExpiresAt` using MongoDB's clock. An expired lease cannot renew or
-record a late result. A running scheduler with leases and recovery enabled checks for
-expired claims after each heartbeat, including legacy absolute locks. Existing claims
-keep their original mode, so retain a suitable `lockTimeout` during migration.
-
-Allow for renewal delays, database outages, and event-loop pauses when sizing leases.
 Recovery does not cancel the original handler or undo its side effects. See
-[Heartbeat Mechanism](/monque/advanced/heartbeat/) for recovery and shutdown details.
+[Heartbeat Mechanism](/monque/advanced/heartbeat/) for recovery, shutdown, and the upgrade
+from 1.x.
 
 ### Diagnose delayed or duplicate execution
 
-| Symptom                                   | Check                                                                                     |
-| ----------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Overlapping executions                    | Absolute lock expired during a slow run, or a lease could not renew                       |
-| Jobs remain in `processing` after a crash | Recovery disabled, claim not expired, or no initialization or lease-enabled recovery pass |
-| Slow recovery                             | Claim deadline, heartbeat interval, database availability, and event-loop delays          |
+| Symptom                                   | Check                                                        |
+| ----------------------------------------- | ------------------------------------------------------------ |
+| Overlapping executions                    | The lease expired because heartbeats were blocked or failed  |
+| Jobs remain in `processing` after a crash | The lease has not expired yet, or no scheduler is running    |
+| Slow recovery                             | Lease duration, database availability, and event-loop delays |
 
 ---
 
@@ -527,8 +502,7 @@ for direct links. See [Dashboard configuration](/monque/dashboard/configuration/
 - [ ] Scheduled jobs use `uniqueKey`
 - [ ] MongoDB is a replica set (for Change Streams)
 - [ ] `SIGTERM` handler calls `monque.stop()`
-- [ ] Absolute locks allow for slow runs, or renewable leases have enough renewal headroom
-- [ ] Every scheduler sharing the collection supports leases before they are enabled
+- [ ] The lease is longer than any pause of the event loop or the database
 - [ ] External API rate limits are enforced across all callers separately from concurrency
 - [ ] Concurrency matches workload characteristics
 - [ ] `instanceConcurrency` configured if running multiple workers

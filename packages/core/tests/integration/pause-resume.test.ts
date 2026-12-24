@@ -60,8 +60,7 @@ describe("local pause and resume", () => {
   it("renews and finishes active work during a global pause while new work waits", async () => {
     const monque = new Monque(db, {
       collectionName: uniqueCollectionName("global-pause"),
-      leaseDuration: 1000,
-      heartbeatInterval: 20,
+      leaseDuration: 5000,
       pollInterval: 20,
       safetyPollInterval: 20,
     });

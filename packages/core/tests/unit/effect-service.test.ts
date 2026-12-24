@@ -45,11 +45,7 @@ it.effect("acquires a producer, composes reads and closes admission with its sco
         expect(yield* scheduler.getJob("000000000000000000000001")).toBeNull();
 
         return scheduler;
-      }).pipe(
-        Effect.provide(
-          MonqueEffect.layer(db, { skipIndexCreation: true, recoverStaleJobs: false }),
-        ),
-      ),
+      }).pipe(Effect.provide(MonqueEffect.layer(db, { skipIndexCreation: true }))),
     );
 
     expect(Exit.isFailure(yield* Effect.exit(service.now("mail", {})))).toBe(true);
@@ -68,7 +64,7 @@ it.effect("runs setup before starting and publishes the same instance", () =>
 
     const layer = MonqueEffect.layer(
       db,
-      { skipIndexCreation: true, recoverStaleJobs: false },
+      { skipIndexCreation: true },
       Effect.fnUntraced(function* setup(monque) {
         instances.push(monque);
         expect(monque.isHealthy()).toBe(false);
@@ -108,7 +104,7 @@ it.effect("releases setup resources and the scheduler when setup fails", () =>
 
     const layer = MonqueEffect.layer(
       db,
-      { skipIndexCreation: true, recoverStaleJobs: false },
+      { skipIndexCreation: true },
       Effect.fnUntraced(function* setup(monque) {
         instances.push(monque);
         yield* Effect.acquireRelease(
@@ -162,7 +158,6 @@ it.effect("keeps setup resources alive until active Worker finalizers finish", (
           db,
           {
             skipIndexCreation: true,
-            recoverStaleJobs: false,
             workerConcurrency: 1,
             shutdownTimeout: 0,
           },
@@ -207,10 +202,8 @@ it.effect("disposes a partially configured scheduler when setup is interrupted",
 
     const db = fromPartial<Db>({ collection: () => collection });
 
-    const layer = MonqueEffect.layer(
-      db,
-      { skipIndexCreation: true, recoverStaleJobs: false },
-      (monque) => Deferred.succeed(acquired, monque).pipe(Effect.andThen(Effect.never)),
+    const layer = MonqueEffect.layer(db, { skipIndexCreation: true }, (monque) =>
+      Deferred.succeed(acquired, monque).pipe(Effect.andThen(Effect.never)),
     );
 
     const fiber = yield* MonqueEffect.pipe(Effect.provide(layer), Effect.forkChild);
@@ -278,7 +271,6 @@ describe("native Workers", () => {
             db,
             {
               skipIndexCreation: true,
-              recoverStaleJobs: false,
               workerConcurrency: 1,
               shutdownTimeout: 1000,
             },
@@ -339,7 +331,7 @@ describe("native Workers", () => {
           Effect.provide(
             MonqueEffect.layer(
               db,
-              { skipIndexCreation: true, recoverStaleJobs: false, workerConcurrency: 1 },
+              { skipIndexCreation: true, workerConcurrency: 1 },
               Effect.fnUntraced(function* setup(monque) {
                 monque.on("job:complete", () => {
                   Deferred.doneUnsafe(completed, Effect.void);
@@ -372,7 +364,6 @@ describe("operation failures", () => {
 
       const monque = yield* Monque.scoped(fromPartial<Db>({ collection: () => collection }), {
         skipIndexCreation: true,
-        recoverStaleJobs: false,
       });
 
       const expression = yield* monque.effects.schedule("bad cron", "mail", {}).pipe(
@@ -400,7 +391,6 @@ describe("operation failures", () => {
 
     const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
     });
 
     await monque.initialize();
@@ -444,7 +434,6 @@ describe("native admission ownership", () => {
 
     const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
     });
 
     await monque.initialize();
@@ -486,7 +475,6 @@ describe("native admission ownership", () => {
 
       const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
         skipIndexCreation: true,
-        recoverStaleJobs: false,
       });
 
       await monque.initialize();
@@ -535,7 +523,6 @@ describe("native admission ownership", () => {
 
     const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
       skipIndexCreation: true,
-      recoverStaleJobs: false,
     });
 
     await monque.initialize();
@@ -563,6 +550,7 @@ describe("native admission ownership", () => {
       const problem = new DatabaseUnavailable(undefined);
 
       const collection = fromPartial<Collection>({
+        updateMany: async () => await Promise.resolve(fromPartial<UpdateResult>({})),
         findOne: async () => await Promise.resolve(null),
       });
 
@@ -575,7 +563,7 @@ describe("native admission ownership", () => {
           }),
       });
 
-      const layer = MonqueEffect.layer(db, { skipIndexCreation: true, recoverStaleJobs: false });
+      const layer = MonqueEffect.layer(db, { skipIndexCreation: true });
       const failure = yield* MonqueEffect.pipe(Effect.provide(layer), Effect.flip);
       expect(failure).toBeInstanceOf(ConnectionError);
       expect(failure.cause).toBe(problem);

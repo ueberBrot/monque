@@ -82,17 +82,18 @@ export interface Job<T = unknown> {
   claimedBy?: string | null;
   /** Identifier of this execution's claim; changes whenever the job is claimed again. */
   claimId?: string;
-  /** Renewable claim deadline, measured by MongoDB's clock. Absent for absolute locks. */
+  /**
+   * When the claim expires, by MongoDB's clock. Heartbeats extend it.
+   * Absent on claims from a 1.x scheduler without `leaseDuration`.
+   */
   leaseExpiresAt?: Date;
   /**
    * Timestamp of the last heartbeat update for this job.
-   * Used to detect stale jobs when a scheduler instance crashes without releasing.
-   * Updated periodically while job is being processed.
+   * It shows whether the instance that claimed the job is alive.
    */
   lastHeartbeat?: Date | null;
   /**
-   * Heartbeat interval in milliseconds for this job.
-   * Stored on the job to allow recovery logic to use the correct timeout.
+   * Time between heartbeats in milliseconds, set by the instance that claimed the job.
    */
   heartbeatInterval?: number;
   /** Number of failed attempts */

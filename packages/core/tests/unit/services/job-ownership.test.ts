@@ -14,7 +14,7 @@ describe("Claim persistence", () => {
     const write = vi.spyOn(ctx.mockCollection, "findOneAndUpdate").mockRejectedValue(failure);
 
     const error = await Effect.runPromise(
-      JobOwnership.use((store) => store.claimNext("work")).pipe(
+      JobOwnership.use((store) => store.claimNext("work", "claim-1")).pipe(
         Effect.provide(makeNativeJobOwnershipLayer(ctx.collection, ctx.instanceId, ctx.options)),
         Effect.flip,
       ),

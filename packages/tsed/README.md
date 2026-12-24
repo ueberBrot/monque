@@ -74,7 +74,7 @@ export class LogJobs {
 The registered job names are `logs.message` and `logs.daily`. `@Job()` accepts worker
 concurrency, retry settings, and a Standard Schema compatible `schema`. `@Cron()`
 accepts schedule options such as `priority`, `timezone`, and `uniqueKey`, plus a job-name override.
-Scheduler settings such as `lockTimeout` and `leaseDuration` belong in `monque` configuration.
+Scheduler settings such as `pollInterval` and `leaseDuration` belong in `monque` configuration.
 
 ## Submit and inspect jobs
 

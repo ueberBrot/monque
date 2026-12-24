@@ -60,6 +60,7 @@ export class WorkerAdmissionState {
     workers: new Map(),
     lastServedWorker: null,
   });
+  readonly #heldClaims = new Set<string>();
   private readonly options: AdmissionOptions;
   /** Live read-only compatibility view, including for callers that capture it. */
   readonly workers: ReadonlyMap<string, WorkerRegistration>;
@@ -314,6 +315,21 @@ export class WorkerAdmissionState {
     const workers = new Map(state.workers);
     workers.set(name, { ...worker, activeJobs });
     MutableRef.set(this.#state, { ...state, workers });
+  }
+  /** Keep a claim among the active ones until its handler starts. Returns the release. */
+  holdClaim(claimId: string): () => void {
+    this.#heldClaims.add(claimId);
+
+    return () => {
+      this.#heldClaims.delete(claimId);
+    };
+  }
+  activeClaimIds(): string[] {
+    const running = this.activeJobs().flatMap(({ claimId }) =>
+      claimId !== undefined && claimId !== "" ? [claimId] : [],
+    );
+
+    return [...new Set([...this.#heldClaims, ...running])];
   }
   activeJobs(): PersistedJob[] {
     return [...this.workers.values()].flatMap((worker) => [...worker.activeJobs.values()]);

@@ -121,13 +121,11 @@ If you manage indexes yourself, keep both the priority claim index and the deadl
 
 ## Recovering interrupted work
 
-By default, initialization recovers jobs whose absolute `lockTimeout` has expired.
-Heartbeats do not extend that timeout. For long-running jobs and recovery without
-restarting a surviving scheduler, set `leaseDuration` longer than `heartbeatInterval`.
-
-Upgrade all schedulers sharing a collection before enabling leases. See
-[heartbeat and recovery settings](https://ueberBrot.github.io/monque/advanced/heartbeat/)
-for renewal, shutdown, and deployment behavior.
+A scheduler holds a lease on each job it runs and renews it while the handler works. After a
+crash, another scheduler runs the job once the lease expires, by default after 5 minutes. Set
+`leaseDuration` to change that time. See
+[leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/) for tuning and
+the upgrade from 1.x.
 
 ## Queries, actions, and events
 
