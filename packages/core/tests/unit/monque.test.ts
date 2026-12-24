@@ -6,7 +6,7 @@ import { EventEmitter } from "node:events";
  */
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as Effect from "effect/Effect";
+import type * as Effect from "effect/Effect";
 import type {
   ChangeStream,
   FindCursor,
@@ -24,7 +24,9 @@ import { Monque } from "@/scheduler/monque.js";
 import {
   ConnectionError,
   InvalidCronError,
+  InvalidCursorError,
   InvalidJobIdentifierError,
+  InvalidJobPriorityError,
   MonqueError,
   ShutdownTimeoutError,
   WorkerRegistrationError,
@@ -140,9 +142,10 @@ describe(Monque, () => {
     await monque.initialize();
 
     try {
-      const failure = await Effect.runPromise(Effect.flip(monque.effects.getQueueStats()));
-      expect(failure._tag).toBe("AggregationTimeoutError");
-      expect(failure.cause).toBe(timeout);
+      await expect(monque.getQueueStats()).rejects.toMatchObject({
+        _tag: "AggregationTimeoutError",
+        cause: timeout,
+      });
     } finally {
       await monque.dispose();
     }
@@ -153,18 +156,14 @@ describe(Monque, () => {
     await monque.initialize();
 
     try {
-      const invalidCursor = await Effect.runPromise(
-        Effect.flip(monque.effects.getJobsWithCursor({ cursor })),
+      await expect(monque.getJobsWithCursor({ cursor })).rejects.toSatisfy(
+        (error: InvalidCursorError) =>
+          error instanceof InvalidCursorError && error.cause instanceof Error,
       );
-
-      const invalidPriority = await Effect.runPromise(
-        Effect.flip(monque.effects.now("mail", {}, { priority: 1.5 })),
+      await expect(monque.now("mail", {}, { priority: 1.5 })).rejects.toSatisfy(
+        (error: InvalidJobPriorityError) =>
+          error instanceof InvalidJobPriorityError && error.cause instanceof Error,
       );
-
-      expect(invalidCursor._tag).toBe("InvalidCursorError");
-      expect(invalidCursor.cause).toBeInstanceOf(Error);
-      expect(invalidPriority._tag).toBe("InvalidJobPriorityError");
-      expect(invalidPriority.cause).toBeInstanceOf(Error);
     } finally {
       await monque.dispose();
     }
@@ -232,9 +231,6 @@ describe(Monque, () => {
 
     try {
       await expect(monque.deleteJobs({})).rejects.toBe(failure);
-      await expect(Effect.runPromise(Effect.flip(monque.effects.deleteJobs({})))).resolves.toBe(
-        failure,
-      );
     } finally {
       await monque.dispose();
     }

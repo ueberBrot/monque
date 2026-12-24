@@ -147,6 +147,7 @@ export default defineConfig({
       },
       {
         files: [
+          "packages/effect/tests/**/*.test.ts",
           "packages/management-effect/tests/**/*.test.*",
           "packages/management/tests/unit/native-*.test.ts",
           "packages/verification/effect-consumer.test.mts",
@@ -258,7 +259,7 @@ export default defineConfig({
       },
       "lint:effect": {
         command:
-          "vp run --filter @monque/core --filter @monque/management --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
+          "vp run --filter @monque/core --filter @monque/effect --filter @monque/management --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
         cache: false,
       },
       benchmark: { command: "vp run @monque/verification#benchmark", cache: false },

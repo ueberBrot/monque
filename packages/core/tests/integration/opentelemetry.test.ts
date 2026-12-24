@@ -9,14 +9,9 @@ import {
   MeterProvider,
 } from "@opentelemetry/sdk-metrics";
 import { TracerProvider } from "@opentelemetry/sdk-trace";
-import * as Context from "effect/Context";
-import * as Data from "effect/Data";
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
-import * as Tracer from "effect/Tracer";
 import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { Monque, MonqueEffect, MonqueError, NonRetryableError } from "@/index";
+import { Monque, MonqueError, NonRetryableError } from "@/index";
 import { openTelemetry } from "@/opentelemetry.js";
 import {
   failureInstrumentation,
@@ -24,12 +19,6 @@ import {
   telemetryFaults,
 } from "@test-utils/telemetry-faults";
 import { cleanupTestDb, getTestDb, waitFor } from "@test-utils/test-utils";
-
-class NativeMailer extends Context.Service<NativeMailer, { delivered: string[] }>()(
-  "test/NativeMailer",
-) {}
-
-const NativeWorkerFailure = Data.TaggedError("NativeWorkerFailure");
 
 describe("OpenTelemetry", () => {
   const manager = new AsyncLocalStorageContextManager().enable();
@@ -198,70 +187,12 @@ describe("OpenTelemetry", () => {
     }
   });
 
-  it("preserves native caller parents and exports downstream Effect Worker spans", async () => {
-    const db = await getTestDb("otel-native");
-    const { exporter, provider } = makeTestTracer();
-
-    const delivered: string[] = [];
-    let requestSpanId: string | undefined;
-
-    try {
-      await Effect.runPromise(
-        Effect.gen(function* nativeTracing() {
-          const scheduler = yield* MonqueEffect;
-          const completed = yield* Deferred.make<undefined>();
-          const applicationTracer = yield* Tracer.Tracer;
-          yield* scheduler
-            .register("native", () =>
-              Effect.gen(function* nativeMail() {
-                const mailer = yield* NativeMailer;
-                yield* Effect.yieldNow;
-                mailer.delivered.push("hello");
-                yield* Deferred.succeed(completed, undefined);
-              }).pipe(Effect.withSpan("native-downstream")),
-            )
-            .pipe(
-              Effect.provideService(NativeMailer, { delivered }),
-              Effect.provideService(Tracer.Tracer, applicationTracer),
-              Effect.withSpan("registration"),
-            );
-          yield* Effect.gen(function* request() {
-            requestSpanId = (yield* Effect.currentSpan).spanId;
-            yield* scheduler.now("native", {});
-          }).pipe(Effect.withSpan("native-request"));
-          yield* scheduler.start;
-          yield* Deferred.await(completed);
-          yield* scheduler.stop;
-        }).pipe(
-          Effect.provide(
-            MonqueEffect.layer(db, { instrumentation: openTelemetry(provider), pollInterval: 10 }),
-          ),
-        ),
-      );
-      await provider.forceFlush();
-      const spans = exporter.getFinishedSpans();
-      const worker = spans.find((span) => span.name === "monque.worker");
-      expect(delivered).toStrictEqual(["hello"]);
-      expect(worker).toBeDefined();
-      expect(spans.find((span) => span.name === "native-downstream")).toBeDefined();
-      expect(
-        spans.find((span) => span.name === "native-downstream")?.parentSpanContext?.spanId,
-      ).toBe(worker?.spanContext().spanId);
-      expect(
-        spans.find((span) => span.name === "monque.intake.enqueue")?.parentSpanContext?.spanId,
-      ).toBe(requestSpanId);
-    } finally {
-      await provider.shutdown();
-      await cleanupTestDb(db);
-    }
-  });
-
   it.each(["failure", "interrupted"])(
-    "exports native Worker %s through the shared metrics configuration",
+    "exports a Worker %s through the shared metrics configuration",
     async (outcome) => {
-      const db = await getTestDb(`native-metrics-${outcome}`);
+      const db = await getTestDb(`metrics-${outcome}`);
       const provider = new TracerProvider();
-      const resource = resourceFromAttributes({ "service.name": "native-host" });
+      const resource = resourceFromAttributes({ "service.name": "metrics-host" });
       const instrumentation = openTelemetry(provider, { metrics: { resource } });
       const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
 
@@ -273,86 +204,75 @@ describe("OpenTelemetry", () => {
 
       const host = new MeterProvider({ resource, readers: [reader] });
 
+      const scheduler = new Monque(db, {
+        instrumentation,
+        pollInterval: 10,
+        baseRetryInterval: 60_000,
+      });
+
       try {
-        await Effect.runPromise(
-          Effect.gen(function* nativeMetricConsumer() {
-            const scheduler = yield* MonqueEffect;
-            yield* scheduler.register("native-work", () =>
-              Effect.yieldNow.pipe(
-                Effect.andThen(
-                  outcome === "failure"
-                    ? Effect.fail(new NativeWorkerFailure(undefined))
-                    : Effect.interrupt,
-                ),
-              ),
-            );
-            const job = yield* scheduler.enqueue("native-work", {});
-            yield* scheduler.start;
-            const run = Effect.runPromiseWith(yield* Effect.context());
-            yield* Effect.promise(async () => {
-              await waitFor(async () => {
-                const current = await run(scheduler.getJob(job._id));
+        await scheduler.initialize();
+        scheduler.register("work", async () => {
+          await Promise.resolve();
+          throw outcome === "failure"
+            ? new Error("worker failed")
+            : new DOMException("worker interrupted", "AbortError");
+        });
+        const { _id } = await scheduler.enqueue("work", {});
+        scheduler.start();
+        await waitFor(async () => {
+          const job = await scheduler.getJob(_id);
 
-                return current?.failCount === 1;
-              });
-            });
-            yield* scheduler.stop;
-            yield* Effect.promise(async () => {
-              await host.forceFlush();
-            });
+          return job?.failCount === 1;
+        });
+        await scheduler.stop();
+        await host.forceFlush();
 
-            const metrics = exporter
-              .getMetrics()
-              .flatMap((item) => item.scopeMetrics)
-              .flatMap((scope) => scope.metrics);
+        const metrics = exporter
+          .getMetrics()
+          .flatMap((item) => item.scopeMetrics)
+          .flatMap((scope) => scope.metrics);
 
-            expect(
-              metrics.find((metric) => metric.descriptor.name === "monque.operations")?.dataPoints,
-            ).toStrictEqual(
-              expect.arrayContaining([
-                expect.objectContaining({
-                  attributes: { operation: "worker", outcome },
-                  value: 1,
-                }),
-                expect.objectContaining({
-                  attributes: { operation: "execution", outcome },
-                  value: 1,
-                }),
-                expect.objectContaining({
-                  attributes: { operation: "intake.enqueue", outcome: "success" },
-                  value: 1,
-                }),
-              ]),
-            );
-
-            const duration = metrics.find(
-              (metric) => metric.descriptor.name === "monque.operation.duration",
-            );
-
-            const workerDuration =
-              duration?.dataPointType === DataPointType.HISTOGRAM
-                ? duration.dataPoints.find(
-                    (point) =>
-                      point.attributes["operation"] === "worker" &&
-                      point.attributes["outcome"] === outcome,
-                  )?.value
-                : undefined;
-
-            expect(duration?.descriptor.unit).toBe("milliseconds");
-            expect(workerDuration?.count).toBe(1);
-            expect(workerDuration?.sum).toBeGreaterThan(0);
-          }).pipe(
-            Effect.provide(
-              MonqueEffect.layer(db, {
-                instrumentation,
-                pollInterval: 10,
-                baseRetryInterval: 60_000,
-              }),
-            ),
-          ),
+        expect(
+          metrics.find((metric) => metric.descriptor.name === "monque.operations")?.dataPoints,
+        ).toStrictEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              attributes: { operation: "worker", outcome },
+              value: 1,
+            }),
+            expect.objectContaining({
+              attributes: { operation: "execution", outcome },
+              value: 1,
+            }),
+            expect.objectContaining({
+              attributes: { operation: "intake.enqueue", outcome: "success" },
+              value: 1,
+            }),
+          ]),
         );
+
+        const duration = metrics.find(
+          (metric) => metric.descriptor.name === "monque.operation.duration",
+        );
+
+        const workerDuration =
+          duration?.dataPointType === DataPointType.HISTOGRAM
+            ? duration.dataPoints.find(
+                (point) =>
+                  point.attributes["operation"] === "worker" &&
+                  point.attributes["outcome"] === outcome,
+              )?.value
+            : undefined;
+
+        expect(duration?.descriptor.unit).toBe("milliseconds");
+        expect({
+          count: workerDuration?.count,
+          measured: (workerDuration?.sum ?? 0) > 0,
+        }).toStrictEqual({ count: 1, measured: true });
+        await scheduler.dispose();
         exporter.reset();
-        const hostCount = host.getMeter("app").createCounter("native-host.alive");
+        const hostCount = host.getMeter("app").createCounter("metrics-host.alive");
         hostCount.add(1);
         await host.forceFlush();
         const scopes = exporter.getMetrics().flatMap((item) => item.scopeMetrics);
@@ -360,9 +280,11 @@ describe("OpenTelemetry", () => {
         expect(
           scopes
             .flatMap((scope) => scope.metrics)
-            .find((metric) => metric.descriptor.name === "native-host.alive")?.dataPoints[0]?.value,
+            .find((metric) => metric.descriptor.name === "metrics-host.alive")?.dataPoints[0]
+            ?.value,
         ).toBe(1);
       } finally {
+        await scheduler.dispose();
         await host.shutdown();
         await provider.shutdown();
         await cleanupTestDb(db);

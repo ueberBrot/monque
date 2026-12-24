@@ -27,9 +27,11 @@ or a browser dashboard around the same scheduler.
 | Package                                                     | Use it to                                                                                     |
 | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [@monque/core](./packages/core)                             | Enqueue jobs, register workers, and manage scheduling and execution.                          |
+| [@monque/effect](./packages/effect)                         | Run a scoped scheduler and workers in an Effect application.                                  |
 | [@monque/tsed](./packages/tsed)                             | Register workers with Ts.ED decorators and manage the scheduler through dependency injection. |
 | [@monque/management](./packages/management)                 | Expose job queries and actions through an HTTP contract with authorization hooks and OpenAPI. |
 | [@monque/management-express](./packages/management-express) | Mount the Management API in an Express application.                                           |
+| [@monque/management-effect](./packages/management-effect)   | Mount the Management API in an Effect HTTP server.                                            |
 | [@monque/dashboard](./packages/dashboard)                   | Use the prebuilt browser dashboard assets in a server integration.                            |
 | [@monque/dashboard-express](./packages/dashboard-express)   | Serve the Dashboard from Express without a frontend build.                                    |
 | [@monque/dashboard-effect](./packages/dashboard-effect)     | Serve the Dashboard through Effect HTTP routes.                                               |
@@ -40,10 +42,10 @@ application's authentication middleware. See the [complete setup](https://ueberB
 
 ## Effect
 
-Native Effect support is included in core at `@monque/core/effect`.
-Use `MonqueEffect.layer(db, options, setup)` to initialize the scheduler, register
-native Effect Workers in setup, and start processing under one scope. Scope exit
-disposes the scheduler; your application keeps ownership of MongoDB.
+Install `@monque/effect` to run Monque in an Effect application. Use
+`MonqueEffect.layer(db, options, setup)` to initialize the scheduler, register Effect
+Workers in setup, and start processing under one scope. Scope exit disposes the
+scheduler; your application keeps ownership of MongoDB.
 
 See the [Effect guide](https://ueberBrot.github.io/monque/integrations/effect/) for
 dependency injection and Worker examples, or run the [complete Effect host](./examples/effect-host).

@@ -1,4 +1,3 @@
-import type * as Effect from "effect/Effect";
 import * as MutableRef from "effect/MutableRef";
 
 import type { JobHandler, PersistedJob } from "@/jobs";
@@ -100,28 +99,6 @@ export class WorkerAdmissionState {
     MutableRef.update(this.#state, (state) => ({ ...state, running: false }));
   }
   register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
-    this.registerHandler(name, handler, options);
-  }
-  registerEffect<T>(
-    name: string,
-    handler: (job: PersistedJob<T>) => Effect.Effect<void, unknown>,
-    options: WorkerOptions<T> = {},
-  ): void {
-    this.registerHandler(
-      name,
-      () => {
-        throw new Error("Native Workers require Effect execution");
-      },
-      options,
-      handler,
-    );
-  }
-  private registerHandler<T>(
-    name: string,
-    handler: JobHandler<T>,
-    options: WorkerOptions<T>,
-    effectHandler?: (job: PersistedJob<T>) => Effect.Effect<void, unknown>,
-  ): void {
     validateJobName(name);
     const concurrency = options.concurrency ?? this.options.workerConcurrency;
     validateIntegerOption("concurrency", concurrency);
@@ -150,7 +127,6 @@ export class WorkerAdmissionState {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Preserve the public generic handler API while storing registrations together.
     const registration = {
       handler,
-      ...definedProperty({ effectHandler }, "effectHandler"),
       concurrency,
       retryOptions,
       ...schema,

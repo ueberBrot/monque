@@ -5,4 +5,4 @@ File != "packages/dashboard/src/asset-metadata.ts",
 File != "packages/dashboard/src/serving.ts",
 File != "packages/dashboard/src/index.ts",
 Specifier != "@monque/management/contract",
-matchesRegex(Specifier, "^(node:|mongodb$|@monque/(core|management|management-express|management-effect|dashboard-express|dashboard-effect)(/|$)|express$)")
+matchesRegex(Specifier, "^(node:|mongodb$|@monque/(core|effect|management|management-express|management-effect|dashboard-express|dashboard-effect)(/|$)|express$)")

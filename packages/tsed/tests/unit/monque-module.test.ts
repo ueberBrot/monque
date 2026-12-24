@@ -5,7 +5,7 @@ import { InvalidCronError, MonqueError, WorkerRegistrationError } from "@monque/
  * Tests scope resolution failure, duplicate job detection,
  * partial registration, and malformed metadata handling.
  */
-import type { Job, JobHandlerContext, Monque } from "@monque/core";
+import type { JobHandlerContext, Monque, PersistedJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { LOGGER } from "@tsed/di";
@@ -179,12 +179,12 @@ describe("MonqueModule.registerJobs()", () => {
     it.each([undefined, "no longer a function"])(
       "fails execution and cleans up the context when a handler becomes %j",
       async (replacement) => {
-        const instance = { handle: vi.fn<(job: Job) => void>() };
+        const instance = { handle: vi.fn<(job: PersistedJob) => void>() };
         const handler = await registerHandler(module, mockMonque, instance);
         Object.defineProperty(instance, "handle", { value: replacement });
         const destroy = vi.spyOn(DIContext.prototype, "destroy");
 
-        await expect(handler(fromPartial<Job>({}), handlerContext)).rejects.toThrow(
+        await expect(handler(fromPartial<PersistedJob>({}), handlerContext)).rejects.toThrow(
           new MonqueError('Monque: Handler "handle" for job "ns.job" is not callable'),
         );
         expect(destroy).toHaveBeenCalledOnce();
@@ -192,12 +192,12 @@ describe("MonqueModule.registerJobs()", () => {
     );
 
     it("awaits a callable handler with its controller receiver and cleans up the context", async () => {
-      const received: Job[] = [];
+      const received: PersistedJob[] = [];
 
       const instance = {
         jobs: received,
 
-        async handle(job: Job): Promise<void> {
+        async handle(job: PersistedJob): Promise<void> {
           await Promise.resolve();
 
           this.jobs.push(job);
@@ -206,7 +206,7 @@ describe("MonqueModule.registerJobs()", () => {
 
       const handler = await registerHandler(module, mockMonque, instance);
       const destroy = vi.spyOn(DIContext.prototype, "destroy");
-      const job = fromPartial<Job>({ data: { message: "hello" } });
+      const job = fromPartial<PersistedJob>({ data: { message: "hello" } });
 
       await expect(handler(job, handlerContext)).resolves.toBeUndefined();
       expect(received).toStrictEqual([job]);

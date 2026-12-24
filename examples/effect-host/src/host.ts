@@ -1,9 +1,9 @@
 // @effect-diagnostics unstableApiUsage:off
 /* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- Application identity and Worker dependencies are local to this composition. */
 import { BunHttpServer } from "@effect/platform-bun";
-import type { MonqueOptions } from "@monque/core";
-import { Monque } from "@monque/core/effect";
 import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { MonqueEffect } from "@monque/effect";
+import type { MonqueEffectOptions } from "@monque/effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -45,15 +45,15 @@ const acquireHost = (options: HostOptions) =>
 
     yield* Effect.tryPromise(async () => await client.connect());
     const db = client.db(options.databaseName);
-    const schedulerOptions: MonqueOptions = { pollInterval: 100, shutdownTimeout: 5000 };
+    const schedulerOptions: MonqueEffectOptions = { pollInterval: 100, shutdownTimeout: 5000 };
 
     if (options.instrumentation) {
       schedulerOptions.instrumentation = options.instrumentation;
     }
 
     yield* Effect.addFinalizer(() => Effect.log("Released Monque"));
-    const monque = yield* Monque.scoped(db, schedulerOptions);
-    yield* monque.effects
+    const scheduler = yield* MonqueEffect.make(db, schedulerOptions);
+    yield* scheduler
       .register("receipt", (job) =>
         Effect.gen(function* processReceipt() {
           const receipts = yield* Receipts;
@@ -71,8 +71,8 @@ const acquireHost = (options: HostOptions) =>
             }),
         }),
       );
-    const job = yield* monque.effects.enqueue("receipt", { message: "Hello from Effect" });
-    yield* monque.effects.start;
+    const job = yield* scheduler.enqueue("receipt", { message: "Hello from Effect" });
+    yield* scheduler.start;
 
     const operatorCredential = Buffer.from(`operator:${options.operatorPassword}`).toString(
       "base64",
@@ -112,7 +112,7 @@ const acquireHost = (options: HostOptions) =>
 
     const routes = Layer.mergeAll(
       createManagementEffectRoutes({
-        monque: monque.effects,
+        monque: scheduler,
         // SAFETY: validateOptions checks the absolute mount; retain the portable adapter's template type.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Validated by validateOptions before acquisition.
         prefix: options.managementPath as `/${string}`,
@@ -155,7 +155,7 @@ const acquireHost = (options: HostOptions) =>
     }
 
     return {
-      monque,
+      scheduler,
       db,
       client,
       url: `http://127.0.0.1:${address.port}`,

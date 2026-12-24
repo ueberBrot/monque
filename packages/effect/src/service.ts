@@ -1,0 +1,80 @@
+import type { MonqueOptions } from "@monque/core";
+import { Monque } from "@monque/core";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Random from "effect/Random";
+import * as Scope from "effect/Scope";
+import type { Db } from "mongodb";
+
+import { classifyWith, failure } from "./failure.js";
+import { makeScheduler } from "./scheduler.js";
+import { toMonqueClock } from "./time.js";
+
+/** Core options. The scheduler always uses the `Clock` and `Random` of the Effect that makes it. */
+export type MonqueEffectOptions = Omit<MonqueOptions, "clock" | "random">;
+
+export type MonqueScheduler = ReturnType<typeof makeScheduler>;
+
+const makeScoped = Effect.fnUntraced(function* acquireScheduler(
+  db: Db,
+  options: MonqueEffectOptions = {},
+) {
+  const clock = yield* Clock.Clock;
+  const random = yield* Random.Random;
+
+  const monque = yield* Effect.try(
+    () =>
+      new Monque(db, {
+        ...options,
+        clock: toMonqueClock(clock),
+        random: () => random.nextDoubleUnsafe(),
+      }),
+  ).pipe(classifyWith(failure.base));
+
+  const scheduler = makeScheduler(monque);
+  yield* Effect.acquireRelease(
+    Effect.tryPromise(async () => {
+      await monque.initialize();
+    }).pipe(classifyWith(failure.connection)),
+    () => scheduler.dispose.pipe(Effect.orDie),
+  );
+
+  return scheduler;
+});
+
+/** A scheduler whose lifetime is a scope. The application keeps ownership of its database. */
+export class MonqueEffect extends Context.Service<MonqueEffect, MonqueScheduler>()(
+  "@monque/effect/MonqueEffect",
+) {
+  /** Initialize a scheduler and dispose it with the scope. It does not process jobs until `start`. */
+  static readonly make = makeScoped;
+
+  /** `setup` runs before processing starts. Without it, the scheduler stays stopped. */
+  static layer<A = void, E = never, R = never>(
+    db: Db,
+    options?: MonqueEffectOptions,
+    setup?: (scheduler: MonqueScheduler) => Effect.Effect<A, E, R>,
+  ): Layer.Layer<
+    MonqueEffect,
+    Effect.Error<ReturnType<typeof makeScoped>> | E,
+    Exclude<R, Scope.Scope>
+  > {
+    return Layer.effect(
+      MonqueEffect,
+      Effect.gen(function* acquireConfiguredScheduler() {
+        // Workers can use setup resources until the scheduler is disposed.
+        const setupScope = yield* Scope.fork(yield* Scope.Scope);
+        const scheduler = yield* makeScoped(db, options);
+
+        if (setup) {
+          yield* setup(scheduler).pipe(Scope.provide(setupScope));
+          yield* scheduler.start;
+        }
+
+        return scheduler;
+      }),
+    );
+  }
+}

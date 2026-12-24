@@ -10,7 +10,15 @@ import {
   MonqueError,
   PayloadTooLargeError,
   WorkerRegistrationError,
-} from "@/shared";
+} from "@monque/core";
+import type * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+
+/** Expose the thrown error to `classify`. Anything else that was thrown stays the cause. */
+export const classifyWith = <F extends MonqueError>(classify: (error: Error) => F) =>
+  Effect.mapError((failure: Cause.UnknownError) =>
+    classify(failure.cause instanceof Error ? failure.cause : failure),
+  );
 
 const connection = (error: Error) =>
   error instanceof ConnectionError
@@ -51,8 +59,8 @@ const cursor = (error: Error) => (error instanceof InvalidCursorError ? error : 
 
 const stats = (error: Error) => (error instanceof AggregationTimeoutError ? error : query(error));
 
-/** Preserve expected domain errors at the native boundary and retain driver errors as causes. */
-export const nativeFailure = {
+/** The errors that each operation can return. Any other error becomes the cause of a `ConnectionError`. */
+export const failure = {
   connection,
   base,
   name,

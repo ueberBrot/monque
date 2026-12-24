@@ -1,6 +1,5 @@
 import { once } from "node:events";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import * as Effect from "effect/Effect";
 import { Collection } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
@@ -174,7 +173,7 @@ describe("abort signal", () => {
     await expect(collection.findOne()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
   });
 
-  it("waits for a running Effect stop before it aborts", async () => {
+  it("waits for a running stop() before it aborts", async () => {
     const { monque, collection } = await createScheduler();
     const started = Promise.withResolvers<AbortSignal>();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -186,7 +185,7 @@ describe("abort signal", () => {
     monque.start();
     const signal = await started.promise;
 
-    const stopping = Effect.runPromise(monque.effects.stop);
+    const stopping = monque.stop();
     const disposing = monque.dispose();
     await nextTurn();
     release.resolve();

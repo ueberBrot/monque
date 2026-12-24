@@ -1,14 +1,14 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
-import { Monque } from "@monque/core/effect";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { fromPartial } from "@total-typescript/shoehorn";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
-import { MongoClient } from "mongodb";
 
 import { createNativeManagementRouter } from "@/index";
+import type { ManagementEffects } from "@/index";
 
 class Viewer extends Context.Service<Viewer, string>()("tests/native-router/Viewer") {}
 
@@ -29,17 +29,14 @@ const authorize = Effect.fnUntraced(function* authorize(
 describe("native oRPC execution", () => {
   it.effect("uses host services once per HTTP operation and releases request hook resources", () =>
     Effect.gen(function* nativeRequest() {
-      const client = new MongoClient("mongodb://127.0.0.1:27017");
-
-      const scheduler = new Monque(client.db("native-router"), {
-        schedulerInstanceId: "native-689",
-      });
-
+      const state = { instanceId: "native-689", paused: false, globallyPaused: false };
       const calls: string[] = [];
       const scope = yield* Scope.fork(yield* Effect.scope, "sequential");
 
       const router = createNativeManagementRouter({
-        monque: scheduler.effects,
+        monque: fromPartial<ManagementEffects>({
+          getProcessingState: () => Effect.succeed(state),
+        }),
         authorize: (input: { context: string }) => authorize(calls, input),
       });
 
@@ -68,18 +65,10 @@ describe("native oRPC execution", () => {
 
         expect(result.response?.status).toBe(200);
         const body: unknown = yield* Effect.promise(async () => await result.response?.json());
-        expect(body).toStrictEqual({
-          instanceId: "native-689",
-          paused: false,
-          globallyPaused: false,
-        });
+        expect(body).toStrictEqual(state);
         expect(calls).toStrictEqual(["operator:request", "runner-finished"]);
       } finally {
         yield* Scope.close(scope, Exit.void);
-        yield* scheduler.effects.dispose;
-        yield* Effect.promise(async () => {
-          await client.close();
-        });
       }
 
       expect(calls).toStrictEqual(["operator:request", "runner-finished", "released"]);

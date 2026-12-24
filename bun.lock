@@ -105,6 +105,7 @@
         "@effect/platform-bun": "4.2.1",
         "@monque/core": "workspace:*",
         "@monque/dashboard-effect": "workspace:*",
+        "@monque/effect": "workspace:*",
         "@monque/management-effect": "workspace:*",
         "effect": "catalog:",
         "mongodb": "catalog:",
@@ -269,6 +270,27 @@
         "express": "catalog:peers",
       },
     },
+    "packages/effect": {
+      "name": "@monque/effect",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@effect/vitest": "catalog:",
+        "@monque/core": "workspace:*",
+        "@testcontainers/mongodb": "catalog:",
+        "@total-typescript/shoehorn": "catalog:",
+        "@types/node": "catalog:",
+        "effect": "catalog:",
+        "mongodb": "catalog:",
+        "vite": "catalog:",
+        "vite-plus": "catalog:",
+        "vitest": "catalog:",
+      },
+      "peerDependencies": {
+        "@monque/core": "workspace:^",
+        "effect": "catalog:runtime",
+        "mongodb": "catalog:peers",
+      },
+    },
     "packages/management": {
       "name": "@monque/management",
       "version": "0.13.0",
@@ -285,6 +307,7 @@
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
         "@orpc/client": "catalog:",
+        "@total-typescript/shoehorn": "catalog:",
         "@total-typescript/ts-reset": "catalog:",
         "@types/node": "catalog:",
         "mongodb": "catalog:",
@@ -308,10 +331,12 @@
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
+        "@monque/effect": "workspace:*",
         "@monque/management": "workspace:*",
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
         "@testcontainers/mongodb": "catalog:",
+        "@total-typescript/shoehorn": "catalog:",
         "@types/node": "catalog:",
         "mongodb": "catalog:",
         "unplugin-unused": "catalog:",
@@ -390,6 +415,7 @@
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
         "@monque/dashboard-express": "workspace:*",
+        "@monque/effect": "workspace:*",
         "@monque/management": "workspace:*",
         "@monque/management-express": "workspace:*",
         "@monque/tsed": "workspace:*",
@@ -957,6 +983,8 @@
     "@monque/dashboard-express": ["@monque/dashboard-express@workspace:packages/dashboard-express"],
 
     "@monque/docs": ["@monque/docs@workspace:apps/docs"],
+
+    "@monque/effect": ["@monque/effect@workspace:packages/effect"],
 
     "@monque/effect-host": ["@monque/effect-host@workspace:examples/effect-host"],
 

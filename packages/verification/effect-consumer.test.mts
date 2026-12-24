@@ -1,8 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { createRequire } from "node:module";
 import { assert, it, describe } from "@effect/vitest";
-import { Monque as RootMonque, MonqueEffect as RootEffect } from "@monque/core";
-import { Monque, MonqueEffect } from "@monque/core/effect";
+import { MonqueEffect } from "@monque/effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -17,17 +16,9 @@ describe("isolated package consumption", () => {
     "packed native entrypoints run scoped workers with host services",
     () =>
       Effect.gen(function* packedConsumer() {
-        assert.strictEqual(Monque, RootMonque);
-        assert.strictEqual(MonqueEffect, RootEffect);
         const require = createRequire(import.meta.url);
-        const rootEntry: unknown = require("@monque/core");
-        const effectEntry: unknown = require("@monque/core/effect");
-        assert.ok(Predicate.hasProperty(rootEntry, "Monque"));
-        assert.ok(Predicate.hasProperty(rootEntry, "MonqueEffect"));
-        assert.ok(Predicate.hasProperty(effectEntry, "Monque"));
-        assert.ok(Predicate.hasProperty(effectEntry, "MonqueEffect"));
-        assert.strictEqual(effectEntry.MonqueEffect, rootEntry.MonqueEffect);
-        assert.strictEqual(effectEntry.Monque, rootEntry.Monque);
+        const commonJsEntry: unknown = require("@monque/effect");
+        assert.ok(Predicate.hasProperty(commonJsEntry, "MonqueEffect"));
 
         const client = yield* Effect.acquireRelease(
           Effect.tryPromise(async () => {
@@ -48,8 +39,8 @@ describe("isolated package consumption", () => {
         const db = client.db("packed_effect");
         const completed = yield* Deferred.make<undefined>();
 
-        const workers = MonqueEffect.layer(db, {}, (monque) =>
-          monque.effects.register("greet", () =>
+        const workers = MonqueEffect.layer(db, {}, (scheduler) =>
+          scheduler.register("greet", () =>
             Effect.gen(function* greet() {
               const greeting = yield* Greeting;
               assert.strictEqual(greeting.text, "hello");

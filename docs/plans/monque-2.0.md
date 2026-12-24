@@ -187,9 +187,9 @@ Today, a job that runs longer than 30 minutes can be started a second time while
 
 ## V4: `@monque/effect`
 
-- [ ] **Files:** new `packages/effect/**`; core `effect.ts`, `index.ts`, `package.json`, `scheduler/effect-service.ts`, `scheduler/native-failure.ts`, `scheduler/monque.ts`, `workers/types.ts`, `services/worker-admission-state.ts`, `services/job-processor.ts`; the tests, examples and docs that import `@monque/core/effect`.
-- [ ] **Change:** Move the Effect API to `@monque/effect`, built only on core's public methods and the V3 contract. In the same PR, delete it from core: `effects`, `Monque.scoped`, `MonqueEffect`, the `./effect` entry and native worker registration. `effect` is a peer dependency of the new package.
-- [ ] **Native behavior:** An Effect app never touches the plain instance. This is what each feature uses:
+- [x] **Files:** new `packages/effect/**`; core `effect.ts`, `index.ts`, `package.json`, `scheduler/effect-service.ts`, `scheduler/native-failure.ts`, `scheduler/monque.ts`, `workers/types.ts`, `services/worker-admission-state.ts`, `services/job-processor.ts`; the tests, examples and docs that import `@monque/core/effect`.
+- [x] **Change:** Move the Effect API to `@monque/effect`, built only on core's public methods and the V3 contract. In the same PR, delete it from core: `effects`, `Monque.scoped`, `MonqueEffect`, the `./effect` entry and native worker registration. `effect` is a peer dependency of the new package.
+- [x] **Native behavior:** An Effect app never touches the plain instance. This is what each feature uses:
 
   | Effect app expects                        | What the adapter does                                                      |
   | ----------------------------------------- | -------------------------------------------------------------------------- |
@@ -201,9 +201,9 @@ Today, a job that runs longer than 30 minutes can be started a second time while
   | Events without `monque.on`                | Adds `events`, a `Stream` of the typed event map (new)                     |
   | Spans and metrics                         | V5                                                                         |
 
-- [ ] **Setup:** The Layer's `setup` callback receives the service itself, not the plain instance. `monque.effects.register` becomes `scheduler.register`.
-- [ ] **Result:** Native Effect tests pass after changing only imports, `Monque.scoped`, `monque.effects` and `monque.on`.
-- [ ] **Live:** Run `examples/effect-host` against MongoDB, enqueue a job, open the Dashboard, and send `SIGTERM` during a running worker. Pass: the worker's finalizer runs before the database closes.
+- [x] **Setup:** The Layer's `setup` callback receives the service itself, not the plain instance. `monque.effects.register` becomes `scheduler.register`.
+- [x] **Result:** Native Effect tests pass after changing only imports, `Monque.scoped`, `monque.effects` and `monque.on`.
+- [x] **Live:** Run `examples/effect-host` against MongoDB, enqueue a job, open the Dashboard, and send `SIGTERM` during a running worker. Pass: the worker's finalizer runs before the database closes.
 - [ ] **Perf:** CPU per job for an Effect worker, compared with trunk. Fail: more than 20% above the trunk median.
 - [ ] **Review:** The maintainer approves the package name, its exports and the `events` stream.
 
@@ -242,7 +242,7 @@ Operations use `Effect.tryPromise` with `Effect.uninterruptible`, so a started M
   | `@monque/effect` | none. It uses Effect's own `Tracer` and `Metric`. The app adds an exporter, usually `@effect/opentelemetry` 4.2, which needs SDK 3. |
 
 - [ ] **Core:** `openTelemetry({ tracerProvider, meterProvider })` implements the hook. Remove the `@effect/opentelemetry`, `resources` and `sdk-metrics` peers and the `metricProducer`.
-- [ ] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber.
+- [ ] **Effect:** The Layer reads `Tracer` and the metric registry from its context, so there is no telemetry option to pass. Update `examples/effect-host` and the docs to show the `@effect/opentelemetry` Layer. An `AsyncLocalStorage` inside the adapter carries the parent span between core and a worker's fiber. Until then, a worker keeps the span that was active when it was registered.
 - [ ] **SDK 2:** Set the `effect` peer to `~4.2.1` in the Effect packages and drop `@effect/opentelemetry` 4.1 from the docs. SDK 2 users stay on 1.x, or use the plain core.
 - [ ] **Result:** Plain users get traces and metrics without any `@effect/*` package. The `effect` package itself leaves core in V9. Effect users get them from the exporter they already have.
 - [ ] **Live:** Run a plain app and an Effect app with an OTLP collector. Pass for both: the request is the parent of `monque.intake.enqueue`, a span created inside the worker is a child of `monque.worker`, and `monque.operations` counts match the jobs.

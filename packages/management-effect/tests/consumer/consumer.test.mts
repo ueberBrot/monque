@@ -1,14 +1,16 @@
 import { createRequire } from "node:module";
-import { Monque } from "@monque/core/effect";
 import { createManagementEffectRoutes } from "@monque/management-effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import { HttpRouter } from "effect/http";
-import { MongoClient } from "mongodb";
+import * as Scope from "effect/Scope";
 // @effect-diagnostics unstableApiUsage:off
 /* oxlint-disable eslint/no-await-in-loop -- The portable consumer checks sequential caller contexts. */
-/* oxlint-disable anti-slop/no-runtime-typeof, sonarjs/no-require-or-define, typescript/no-unsafe-member-access -- Verify the packed CommonJS export as well as the typed ESM import. */
+/* oxlint-disable anti-slop/no-runtime-typeof, typescript/no-unsafe-member-access -- Verify the packed CommonJS export as well as the typed ESM import. */
 import { assert, it, describe } from "vitest";
+
+import { makeOfflineScheduler } from "../setup/scheduler.js";
 
 describe("isolated package consumption", () => {
   it("portable Management exports and routes work in Node", async () => {
@@ -27,12 +29,15 @@ describe("isolated package consumption", () => {
       "function",
     );
 
-    const client = new MongoClient("mongodb://127.0.0.1:27017");
-    const monque = new Monque(client.db("portable"), { schedulerInstanceId: "portable" });
+    const scope = Scope.makeUnsafe();
+
+    const monque = await Effect.runPromise(
+      makeOfflineScheduler("portable").pipe(Scope.provide(scope)),
+    );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
       createManagementEffectRoutes({
-        monque: monque.effects,
+        monque,
         prefix: "/ops",
         context: () => Identity,
         authorize: ({ context }) =>
@@ -60,8 +65,7 @@ describe("isolated package consumption", () => {
       }
     } finally {
       await dispose();
-      await monque.dispose();
-      await client.close();
+      await Effect.runPromise(Scope.close(scope, Exit.void));
     }
   }, 120_000);
 });

@@ -155,7 +155,7 @@ For HTTP access, use [@monque/management](../management). Express applications c
 
 ## Effect applications
 
-Use `MonqueEffect` from `@monque/core/effect` with Effect 4.2.1 or a later 4.2.x release.
+Use `MonqueEffect` from [@monque/effect](../effect) with Effect 4.2.1 or a later 4.2.x release.
 Pass a setup callback to `MonqueEffect.layer(db, options, setup)` to register workers
 and start processing. Omit the callback if you only enqueue jobs.
 The scope disposes the scheduler when it closes. Close your MongoDB client afterward.

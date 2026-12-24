@@ -11,6 +11,7 @@ COPY packages/core/package.json ./packages/core/
 COPY packages/tsed/package.json ./packages/tsed/
 COPY packages/management/package.json ./packages/management/
 COPY packages/management-express/package.json ./packages/management-express/
+COPY packages/effect/package.json ./packages/effect/
 COPY packages/management-effect/package.json ./packages/management-effect/
 COPY packages/dashboard/package.json ./packages/dashboard/
 COPY packages/dashboard-express/package.json ./packages/dashboard-express/

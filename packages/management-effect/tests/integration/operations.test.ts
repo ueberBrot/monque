@@ -1,16 +1,14 @@
 /* oxlint-disable vitest/max-expects -- Each transport case verifies one complete Management workflow. */
 // @effect-diagnostics unstableApiUsage:off
-/* oxlint-disable unicorn/no-await-expression-member, eslint/no-await-in-loop -- Sequential HTTP responses assert state transitions at the public seam. */
+/* oxlint-disable unicorn/no-await-expression-member -- Sequential HTTP responses assert state transitions at the public seam. */
 /* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-conditional-empty-object-spread -- Requests intentionally carry different contract DTOs; assertions verify decoded protocol output. */
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
+import { ConnectionError } from "@monque/core";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 
 import { Identity, startHost } from "./host";
-
-class PromiseFacadeUsed extends Data.TaggedError("PromiseFacadeUsed") {}
 
 const rejection = async (promise: Promise<unknown>): Promise<Error> => {
   try {
@@ -86,16 +84,11 @@ describe("Management integration", () => {
           };
 
           const seed = () =>
-            host.monque.effects
+            host.scheduler
               .now("mail", { secret: "hidden" })
               .pipe(Effect.map((job) => job._id.toHexString()));
 
           try {
-            // A Promise scheduler path cannot satisfy any request in this matrix.
-            host.monque.getJob = () => {
-              throw new PromiseFacadeUsed();
-            };
-
             const id = yield* seed();
             const params = { id };
 
@@ -385,16 +378,27 @@ describe("Management integration", () => {
                 await fetch(`${writable.url}/api/v1/jobs/bad/actions/cancel`, { method: "POST" }),
             )).status,
           ).toBe(400);
+
+          const unavailable = yield* startHost({
+            management: {
+              monque: {
+                ...writable.scheduler,
+                getJob: () => Effect.fail(new ConnectionError("Database unavailable")),
+              },
+            },
+          });
+
           expect(
             yield* Effect.tryPromise(
               async () =>
                 await rejection(
-                  writable
+                  unavailable
                     .client("alice")
                     .cancelJob({ params: { id: "000000000000000000000000" } }),
                 ),
             ),
           ).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+          yield* unavailable.close;
         } finally {
           yield* writable.close;
         }
@@ -408,7 +412,7 @@ describe("Management integration", () => {
         const owner = yield* startHost();
 
         const facade = {
-          ...owner.monque.effects,
+          ...owner.scheduler,
           cancelJob: undefined,
           getJob: () => Effect.succeed(null),
         };
