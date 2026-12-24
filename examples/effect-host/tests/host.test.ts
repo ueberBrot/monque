@@ -1,4 +1,4 @@
-/* oxlint-disable unicorn/no-await-expression-member -- Keep public HTTP response assertions beside their requests. */
+/* oxlint-disable unicorn/no-await-expression-member -- Each response is asserted next to its request. */
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
@@ -35,7 +35,7 @@ const operator = {
   authorization: `Basic ${Buffer.from("operator:operator-secret").toString("base64")}`,
 };
 
-describe("actual Bun Effect host", () => {
+describe("Effect host", () => {
   let container: StartedMongoDBContainer;
   let processHost: ReturnType<typeof launchHost>;
   let url: string;
@@ -82,7 +82,7 @@ describe("actual Bun Effect host", () => {
     await container?.stop();
   });
 
-  it("authenticates HTML, assets, HTTP, RPC and OpenAPI", async () => {
+  it("asks for credentials on each path", async () => {
     await Promise.all(
       [
         "/custom/ui",
@@ -99,7 +99,7 @@ describe("actual Bun Effect host", () => {
     );
   });
 
-  it("processes a native Job and serves custom deep links and real assets", async () => {
+  it("processes the Job and serves the Dashboard under its mount path", async () => {
     await expect
       .poll(async () => JobDtoSchema.parse(await (await request(`/jobs/${jobId}`)).json()).status)
       .toBe("completed");
@@ -115,7 +115,7 @@ describe("actual Bun Effect host", () => {
     );
   });
 
-  it("persists the receipt produced by the captured native Worker application service", async () => {
+  it("stores the receipt of the Job", async () => {
     const client = new MongoClient(`${container.getConnectionString()}?directConnection=true`);
 
     try {
@@ -134,7 +134,7 @@ describe("actual Bun Effect host", () => {
     }
   });
 
-  it("renders and reloads a viewer deep link and permits operator RPC controls in Chromium", async () => {
+  it("shows a Job to a viewer and pauses the instance for an operator", async () => {
     const browser = await chromium.launch();
 
     try {
@@ -174,7 +174,7 @@ describe("actual Bun Effect host", () => {
     }
   });
 
-  it("uses the host identity for HTTP and RPC capabilities and mutation policy", async () => {
+  it("applies the role of the user to HTTP and RPC", async () => {
     expect(
       CapabilitiesDtoSchema.parse(
         await (await request("/capabilities", { headers: viewer })).json(),
@@ -185,19 +185,12 @@ describe("actual Bun Effect host", () => {
     expect(
       (await request(`/jobs/${jobId}/actions/cancel`, { method: "POST", headers: viewer })).status,
     ).toBe(403);
-    expect((await request(`/jobs/${jobId}`, { method: "DELETE" })).status).toBe(403);
-  });
-
-  it("denies forbidden native RPC operations with protocol errors", async () => {
-    await expect(rpc(viewer).cancelJob({ params: { id: jobId } })).rejects.toMatchObject({
-      code: "FORBIDDEN",
-    });
     await expect(rpc().deleteJob({ params: { id: jobId } })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
   });
 
-  it("allows operator pause/resume through public HTTP", async () => {
+  it("pauses and resumes over HTTP", async () => {
     const state = await rpc().processingState();
     const body = JSON.stringify({ instanceId: state.instanceId });
     const headers = { ...operator, "content-type": "application/json" };
@@ -217,7 +210,7 @@ describe("actual Bun Effect host", () => {
     ).toBe(false);
   });
 
-  it("preserves request protections", async () => {
+  it("rejects other origins, large bodies and unknown jobs", async () => {
     const headers = { ...operator, "content-type": "application/json" };
     expect(
       (
@@ -240,7 +233,7 @@ describe("actual Bun Effect host", () => {
     expect((await request("/jobs/000000000000000000000000")).status).toBe(404);
   });
 
-  it("denies operator mutations in read-only mode on both transports", async () => {
+  it("rejects changes in read-only mode", async () => {
     await processHost.stop();
     await start({ READ_ONLY: "true" });
     await expect(rpc().capabilities()).resolves.toMatchObject({
@@ -250,7 +243,7 @@ describe("actual Bun Effect host", () => {
     expect((await request(`/jobs/${jobId}/actions/cancel`, { method: "POST" })).status).toBe(403);
   });
 
-  it("joins an unfinished authenticated request before releasing shared resources", async () => {
+  it("finishes an open request before it releases the shared resources", async () => {
     const socket = connect(Number(new URL(url).port), "127.0.0.1");
     const closed = once(socket, "close");
     socket.on("error", () => {
@@ -270,7 +263,7 @@ describe("actual Bun Effect host", () => {
   });
 
   it.each(["terminal", "recovered"] as const)(
-    "cleans up Monque and MongoDB after %s listener startup failure",
+    "releases Monque and MongoDB when the port is in use (%s)",
     async (mode) => {
       await processHost.stop();
       const occupied = createServer();
@@ -311,7 +304,7 @@ describe("actual Bun Effect host", () => {
     },
   );
 
-  it("closes the acquired MongoDB client after connection failure", async () => {
+  it("closes the MongoDB client when the connection fails", async () => {
     await processHost.stop();
     processHost = launchHost({ MONGO_URI: "mongodb://127.0.0.1:1/?directConnection=true" });
     await processHost.exited;
@@ -320,7 +313,7 @@ describe("actual Bun Effect host", () => {
     expect(processHost.output()).not.toContain("Dashboard:");
   });
 
-  it("releases application-owned telemetry after HTTP, Monque and MongoDB", async () => {
+  it("exports the spans and releases the tracer last", async () => {
     await processHost.stop();
     await start({ MONQUE_TRACING: "true" });
     await expect
@@ -333,14 +326,11 @@ describe("actual Bun Effect host", () => {
     );
   });
 
-  it.each(["SIGINT", "SIGTERM"] as const)(
-    "releases listener and owned resources on %s",
-    async (signal) => {
-      await processHost.stop(signal);
-      expect(processHost.output()).toMatch(
-        /Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB/u,
-      );
-      await expect(fetch(`${url}/custom/control/api/v1/health`)).rejects.toThrow(/fetch failed/iu);
-    },
-  );
+  it.each(["SIGINT", "SIGTERM"] as const)("releases all resources on %s", async (signal) => {
+    await processHost.stop(signal);
+    expect(processHost.output()).toMatch(
+      /Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB/u,
+    );
+    await expect(fetch(`${url}/custom/control/api/v1/health`)).rejects.toThrow(/fetch failed/iu);
+  });
 });

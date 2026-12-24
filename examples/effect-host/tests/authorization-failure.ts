@@ -6,7 +6,7 @@ import { HostError } from "../src/host-error.js";
 import { host } from "../src/host.js";
 import { configuration } from "../src/options.js";
 
-// Browser matrix fault variant: same application and real adapters, failing host hook.
+// The host of the Dashboard end-to-end tests that need a failing `authorize` hook.
 BunRuntime.runMain(
   Effect.scoped(
     Effect.gen(function* failingPolicyHost() {
