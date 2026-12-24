@@ -1,5 +1,11 @@
 # @monque/dashboard
 
+## 0.9.1
+
+### Patch Changes
+
+- [#725](https://github.com/ueberBrot/monque/pull/725) [`9666087`](https://github.com/ueberBrot/monque/commit/96660874217c803e744e0a066ab9676afeb93bae) - The Dashboard package no longer includes two unused developer-tool fonts, which makes its browser assets about 155 kB smaller.
+
 ## 0.9.0
 
 ### Minor Changes

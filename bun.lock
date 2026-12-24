@@ -170,7 +170,7 @@
     },
     "packages/dashboard": {
       "name": "@monque/dashboard",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "dependencies": {
         "zod": "catalog:runtime",
       },
