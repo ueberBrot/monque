@@ -1,25 +1,3 @@
-/**
- * MonqueService - Injectable wrapper for Monque
- *
- * Provides a DI-friendly interface to the Monque job queue.
- * All methods delegate to the underlying Monque instance.
- *
- * @example
- * ```typescript
- * @Service()
- * export class OrderService {
- *   @Inject()
- *   private monque: MonqueService;
- *
- *   async createOrder(data: CreateOrderDto) {
- *     const order = await this.save(data);
- *     await this.monque.enqueue("order.process", { orderId: order.id });
- *     return order;
- *   }
- * }
- * ```
- */
-
 import type {
   BulkOperationResult,
   CursorOptions,
@@ -43,20 +21,28 @@ import { Injectable } from "@tsed/di";
 import { ObjectId } from "mongodb";
 
 /**
- * Injectable service that wraps the Monque instance.
+ * Injectable service with the methods of the `Monque` instance.
  *
- * Exposes the full Monque public API through dependency injection.
+ * @example
+ * ```typescript
+ * @Service()
+ * export class OrderService {
+ *   @Inject()
+ *   private monque: MonqueService;
+ *
+ *   async createOrder(data: CreateOrderDto) {
+ *     const order = await this.save(data);
+ *     await this.monque.enqueue("order.process", { orderId: order.id });
+ *     return order;
+ *   }
+ * }
+ * ```
  */
 @Injectable()
 export class MonqueService {
-  /**
-   * Internal Monque instance (set by MonqueModule)
-   * @internal
-   */
   private _monque: Monque | null = null;
 
   /**
-   * Set the internal Monque instance.
    * Called by MonqueModule during initialization.
    * @internal
    */
@@ -77,10 +63,6 @@ export class MonqueService {
 
     return this._monque;
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Scheduling
-  // ─────────────────────────────────────────────────────────────────────────────
 
   /**
    * Enqueue a job for processing.
@@ -130,10 +112,6 @@ export class MonqueService {
   ): Promise<PersistedJob<T>> {
     return await this.monque.schedule(cron, name, data, options);
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Management (Single Job Operations)
-  // ─────────────────────────────────────────────────────────────────────────────
 
   /**
    * Cancel a pending or scheduled job.
@@ -187,10 +165,6 @@ export class MonqueService {
     return await this.monque.deleteJob(jobId);
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Management (Bulk Operations)
-  // ─────────────────────────────────────────────────────────────────────────────
-
   /**
    * Cancel multiple jobs matching the given filter.
    *
@@ -220,10 +194,6 @@ export class MonqueService {
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.monque.deleteJobs(filter);
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Job Queries
-  // ─────────────────────────────────────────────────────────────────────────────
 
   /**
    * Get a job by its ID.
@@ -271,10 +241,6 @@ export class MonqueService {
   ): Promise<readonly QueueViewSummary[]> {
     return await this.monque.getQueueViewSummaries(filter);
   }
-
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Local Processing Controls
-  // ─────────────────────────────────────────────────────────────────────────────
 
   /** Pause local executions, optionally for one fully qualified job name. */
   pause(name?: string): void {

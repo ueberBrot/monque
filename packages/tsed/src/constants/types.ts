@@ -4,9 +4,6 @@
  * These constants are used to categorize providers registered with Ts.ED's
  * dependency injection container, enabling MonqueModule to discover and
  * register jobs automatically.
- *
- * Note: Using string constants with `as const` instead of enums per
- * Constitution guidelines.
  */
 export const ProviderTypes = {
   /** Provider type for @JobController decorated classes */
@@ -15,7 +12,4 @@ export const ProviderTypes = {
   CRON: "monque:cron",
 } as const;
 
-/**
- * Union type of all provider type values.
- */
 export type ProviderType = (typeof ProviderTypes)[keyof typeof ProviderTypes];

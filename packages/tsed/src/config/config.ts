@@ -1,7 +1,3 @@
-/**
- * `@monque/tsed` - Configuration Types
- */
-
 import type { MonqueOptions } from "@monque/core";
 import type { TokenProvider } from "@tsed/di";
 import type { Db } from "mongodb";

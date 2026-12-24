@@ -1,10 +1,3 @@
-/**
- * MonqueModule - Main Integration Module
- *
- * Orchestrates the integration between Monque and Ts.ED.
- * Handles lifecycle hooks, configuration resolution, and job registration.
- */
-
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
 import type { JobHandler } from "@monque/core";
 import {

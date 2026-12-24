@@ -1,12 +1,4 @@
-/**
- * `@monque/tsed` - Decorator Types
- */
-
 import type { ScheduleOptions, WorkerOptions } from "@monque/core";
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Decorator Options
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Options for the @Job method decorator.
@@ -15,10 +7,6 @@ import type { ScheduleOptions, WorkerOptions } from "@monque/core";
  * are exposed here for decorator-based configuration.
  */
 export type JobDecoratorOptions = WorkerOptions;
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Metadata
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Metadata for a single @Job decorated method.
@@ -43,21 +31,13 @@ export interface JobMetadata {
   opts: JobDecoratorOptions;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Cron Decorator Options
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Options for the @Cron method decorator: when the job runs, and how its worker runs it. */
+/** Options for the `@Cron` method decorator: when the job runs, and how its worker runs it. */
 export interface CronDecoratorOptions extends ScheduleOptions, WorkerOptions {
   /**
    * Override job name (defaults to method name).
    */
   name?: string;
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Cron Metadata
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Metadata for a single @Cron decorated method.
@@ -85,10 +65,6 @@ export interface CronMetadata {
    */
   opts: CronDecoratorOptions;
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Job Store
-// ─────────────────────────────────────────────────────────────────────────────
 
 /**
  * Complete metadata structure stored on @JobController classes.
