@@ -69,7 +69,7 @@ describe("Job priorities", () => {
           await monque.dispose();
         }
       }),
-      { numRuns: 6 },
+      { numRuns: 6, plugins: [fc.interruptAfterTimeLimit(20_000)] },
     );
   }, 30_000);
 

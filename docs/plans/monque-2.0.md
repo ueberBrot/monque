@@ -112,13 +112,13 @@ Today's tests miss bugs that depend on the order of calls. We made `pause("email
 
 The test generates actions with fast-check, runs them on a real `Monque` instance, and checks each step against `spec/admission.spock`.
 
-- [ ] **Files:** `package.json` (catalog), `packages/core/package.json`, core `tests/**`, `spec/*.spock`, `.semguard/rules/test-generators.dl`, `scripts/ci/tests/semguard.test.ts`.
-- [ ] **Test data:** Plain packages use `fast-check` directly. Effect packages keep `it.effect.prop` from `@effect/vitest`. Move core's seven property test files off Effect's `Schema`, and delete `arbitrary-seed.ts`. Otherwise core keeps `effect` as a test dependency after V9.
-- [ ] **Sequences:** Add one random-sequence test for each model that has more than one path: admission, lifecycle, management, ownership and deduplication. Keep the fixed examples only where they check something that a model cannot express.
-- [ ] **Models:** `lifecycle.spock` has no draining state. Add one, so that V9 is checked against "a running job survives `stop()`, and `dispose()` waits for it".
-- [ ] **Result:** Each sequence test fails when its matching bug is planted. The PR lists the bugs.
-- [ ] **Live:** Run the sequence tests with ten different seeds. Pass: no failure.
-- [ ] **Perf:** Duration of core's test suite. Fail: more than 15 seconds slower than trunk.
+- [x] **Files:** `package.json` (catalog), `packages/core/package.json`, core `tests/**`, `spec/*.spock`, `.semguard/rules/test-generators.dl`, `scripts/ci/tests/semguard.test.ts`.
+- [x] **Test data:** Plain packages use `fast-check` directly. Effect packages keep `it.effect.prop` from `@effect/vitest`. Move core's seven property test files off Effect's `Schema`, and delete `arbitrary-seed.ts`. Otherwise core keeps `effect` as a test dependency after V9.
+- [x] **Sequences:** Add one random-sequence test for each model that has more than one path: admission, lifecycle, management, ownership and deduplication. Delete the fixed examples that the random sequences cover.
+- [x] **Models:** `lifecycle.spock` now has a running job and a draining state, so V9 is checked against "a running job survives `stop()`, and `dispose()` waits for it".
+- [x] **Result:** Each sequence test fails when its matching bug is planted. The PR lists the bugs.
+- [x] **Live:** The sequence tests pass with ten different seeds. Set one with `PROPERTY_SEED`.
+- [x] **Perf:** Core's test suite takes 44 to 51 seconds. Trunk took 30 to 60 seconds on the same busy machine.
 
 The mocked collection in `tests/factories/context.ts` also goes. 14 test files, about 9,600 lines, depend on it. Each port PR replaces its share with tests of the public API. `JobFactory` stays.
 

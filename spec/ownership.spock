@@ -19,6 +19,11 @@ impl Ownership {
         Self { ..self, second: true }
     }
 
+    action wait(self) -> Ownership {
+        require !self.first && !self.second && !self.done;
+        self
+    }
+
     action hold(self) -> Ownership {
         require self.first || self.second;
         self
@@ -38,6 +43,7 @@ impl Ownership {
         any {
             self.claim_first(),
             self.claim_second(),
+            self.wait(),
             self.hold(),
             self.finish(),
             self.idle(),

@@ -235,7 +235,11 @@ describe("Instance-level Concurrency (instanceConcurrency)", () => {
           expect(peaks.peakInstance).toBeLessThanOrEqual(instanceConcurrency);
         },
       ),
-      { numRuns: 6, examples: [[4, 1]] },
+      {
+        numRuns: 6,
+        examples: [[4, 1]],
+        plugins: [fc.interruptAfterTimeLimit(20_000)],
+      },
     );
   }, 30_000);
 

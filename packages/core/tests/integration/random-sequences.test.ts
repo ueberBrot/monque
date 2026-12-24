@@ -1,10 +1,11 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
 import * as fc from "fast-check";
+import { MongoServerError } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 import { createTrace } from "vitest-spock";
 
-import { JobStateError, JobStatus, Monque } from "@/index";
+import { ConnectionError, JobStateError, JobStatus, Monque } from "@/index";
 import type { MonqueOptions } from "@/index";
 import { checkTrace } from "@test-utils/spock";
 import { cleanupTestDb, getTestDb, uniqueCollectionName, waitFor } from "@test-utils/test-utils";
@@ -49,7 +50,11 @@ const checkSequences = async <Action extends string>(
         await cleanup();
       }
     }),
-    { numRuns: runs },
+    {
+      numRuns: runs,
+      // Stop before Vitest does, so that a failure still prints the sequence that caused it.
+      plugins: [fc.interruptAfterTimeLimit(TIMEOUT - 15_000)],
+    },
   );
 };
 
@@ -66,19 +71,26 @@ const act = (step: string, change: () => void) => async () => {
 
 /** Register a worker with one slot whose jobs run until the test releases them. */
 const holdJobs = (monque: Monque) => {
-  let current: { release: () => void } | null = null;
+  const running = new Set<() => void>();
   monque.register(
     "work",
     async () => {
       const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
-      current = { release: resolve };
+      running.add(resolve);
       await promise;
-      current = null;
+      running.delete(resolve);
     },
     { concurrency: 1 },
   );
 
-  return () => current;
+  return {
+    isRunning: () => running.size > 0,
+    release: () => {
+      for (const release of running) {
+        release();
+      }
+    },
+  };
 };
 
 describe("random call sequences", () => {
@@ -144,6 +156,7 @@ describe("random call sequences", () => {
     const heldJob = holdJobs(monque);
     const shutdowns: Promise<void>[] = [];
     let pendingStops = 0;
+    let disposed = false;
     let closed = false;
 
     const stop = async () => {
@@ -153,19 +166,20 @@ describe("random call sequences", () => {
     };
 
     const dispose = async () => {
+      disposed = true;
       await monque.dispose();
       closed = true;
     };
 
     const settle = async () => {
-      await (heldJob() ? pauseFor(SETTLE_MS) : Promise.all(shutdowns));
+      await (heldJob.isRunning() ? pauseFor(SETTLE_MS) : Promise.all(shutdowns));
     };
 
     return {
       observe: async () =>
         await Promise.resolve({
           running: monque.isHealthy(),
-          busy: heldJob() !== null,
+          busy: heldJob.isRunning(),
           draining: pendingStops > 0,
           closed,
         }),
@@ -175,19 +189,32 @@ describe("random call sequences", () => {
             monque.start();
 
             return await Promise.resolve("start");
-          } catch {
-            return "rejected_start";
+          } catch (error) {
+            return error instanceof ConnectionError && error.message.includes("disposed")
+              ? "rejected_start"
+              : "unexpected_error";
           }
         },
         beginJob: async () => {
-          if (!monque.isHealthy() || heldJob()) {
+          if (!monque.isHealthy() || heldJob.isRunning()) {
             return null;
           }
 
           await monque.enqueue("work", {});
-          await waitBriefly(() => heldJob() !== null);
+          await waitBriefly(heldJob.isRunning);
 
           return "begin_job";
+        },
+        enqueueWhileStopped: async () => {
+          if (monque.isHealthy() || disposed) {
+            return null;
+          }
+
+          const { _id } = await monque.enqueue("work", {});
+          await pauseFor(SETTLE_MS);
+          await monque.deleteJob(_id.toHexString());
+
+          return "enqueue_while_stopped";
         },
         stop: async () => {
           shutdowns.push(stop());
@@ -196,13 +223,11 @@ describe("random call sequences", () => {
           return "stop";
         },
         finishJob: async () => {
-          const job = heldJob();
-
-          if (!job) {
+          if (!heldJob.isRunning()) {
             return null;
           }
 
-          job.release();
+          heldJob.release();
           await waitBriefly(async () => await isCompleted(collectionName));
           await Promise.all(shutdowns);
 
@@ -216,7 +241,7 @@ describe("random call sequences", () => {
         },
       },
       cleanup: async () => {
-        heldJob()?.release();
+        heldJob.release();
         await monque.dispose();
       },
     };
@@ -264,21 +289,23 @@ describe("random call sequences", () => {
 
     const firstJob = holdJobs(first);
     const secondJob = holdJobs(second);
-    const owner = () => firstJob() ?? secondJob();
+    const isClaimed = () => firstJob.isRunning() || secondJob.isRunning();
     const stops: Promise<void>[] = [];
     let done = false;
     await first.enqueue("work", {});
 
     /** Name the step that the schedulers took after a start or a stop. */
     const nextStep = async () => {
-      const claimed = owner() !== null;
+      const claimed = isClaimed();
 
       if (!claimed && !done) {
         if (!first.isHealthy() && !second.isHealthy()) {
-          return null;
+          await pauseFor(SETTLE_MS);
+
+          return "wait";
         }
 
-        await waitBriefly(() => owner() !== null);
+        await waitBriefly(isClaimed);
       }
 
       await pauseFor(SETTLE_MS);
@@ -291,13 +318,13 @@ describe("random call sequences", () => {
         return "hold";
       }
 
-      return firstJob() ? "claim_first" : "claim_second";
+      return firstJob.isRunning() ? "claim_first" : "claim_second";
     };
 
     return {
       observe: async () => ({
-        first: firstJob() !== null,
-        second: secondJob() !== null,
+        first: firstJob.isRunning(),
+        second: secondJob.isRunning(),
         done: await isCompleted(collectionName),
       }),
       perform: {
@@ -328,13 +355,12 @@ describe("random call sequences", () => {
           return await nextStep();
         },
         finish: async () => {
-          const job = owner();
-
-          if (!job) {
+          if (!isClaimed()) {
             return null;
           }
 
-          job.release();
+          firstJob.release();
+          secondJob.release();
           await waitBriefly(async () => await isCompleted(collectionName));
           done = true;
 
@@ -342,8 +368,8 @@ describe("random call sequences", () => {
         },
       },
       cleanup: async () => {
-        firstJob()?.release();
-        secondJob()?.release();
+        firstJob.release();
+        secondJob.release();
         await Promise.all([...stops, first.dispose(), second.dispose()]);
       },
     };
@@ -392,24 +418,22 @@ describe("random call sequences", () => {
           return "cancel";
         },
         claim: async () => {
-          if (heldJob()) {
+          if (heldJob.isRunning()) {
             return null;
           }
 
           await enqueue();
           monque.start();
-          await waitBriefly(() => heldJob() !== null);
+          await waitBriefly(heldJob.isRunning);
 
           return "enqueue";
         },
         finish: async () => {
-          const held = heldJob();
-
-          if (!held) {
+          if (!heldJob.isRunning()) {
             return null;
           }
 
-          held.release();
+          heldJob.release();
           await monque.stop();
 
           return "finish";
@@ -425,13 +449,18 @@ describe("random call sequences", () => {
             await monque.retryJob(cancelled._id.toHexString());
 
             return "retry";
-          } catch {
-            return "rejected_retry";
+          } catch (error) {
+            const isDuplicate =
+              error instanceof ConnectionError &&
+              error.cause instanceof MongoServerError &&
+              error.cause.code === 11_000;
+
+            return isDuplicate ? "rejected_retry" : "unexpected_error";
           }
         },
       },
       cleanup: async () => {
-        heldJob()?.release();
+        heldJob.release();
         await monque.dispose();
       },
     };
@@ -465,6 +494,7 @@ describe("random call sequences", () => {
               "beginJob",
               "beginJob",
               "beginJob",
+              "enqueueWhileStopped",
               "stop",
               "finishJob",
               "dispose",

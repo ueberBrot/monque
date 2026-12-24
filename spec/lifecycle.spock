@@ -39,6 +39,11 @@ impl Lifecycle {
         self
     }
 
+    action enqueue_while_stopped(self) -> Lifecycle {
+        require !self.running && !self.disposed;
+        self
+    }
+
     action next(self) -> Lifecycle {
         any {
             self.start(),
@@ -47,6 +52,7 @@ impl Lifecycle {
             self.finish_job(),
             self.dispose(),
             self.rejected_start(),
+            self.enqueue_while_stopped(),
         }
     }
 
