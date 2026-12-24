@@ -5,6 +5,7 @@
  */
 
 import { ConnectionError } from "@monque/core";
+import { nameOf } from "@tsed/core";
 import type { TokenProvider } from "@tsed/di";
 import type { Db } from "mongodb";
 
@@ -18,7 +19,6 @@ import { isMongooseConnection, isMongooseService } from "./guards.js";
  */
 export type InjectorFn = <T>(token: TokenProvider<T>) => T | undefined;
 
-/* oxlint-disable typescript/no-base-to-string -- Keep token diagnostics compatible with database resolution. */
 const resolveMongooseDatabase = (
   service: MongooseService,
   config: MonqueTsedConfig,
@@ -32,14 +32,13 @@ const resolveMongooseDatabase = (
 
   if (!connection) {
     throw new ConnectionError(
-      `MongooseService resolved from token "${String(config.dbToken)}" returned no connection for ID "${connectionId}". ` +
+      `MongooseService resolved from token "${nameOf(config.dbToken)}" returned no connection for ID "${connectionId}". ` +
         "Ensure the connection ID is correct and the connection is established.",
     );
   }
 
   return connection.db ?? undefined;
 };
-/* oxlint-enable typescript/no-base-to-string */
 
 /**
  * Resolve the MongoDB database instance from the configuration.
@@ -74,7 +73,6 @@ const resolveMongooseDatabase = (
  * );
  * ```
  */
-/* oxlint-disable typescript/no-base-to-string -- Public failure diagnostics preserve the original String(token) representation, including constructor source and symbols. */
 export const resolveDatabase = async function resolveDatabase(
   config: MonqueTsedConfig,
   injectorFn?: InjectorFn,
@@ -103,7 +101,7 @@ export const resolveDatabase = async function resolveDatabase(
 
   if (!resolved) {
     throw new ConnectionError(
-      `Could not resolve database from token: ${String(config.dbToken)}. ` +
+      `Could not resolve database from token: ${nameOf(config.dbToken)}. ` +
         "Make sure the provider is registered in the DI container.",
     );
   }
@@ -124,10 +122,9 @@ export const resolveDatabase = async function resolveDatabase(
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- This DI boundary validates the duck-typed native Db contract before forwarding the resolved instance.
   if (typeof resolved !== "object" || resolved === null || !("collection" in resolved)) {
     throw new ConnectionError(
-      `Resolved value from token "${String(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
+      `Resolved value from token "${nameOf(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
     );
   }
 
   return resolved;
 };
-/* oxlint-enable typescript/no-base-to-string */
