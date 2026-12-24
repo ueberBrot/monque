@@ -37,7 +37,7 @@ const program = Effect.gen(function* () {
 - `MonqueEffect.layer(db, options, setup)` initializes the scheduler, runs `setup`, then starts
   processing. Leave out `setup` if you only enqueue jobs.
 - Workers can use the services that are available in `setup`. Each attempt has its own scope.
-- `scheduler.events` is a stream of all scheduler events.
+- `monque.events` is a stream of all scheduler events.
 - When the scope closes, the scheduler is disposed. Close your MongoDB client afterward.
 
 See the [Effect guide](https://ueberBrot.github.io/monque/integrations/effect/) for services,

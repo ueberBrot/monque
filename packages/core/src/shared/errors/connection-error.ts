@@ -2,7 +2,8 @@ import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
- * Error thrown when there's a database connection issue.
+ * MongoDB failed, or the scheduler is not initialized or already disposed. `cause` has the error
+ * of the driver.
  *
  * @example
  * ```typescript
@@ -10,7 +11,7 @@ import { MonqueError } from "./monque-error.js";
  *   await monque.enqueue('job', data);
  * } catch (error) {
  *   if (error instanceof ConnectionError) {
- *     console.error('Database connection lost');
+ *     logger.error('Job not stored', error.cause);
  *   }
  * }
  * ```

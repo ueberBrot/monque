@@ -48,66 +48,34 @@ interface Initialized {
 }
 
 /**
- * Monque - MongoDB-backed job scheduler
+ * Job scheduler that stores its jobs in MongoDB.
  *
- * A type-safe job scheduler with atomic locking, exponential backoff, cron scheduling,
- * stale job recovery, and event-driven observability. Built on native MongoDB driver.
+ * Several schedulers can share one collection. A job runs again after a failure or a crash, so
+ * handlers must tolerate repeated side effects.
  *
- * @example Complete lifecycle
+ * @example
  * ```typescript
  * import { Monque } from '@monque/core';
  * import { MongoClient } from 'mongodb';
  *
- * const client = new MongoClient('mongodb://localhost:27017');
- * await client.connect();
- * const db = client.db('myapp');
- *
- * // Create instance with options
- * const monque = new Monque(db, {
- *   collectionName: 'jobs',
- *   pollInterval: 1000,
- *   maxRetries: 10,
- *   shutdownTimeout: 30000,
- * });
- *
- * // Initialize (sets up indexes and recovers stale jobs)
+ * const client = await MongoClient.connect('mongodb://localhost:27017');
+ * const monque = new Monque(client.db('myapp'));
  * await monque.initialize();
  *
- * // Register workers with type safety
- * type EmailJob = {
- *   to: string;
- *   subject: string;
- *   body: string;
- * };
- *
- * monque.register<EmailJob>('send-email', async (job) => {
- *   await emailService.send(job.data.to, job.data.subject, job.data.body);
- * });
- *
- * // Monitor events for observability
- * monque.on('job:complete', ({ job, duration }) => {
- *   logger.info(`Job ${job.name} completed in ${duration}ms`);
+ * monque.register<{ to: string }>('send-email', async (job) => {
+ *   await emailService.send(job.data.to);
  * });
  *
  * monque.on('job:fail', ({ job, error, willRetry }) => {
- *   logger.error(`Job ${job.name} failed:`, error);
+ *   logger.error(`Job ${job.name} failed`, { error, willRetry });
  * });
  *
- * // Start processing
  * monque.start();
+ * await monque.enqueue('send-email', { to: 'user@example.com' });
  *
- * // Enqueue jobs
- * await monque.enqueue('send-email', {
- *   to: 'user@example.com',
- *   subject: 'Welcome!',
- *   body: 'Thanks for signing up.'
- * });
- *
- * // Graceful shutdown
- * process.on('SIGTERM', async () => {
+ * process.once('SIGTERM', async () => {
  *   await monque.dispose();
  *   await client.close();
- *   process.exit(0);
  * });
  * ```
  */
@@ -136,10 +104,11 @@ export class Monque extends EventEmitter {
     this.#admission = new WorkerAdmission(this.options);
   }
   /**
-   * Initialize the scheduler by setting up the MongoDB collection and indexes.
-   * Must be called before start().
+   * Create the indexes, recover jobs with an expired lease, and make the scheduler ready.
+   * Call it before every method that starts processing or uses the database.
    *
-   * @throws {ConnectionError} If collection or index creation fails
+   * @throws {ConnectionError} If MongoDB fails, or if an active scheduler has the same
+   * `schedulerInstanceId`
    */
   async initialize(): Promise<void> {
     this.#assertLive();
@@ -251,60 +220,42 @@ export class Monque extends EventEmitter {
     await collection.createIndexes(jobIndexes(this.options.jobRetention));
   }
   /**
-   * Enqueue a job for processing.
+   * Store a job that runs once, now or at `runAt`.
    *
-   * Jobs are stored in MongoDB and processed by registered workers. Supports
-   * delayed execution via `runAt` and deduplication via `uniqueKey`.
+   * If a pending or processing job has the same name and `uniqueKey`, no job is stored and the
+   * result is the existing one. The key is free again when that job ends.
    *
-   * When a `uniqueKey` is provided, only one pending or processing job with that key
-   * can exist. Completed or failed jobs don't block new jobs with the same key.
+   * @template T - Type of the payload, which can be any value that MongoDB stores
+   * @param name - Selects the worker that runs the job
+   * @returns The stored job, or the one that holds the unique key
+   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
+   * @throws {MonqueError} If `runAt` is not a valid date
+   * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * Failed jobs are automatically retried with exponential backoff up to `maxRetries`
-   * (default: 10 attempts). The delay between retries is calculated as `2^failCount × baseRetryInterval`.
-   *
-   * @template T - The job data payload type (must be JSON-serializable)
-   * @param name - Job type identifier, must match a registered worker
-   * @param data - Job payload, will be passed to the worker handler
-   * @param options - Scheduling and deduplication options
-   * @returns Promise resolving to the created or existing job document
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` fails public identifier validation
-   * @throws {ConnectionError} If database operation fails or scheduler not initialized
-   * @throws {PayloadTooLargeError} If payload exceeds configured `maxPayloadSize`
-   * @throws {InvalidJobPriorityError} If priority is not a signed safe integer
-   *
-   * @example Basic job enqueueing
+   * @example Run once in an hour
    * ```typescript
-   * await monque.enqueue('send-email', {
-   *   to: 'user@example.com',
-   *   subject: 'Welcome!',
-   *   body: 'Thanks for signing up.'
-   * });
-   * ```
-   *
-   * @example Delayed execution
-   * ```typescript
-   * const oneHourLater = new Date(Date.now() + 3600000);
    * await monque.enqueue('reminder', { message: 'Check in!' }, {
-   *   runAt: oneHourLater
+   *   runAt: new Date(Date.now() + 60 * 60 * 1000),
    * });
    * ```
    *
-   * @example Prevent duplicates with unique key
+   * @example Prevent duplicates
    * ```typescript
-   * await monque.enqueue('sync-user', { userId: '123' }, {
-   *   uniqueKey: 'sync-user-123'
-   * });
-   * // Subsequent enqueues with same uniqueKey return existing pending/processing job
+   * await monque.enqueue('sync-user', { userId: '123' }, { uniqueKey: 'sync-user-123' });
    * ```
    */
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
     return await this.#run(async ({ intake }) => await intake.enqueue(name, data, options));
   }
   /**
-   * Submit a batch with per-job scheduling and deduplication. Input validation finishes before writing.
-   * A database failure can leave some jobs persisted; ConnectionError.cause retains
-   * the driver's error and partial result. Use unique keys when retrying a batch.
-   * Pass a session to join a caller-owned transaction; transaction errors remain native.
+   * Store many jobs with one command. Each job can have its own `runAt`, `priority` and
+   * `uniqueKey`. An invalid job rejects the whole batch before anything is written.
+   *
+   * A write that fails can leave some of the jobs stored, and `ConnectionError.cause` then has the
+   * partial result of the driver. Use unique keys if you repeat a batch, or pass a session to write
+   * all jobs in a transaction. Inside a transaction the errors of the driver stay as they are.
    */
   async enqueueMany(
     jobs: readonly EnqueueJob[],
@@ -313,82 +264,47 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));
   }
   /**
-   * Enqueue a job for immediate processing.
+   * Store a job that runs now. This is `enqueue()` without `runAt` and `uniqueKey`.
    *
-   * Convenience method equivalent to `enqueue(name, data, { runAt: new Date() })`.
-   * Jobs are picked up on the next poll cycle (typically within 1 second based on `pollInterval`).
+   * @template T - Type of the payload, which can be any value that MongoDB stores
+   * @param name - Selects the worker that runs the job
+   * @returns The stored job
+   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
+   * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * @template T - The job data payload type (must be JSON-serializable)
-   * @param name - Job type identifier, must match a registered worker
-   * @param data - Job payload, will be passed to the worker handler
-   * @returns Promise resolving to the created job document
-   * @throws {InvalidJobIdentifierError} If `name` fails public identifier validation
-   * @throws {ConnectionError} If database operation fails or scheduler not initialized
-   *
-   * @example Send email immediately
+   * @example
    * ```typescript
-   * await monque.now('send-email', {
-   *   to: 'admin@example.com',
-   *   subject: 'Alert',
-   *   body: 'Immediate attention required'
-   * });
-   * ```
-   *
-   * @example Process order in background
-   * ```typescript
-   * const order = await createOrder(data);
-   * await monque.now('process-order', { orderId: order.id });
-   * return order; // Return immediately, processing happens async
+   * await monque.now('send-email', { to: 'admin@example.com' }, { priority: 10 });
    * ```
    */
   async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
     return await this.#run(async ({ intake }) => await intake.now(name, data, options));
   }
   /**
-   * Schedule a recurring job with a cron expression.
+   * Store a recurring job. After each successful run it becomes pending again, with the next date
+   * of the cron expression.
    *
-   * Creates a job that automatically re-schedules itself based on the cron pattern.
-   * Uses standard 5-field cron format: minute, hour, day of month, month, day of week.
-   * Also supports predefined expressions like `@daily`, `@weekly`, `@monthly`, etc.
-   * After successful completion, the job is reset to `pending` status and scheduled
-   * for its next run based on the cron expression.
-   * An optional IANA `timezone` is used for every occurrence, including daylight saving
-   * transitions. When omitted, the server's local timezone is used.
+   * A `uniqueKey` prevents a second job when the application schedules it again after a restart.
+   * The result is then the existing job, with its old cron expression and payload.
    *
-   * When a `uniqueKey` is provided, only one pending or processing job with that key
-   * can exist. This prevents duplicate scheduled jobs on application restart.
+   * @template T - Type of the payload, which can be any value that MongoDB stores
+   * @param cron - Five fields (minute, hour, day of month, month, day of week), or an expression
+   * such as `@daily`. The dates use `timezone`, or else the timezone of the server
+   * @param name - Selects the worker that runs the job
+   * @returns The stored job, or the one that holds the unique key
+   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidCronError} If the cron expression or the timezone is not valid
+   * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
+   * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * @template T - The job data payload type (must be JSON-serializable)
-   * @param cron - Cron expression (5 fields or predefined expression)
-   * @param name - Job type identifier, must match a registered worker
-   * @param data - Job payload, will be passed to the worker handler on each run
-   * @param options - Scheduling options (uniqueKey for deduplication, timezone for cron evaluation)
-   * @returns Promise resolving to the created job document with `repeatInterval` set
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` fails public identifier validation
-   * @throws {InvalidCronError} If the cron expression or timezone is invalid
-   * @throws {ConnectionError} If database operation fails or scheduler not initialized
-   * @throws {PayloadTooLargeError} If payload exceeds configured `maxPayloadSize`
-   *
-   * @example Hourly cleanup job
+   * @example Every day at 9:00 in Berlin
    * ```typescript
-   * await monque.schedule('0 * * * *', 'cleanup-temp-files', {
-   *   directory: '/tmp/uploads'
-   * });
-   * ```
-   *
-   * @example Prevent duplicate scheduled jobs with unique key
-   * ```typescript
-   * await monque.schedule('0 * * * *', 'hourly-report', { type: 'sales' }, {
-   *   uniqueKey: 'hourly-report-sales'
-   * });
-   * // Subsequent calls with same uniqueKey return existing pending/processing job
-   * ```
-   *
-   * @example Daily report at midnight (using predefined expression)
-   * ```typescript
-   * await monque.schedule('@daily', 'daily-report', {
-   *   reportType: 'sales',
-   *   recipients: ['analytics@example.com']
+   * await monque.schedule('0 9 * * *', 'daily-report', { type: 'sales' }, {
+   *   timezone: 'Europe/Berlin',
+   *   uniqueKey: 'daily-report-sales',
    * });
    * ```
    */
@@ -401,287 +317,187 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ intake }) => await intake.schedule(cron, name, data, options));
   }
   /**
-   * Cancel a pending or scheduled job.
+   * Cancel a pending job and emit `job:cancelled`. A cancelled job stays as it is.
    *
-   * Sets the job status to 'cancelled' only when canceling from pending status.
-   * Emits a 'job:cancelled' event only when a state transition occurs.
-   * If the job is already cancelled, this is a no-op and returns the job.
-   * Cannot cancel jobs that are currently 'processing', 'completed', or 'failed'.
-   *
-   * @param jobId - The ID of the job to cancel
-   * @returns The cancelled job, or null if not found
-   * @throws {JobStateError} If job is in an invalid state for cancellation
-   *
-   * @example Cancel a pending job
-   * ```typescript
-   * const job = await monque.enqueue('report', { type: 'daily' });
-   * await monque.cancelJob(job._id.toString());
-   * ```
+   * @returns The cancelled job, or null if no job has this ID
+   * @throws {JobStateError} If the job is processing, completed or failed
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    */
   async cancelJob(jobId: string): Promise<PersistedJob | null> {
     return await this.#run(async ({ manager }) => await manager.cancelJob(jobId));
   }
   /**
-   * Retry a failed or cancelled job.
+   * Run a failed or cancelled job again now, with a failure count of zero. Emits `job:retried`.
    *
-   * Resets the job to 'pending' status, clears failure count/reason, and sets
-   * nextRunAt to now (immediate retry). Emits a 'job:retried' event.
-   *
-   * @param jobId - The ID of the job to retry
-   * @returns The updated job, or null if not found
+   * @returns The pending job, or null if no job has this ID
    * @throws {JobStateError} If the job is not failed or cancelled, or if another pending or
    * processing job has the same unique key
-   *
-   * @example Retry a failed job
-   * ```typescript
-   * monque.on('job:fail', async ({ job }) => {
-   *   console.log(`Job ${job._id} failed, retrying manually...`);
-   *   await monque.retryJob(job._id.toString());
-   * });
-   * ```
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    */
   async retryJob(jobId: string): Promise<PersistedJob | null> {
     return await this.#run(async ({ manager }) => await manager.retryJob(jobId));
   }
   /**
-   * Reschedule a pending job to run at a different time.
+   * Change the date on which a pending job runs.
    *
-   * Only works for jobs in 'pending' status.
+   * @returns The changed job, or null if no job has this ID
+   * @throws {MonqueError} If `runAt` is not a valid date
+   * @throws {JobStateError} If the job is not pending
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * @param jobId - The ID of the job to reschedule
-   * @param runAt - The new Date when the job should run
-   * @returns The updated job, or null if not found
-   * @throws {JobStateError} If job is not in pending state
-   *
-   * @example Delay a job by 1 hour
+   * @example Run in an hour
    * ```typescript
-   * const nextHour = new Date(Date.now() + 60 * 60 * 1000);
-   * await monque.rescheduleJob(jobId, nextHour);
+   * await monque.rescheduleJob(jobId, new Date(Date.now() + 60 * 60 * 1000));
    * ```
    */
   async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
     return await this.#run(async ({ manager }) => await manager.rescheduleJob(jobId, runAt));
   }
   /**
-   * Change a pending Job's priority without changing its scheduled time.
+   * Change the priority of a pending job. Its date stays the same, and a recurring job keeps the
+   * new priority.
    *
-   * Higher signed safe integers run first among due Jobs with the same name.
-   * The new priority also applies to subsequent runs of a recurring Job.
-   *
-   * @param jobId - The ID of the pending Job
-   * @param priority - The new signed safe integer priority
-   * @returns The updated Job, or null for missing or invalid identifiers
-   * @throws {InvalidJobPriorityError} If priority is not a signed safe integer
-   * @throws {JobStateError} If the Job is no longer pending, including a lost claim race
+   * @param priority - A safe integer. Among due jobs with the same name, higher values run first
+   * @returns The changed job, or null if no job has this ID
+   * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
+   * @throws {JobStateError} If the job is not pending, for example because a worker just claimed it
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    */
   async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
     return await this.#run(async ({ manager }) => await manager.setJobPriority(jobId, priority));
   }
   /**
-   * Permanently delete a job.
+   * Delete a job in any status and emit `job:deleted`. A handler that runs the job continues.
    *
-   * This action is irreversible. Emits a 'job:deleted' event upon success.
-   * Can delete a job in any state.
-   *
-   * @param jobId - The ID of the job to delete
-   * @returns true if deleted, false if job not found
-   *
-   * @example Delete a cleanup job
-   * ```typescript
-   * const deleted = await monque.deleteJob(jobId);
-   * if (deleted) {
-   *   console.log('Job permanently removed');
-   * }
-   * ```
+   * @returns Whether a job had this ID
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    */
   async deleteJob(jobId: string): Promise<boolean> {
     return await this.#run(async ({ manager }) => await manager.deleteJob(jobId));
   }
   /**
-   * Cancel multiple jobs matching the given filter via a single updateMany call.
+   * Cancel every pending job that matches the filter, and emit one `jobs:cancelled` event with the
+   * count. Jobs in another status stay as they are.
    *
-   * Only cancels jobs in 'pending' status — the status guard is applied regardless
-   * of what the filter specifies. Jobs in other states are silently skipped (not
-   * matched by the query). Emits a 'jobs:cancelled' event with the count of
-   * successfully cancelled jobs.
+   * @returns The number of cancelled jobs. `errors` is always empty
+   * @throws {InvalidJobQueryError} If the filter is not valid
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * @param filter - Selector for which jobs to cancel (name, status, date range)
-   * @returns Result with count of cancelled jobs (errors array always empty for bulk ops)
-   *
-   * @example Cancel all pending jobs for a queue
+   * @example
    * ```typescript
-   * const result = await monque.cancelJobs({
-   *   name: 'email-queue',
-   *   status: 'pending'
-   * });
-   * console.log(`Cancelled ${result.count} jobs`);
+   * const { count } = await monque.cancelJobs({ name: 'send-email' });
    * ```
    */
   async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.#run(async ({ manager }) => await manager.cancelJobs(filter));
   }
   /**
-   * Retry multiple jobs matching the given filter.
+   * Retry every failed or cancelled job that matches the filter, and emit one `jobs:retried` event
+   * with the count. Jobs in another status stay as they are.
    *
-   * Only retries jobs in 'failed' or 'cancelled' status — the status guard is applied
-   * regardless of what the filter specifies. Jobs in other states are silently skipped.
-   * Uses `$rand` for per-document staggered `nextRunAt` to avoid thundering herd on retry.
-   * A job whose unique key is in use by another pending or processing job stays as it is, and
-   * the result reports it in `errors`.
-   * Emits a 'jobs:retried' event with the count of successfully retried jobs.
+   * The jobs start at random times within 30 seconds, so that they do not all run at once.
    *
-   * @param filter - Selector for which jobs to retry (name, status, date range)
-   * @returns The number of retried jobs, and one error for each job that could not be retried
+   * @returns The number of retried jobs, and an error for each job whose unique key belongs to
+   * another pending or processing job
+   * @throws {InvalidJobQueryError} If the filter is not valid
+   * @throws {ConnectionError} If the scheduler is not initialized or a database command fails. Some
+   * jobs can already be pending then
    *
-   * @example Retry all failed jobs
+   * @example
    * ```typescript
-   * const result = await monque.retryJobs({
-   *   status: 'failed'
-   * });
-   * console.log(`Retried ${result.count} jobs`);
+   * const { count, errors } = await monque.retryJobs({ status: 'failed' });
    * ```
    */
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.#run(async ({ manager }) => await manager.retryJobs(filter));
   }
   /**
-   * Delete multiple jobs matching the given filter.
+   * Delete every job that matches the filter, in any status, and emit one `jobs:deleted` event with
+   * the count. An empty filter deletes all jobs.
    *
-   * Deletes jobs in any status. Uses a batch delete for efficiency.
-   * Emits a 'jobs:deleted' event with the count of deleted jobs.
-   * Does not emit individual 'job:deleted' events to avoid noise.
+   * @returns The number of deleted jobs. `errors` is always empty
+   * @throws {InvalidJobQueryError} If the filter is not valid
+   * @throws {ConnectionError} If the scheduler is not initialized or the write fails
    *
-   * @param filter - Selector for which jobs to delete (name, status, date range)
-   * @returns Result with count of deleted jobs (errors array always empty for delete)
-   *
-   * @example Delete old completed jobs
+   * @example Delete completed jobs that are older than a week
    * ```typescript
-   * const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-   * const result = await monque.deleteJobs({
+   * await monque.deleteJobs({
    *   status: 'completed',
-   *   olderThan: weekAgo
+   *   olderThan: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
    * });
-   * console.log(`Deleted ${result.count} jobs`);
    * ```
    */
   async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
     return await this.#run(async ({ manager }) => await manager.deleteJobs(filter));
   }
   /**
-   * Get a single job by its MongoDB ObjectId or hexadecimal ID string.
+   * Read one job.
    *
-   * Useful for retrieving job details when you have a job ID from events,
-   * logs, or stored references.
-   *
-   * @template T - The expected type of the job data payload
-   * @param id - The job's ObjectId or hexadecimal ID string
-   * @returns Promise resolving to the job if found, null for missing or invalid IDs
-   * @throws {ConnectionError} If scheduler not initialized
-   *
-   * @example Look up job from event
-   * ```typescript
-   * monque.on('job:fail', async ({ job }) => {
-   *   // Later, retrieve the job to check its status
-   *   const currentJob = await monque.getJob(job._id);
-   *   console.log(`Job status: ${currentJob?.status}`);
-   * });
-   * ```
-   *
-   * @example Admin endpoint
-   * ```typescript
-   * app.get('/jobs/:id', async (req, res) => {
-   *   const job = await monque.getJob(new ObjectId(req.params.id));
-   *   if (!job) {
-   *     return res.status(404).json({ error: 'Job not found' });
-   *   }
-   *   res.json(job);
-   * });
-   * ```
+   * @template T - Expected type of the payload. Monque does not check it
+   * @param id - An ObjectId or its hexadecimal string
+   * @returns The job, or null if no job has this ID or the ID is not valid
+   * @throws {ConnectionError} If the scheduler is not initialized or the read fails
    */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
     return await this.#run(async ({ queries }) => await queries.getJob<T>(id));
   }
   /**
-   * Get a paginated list of jobs using opaque cursors.
+   * Read one page of jobs. Pass the `cursor` of a page, with the same filter and sort, to get the
+   * next one.
    *
-   * Provides stable pagination for large job lists. Supports forward and backward
-   * navigation, filtering, and efficient database access via index-based cursor queries.
+   * @template T - Expected type of the payload. Monque does not check it
+   * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
+   * @throws {InvalidJobQueryError} If the limit or a date of the filter is not valid
+   * @throws {ConnectionError} If the scheduler is not initialized or the read fails
    *
-   * @template T - The job data payload type
-   * @param options - Pagination options (cursor, limit, direction, filter)
-   * @returns Page of jobs with next/prev cursors
-   * @throws {InvalidCursorError} If the provided cursor is malformed
-   * @throws {ConnectionError} If database operation fails or scheduler not initialized
-   *
-   * @example List pending jobs
+   * @example Read all pending jobs
    * ```typescript
-   * const page = await monque.getJobsWithCursor({
-   *   limit: 20,
-   *   filter: { status: 'pending' }
-   * });
-   * const jobs = page.jobs;
+   * const options: CursorOptions = { limit: 100, filter: { status: 'pending' } };
+   * let page = await monque.getJobsWithCursor(options);
    *
-   * // Get next page
-   * if (page.hasNextPage) {
-   *   const page2 = await monque.getJobsWithCursor({
-   *     cursor: page.cursor,
-   *     limit: 20
-   *   });
+   * while (page.hasNextPage && page.cursor) {
+   *   page = await monque.getJobsWithCursor({ ...options, cursor: page.cursor });
    * }
    * ```
    */
   async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
     return await this.#run(async ({ listing }) => await listing.getJobsWithCursor<T>(options));
   }
-  /** List job metadata without reading payloads; shares the full listing cursor format. */
+  /** Like `getJobsWithCursor()`, but without reading the payloads. Both accept the same cursors. */
   async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
     return await this.#run(async ({ listing }) => await listing.getJobSummariesWithCursor(options));
   }
   /**
-   * Get aggregate statistics for the job queue.
+   * Count the jobs per status, of all names or of one.
    *
-   * Uses MongoDB aggregation pipeline for efficient server-side calculation.
-   * Returns counts per status and optional average processing duration for completed jobs.
+   * The result can be up to `statsCacheTtlMs` old. Job actions on this scheduler, such as a retry, clear the
+   * cache.
    *
-   * Results are cached per unique filter with a configurable TTL (default 5s).
-   * Set `statsCacheTtlMs: 0` to disable caching.
+   * @throws {InvalidJobQueryError} If the filter is not valid
+   * @throws {AggregationTimeoutError} If MongoDB needs more than 30 seconds
+   * @throws {ConnectionError} If the scheduler is not initialized or the read fails
    *
-   * @param filter - Optional filter to scope statistics by job name
-   * @returns Promise resolving to queue statistics
-   * @throws {AggregationTimeoutError} If aggregation exceeds 30 second timeout
-   * @throws {ConnectionError} If database operation fails
-   *
-   * @example Get overall queue statistics
+   * @example
    * ```typescript
-   * const stats = await monque.getQueueStats();
-   * console.log(`Pending: ${stats.pending}, Failed: ${stats.failed}`);
-   * ```
-   *
-   * @example Get statistics for a specific job type
-   * ```typescript
-   * const emailStats = await monque.getQueueStats({ name: 'send-email' });
-   * console.log(`${emailStats.total} email jobs in queue`);
+   * const { pending, failed } = await monque.getQueueStats({ name: 'send-email' });
    * ```
    */
   async getQueueStats(filter?: Pick<JobSelector, "name">): Promise<QueueStats> {
     return await this.#run(async ({ queries }) => await queries.getQueueStats(filter));
   }
   /**
-   * Get operator-facing Queue View summaries grouped by Job Name.
+   * Summarize the jobs and the local worker of each job name, sorted by name. The result has every
+   * name with stored jobs or with a worker on this scheduler.
    *
-   * Includes every Job Name with persisted Jobs, every locally registered Worker,
-   * per-name Job statistics, and local Worker capacity snapshots. Results are
-   * sorted by Job Name. An optional name filter limits aggregation to that Job Name.
+   * @param filter - Limits the result to one job name
+   * @throws {InvalidJobQueryError} If the filter is not valid
+   * @throws {AggregationTimeoutError} If MongoDB needs more than 30 seconds
+   * @throws {ConnectionError} If the scheduler is not initialized or the read fails
    *
-   * @param filter - Optional exact Job Name filter
-   * @returns Promise resolving to immutable Queue View summaries
-   *
-   * @example Inspect Queue Views
+   * @example
    * ```typescript
-   * const summaries = await monque.getQueueViewSummaries();
-   *
-   * for (const summary of summaries) {
-   *   console.log(summary.name, summary.stats.total, summary.worker?.activeCount ?? 0);
+   * for (const { name, stats, worker } of await monque.getQueueViewSummaries()) {
+   *   console.log(name, stats.total, worker?.activeCount ?? 0);
    * }
    * ```
    */
@@ -691,136 +507,57 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   /**
-   * Register a worker to process jobs of a specific type.
+   * Register the worker that runs the jobs with this name, before or after `start()`.
    *
-   * Workers can be registered before or after calling `start()`. Each worker
-   * processes jobs concurrently up to its configured concurrency limit (default: 5).
+   * If the handler throws, the job runs again after an exponential delay, until it reaches
+   * `maxRetries`. Throw a `NonRetryableError` to fail the job at once.
    *
-   * The handler function receives the full job object including metadata (`_id`, `status`,
-   * `failCount`, etc.). If the handler throws an error, the job is retried with exponential
-   * backoff up to `maxRetries` times. After exhausting retries, the job is marked as `failed`.
+   * @template T - Type of `job.data`. Pass a `schema` to check it before the handler runs
+   * @param handler - Gets the job and a context with a `signal`. `dispose()` aborts the signal if
+   * the handler still runs after `shutdownTimeout`
+   * @param options - Concurrency, retry options and schema of this worker. Omitted values come from
+   * the scheduler options
+   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
    *
-   * Events are emitted during job processing: `job:start`, `job:complete`, `job:fail`, and `job:error`.
-   *
-   * **Duplicate Registration**: By default, registering a worker for a job name that already has
-   * a worker will throw a `WorkerRegistrationError`. This fail-fast behavior prevents accidental
-   * replacement of handlers. To explicitly replace a worker, pass `{ replace: true }`.
-   *
-   * @template T - The job data payload type for type-safe access to `job.data`
-   * @param name - Job type identifier to handle
-   * @param handler - Function to execute for each job. Its second argument has a `signal` that
-   *   `dispose()` aborts when the job outlasts `shutdownTimeout`
-   * @param options - Worker configuration
-   * @param options.concurrency - Maximum concurrent jobs for this worker (default: `workerConcurrency`)
-   * @param options.replace - When `true`, replace existing worker instead of throwing error
-   * @throws {InvalidJobIdentifierError} If `name` fails public identifier validation
-   * @throws {WorkerRegistrationError} When a worker is already registered for `name` and `replace` is not `true`
-   *
-   * @example Basic email worker
+   * @example
    * ```typescript
-   * interface EmailJob {
-   *   to: string;
-   *   subject: string;
-   *   body: string;
-   * }
-   *
-   * monque.register<EmailJob>('send-email', async (job) => {
-   *   await emailService.send(job.data.to, job.data.subject, job.data.body);
-   * });
-   * ```
-   *
-   * @example Worker with custom concurrency
-   * ```typescript
-   * // Limit to 2 concurrent video processing jobs (resource-intensive)
-   * monque.register('process-video', async (job) => {
-   *   await videoProcessor.transcode(job.data.videoId);
-   * }, { concurrency: 2 });
-   * ```
-   *
-   * @example Replacing an existing worker
-   * ```typescript
-   * // Replace the existing handler for 'send-email'
-   * monque.register('send-email', newEmailHandler, { replace: true });
-   * ```
-   *
-   * @example Worker with error handling
-   * ```typescript
-   * monque.register('sync-user', async (job) => {
-   *   try {
-   *     await externalApi.syncUser(job.data.userId);
-   *   } catch (error) {
-   *     // Job will retry with exponential backoff
-   *     // Delay = 2^failCount × baseRetryInterval (default: 1000ms)
-   *     throw new Error(`Sync failed: ${error.message}`);
-   *   }
-   * });
+   * monque.register<{ videoId: string }>(
+   *   'process-video',
+   *   async (job, { signal }) => {
+   *     await videoProcessor.transcode(job.data.videoId, { signal });
+   *   },
+   *   { concurrency: 2, maxRetries: 3 },
+   * );
    * ```
    */
   register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
     this.#assertLive();
     this.#admission.register(name, handler, options);
   }
-  /** Pause new executions locally, optionally for one job name. Running jobs continue. */
+  /** Stop claiming jobs on this scheduler, for one job name or for all. Running jobs continue. */
   pause(name?: string): void {
     this.#assertLive();
     this.#admission.pause(name);
   }
-  /** Resume local executions. Resuming the instance preserves individually paused workers. */
+  /** Claim jobs again. Without a name, workers that were paused by name stay paused. */
   resume(name?: string): void {
     this.#assertLive();
     this.#admission.resume(name);
     this.#initialized?.processing.notifyPendingJob(name);
   }
-  /** Whether the local instance, or the named worker, is effectively paused. */
+  /** Whether this scheduler, or the named worker on it, is paused. */
   isPaused(name?: string): boolean {
     return this.#admission.isPaused(name);
   }
-  /** Identify the local scheduler and inspect global or named-worker processing state. */
+  /** Read the ID and the pause state of this scheduler, or of the named worker on it. */
   getProcessingState(name?: string): ProcessingState {
     return this.#admission.processingState(name);
   }
   /**
-   * Start polling for and processing jobs.
+   * Claim jobs and run them until `stop()` or `dispose()`. A second call does nothing.
    *
-   * Begins polling MongoDB at the configured interval (default: 1 second) to pick up
-   * pending jobs and dispatch them to registered workers. Must call `initialize()` first.
-   * Workers can be registered before or after calling `start()`.
-   *
-   * Jobs are processed concurrently up to each worker's configured concurrency limit.
-   * The scheduler continues running until `stop()` is called.
-   *
-   * @example Basic startup
-   * ```typescript
-   * const monque = new Monque(db);
-   * await monque.initialize();
-   *
-   * monque.register('send-email', emailHandler);
-   * monque.register('process-order', orderHandler);
-   *
-   * monque.start(); // Begin processing jobs
-   * ```
-   *
-   * @example With event monitoring
-   * ```typescript
-   * monque.on('job:start', (job) => {
-   *   logger.info(`Starting job ${job.name}`);
-   * });
-   *
-   * monque.on('job:complete', ({ job, duration }) => {
-   *   metrics.recordJobDuration(job.name, duration);
-   * });
-   *
-   * monque.on('job:fail', ({ job, error, willRetry }) => {
-   *   logger.error(`Job ${job.name} failed:`, error);
-   *   if (!willRetry) {
-   *     alerting.sendAlert(`Job permanently failed: ${job.name}`);
-   *   }
-   * });
-   *
-   * monque.start();
-   * ```
-   *
-   * @throws {ConnectionError} If scheduler not initialized (call `initialize()` first)
+   * @throws {ConnectionError} If the scheduler is not initialized or is disposed
    */
   start(): void {
     this.#assertLive();
@@ -832,35 +569,18 @@ export class Monque extends EventEmitter {
     this.#initialized.processing.start();
   }
   /**
-   * Stop the scheduler gracefully, waiting for in-progress jobs to complete.
+   * Stop claiming jobs and wait for the running ones, at most for `shutdownTimeout`. Call `start()`
+   * to continue.
    *
-   * Stops polling for new jobs and waits for all active jobs to finish processing.
-   * Times out after the configured `shutdownTimeout` (default: 30 seconds), emitting
-   * a `job:error` event with a `ShutdownTimeoutError` containing incomplete jobs.
-   * On timeout, jobs still in progress keep running, and their `signal` does not abort.
-   * Call `dispose()` to abort them.
-   * Restarting does not extend this shutdown to jobs started after it began.
-   *
-   * It's safe to call `stop()` multiple times - subsequent calls are no-ops if already stopped.
-   *
-   * @returns Promise that resolves when all jobs complete or timeout is reached
+   * If jobs still run after the timeout, the scheduler emits `job:error` with a
+   * `ShutdownTimeoutError` that lists them. They keep running, and only `dispose()` aborts them. If
+   * you start the scheduler again before the promise settles, `stop()` does not wait for new jobs.
    *
    * @example Pause processing during maintenance
    * ```typescript
    * await monque.stop();
    * await runMaintenance();
    * monque.start();
-   * ```
-   *
-   * @example With timeout handling
-   * ```typescript
-   * monque.on('job:error', ({ error }) => {
-   *   if (error.name === 'ShutdownTimeoutError') {
-   *     logger.warn('Jobs still running:', error.incompleteJobs);
-   *   }
-   * });
-   *
-   * await monque.stop();
    * ```
    */
   async stop(): Promise<void> {
@@ -881,14 +601,13 @@ export class Monque extends EventEmitter {
     }
   }
   /**
-   * Permanently close this instance. Repeated calls return the same completion.
-   * Admission closes immediately; initialize(), start(), mutations and reads then fail.
-   * Processing drains with stop()'s timeout and job:error policy. After the timeout, the
-   * `signal` of every running handler aborts. Final cleanup waits until those handlers and
-   * all started writes settle, so a handler that ignores its signal can delay it, and a
-   * handler must not await it.
-   * Aborting is not rollback: external side effects may still finish.
-   * The application's MongoDB connection stays open.
+   * Close the scheduler for good. From this call on, every other database method fails. Repeated
+   * calls return the same promise.
+   *
+   * It stops like `stop()`. After `shutdownTimeout` it aborts the `signal` of every handler that
+   * still runs. Then it waits for these handlers and for started writes, so a handler that ignores
+   * its signal delays it, and a handler must not await it. Side effects of an aborted handler can
+   * still finish. The MongoDB connection of the application stays open.
    */
   // oxlint-disable-next-line typescript/promise-function-async -- An async method would wrap the shared disposal Promise and lose identity.
   dispose(): Promise<void> {
@@ -929,49 +648,15 @@ export class Monque extends EventEmitter {
     }
   }
   /**
-   * Check if the scheduler is healthy (running and connected).
+   * Whether the scheduler is started. It does not ask MongoDB, so ping the database in your health
+   * check too.
    *
-   * Returns `true` when the scheduler is started, initialized, and has an active
-   * MongoDB collection reference. Useful for health check endpoints and monitoring.
-   *
-   * A healthy scheduler:
-   * - Has called `initialize()` successfully
-   * - Has called `start()` and is actively polling
-   * - Has a valid MongoDB collection reference
-   *
-   * @returns `true` if scheduler is running and connected, `false` otherwise
-   *
-   * @example Express health check endpoint
+   * @example
    * ```typescript
-   * app.get('/health', (req, res) => {
-   *   const healthy = monque.isHealthy();
-   *   res.status(healthy ? 200 : 503).json({
-   *     status: healthy ? 'ok' : 'unavailable',
-   *     scheduler: healthy,
-   *     timestamp: new Date().toISOString()
-   *   });
+   * app.get('/health', async (req, res) => {
+   *   await db.command({ ping: 1 });
+   *   res.sendStatus(monque.isHealthy() ? 200 : 503);
    * });
-   * ```
-   *
-   * @example Kubernetes readiness probe
-   * ```typescript
-   * app.get('/readyz', (req, res) => {
-   *   if (monque.isHealthy() && dbConnected) {
-   *     res.status(200).send('ready');
-   *   } else {
-   *     res.status(503).send('not ready');
-   *   }
-   * });
-   * ```
-   *
-   * @example Periodic health monitoring
-   * ```typescript
-   * setInterval(() => {
-   *   if (!monque.isHealthy()) {
-   *     logger.error('Scheduler unhealthy');
-   *     metrics.increment('scheduler.unhealthy');
-   *   }
-   * }, 60000); // Check every minute
    * ```
    */
   isHealthy(): boolean {

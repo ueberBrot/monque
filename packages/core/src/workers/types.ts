@@ -9,27 +9,27 @@ export type RetryOptions = Pick<
 >;
 
 /**
- * Options for registering a worker. Retry options override scheduler defaults
- * for this job name; omitted values inherit those defaults.
+ * Options of `register()`. Retry options that are not set come from the scheduler.
  *
  * @example
  * ```typescript
- * monque.register('send-email', emailHandler, {
- *   concurrency: 3,
- * });
+ * monque.register('send-email', emailHandler, { concurrency: 3, maxRetries: 5 });
  * ```
  */
 export interface WorkerOptions<T = unknown> extends RetryOptions {
-  /** Validate persisted input before handling it; the handler receives the schema output. */
+  /**
+   * Checks the stored payload before each run. The handler gets the output of the schema. A payload
+   * that does not match fails the job without a retry.
+   */
   schema?: StandardSchemaV1<unknown, T>;
   /**
-   * Number of concurrent jobs this worker can process.
-   * @default 5 (uses workerConcurrency from MonqueOptions)
+   * The most jobs that this worker runs at once.
+   * @default `workerConcurrency` of the scheduler
    */
   concurrency?: number;
   /**
-   * Allow replacing an existing worker for the same job name.
-   * If false (default) and a worker already exists, throws WorkerRegistrationError.
+   * Replace the worker of the same job name. Otherwise a second one throws a
+   * `WorkerRegistrationError`.
    * @default false
    */
   replace?: boolean;

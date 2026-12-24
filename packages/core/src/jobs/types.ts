@@ -1,138 +1,96 @@
 import type { ClientSession, ObjectId } from "mongodb";
 
 /**
- * Represents the lifecycle states of a job in the queue.
+ * The states of a job.
  *
- * Jobs transition through states as follows:
- * - PENDING → PROCESSING (when picked up by a worker)
- * - PROCESSING → COMPLETED (on success)
- * - PROCESSING → PENDING (on failure, if retries remain)
- * - PROCESSING → FAILED (on non-retryable failure or after max retries exhausted)
- * - PENDING → CANCELLED (on manual cancellation)
- *
- * @example
- * ```typescript
- * if (job.status === JobStatus.PENDING) {
- *   // job is waiting to be picked up
- * }
- * ```
+ * - Pending to processing: a worker claims the job.
+ * - Processing to completed: the job succeeded. A recurring job becomes pending again.
+ * - Processing to pending: the job failed and has retries left, or its lease expired.
+ * - Processing to failed: the job failed and has no retries left, or it cannot be retried.
+ * - Pending to cancelled: `cancelJob()` or `cancelJobs()`.
+ * - Failed or cancelled to pending: `retryJob()` or `retryJobs()`.
  */
 export const JobStatus = {
-  /** Job is waiting to be picked up by a worker */
+  /** Waits for its next run. */
   PENDING: "pending",
-  /** Job is currently being executed by a worker */
+  /** A worker holds it. */
   PROCESSING: "processing",
-  /** Job completed successfully */
+  /** Succeeded. */
   COMPLETED: "completed",
-  /** Job failed without automatic retries, either explicitly or after exhausting retry attempts */
+  /** Failed for good, with no automatic retry left. */
   FAILED: "failed",
-  /** Job was manually cancelled */
+  /** Cancelled by the application. */
   CANCELLED: "cancelled",
 } as const;
 
-/**
- * Union type of all possible job status values: `'pending' | 'processing' | 'completed' | 'failed' | 'cancelled'`
- */
+/** Every value of `JobStatus`. */
 export type JobStatusType = (typeof JobStatus)[keyof typeof JobStatus];
 
 /**
- * Represents a job in the Monque queue.
+ * A job as Monque stores it.
  *
- * @template T - The type of the job's data payload
- *
- * @example
- * ```typescript
- * interface EmailJobData {
- *   to: string;
- *   subject: string;
- *   template: string;
- * }
- *
- * const job: Job<EmailJobData> = {
- *   name: 'send-email',
- *   data: { to: 'user@example.com', subject: 'Welcome!', template: 'welcome' },
- *   status: JobStatus.PENDING,
- *   nextRunAt: new Date(),
- *   failCount: 0,
- *   createdAt: new Date(),
- *   updatedAt: new Date(),
- * };
- * ```
+ * @template T - Type of the payload
  */
 export interface Job<T = unknown> {
-  /** MongoDB document identifier */
   _id?: ObjectId;
-  /** Job type identifier, matches worker registration */
+  /** Selects the worker that runs the job. */
   name: string;
-  /** Job payload - must be JSON-serializable */
+  /** Payload for the handler. */
   data: T;
-  /** Current lifecycle state */
   status: JobStatusType;
-  /** Higher safe integers run first among due Jobs with the same name. Defaults to 0. */
+  /** Among due jobs with the same name, higher values run first. Defaults to 0. */
   priority?: number;
-  /** When the job should be processed */
+  /** The job is due from this date on. */
   nextRunAt: Date;
-  /** Timestamp when job was locked for processing */
+  /** When a worker claimed the job. */
   lockedAt?: Date | null;
-  /**
-   * Unique identifier of the scheduler instance that claimed this job.
-   * Used for atomic claim pattern - ensures only one instance processes each job.
-   * Set when a job is claimed, cleared when job completes or fails.
-   */
+  /** `schedulerInstanceId` of the scheduler that runs the job. */
   claimedBy?: string | null;
-  /** Identifier of this execution's claim; changes whenever the job is claimed again. */
+  /** Identifies one claim. Every claim of the job gets a new value. */
   claimId?: string;
   /**
    * When the claim expires, by MongoDB's clock. Heartbeats extend it.
    * Absent on claims from a 1.x scheduler without `leaseDuration`.
    */
   leaseExpiresAt?: Date;
-  /**
-   * Timestamp of the last heartbeat update for this job.
-   * It shows whether the instance that claimed the job is alive.
-   */
+  /** When the scheduler that runs the job last renewed its lease. */
   lastHeartbeat?: Date | null;
-  /**
-   * Time between heartbeats in milliseconds, set by the instance that claimed the job.
-   */
+  /** Milliseconds between heartbeats of the scheduler that claimed the job. */
   heartbeatInterval?: number;
-  /** Number of failed attempts */
+  /** Failed attempts since the last success or manual retry. */
   failCount: number;
-  /** Last failure error message */
+  /** Error message of the last failure. */
   failReason?: string;
-  /** Cron expression for recurring jobs */
+  /** Cron expression of a recurring job. */
   repeatInterval?: string;
-  /** IANA timezone for recurring cron evaluation; omitted uses the server's local timezone. */
+  /** IANA timezone of the cron expression. Without one, the timezone of the server applies. */
   timezone?: string;
-  /** Deduplication key to prevent duplicate jobs */
+  /** At most one pending or processing job of a name has this key. */
   uniqueKey?: string;
-  /** Job creation timestamp */
   createdAt: Date;
-  /** Last modification timestamp */
   updatedAt: Date;
 }
 
 /**
- * A job that has been persisted to MongoDB and has a guaranteed `_id`.
- * This is returned by `enqueue()`, `now()`, and `schedule()` methods.
+ * A stored job, which always has an `_id`.
  *
- * @template T - The type of the job's data payload
+ * @template T - Type of the payload
  */
 export type PersistedJob<T = unknown> = Job<T> & {
   _id: ObjectId;
 };
 
-/** Options shared by job writes. */
+/** Options of every method that stores jobs. */
 export interface JobWriteOptions {
   /**
-   * Session from the MongoClient used by Monque. The caller owns its lifetime,
-   * transaction, and commit. In a transaction, jobs become visible to workers after commit.
+   * Session of the MongoClient that the scheduler uses. You start, commit and end it. Workers
+   * see the jobs of a transaction after the commit.
    */
   session?: ClientSession;
 }
 
 /**
- * Options for enqueueing a job.
+ * Options of `enqueue()`.
  *
  * @example
  * ```typescript
@@ -143,56 +101,45 @@ export interface JobWriteOptions {
  * ```
  */
 export interface EnqueueOptions extends JobWriteOptions {
-  /** Signed safe integer; higher values run first among due Jobs. Defaults to 0. */
+  /** A safe integer. Among due jobs with the same name, higher values run first. Defaults to 0. */
   priority?: number;
-  /**
-   * Deduplication key. If a job with this key is already pending or processing,
-   * the enqueue operation will not create a duplicate.
-   */
+  /** Do not store the job if a pending or processing job with the same name has this key. */
   uniqueKey?: string;
-  /**
-   * When the job should be processed. Defaults to immediately (new Date()).
-   */
+  /** Earliest date of the run. Defaults to now. */
   runAt?: Date;
 }
 
-/** Options for immediate enqueueing, preserving caller-owned sessions. */
+/** Options of `now()`. */
 export type NowOptions = Pick<EnqueueOptions, "priority" | "session">;
 
-/** One job in an enqueueMany() call, with the same scheduling and deduplication options. */
+/** One job of `enqueueMany()`. */
 export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
   name: string;
   data: T;
 }
 
-/** Counts acknowledged by a successful enqueueMany() call. */
+/** How many jobs `enqueueMany()` stored, and how many already existed with their unique key. */
 export interface EnqueueManyResult {
   insertedCount: number;
   deduplicatedCount: number;
 }
 
 /**
- * Options for scheduling a recurring job.
+ * Options of `schedule()`.
  *
  * @example
  * ```typescript
- * await monque. schedule('0 * * * *', 'hourly-cleanup', { dir: '/tmp' }, {
+ * await monque.schedule('0 * * * *', 'hourly-cleanup', { dir: '/tmp' }, {
  *   uniqueKey: 'hourly-cleanup-job',
  * });
  * ```
  */
 export interface ScheduleOptions extends JobWriteOptions {
-  /** Signed safe integer retained across recurring runs. Defaults to 0. */
+  /** A safe integer that applies to every run. Defaults to 0. */
   priority?: number;
-  /**
-   * IANA timezone for the recurring schedule, for example `Europe/Berlin` or `UTC`.
-   * When omitted, cron evaluation uses the server's local timezone.
-   */
+  /** IANA timezone, for example `Europe/Berlin`. Defaults to the timezone of the server. */
   timezone?: string;
-  /**
-   * Deduplication key. If a job with this key is already pending or processing,
-   * the schedule operation will not create a duplicate.
-   */
+  /** Do not store the job if a pending or processing job with the same name has this key. */
   uniqueKey?: string;
 }
 
@@ -206,9 +153,9 @@ export interface JobHandlerContext {
 }
 
 /**
- * Handler function signature for processing jobs.
+ * Runs a job. The attempt fails if the handler throws or if its promise rejects.
  *
- * @template T - The type of the job's data payload
+ * @template T - Type of the payload
  *
  * @example
  * ```typescript
@@ -226,14 +173,7 @@ export type JobHandler<T = unknown> = (
   context: JobHandlerContext,
 ) => Promise<void> | void;
 
-/**
- * Valid cursor directions for pagination.
- *
- * @example
- * ```typescript
- * const direction = CursorDirection.FORWARD;
- * ```
- */
+/** Whether a page has the jobs after its cursor or the jobs before it. */
 export const CursorDirection = {
   FORWARD: "forward",
   BACKWARD: "backward",
@@ -259,13 +199,11 @@ export type JobCursorSortDirectionType =
   (typeof JobCursorSortDirection)[keyof typeof JobCursorSortDirection];
 
 /**
- * Selector options for bulk operations.
+ * Selects jobs for a bulk operation. A job must match every property. `olderThan` and `newerThan`
+ * compare the creation date.
  *
- * Used to select multiple jobs for operations like cancellation or deletion.
- *
- * @example
+ * @example Failed jobs that are older than a week
  * ```typescript
- * // Select all failed jobs older than 7 days
  * const selector: JobSelector = {
  *   status: JobStatus.FAILED,
  *   olderThan: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
@@ -296,7 +234,7 @@ export interface JobCursorSort {
 }
 
 /**
- * Options for cursor-based pagination.
+ * Options of `getJobsWithCursor()`. A cursor works only with the sort that it comes from.
  *
  * @example
  * ```typescript
@@ -309,7 +247,7 @@ export interface JobCursorSort {
  */
 export interface CursorOptions {
   cursor?: string;
-  /** Maximum jobs to return: integer from 1 to 1000 (default: 50). */
+  /** Jobs per page, from 1 to 1000. Defaults to 50. */
   limit?: number;
   direction?: CursorDirectionType;
   filter?: JobCursorFilter;
@@ -317,48 +255,27 @@ export interface CursorOptions {
 }
 
 /**
- * Response structure for cursor-based pagination.
+ * One page of jobs.
  *
- * @template T - The type of the job's data payload
- *
- * @example
- * ```typescript
- * const page = await monque.getJobsWithCursor({ limit: 10 });
- * console.log(`Got ${page.jobs.length} jobs`);
- *
- * if (page.hasNextPage) {
- *   console.log(`Next cursor: ${page.cursor}`);
- * }
- * ```
+ * @template T - Type of the payload
  */
 export interface CursorPage<T = unknown> {
   jobs: PersistedJob<T>[];
+  /** Continues in the direction of this page. Null if the page is empty. */
   cursor: string | null;
   hasNextPage: boolean;
   hasPreviousPage: boolean;
 }
 
-/** Persisted metadata without the job payload. */
+/** A stored job without its payload. */
 export type JobSummary = Omit<PersistedJob, "data">;
 
-/** Cursor page of job metadata. */
+/** One page of job summaries. */
 export type JobSummaryPage = Omit<CursorPage, "jobs"> & {
   jobs: JobSummary[];
 };
 
-/**
- * Aggregated statistics for the job queue.
- *
- * @example
- * ```typescript
- * const stats = await monque.getQueueStats();
- * console.log(`Total jobs: ${stats.total}`);
- * console.log(`Pending: ${stats.pending}`);
- * console.log(`Processing: ${stats.processing}`);
- * console.log(`Failed: ${stats.failed}`);
- * console.log(`Start to finish avg: ${stats.avgProcessingDurationMs}ms`);
- * ```
- */
+/** The number of jobs per status. */
 export interface QueueStats {
   pending: number;
   processing: number;
@@ -366,65 +283,39 @@ export interface QueueStats {
   failed: number;
   cancelled: number;
   total: number;
-  /** Average completed Job lifetime (updatedAt - createdAt), including waiting and retries. */
+  /** Average time from creation to completion of the completed jobs, with waiting and retries. */
   avgProcessingDurationMs?: number;
 }
 
-/**
- * Local Worker observability exposed through Queue View summaries.
- *
- * This is an immutable snapshot of public counts and limits. It intentionally
- * excludes the Worker handler, active Job ids, and internal Worker maps.
- */
+/** The worker of one job name on this scheduler, at the time of the call. */
 export interface QueueViewWorkerSummary {
-  /** Maximum concurrent jobs this local Worker can process */
+  /** The most jobs that the worker runs at once. */
   readonly concurrency: number;
-  /** Number of jobs currently active in this local Worker */
+  /** Jobs that the worker runs now. */
   readonly activeCount: number;
-  /** Effective local pause state, including a scheduler-wide pause. */
+  /** Whether the worker or the whole scheduler is paused. */
   readonly paused?: boolean;
-  /** Whether this local worker validates payloads with Standard Schema. */
+  /** Whether the worker checks payloads against a schema. */
   readonly hasSchema?: boolean;
-  /** Effective retry limit for new executions, including the scheduler default. */
+  /** Retry limit of the worker, or else of the scheduler. */
   readonly maxRetries?: number;
-  /** Base delay for exponential retry backoff in milliseconds, including the scheduler default. */
+  /** Base retry delay of the worker, or else of the scheduler, in milliseconds. */
   readonly baseRetryInterval?: number;
-  /** Maximum retry delay in milliseconds, when configured. */
+  /** Longest retry delay of the worker, or else of the scheduler, in milliseconds. */
   readonly maxBackoffDelay?: number;
 }
 
-/**
- * Operator-facing summary for one Job Name.
- *
- * A Queue View is derived from persisted Jobs and registered Workers; it is not
- * a persisted queue entity.
- */
+/** The stored jobs and the local worker of one job name. */
 export interface QueueViewSummary {
-  /** Job Name represented by this Queue View */
   readonly name: string;
-  /** Whether at least one persisted Job exists for this Job Name */
   readonly hasPersistedJobs: boolean;
-  /** Whether this scheduler instance has a local Worker registered for this Job Name */
+  /** Whether this scheduler has a worker for the name. */
   readonly hasRegisteredWorker: boolean;
-  /** Aggregated persisted Job statistics for this Job Name */
   readonly stats: Readonly<QueueStats>;
-  /** Local Worker observability, or null when no local Worker is registered */
   readonly worker: Readonly<QueueViewWorkerSummary> | null;
 }
 
-/**
- * Result of a bulk operation.
- *
- * @example
- * ```typescript
- * const result = await monque.cancelJobs(selector);
- * console.log(`Cancelled ${result.count} jobs`);
- *
- * if (result.errors.length > 0) {
- *   console.warn('Some jobs could not be cancelled:', result.errors);
- * }
- * ```
- */
+/** The number of changed jobs, and the jobs that `retryJobs()` could not retry. */
 export interface BulkOperationResult {
   count: number;
   errors: {
