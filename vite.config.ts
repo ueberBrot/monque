@@ -135,12 +135,9 @@ export default defineConfig({
       {
         files: [
           schedulerSource,
-          "packages/core/src/scheduler/services/cursor-listing.ts",
           "packages/core/src/scheduler/services/job-discovery.ts",
           "packages/core/src/scheduler/services/job-processor.ts",
-          "packages/core/src/scheduler/services/job-query.ts",
           "packages/core/src/scheduler/services/pending-notification-router.ts",
-          "packages/core/src/scheduler/services/query-cache.ts",
         ],
         // Oxlint misses private members read through the receiver bound by Effect generators.
         rules: { "no-unused-private-class-members": "off" },
@@ -191,12 +188,9 @@ export default defineConfig({
       },
       {
         files: [
-          "packages/core/tests/unit/services/cursor-listing.test.ts",
           "packages/core/tests/unit/services/job-intake.test.ts",
           "packages/core/tests/unit/services/job-ownership-transitions.test.ts",
-          "packages/core/tests/unit/services/job-manager.test.ts",
           "packages/core/tests/unit/services/job-processor.test.ts",
-          "packages/core/tests/unit/services/job-query.test.ts",
         ],
         // SonarJS's fixed test-call list does not recognize @effect/vitest's it.effect.
         rules: { "sonarjs/no-empty-test-file": "off" },

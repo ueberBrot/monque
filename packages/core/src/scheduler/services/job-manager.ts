@@ -151,18 +151,15 @@ export class JobManager {
         );
       }
 
-      // SAFETY: The atomic update only matches RETRYABLE_JOB_STATUSES and returns the
-      // document before that update, so this event reports one of those statuses.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- MongoDB's update overload erases the query's status constraint.
-      const previousStatus = result["status"] as RetryableJobStatusType;
-      const updatedDoc: WithId<Document> = { ...result, ...update.$set };
+      const removed = Object.fromEntries(
+        Object.keys(update.$unset).map((field) => [field, undefined]),
+      );
 
-      for (const field of Object.keys(update.$unset)) {
-        // oxlint-disable-next-line typescript/no-dynamic-delete -- Apply MongoDB's dynamic $unset keys to the returned document too.
-        delete updatedDoc[field];
-      }
+      const job = documentToPersistedJob({ ...result, ...removed, ...update.$set });
 
-      const job = documentToPersistedJob(updatedDoc);
+      const previousStatus =
+        result["status"] === JobStatus.CANCELLED ? JobStatus.CANCELLED : JobStatus.FAILED;
+
       this.ctx.notifyPendingJob(job.name, job.nextRunAt);
       this.ctx.emit("job:retried", { job, previousStatus });
 
