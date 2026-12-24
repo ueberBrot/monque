@@ -254,6 +254,7 @@ import { JobStatus } from "@monque/core";
 const { jobs: pendingEmails } = await monque.getJobsWithCursor({
   filter: { name: "send-email", status: JobStatus.PENDING },
   sort: { by: "nextRunAt", direction: "asc" },
+  limit: 100,
 });
 
 // Multiple statuses

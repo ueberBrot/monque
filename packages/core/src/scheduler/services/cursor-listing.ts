@@ -81,7 +81,11 @@ const encodeCursor = <T>(
   sort: JobCursorSort,
 ): string => {
   const value = sort.by === JobCursorSortField.IDENTIFIER ? undefined : job[sort.by].toISOString();
-  const payload = JSON.stringify({ id: job._id.toHexString(), sort: { ...sort, value } });
+
+  const payload = JSON.stringify({
+    id: job._id.toHexString(),
+    sort: { by: sort.by, direction: sort.direction, value },
+  });
 
   const prefix = direction === CursorDirection.FORWARD ? "F" : "B";
 

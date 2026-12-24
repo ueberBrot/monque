@@ -161,7 +161,12 @@ export const createNativeManagementOperations = function createNativeManagementO
 
     const summaries = yield* options.monque.getQueueViewSummaries(scope);
 
-    return yield* attempt(() => toQueueViewSummaryListDto(summaries));
+    // A collation on the collection can also match names that differ only in case.
+    return yield* attempt(() =>
+      toQueueViewSummaryListDto(
+        scope ? summaries.filter((view) => view.name === scope.name) : summaries,
+      ),
+    );
   });
 
   const serializeJob = Effect.fnUntraced(function* serializeJob(

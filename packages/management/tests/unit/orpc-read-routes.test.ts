@@ -713,7 +713,7 @@ describe("oRPC Management read routes", () => {
     });
   });
 
-  it("passes the Queue View name filter to core", async () => {
+  it("passes the Queue View name filter to core and returns only exact matches", async () => {
     const scopes: ({ name?: string } | undefined)[] = [];
 
     const surface = createManagementSurface({
@@ -721,7 +721,7 @@ describe("oRPC Management read routes", () => {
         getQueueViewSummaries: async (filter?: { name?: string }) => {
           scopes.push(filter);
 
-          return await Promise.resolve([queueSummary("beta")]);
+          return await Promise.resolve([queueSummary("Beta"), queueSummary("beta")]);
         },
       }),
     });

@@ -96,7 +96,7 @@ describe(CursorListing, () => {
       "F",
       "B",
       "F!!!InvalidBase64!!!",
-      `F${Buffer.from("1234", "hex").toString("base64url")}`,
+      `F${Buffer.from("507f1f77bcf86cd799439011", "hex").toString("base64url")}`,
       `F${Buffer.from("{", "utf-8").toString("base64url")}`,
     ])("rejects malformed cursor %s before reading Jobs", (cursor) =>
       Effect.gen(function* effectWorkflow6() {
@@ -107,27 +107,57 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       }),
     );
-    it.effect("stores the sort in the cursor and uses it for date ties", () =>
+    it.effect.each(
+      [
+        JobCursorSortField.CREATED_AT,
+        JobCursorSortField.UPDATED_AT,
+        JobCursorSortField.NEXT_RUN_AT,
+      ].flatMap((by) =>
+        Object.values(JobCursorSortDirection).map((direction) => ({ by, direction })),
+      ),
+    )("stores the sort in the cursor and uses it for date ties: %j", (sort) =>
       Effect.gen(function* effectWorkflow7() {
         const id = new ObjectId("507f1f77bcf86cd799439011");
-        const updatedAt = new Date("2026-02-01T12:00:00.000Z");
-
-        const sort = {
-          by: JobCursorSortField.UPDATED_AT,
-          direction: JobCursorSortDirection.DESC,
-        };
-
-        returnJobs([JobFactory.build({ _id: id, updatedAt })]);
+        const date = new Date("2026-02-01T12:00:00.000Z");
+        returnJobs([JobFactory.build({ _id: id, [sort.by]: date })]);
         const cursor = yield* issueCursor({ sort });
         expect(
           JSON.parse(Buffer.from(cursor.slice(1), "base64url").toString("utf-8")),
         ).toStrictEqual({
           id: id.toHexString(),
-          sort: { ...sort, value: updatedAt.toISOString() },
+          sort: { ...sort, value: date.toISOString() },
         });
         yield* listing.getJobsWithCursor({ cursor, sort });
+        const operator = sort.direction === JobCursorSortDirection.ASC ? "$gt" : "$lt";
         expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-          { $or: [{ updatedAt: { $lt: updatedAt } }, { updatedAt, _id: { $lt: id } }] },
+          {
+            $or: [
+              { [sort.by]: { [operator]: date } },
+              { [sort.by]: date, _id: { [operator]: id } },
+            ],
+          },
+          { maxTimeMS: 30_000 },
+        );
+      }),
+    );
+    it.effect("stores a sort whose direction is a getter", () =>
+      Effect.gen(function* getterSort() {
+        class NewestFirst {
+          readonly by = JobCursorSortField.IDENTIFIER;
+          readonly #direction = JobCursorSortDirection.DESC;
+
+          get direction() {
+            return this.#direction;
+          }
+        }
+
+        const sort = new NewestFirst();
+        const job = JobFactory.build({ _id: new ObjectId() });
+        returnJobs([job]);
+        const cursor = yield* issueCursor({ sort });
+        yield* listing.getJobsWithCursor({ cursor, sort });
+        expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
+          { _id: { $lt: job._id } },
           { maxTimeMS: 30_000 },
         );
       }),

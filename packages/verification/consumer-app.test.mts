@@ -201,6 +201,7 @@ describe("isolated package consumption", () => {
         );
         const beforeRestart = await jobs.find().toArray();
         await monque.stop();
+        monque = new Monque(db, { recoverStaleJobs: false });
         await monque.initialize();
         assert.deepEqual(
           await jobs.find().toArray(),
