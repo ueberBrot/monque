@@ -104,7 +104,8 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<ProcessingStateDto> => {
     policy.requireSupported(action);
-    const mutate = policy.requireMutation(action, options.monque[action]);
+    const method = options.monque[action]?.bind(options.monque);
+    const mutate = policy.requireMutation(action, method);
     await policy.requireAction(action, context, { name: input.name, instanceId: input.instanceId });
     const state = await readProcessingState(input.name);
 
@@ -114,7 +115,7 @@ export const createManagementOperations = function createManagementOperations<TC
       });
     }
 
-    await mutate.call(options.monque, input.name);
+    await mutate(input.name);
 
     return await readProcessingState(input.name);
   };

@@ -5,7 +5,6 @@ import type { ManagementOpenApiContext } from "@monque/management";
 import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
-import type * as Scope from "effect/Scope";
 
 import { ManagementTransportError } from "./errors.js";
 import { normalizePrefix } from "./options.js";
@@ -64,49 +63,28 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const managementContext =
       options.context === undefined ? undefined : yield* options.context(request);
 
-    const runEffect = Effect.runPromiseWith(yield* Effect.context<R | Scope.Scope>());
     const rpcPrefix = `${prefix ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
-    let pending: Promise<unknown> | undefined;
 
-    return yield* Effect.tryPromise({
-      try: async (signal) => {
-        // Preserve host middleware URL/header changes even when toWeb returns its original Web source.
-        const web = new Request(new Request(effectiveUrl.href, original), {
-          headers: request.headers,
-          signal: AbortSignal.any([original.signal, signal]),
-        });
-
-        const transportContext: ManagementOpenApiContext<TContext> = {};
-
-        if (managementContext !== undefined) {
-          transportContext.managementContext = managementContext;
-        }
-
-        const result = surface.handle(
-          rpc ? "rpcHandler" : "openApiHandler",
-          web,
-          { prefix: rpc ? rpcPrefix : prefix, context: transportContext },
-          async (effect) => await runEffect(effect, { signal: web.signal }),
-        );
-
-        pending = result;
-        const response = await result;
-
-        return response
-          ? HttpServerResponse.fromWeb(response)
-          : HttpServerResponse.empty({ status: 404 });
-      },
+    // Preserve host middleware URL/header changes even when toWeb returns its original Web source.
+    const web = yield* Effect.try({
+      try: () =>
+        new Request(new Request(effectiveUrl.href, original), { headers: request.headers }),
       catch: (cause) => new ManagementTransportError({ cause }),
-    }).pipe(
-      Effect.onInterrupt(() =>
-        Effect.promise(async () => {
-          // Join transport shutdown before closing the request scope.
-          if (pending !== undefined) {
-            await Promise.allSettled([pending]);
-          }
-        }),
-      ),
-    );
+    });
+
+    const transportContext: ManagementOpenApiContext<TContext> = {};
+
+    if (managementContext !== undefined) {
+      transportContext.managementContext = managementContext;
+    }
+
+    const response = yield* rpc
+      ? surface.handle("rpcHandler", web, { prefix: rpcPrefix, context: transportContext })
+      : surface.handle("openApiHandler", web, { prefix, context: transportContext });
+
+    return response
+      ? HttpServerResponse.fromWeb(response)
+      : HttpServerResponse.empty({ status: 404 });
   }).pipe(Effect.interruptible);
 };

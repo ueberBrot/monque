@@ -4,45 +4,93 @@ import type {
   ManagementAuthorizationInput,
   ManagementMonque,
   ManagementOptions,
-  ManagementPayloadSerializer,
+  ManagementPayloadSerializationInput,
   ManagementSurface,
 } from "@monque/management";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FiberSet from "effect/FiberSet";
+import type * as Scope from "effect/Scope";
 
+import { ManagementTransportError } from "./errors.js";
 import type { ManagementEffectOptions, ManagementEffects } from "./options.js";
+
+type TransportOptions<TContext> = Parameters<
+  ManagementSurface<TContext>["rpcHandler"]["handle"]
+>[1];
 
 type RunEffect<R> = <A>(effect: Effect.Effect<A, unknown, R>) => Promise<A>;
 
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- An application can throw any value.
+const toInternalError = (cause: unknown) => new Error("Management handler defect", { cause });
+
 /** A client must not see a defect, even if it looks like an error for clients. */
 const hideDefects = <A, R>(effect: Effect.Effect<A, unknown, R>): Effect.Effect<A, unknown, R> =>
-  Effect.catchDefect(effect, (cause) =>
-    Effect.die(new Error("Management handler defect", { cause })),
-  );
+  Effect.catchDefect(effect, (cause) => Effect.die(toInternalError(cause)));
+
+/** The same for a getter of the application that throws. */
+const readOption = <A>(read: () => A): A => {
+  try {
+    return read();
+  } catch (error) {
+    throw toInternalError(error);
+  }
+};
 
 const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): ManagementMonque => {
   const adapt =
-    <A extends unknown[], B>(method: (...args: A) => Effect.Effect<B, unknown>) =>
+    <A extends unknown[], B>(read: () => (...args: A) => Effect.Effect<B, unknown>) =>
     async (...args: A): Promise<B> =>
-      await run(Effect.suspend(() => method.apply(monque, args)));
+      await run(Effect.suspend(() => read().apply(monque, args)));
+
+  const adaptOptional = <A extends unknown[], B>(
+    read: () => ((...args: A) => Effect.Effect<B, unknown>) | undefined,
+  ) => {
+    const method = readOption(read);
+
+    return method && adapt(() => method);
+  };
 
   return {
-    isHealthy: async () => await run(monque.isHealthy),
-    getQueueViewSummaries: adapt(monque.getQueueViewSummaries),
-    getJobsWithCursor: adapt(monque.getJobsWithCursor),
-    getJobSummariesWithCursor: adapt(monque.getJobSummariesWithCursor),
-    getJob: adapt(monque.getJob),
-    getQueueStats: adapt(monque.getQueueStats),
-    getProcessingState: monque.getProcessingState && adapt(monque.getProcessingState),
-    pause: monque.pause && adapt(monque.pause),
-    resume: monque.resume && adapt(monque.resume),
-    cancelJob: monque.cancelJob && adapt(monque.cancelJob),
-    retryJob: monque.retryJob && adapt(monque.retryJob),
-    rescheduleJob: monque.rescheduleJob && adapt(monque.rescheduleJob),
-    setJobPriority: monque.setJobPriority && adapt(monque.setJobPriority),
-    deleteJob: monque.deleteJob && adapt(monque.deleteJob),
-    cancelJobs: monque.cancelJobs && adapt(monque.cancelJobs),
-    retryJobs: monque.retryJobs && adapt(monque.retryJobs),
-    deleteJobs: monque.deleteJobs && adapt(monque.deleteJobs),
+    isHealthy: async () => await run(Effect.suspend(() => monque.isHealthy)),
+    getQueueViewSummaries: adapt(() => monque.getQueueViewSummaries),
+    getJobsWithCursor: adapt(() => monque.getJobsWithCursor),
+    getJobSummariesWithCursor: adapt(() => monque.getJobSummariesWithCursor),
+    getJob: adapt(() => monque.getJob),
+    getQueueStats: adapt(() => monque.getQueueStats),
+    get getProcessingState() {
+      return adaptOptional(() => monque.getProcessingState);
+    },
+    get pause() {
+      return adaptOptional(() => monque.pause);
+    },
+    get resume() {
+      return adaptOptional(() => monque.resume);
+    },
+    get cancelJob() {
+      return adaptOptional(() => monque.cancelJob);
+    },
+    get retryJob() {
+      return adaptOptional(() => monque.retryJob);
+    },
+    get rescheduleJob() {
+      return adaptOptional(() => monque.rescheduleJob);
+    },
+    get setJobPriority() {
+      return adaptOptional(() => monque.setJobPriority);
+    },
+    get deleteJob() {
+      return adaptOptional(() => monque.deleteJob);
+    },
+    get cancelJobs() {
+      return adaptOptional(() => monque.cancelJobs);
+    },
+    get retryJobs() {
+      return adaptOptional(() => monque.retryJobs);
+    },
+    get deleteJobs() {
+      return adaptOptional(() => monque.deleteJobs);
+    },
   };
 };
 
@@ -51,27 +99,35 @@ const toPromiseOptions = <TContext, R>(
   options: ManagementEffectOptions<TContext, R>,
   run: RunEffect<R>,
 ): ManagementOptions<TContext> => {
-  const serializeWith =
-    (find: () => typeof options.serializePayload): ManagementPayloadSerializer<TContext> =>
-    async (input) => {
-      const serializer = find() ?? options.serializePayload;
+  const serializePayload = async (input: ManagementPayloadSerializationInput<TContext>) =>
+    await run(
+      Effect.suspend(() => {
+        const { name } = input.job;
+        const byName = options.serializePayloadByJobName ?? {};
+        const named = Object.hasOwn(byName, name) ? byName[name] : undefined;
+        const serializer = named ?? options.serializePayload;
 
-      return serializer ? await run(Effect.suspend(() => serializer(input))) : input.payload;
-    };
+        return serializer ? serializer(input) : Effect.succeed(input.payload);
+      }),
+    );
+
+  const { maxBodySize, trustedOrigins } = options;
+  let hasSerializer = false;
 
   return {
-    ...options,
+    ...(maxBodySize !== undefined && { maxBodySize }),
+    ...(trustedOrigins !== undefined && { trustedOrigins }),
     get monque() {
-      return toPromiseScheduler(options.monque, run);
+      return readOption(() => toPromiseScheduler(options.monque, run));
     },
     get readOnly() {
-      return options.readOnly ?? false;
+      return readOption(() => options.readOnly ?? false);
     },
     get parallelCapabilityChecks() {
-      return options.parallelCapabilityChecks ?? false;
+      return readOption(() => options.parallelCapabilityChecks ?? false);
     },
     get authorize() {
-      const { authorize } = options;
+      const authorize = readOption(() => options.authorize);
 
       return (
         authorize &&
@@ -80,20 +136,43 @@ const toPromiseOptions = <TContext, R>(
       );
     },
     get serializePayload() {
-      return options.serializePayload && serializeWith(() => options.serializePayload);
-    },
-    get serializePayloadByJobName() {
-      const serializers = options.serializePayloadByJobName ?? {};
-
-      return Object.fromEntries(
-        Object.getOwnPropertyNames(serializers).map((name) => [
-          name,
-          serializeWith(() => serializers[name]),
-        ]),
+      hasSerializer ||= readOption(
+        () =>
+          options.serializePayload !== undefined ||
+          Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0,
       );
+
+      return hasSerializer ? serializePayload : undefined;
     },
   };
 };
+
+/** Like `Effect.tryPromise`, but an interruption waits until the promise settles. */
+const awaitTransport = <A>(start: (signal: AbortSignal) => Promise<A>) =>
+  Effect.suspend(() => {
+    let pending: Promise<A> | undefined;
+
+    const settled = Effect.promise(async () => await Promise.allSettled([pending]));
+
+    return Effect.tryPromise({
+      try: async (signal) => {
+        pending = start(signal);
+
+        return await pending;
+      },
+      catch: (cause) => new ManagementTransportError({ cause }),
+    }).pipe(Effect.onInterrupt(() => settled));
+  });
+
+/** Runs Effects as promises. The surrounding scope waits for all of them. */
+const makeRequestRunner = <R>(context: Context.Context<R>) =>
+  Effect.map(
+    FiberSet.makeRuntimePromise(),
+    (runFiber) =>
+      (signal: AbortSignal): RunEffect<R> =>
+      async (effect) =>
+        await runFiber(Effect.provideContext(effect, context), { signal }),
+  );
 
 /** One Management Surface for all requests. Its Effects run in the context of each request. */
 export const createEffectSurface = <TContext, R>(options: ManagementEffectOptions<TContext, R>) => {
@@ -111,19 +190,38 @@ export const createEffectSurface = <TContext, R>(options: ManagementEffectOption
     }),
   );
 
-  return {
-    handle: async (
-      transport: "openApiHandler" | "rpcHandler",
-      request: Request,
-      handleOptions: Parameters<ManagementSurface<TContext>["rpcHandler"]["handle"]>[1],
-      run: RunEffect<R>,
-    ): Promise<Response | undefined> => {
-      const result = await requests.run(
-        run,
-        async () => await surface[transport].handle(request, handleOptions),
-      );
+  const dispatch = async (
+    transport: "openApiHandler" | "rpcHandler",
+    request: Request,
+    handleOptions: TransportOptions<TContext>,
+    run: RunEffect<R>,
+  ) => await requests.run(run, async () => await surface[transport].handle(request, handleOptions));
 
-      return result.matched ? result.response : undefined;
-    },
-  };
+  /** Ends after every hook that it started, also when the request fails or is interrupted. */
+  const handle = Effect.fnUntraced(function* handleRequest(
+    transport: "openApiHandler" | "rpcHandler",
+    request: Request,
+    handleOptions: TransportOptions<TContext>,
+  ) {
+    const context = yield* Effect.context<R | Scope.Scope>();
+
+    const result = yield* Effect.scoped(
+      Effect.flatMap(makeRequestRunner(context), (makeRun) =>
+        awaitTransport(async (interruption) => {
+          const signal = AbortSignal.any([request.signal, interruption]);
+
+          return await dispatch(
+            transport,
+            new Request(request, { signal }),
+            handleOptions,
+            makeRun(signal),
+          );
+        }),
+      ),
+    );
+
+    return result.matched ? result.response : undefined;
+  });
+
+  return { handle };
 };

@@ -41,9 +41,12 @@ export type ManagementAction =
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
-  getProcessingState?: ((name?: string) => ProcessingState | Promise<ProcessingState>) | undefined;
-  pause?: ((name?: string) => void | Promise<void>) | undefined;
-  resume?: ((name?: string) => void | Promise<void>) | undefined;
+  getProcessingState?:
+    | Monque["getProcessingState"]
+    | ((name?: string) => Promise<ProcessingState>)
+    | undefined;
+  pause?: Monque["pause"] | ((name?: string) => Promise<void>) | undefined;
+  resume?: Monque["resume"] | ((name?: string) => Promise<void>) | undefined;
   isHealthy(): boolean | Promise<boolean>;
   getQueueViewSummaries: Pick<Monque, "getQueueViewSummaries">["getQueueViewSummaries"];
   getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;

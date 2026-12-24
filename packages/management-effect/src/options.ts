@@ -33,7 +33,7 @@ type PayloadSerializer<TContext, R> = (
 interface ManagementHostEffects<TContext, R> {
   /** Scheduler or facade behind the management endpoints. Its Effects need no services. */
   monque: ManagementEffects;
-  /** Called before every read and mutation. `false` rejects the request with `403`. */
+  /** Called before every read and mutation, except the health check. `false` responds with `403`. */
   authorize?:
     | ((input: ManagementAuthorizationInput<TContext>) => Effect.Effect<boolean, unknown, R>)
     | undefined;

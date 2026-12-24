@@ -39,11 +39,11 @@ const makeOptions = (overrides: Partial<ManagementEffectOptions> = {}) =>
 const makeClient = (options: ManagementEffectOptions) => {
   const handler = createManagementEffectHandler(options);
 
-  return (path: string, method = "GET") =>
+  return (path: string, init: RequestInit = {}) =>
     handler.pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromWeb(new Request(`http://localhost${path}`, { method })),
+        HttpServerRequest.fromWeb(new Request(`http://localhost${path}`, init)),
       ),
       Effect.map((response) => HttpServerResponse.toWeb(response)),
     );
@@ -64,9 +64,9 @@ describe("options that change while the handler runs", () => {
       const options = yield* makeOptions();
       options.monque = { ...options.monque, retryJob: () => Effect.succeed(job) };
       const send = makeClient(options);
-      const before = yield* send(`${jobPath}/actions/retry`, "POST");
+      const before = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
       options.readOnly = true;
-      const after = yield* send(`${jobPath}/actions/retry`, "POST");
+      const after = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
 
       expect([before.status, after.status]).toStrictEqual([200, 403]);
     }),
@@ -145,6 +145,41 @@ describe("options that change while the handler runs", () => {
   );
 });
 
+describe("options of a class", () => {
+  it.effect("reads the getters of its prototype", () =>
+    Effect.gen(function* inheritedOptions() {
+      const { monque } = yield* makeOptions();
+
+      class Options implements ManagementEffectOptions {
+        public readonly monque = { ...monque, retryJob: () => Effect.succeed(job) };
+
+        private readonly origin = "https://ops.example.com";
+
+        get trustedOrigins(): string[] {
+          return [this.origin];
+        }
+
+        get maxBodySize(): number {
+          return this.trustedOrigins.length;
+        }
+      }
+
+      const send = makeClient(new Options());
+      const retry = `${jobPath}/actions/retry`;
+      const headers = { origin: "https://ops.example.com" };
+      const trusted = yield* send(retry, { method: "POST", headers });
+
+      const oversized = yield* send(`${jobPath}/actions/reschedule`, {
+        body: JSON.stringify({ nextRunAt: "2026-06-01T08:00:00.000Z" }),
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+      });
+
+      expect([trusted.status, oversized.status]).toStrictEqual([200, 413]);
+    }),
+  );
+});
+
 const defect = new ORPCError("FORBIDDEN", { message: "secret policy" });
 
 describe("defects", () => {
@@ -176,6 +211,26 @@ describe("defects", () => {
     }),
   );
 
+  it.effect.each(["getJob", "retryJob"] as const)(
+    "of the getter of %s stay internal and do not affect other endpoints",
+    (method) =>
+      Effect.gen(function* methodGetterDefect() {
+        const options = yield* makeOptions();
+        options.monque = { ...options.monque, retryJob: () => Effect.succeed(job) };
+        Object.defineProperty(options.monque, method, {
+          get: () => {
+            throw defect;
+          },
+        });
+        const send = makeClient(options);
+        const response = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
+        const health = yield* send("/api/v1/health");
+
+        expect([response.status, health.status]).toStrictEqual([500, 200]);
+        expect(yield* readText(response)).not.toContain("secret");
+      }),
+  );
+
   it.effect("stay internal when the scheduler throws", () =>
     Effect.gen(function* facadeDefect() {
       const options = yield* makeOptions();
@@ -191,6 +246,79 @@ describe("defects", () => {
       expect(response.status).toBe(500);
       expect(yield* readText(response)).not.toContain("secret");
     }),
+  );
+
+  it.effect.each(["monque", "readOnly", "authorize", "serializePayload"] as const)(
+    "stay internal when the getter of %s throws",
+    (name) =>
+      Effect.gen(function* getterDefect() {
+        const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
+        options.monque = { ...options.monque, retryJob: () => Effect.succeed(job) };
+        const send = makeClient(options);
+        Object.defineProperty(options, name, {
+          get: () => {
+            throw defect;
+          },
+        });
+
+        const response = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
+
+        expect(response.status).toBe(500);
+        expect(yield* readText(response)).not.toContain("secret");
+      }),
+  );
+});
+
+describe("parallel hooks", () => {
+  it.live.each(["interrupted", "failed"] as const)(
+    "finish before the request scope closes when the request is %s",
+    (end) =>
+      Effect.gen(function* joinHooks() {
+        const events: string[] = [];
+        const started = yield* Deferred.make<string>();
+        const finishHook = Effect.sync(() => events.push("hook finished"));
+        let checks = 0;
+
+        const options = yield* makeOptions({
+          parallelCapabilityChecks: true,
+          context: () => Effect.succeed("operator"),
+          authorize: ({ action }) =>
+            Effect.gen(function* authorizeAction() {
+              checks += 1;
+
+              if (action === "cancel") {
+                yield* Deferred.succeed(started, "started");
+
+                return yield* end === "failed" ? Effect.fail("policy offline") : Effect.never;
+              }
+
+              return yield* Effect.never;
+            }).pipe(
+              Effect.onInterrupt(() =>
+                Effect.sleep(action === "read" ? "20 millis" : 0).pipe(Effect.andThen(finishHook)),
+              ),
+            ),
+        });
+
+        options.monque = { ...options.monque, cancelJob: () => Effect.succeed(job) };
+
+        const request = yield* Effect.addFinalizer(() =>
+          Effect.sync(() => events.push("scope closed")),
+        ).pipe(
+          Effect.andThen(makeClient(options)("/api/v1/capabilities")),
+          Effect.scoped,
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        yield* Deferred.await(started);
+        yield* end === "failed" ? Fiber.await(request) : Fiber.interrupt(request);
+
+        expect(checks).toBeGreaterThan(1);
+        expect(events).toStrictEqual([
+          ...Array.from({ length: end === "failed" ? checks - 1 : checks }, () => "hook finished"),
+          "scope closed",
+        ]);
+      }),
   );
 });
 
