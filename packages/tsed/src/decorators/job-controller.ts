@@ -6,20 +6,9 @@ import { MONQUE, ProviderTypes } from "@/constants";
 import type { JobStore } from "./types.js";
 
 /**
- * Marks a class as containing job methods and registers it with the Ts.ED DI container.
- * Jobs in the class will have their job names prefixed with the namespace.
+ * Marks a class whose methods use `@Job` or `@Cron`, and registers it as a Ts.ED provider.
  *
- * @param namespace - Optional prefix for all job names in this controller.
- *                    When set, job names become "{namespace}.{name}".
- *
- * @example
- * ```typescript
- * @JobController("email")
- * export class EmailJobs {
- *   @Job("send")  // Registered as "email.send"
- *   async send(job: Job<EmailPayload>) { }
- * }
- * ```
+ * @param namespace - First part of each job name, for example `email` for `email.send`
  */
 export const JobController = function JobController(namespace?: string): ClassDecorator {
   const registerProvider = Injectable({ type: ProviderTypes.JOB_CONTROLLER });
