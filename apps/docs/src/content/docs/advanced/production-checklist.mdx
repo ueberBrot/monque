@@ -1,528 +1,244 @@
 ---
-title: Production Checklist
-description: Critical considerations and gotchas when deploying Monque in production.
+title: Production checklist
+description: What to configure and check before you deploy Monque.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
+- [ ] Every handler is safe to repeat.
+- [ ] Every `schedule()` call that runs at the start of the application has a `uniqueKey`.
+- [ ] MongoDB is a replica set or a sharded cluster.
+- [ ] The application calls `dispose()` when it gets `SIGTERM`, and has enough time to end.
+- [ ] The lease is longer than the longest time that a handler blocks the event loop.
+- [ ] The concurrency fits the CPU, the memory and the database connections.
+- [ ] Failed jobs create an alert.
+- [ ] Old jobs are deleted.
+- [ ] The database user can create indexes, or you created all of them.
+- [ ] The Dashboard, the Management API and the OpenAPI document are behind your authentication.
 
-Before deploying, check how your workers handle retries, shutdown, and jobs left running after a crash.
+## 1. Write handlers that are safe to repeat
 
-Numeric scheduler options must be finite and non-negative. Concurrency, retry counts,
-and payload byte limits must be safe integers; durations accept fractional milliseconds.
-Polling and retention check intervals must be at least 1 ms, and `leaseDuration` at least 10 ms. These
-settings and `shutdownTimeout` cannot exceed 2,147,483,647 ms (about 24.8 days). Invalid options throw `MonqueError`
-when constructing Monque or registering a worker, including through Ts.ED.
+A job can run more than once: after a failed attempt, after a crash, or because the result did not reach
+MongoDB. Two handlers can also run the same job at the same time, if
+[a lease expires](/monque/advanced/heartbeat/#recovery) while the first one still works.
 
-Zero is valid for all other limits and durations: for example,
-`statsCacheTtlMs: 0` disables statistics caching, zero concurrency prevents new claims,
-and a retention age of zero makes terminal jobs eligible at the next cleanup.
+### Idempotency patterns
 
-## Quick Reference
+For a call to another system, send a key of the operation that stays the same for every attempt. See
+[the example for payments](/monque/core-concepts/jobs/#idempotent-operations). Make sure that the other
+system remembers the key for longer than your retries take.
 
-| Topic         | Key Point                                                                                                       |
-| ------------- | --------------------------------------------------------------------------------------------------------------- |
-| Idempotency   | Workers must handle duplicate execution safely                                                                  |
-| Deduplication | Use [`uniqueKey`](/monque/api/interfaces/enqueueoptions/#uniquekey) to prevent duplicate jobs                   |
-| Replica Set   | Required for [Change Streams](/monque/advanced/change-streams/)                                                 |
-| Shutdown      | Configure [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout) appropriately              |
-| Recovery      | Keep [`leaseDuration`](/monque/api/interfaces/monqueoptions/#leaseduration) above your longest event-loop pause |
-
----
-
-## 1. Design for Idempotency
-
-<Aside type="caution">
-  A job may run more than once, including overlapping executions after recovery. Make workers safe
-  for concurrent duplicates as well as retries after a partial failure.
-</Aside>
-
-Jobs may be executed more than once due to:
-
-- Failed attempts retry with [exponential backoff](/monque/core-concepts/retry/).
-- [Recovery](/monque/advanced/heartbeat/) can return jobs with expired claims to pending, even while the original handler is still running.
-- A network failure can prevent Monque from recording a completed run.
-
-### Idempotency Patterns
-
-For an external side effect, pass a stable business-operation key to a provider that
-supports idempotency. The following `paymentProvider` is an application adapter: it must
-forward the key to the provider and handle its response when an identical request is
-already in flight. A local status check before calling the provider cannot prevent two
-handlers from charging at once, or a second charge after a lost response.
+For writes to MongoDB, store the ID of the operation in the same transaction as its effect. Create the
+unique indexes before you start the workers:
 
 ```typescript
-monque.register("charge-payment", async (job) => {
-  const { paymentId, amount, currency } = job.data;
+interface Transfer {
+  transferId: string;
+  from: string;
+  to: string;
+  amount: number;
+}
 
-  await paymentProvider.charge(
-    { paymentId, amount, currency },
-    { idempotencyKey: `charge:${paymentId}` },
-  );
-});
-```
-
-Reuse the same key and immutable payment details on every attempt. Keep retries within
-the provider's key-retention period; after it expires, reconcile the payment before
-sending another charge. A new Job ID or `claimId` is not a stable payment key.
-
-For MongoDB-only effects, commit the deduplication record and the mutations in one
-transaction. This example assumes validated string account and transfer identifiers, plus a positive
-amount in integer minor units. Use collections from the same `MongoClient` that owns the session.
-Create the collections and unique indexes before starting workers:
-
-```typescript
-const transfers = db.collection("transfers");
-const accounts = db.collection("accounts");
+const transfers = db.collection<Transfer>("transfers");
+const accounts = db.collection<{ accountId: string; balance: number }>("accounts");
 await transfers.createIndex({ transferId: 1 }, { unique: true });
 await accounts.createIndex({ accountId: 1 }, { unique: true });
 
-monque.register("transfer-funds", async (job) => {
-  const { fromAccount, toAccount, amount, transferId } = job.data;
-  const session = client.startSession();
+monque.register<Transfer>("transfer-funds", async (job) => {
+  const { transferId, from, to, amount } = job.data;
 
-  try {
-    await session.withTransaction(
-      async () => {
-        const existing = await transfers.findOne({ transferId }, { session });
-        if (existing) {
-          if (
-            existing.fromAccount !== fromAccount ||
-            existing.toAccount !== toAccount ||
-            existing.amount !== amount
-          ) {
-            throw new Error("Transfer identifier reused with different details");
-          }
-          return;
-        }
+  await client.withSession(async (session) => {
+    await session.withTransaction(async () => {
+      if (await transfers.findOne({ transferId }, { session })) {
+        return;
+      }
 
-        // The unique index prevents concurrent transactions from applying this twice.
-        await transfers.insertOne(
-          { transferId, fromAccount, toAccount, amount, status: "completed" },
-          { session },
-        );
-        const debit = await accounts.updateOne(
-          { accountId: fromAccount, balance: { $gte: amount } },
-          { $inc: { balance: -amount } },
-          { session },
-        );
-        const credit = await accounts.updateOne(
-          { accountId: toAccount },
-          { $inc: { balance: amount } },
-          { session },
-        );
-        if (debit.matchedCount !== 1 || credit.matchedCount !== 1) {
-          throw new Error("Account missing or insufficient funds");
-        }
-      },
-      { readConcern: { level: "snapshot" }, writeConcern: { w: "majority" } },
-    );
-  } finally {
-    await session.endSession();
-  }
+      await transfers.insertOne({ transferId, from, to, amount }, { session });
+
+      const debit = await accounts.updateOne(
+        { accountId: from, balance: { $gte: amount } },
+        { $inc: { balance: -amount } },
+        { session },
+      );
+      const credit = await accounts.updateOne(
+        { accountId: to },
+        { $inc: { balance: amount } },
+        { session },
+      );
+
+      if (debit.matchedCount !== 1 || credit.matchedCount !== 1) {
+        throw new Error("An account does not exist or has not enough money");
+      }
+    });
+  });
 });
 ```
 
-Account identifiers must also be unique. Keep completed transfer records for as long as
-the same transfer can be submitted again. If concurrent attempts race to insert the
-record, a duplicate-key error can escape the transaction; let the Job retry and read the
-committed record. Do not treat every duplicate-key error as a successful transfer.
-The record and both balance changes either commit together or roll back together.
+If two handlers run this at the same time, one of them can fail because of the unique index. The job is
+then retried and finds the stored transfer. Keep the transfers as long as someone can submit the same one
+again.
 
-MongoDB transactions require a replica set or sharded cluster. The driver can rerun the
-transaction callback, so keep external calls outside it and pass `session` to every
-operation. See the [Node.js transaction guide](https://www.mongodb.com/docs/drivers/node/current/crud/transactions/).
+## 2. Use a `uniqueKey` for recurring jobs
 
-See [Idempotent Operations](/monque/core-concepts/jobs/#idempotent-operations) for more patterns.
-
----
-
-## 2. Use `uniqueKey` for Deduplication
-
-Prevent duplicate jobs from being enqueued using [`uniqueKey`](/monque/api/interfaces/enqueueoptions/#uniquekey):
+Without a `uniqueKey`, every start of the application adds another recurring job:
 
 ```typescript
-// Only one sync job per user at a time
-await monque.enqueue(
-  "sync-user",
-  { userId: "123" },
-  {
-    uniqueKey: "sync-user-123",
-  },
-);
+await monque.schedule("0 * * * *", "hourly-report", {}, { uniqueKey: "hourly-report" });
 ```
 
-<Aside type="note">
-  `uniqueKey` prevents duplicates only when a job with that key is in `pending` or `processing`
-  status. Once a job completes or fails, a new job with the same key can be enqueued.
-</Aside>
+See [Prevent duplicates](/monque/core-concepts/jobs/#prevent-duplicates).
 
-### Always Use `uniqueKey` for Scheduled Jobs
+## 3. Use a replica set
+
+On a standalone server, Monque polls every second instead of using
+[Change Streams](/monque/advanced/change-streams/), and you cannot add jobs in a transaction.
+
+## 4. Shut down in order
 
 ```typescript
-// ✅ Safe for app restarts and scaling
-await monque.schedule(
-  "0 * * * *",
-  "hourly-report",
-  {},
-  {
-    uniqueKey: "hourly-report-singleton",
-  },
-);
-```
+const monque = new Monque(db, { shutdownTimeout: 30_000 });
 
-Without `uniqueKey`, calling [`schedule()`](/monque/api/classes/monque/#schedule) multiple times (e.g., on each app restart) creates duplicate scheduled jobs.
-
----
-
-## 3. Use a Replica Set for Change Streams
-
-<Aside type="caution">
-  [Change Streams](/monque/advanced/change-streams/) require a MongoDB Replica Set or Sharded
-  Cluster. Standalone MongoDB instances do not support Change Streams.
-</Aside>
-
-Without a replica set:
-
-- Monque falls back to polling only
-- Job pickup latency increases to `pollInterval` (default: 1000ms)
-- Real-time job notifications are unavailable
-
-### Local Development with Replica Set
-
-Use Docker Compose for local development:
-
-```yaml
-# docker-compose.yml
-services:
-  mongo:
-    image: mongo:7
-    command: ["--replSet", "rs0", "--bind_ip_all"]
-    ports:
-      - "27017:27017"
-```
-
-Initialize the replica set:
-
-```bash
-docker exec -it <container> mongosh --eval "rs.initiate()"
-```
-
-<Aside type="tip">
-  MongoDB Atlas always runs as a replica set, so Change Streams work out of the box in production.
-</Aside>
-
----
-
-## 4. Configure Graceful Shutdown
-
-Give running handlers time to finish before your application exits:
-
-```typescript
-const monque = new Monque(db, {
-  shutdownTimeout: 30000, // Wait up to 30s, then abort running handlers
-});
-
-process.on("SIGTERM", async () => {
-  console.log("Shutting down...");
+process.once("SIGTERM", async () => {
   await monque.dispose();
   await client.close();
-  process.exit(0);
 });
 ```
 
-<Aside type="note">
-  After [`shutdownTimeout`](/monque/api/interfaces/monqueoptions/#shutdowntimeout), `dispose()`
-  aborts the `signal` of running handlers and waits until they finish. Pass [the
-  signal](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) to long requests. If the
-  process is killed first, another scheduler [recovers the job](/monque/advanced/heartbeat/) when
-  its lease expires.
-</Aside>
+`dispose()` waits up to `shutdownTimeout`. Then it aborts the
+[`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the handlers that still run and
+waits for them to end.
 
-### Kubernetes Considerations
-
-Set `terminationGracePeriodSeconds` higher than `shutdownTimeout`, so aborted handlers can still record
-their result:
+On Kubernetes, make `terminationGracePeriodSeconds` longer than `shutdownTimeout`:
 
 ```yaml
 spec:
-  terminationGracePeriodSeconds: 45 # > shutdownTimeout (30s)
+  terminationGracePeriodSeconds: 45
   containers:
     - name: worker
-      lifecycle:
-        preStop:
-          exec:
-            command: ["sh", "-c", "sleep 5"]
 ```
 
----
+If the process is killed earlier, another scheduler recovers its jobs after the lease.
 
-## 5. Tune the Lease Duration
+## 5. Check the lease duration
 
-A scheduler holds a lease on each job it runs and renews it with heartbeats. The default
-lease of 5 minutes fits most workloads, including jobs that run for hours. Another
-scheduler picks up a crashed job after about 5 minutes.
+The default lease of 5 minutes fits most applications, also if jobs run for hours. Change `leaseDuration`
+if handlers block the event loop for minutes, or if crashed jobs must run again sooner. See
+[Leases and heartbeats](/monque/advanced/heartbeat/).
 
-Increase [`leaseDuration`](/monque/api/interfaces/monqueoptions/#leaseduration) if handlers
-block the event loop for minutes, or if database outages last longer. Decrease it to recover
-sooner.
-
-```typescript
-const monque = new Monque(db, {
-  leaseDuration: 60_000, // Recover crashed jobs after about 1 minute
-});
-```
-
-Recovery does not cancel the original handler or undo its side effects. See
-[Heartbeat Mechanism](/monque/advanced/heartbeat/) for recovery, shutdown, and the upgrade
-from 1.x.
-
-### Diagnose delayed or duplicate execution
-
-| Symptom                                   | Check                                                        |
-| ----------------------------------------- | ------------------------------------------------------------ |
-| Overlapping executions                    | The lease expired because heartbeats were blocked or failed  |
-| Jobs remain in `processing` after a crash | The lease has not expired yet, or no scheduler is running    |
-| Slow recovery                             | Lease duration, database availability, and event-loop delays |
-
----
-
-## 6. Set Appropriate Concurrency
-
-Configure [`workerConcurrency`](/monque/api/interfaces/monqueoptions/#workerconcurrency) and per-worker concurrency based on your workload:
+## 6. Set the concurrency
 
 ```typescript
 const monque = new Monque(db, {
   workerConcurrency: 5,
-});
-
-// CPU-bound: low concurrency
-monque.register("video-transcode", handler, { concurrency: 2 });
-
-// I/O-bound: higher concurrency
-monque.register("api-sync", handler, { concurrency: 10 });
-
-// Cap simultaneous requests; enforce the provider's time-based quota separately
-monque.register("stripe-webhook", handler, { concurrency: 5 });
-```
-
-Concurrency limits in-flight work in one Scheduler Instance. It does not enforce a
-requests-per-second or requests-per-minute limit: fast jobs can start many times per
-second, and each additional instance has its own concurrency allowance. Monque has no
-built-in shared rate limit. Use a limiter shared by all callers before each external
-request, including retries inside a handler.
-
-### Instance-level Throttling
-
-Use [`instanceConcurrency`](/monque/api/interfaces/monqueoptions/#instanceconcurrency) to limit the total jobs processed by a single instance across all workers:
-
-```typescript
-const monque = new Monque(db, {
-  instanceConcurrency: 20, // Instance-wide limit
-  workerConcurrency: 10, // Per-worker default
+  instanceConcurrency: 20,
 });
 ```
 
-Choose a limit that fits the CPU, memory, and database connections available to one process.
+See [Concurrency strategy](/monque/core-concepts/workers/#concurrency-strategy) for values to start with.
+Each process has its own limits.
 
-See [Concurrency Strategy](/monque/core-concepts/workers/#concurrency-strategy) for guidelines.
+Concurrency does not limit requests per second. If an API has such a limit, use a rate limiter that all
+your processes share.
 
----
+## 7. Separate web servers and workers
 
-## 7. Consider Producer-Consumer Architecture
-
-Run API servers and workers in separate processes when they need different resources or
-deployment schedules:
-
-### Benefits
-
-You can add worker capacity or deploy new handlers without redeploying the API servers.
-Workers also get their own CPU and memory, reducing contention with HTTP requests.
-
-### Implementation
-
-**Ts.ED Integration:**
+An application that only adds jobs calls `initialize()` but not `start()`:
 
 ```typescript
-// API Server (Producer-only)
-@Configuration({
-  monque: {
-    dbFactory: async () => client.db("myapp"),
-    disableJobProcessing: true, // Only enqueue, don't process
-  },
-})
-export class ApiServer {}
-
-// Worker Server (Consumer)
-@Configuration({
-  monque: {
-    dbFactory: async () => client.db("myapp"),
-    instanceConcurrency: 20, // Limit total concurrent jobs
-  },
-})
-export class WorkerServer {}
-```
-
-**Core Package:**
-
-```typescript
-// Producer: Initialize but don't start
+// Web server
 const producer = new Monque(db);
 await producer.initialize();
-// Don't call start() - just use enqueue()
 
-// Consumer: Full lifecycle
+// Worker process
 const consumer = new Monque(db, { instanceConcurrency: 20 });
-consumer.register("my-job", handler);
+consumer.register("send-email", emailHandler);
 await consumer.initialize();
-await consumer.start();
+consumer.start();
 ```
 
-See [Ts.ED Producer-only Mode](/monque/integrations/tsed/#producer-only-mode) for details.
+You can then deploy and scale both parts separately, and jobs do not take CPU time from your requests. For
+Ts.ED, see [Producer-only mode](/monque/integrations/tsed/#producer-only-mode).
 
----
-
-## 8. Monitor Job Events
-
-Log job failures and recovery events:
+## 8. Watch the scheduler
 
 ```typescript
-// Track failures
 monque.on("job:fail", ({ job, error, willRetry }) => {
-  logger.error("Job failed", {
-    jobId: job._id,
-    name: job.name,
-    error: error.message,
-    willRetry,
-    failCount: job.failCount,
-  });
-
   if (!willRetry) {
-    alerting.notify(`Job ${job.name} permanently failed`);
+    console.error("Job failed", job.name, job._id, error);
   }
 });
-
-// Monitor stale recovery
+monque.on("job:error", ({ error }) => {
+  console.error("Scheduler error", error);
+});
 monque.on("stale:recovered", ({ count }) => {
-  if (count > 0) {
-    metrics.increment("monque.stale_jobs_recovered", count);
-    logger.warn(`Recovered ${count} stale jobs`);
-  }
+  console.warn(`Recovered ${count} jobs`);
 });
-
-// Track Change Stream health
 monque.on("changestream:fallback", ({ reason }) => {
-  logger.warn("Change Streams unavailable, using polling", { reason });
+  console.warn("Polling only", reason);
 });
 ```
 
-See [`MonqueEventMap`](/monque/api/interfaces/monqueeventmap/) for all available events.
+For traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/).
 
----
+## 9. Delete old jobs
 
-## 9. Configure Job Retention
+Without [`jobRetention`](/monque/core-concepts/jobs/#job-retention), finished jobs stay in the collection
+forever.
 
-Prevent unbounded database growth by configuring retention:
+## 10. Ensure index permissions
 
-```typescript
-const monque = new Monque(db, {
-  jobRetention: {
-    completed: 24 * 60 * 60 * 1000, // 24 hours
-    failed: 7 * 24 * 60 * 60 * 1000, // 7 days
-    cancelled: 24 * 60 * 60 * 1000, // 24 hours
-    interval: 60 * 60 * 1000, // Cleanup every hour
-  },
-});
-```
-
-<Aside type="note">
-  If `jobRetention` is not configured, no automatic cleanup is performed. Monitor your jobs
-  collection size in production.
-</Aside>
-
----
-
-## 10. Ensure Index Permissions
-
-Monque creates MongoDB indexes during [`initialize()`](/monque/api/classes/monque/#initialize).
-Grant index creation permissions to that connection, or use `skipIndexCreation: true` and
-manage the full index set yourself. Precreating indexes alone does not skip index creation.
-See [Indexes](/monque/core-concepts/jobs/#indexes) for listing and retention indexes.
-
-Priority claims and deadline discovery need separate compound indexes. Keep both when
-managing indexes yourself, in addition to the other Monque indexes:
+`initialize()` creates the indexes, so its database user needs that permission. To create them yourself,
+set `skipIndexCreation: true` and run this in `mongosh` with your collection name:
 
 ```javascript
-// Next due Job by priority, scheduled time, and identifier.
-db.jobs.createIndex({ name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 });
-// Earliest deadline per Job Name and future wakeups.
-db.jobs.createIndex({ name: 1, status: 1, nextRunAt: 1, claimedBy: 1 });
+db.monque_jobs.createIndexes([
+  { status: 1, nextRunAt: 1 },
+  { name: 1, status: 1 },
+  { createdAt: -1, _id: -1 },
+  { name: 1, createdAt: -1, _id: -1 },
+  { status: 1, createdAt: -1, _id: -1 },
+  { updatedAt: -1, _id: -1 },
+  { nextRunAt: -1, _id: -1 },
+  { claimedBy: 1, status: 1 },
+  { lastHeartbeat: 1, status: 1 },
+  { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 },
+  { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 },
+  { status: 1, lockedAt: 1, lastHeartbeat: 1 },
+]);
+
+// Required for uniqueKey
+db.monque_jobs.createIndex(
+  { name: 1, uniqueKey: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      uniqueKey: { $exists: true },
+      status: { $in: ["pending", "processing"] },
+    },
+  },
+);
 ```
 
-Use your configured collection name and preserve its collation. The priority index does
-not replace the deadline index. Existing deadline indexes remain usable; upgrading with
-automatic index creation adds the priority index without dropping them. With managed
-indexes, install the new index as part of the upgrade.
+If you use `jobRetention`, add these too. The second one is only for `jobRetention.cancelled`:
 
-Index cost depends on the backlog. A priority scan can skip a group of future Jobs sharing
-one priority, but many distinct future priorities increase the index work. MongoDB may
-instead scan the due range through a deadline index and sort its candidates by priority.
-No one plan is cheapest for every distribution.
-
-The MongoDB 8 integration test measures scheduler queries. After an urgent Job was claimed,
-the test collection held 100 overdue Jobs at priority `-1` and 1,000 Jobs due far in the future.
-
-When the future Jobs shared priority `100`, the next claim examined 2 keys and 1 document.
-With 1,000 distinct future priorities, MongoDB sorted the due Jobs to select the first one,
-examining 100 keys and 100 documents. With `skipIndexCreation: true` and only the existing
-deadline index, that same distinct-priority case also selected the correct due Job, examining
-100 keys and 100 documents. Deadline discovery examined 1 key and no documents in all three cases.
-
-These results describe the test data; costs vary with your backlog. Inspect execution
-statistics on your own data. To reproduce the test, run this from `packages/core`:
-
-```bash
-vp test run tests/integration/priority-query.test.ts --reporter verbose --silent false
+```javascript
+db.monque_jobs.createIndex(
+  { status: 1, updatedAt: 1 },
+  {
+    partialFilterExpression: {
+      status: { $in: ["completed", "failed"] },
+      updatedAt: { $exists: true },
+    },
+  },
+);
+db.monque_jobs.createIndex(
+  { updatedAt: 1 },
+  { name: "monque_cancelled_retention", partialFilterExpression: { status: "cancelled" } },
+);
 ```
 
-Jobs without a stored priority run after every other due Job. See
-[Jobs without a priority](/monque/core-concepts/scheduling/#jobs-without-a-priority) before you
-upgrade from a version older than 1.18.
+Without the unique index, two processes can add a job with the same `uniqueKey` at the same moment.
 
-## 11. Configure Management and Dashboard Access
+## 11. Protect the Dashboard and the Management API
 
-If you serve the dashboard, mount authentication middleware before both the dashboard and
-Management routers. Set API permissions with `authorize` or `readOnly`, and redact payload
-fields that operators should not see. Protect the OpenAPI route with the same middleware.
-
-Set a refresh interval appropriate for the number of open dashboards and your database
-load. Configure compression at the proxy or in Express, and preserve dashboard mount paths
-for direct links. See [Dashboard configuration](/monque/dashboard/configuration/).
-
-## Pre-Deployment Checklist
-
-- [ ] Workers are idempotent (safe for duplicate execution)
-- [ ] Scheduled jobs use `uniqueKey`
-- [ ] MongoDB is a replica set (for Change Streams)
-- [ ] `SIGTERM` handler calls `monque.dispose()`
-- [ ] The lease is longer than any pause of the event loop or the database
-- [ ] External API rate limits are enforced across all callers separately from concurrency
-- [ ] Concurrency matches workload characteristics
-- [ ] `instanceConcurrency` configured if running multiple workers
-- [ ] Producer-consumer separation considered for high-scale deployments
-- [ ] Event handlers for `job:fail` and `stale:recovered`
-- [ ] Job retention is configured
-- [ ] Database user has index creation permissions
-- [ ] Managed indexes include both priority claiming and deadline discovery coverage
-- [ ] All producers and claiming Scheduler Instances support Job priority
-- [ ] Dashboard, Management API, and OpenAPI routes require the intended authentication
-- [ ] Payload redaction and action permissions are configured for operators
-
----
-
-## API Reference
-
-- [`Monque`](/monque/api/classes/monque/) - Main scheduler class
-- [`MonqueOptions`](/monque/api/interfaces/monqueoptions/) - Configuration options
-- [`MonqueEventMap`](/monque/api/interfaces/monqueeventmap/) - Available events
-- [`EnqueueOptions`](/monque/api/interfaces/enqueueoptions/) - Job enqueue options
-- [`WorkerOptions`](/monque/api/interfaces/workeroptions/) - Worker configuration
+They do not authenticate requests. Put your authentication middleware before both. Limit the actions with
+`authorize` or `readOnly`, and remove secrets from payloads with a
+[payload serializer](/monque/management/surface/#payload-redaction).

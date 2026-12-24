@@ -1,21 +1,12 @@
 ---
-title: Ts.ED Integration
-description: Use Monque with the Ts.ED framework
+title: Ts.ED
+description: Register workers with decorators in a Ts.ED application.
 ---
 
-import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-`@monque/tsed` registers job handlers through decorators, injects their dependencies, and starts and stops the scheduler with your Ts.ED application.
-
-## Quick Reference
-
-| Method / Type                                                   | Description                       |
-| --------------------------------------------------------------- | --------------------------------- |
-| [`MonqueModule`](/monque/api-tsed/classes/monquemodule/)        | Main Ts.ED module                 |
-| [`@JobController()`](/monque/api-tsed/functions/jobcontroller/) | Register a job controller         |
-| [`@Job()`](/monque/api-tsed/functions/job/)                     | Register a job handler            |
-| [`@Cron()`](/monque/api-tsed/functions/cron/)                   | Register a scheduled job          |
-| [`MonqueService`](/monque/api-tsed/classes/monqueservice/)      | Injectable job management service |
+`@monque/tsed` adds a scheduler to a Ts.ED application. Decorators register the workers, and you inject
+`MonqueService` to add and read jobs. The scheduler starts and stops with the application.
 
 ## Installation
 
@@ -50,141 +41,113 @@ import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
   </TabItem>
 </Tabs>
 
-### Dependencies
+Install the same version of `@monque/tsed` and `@monque/core`. These packages must fit too:
 
-Install these peer dependencies alongside the integration:
+| Package                    | Version               |
+| -------------------------- | --------------------- |
+| `@tsed/core`, `@tsed/di`   | `^8.41.2`             |
+| `mongodb`                  | `^6.22.0` or `^7.8.0` |
+| `@tsed/mongoose`, optional | `^8.41.2`             |
 
-| Package          | Version                | Required                      |
-| ---------------- | ---------------------- | ----------------------------- |
-| `@monque/core`   | same as `@monque/tsed` | Yes                           |
-| `mongodb`        | `^6.22.0 \|\| ^7.8.0`  | Yes                           |
-| `@tsed/core`     | `^8.41.2`              | Yes                           |
-| `@tsed/di`       | `^8.41.2`              | Yes                           |
-| `@tsed/mongoose` | `^8.41.2`              | Only for Mongoose integration |
+## Configure the database
 
-## Configuration
+Import `MonqueModule` and set exactly one of `db`, `dbFactory` or `dbToken` in the `monque` configuration.
 
-Import `MonqueModule` in your `Server.ts` and configure the connection via the `@Configuration` decorator. Choose an existing database connection, an asynchronous factory, or a Ts.ED Mongoose connection.
-
-### Direct Strategy (Db instance)
-
-Use this if you already have a connected native MongoDB `Db` instance available synchronously.
+### Your own MongoDB client
 
 ```typescript
-import { Configuration } from "@tsed/di";
 import { MonqueModule } from "@monque/tsed";
-
-@Configuration({
-  imports: [MonqueModule],
-  monque: {
-    enabled: true,
-    db: myExistingDbInstance,
-  },
-})
-export class Server {}
-```
-
-### Factory Strategy (Async)
-
-Use an asynchronous factory to connect to MongoDB during application startup.
-
-```typescript
-// src/Server.ts
 import { Configuration } from "@tsed/di";
-import { MonqueModule } from "@monque/tsed";
-import "@tsed/platform-express";
 import { MongoClient } from "mongodb";
 
+const client = new MongoClient("mongodb://localhost:27017");
+
 @Configuration({
   imports: [MonqueModule],
   monque: {
-    enabled: true,
     dbFactory: async () => {
-      const client = await MongoClient.connect("mongodb://localhost:27017/my-app");
+      await client.connect();
       return client.db("my-app");
     },
-    collectionName: "custom_jobs", // Optional: defaults to "monque_jobs"
+    workerConcurrency: 5,
   },
 })
 export class Server {}
 ```
 
-Close clients you create in `dbFactory` during application shutdown, after Monque disposal finishes. The module calls `dispose()` during application teardown, including when job processing is disabled.
-Reuse an application-managed connection when you already have one.
+`db` takes a database that is already connected. `dbToken` takes the token of a provider that returns the
+database.
 
-### Mongoose Strategy
+Monque does not close the client. Close it after the application stopped, because the module calls
+`dispose()` in `$onDestroy`.
 
-Use a Mongoose release whose MongoDB driver satisfies the peer range above.
-Deduplicate the driver when sharing Mongoose's connection with Monque.
+### Mongoose
 
-If your application uses `@tsed/mongoose`, set `mongooseConnectionId` to reuse its native
-MongoDB connection and pool. You do not need a separate connection string for Monque.
+With `@tsed/mongoose`, Monque can use the same connection. Pass `MongooseService` as `dbToken` and the ID
+of the connection:
 
 ```typescript
-import { Configuration } from "@tsed/di";
-import { MongooseModule, MongooseService } from "@tsed/mongoose";
 import { MonqueModule } from "@monque/tsed";
+import { Configuration } from "@tsed/di";
+import { MongooseService } from "@tsed/mongoose";
 
 @Configuration({
-  imports: [
-    MongooseModule, // Establish Mongoose connections
-    MonqueModule, // Hooks into existing Mongoose connections
-  ],
-  mongoose: [
-    {
-      id: "default",
-      url: "mongodb://localhost:27017/my-app", // Mongoose manages this connection
-    },
-  ],
+  imports: [MonqueModule],
+  mongoose: [{ id: "default", url: "mongodb://localhost:27017/my-app" }],
   monque: {
-    enabled: true,
-    dbToken: MongooseService, // Reference the Mongoose service
-    mongooseConnectionId: "default", // Identify which connection to reuse
+    dbToken: MongooseService,
+    mongooseConnectionId: "default",
   },
 })
 export class Server {}
 ```
 
-## Usage
+Without `mongooseConnectionId`, Monque uses the connection `default`. Use a Mongoose version whose MongoDB
+driver is in the range above.
 
-### 1. Define a Job Controller
+### Options
 
-Group related handlers in a class decorated with [`@JobController`](/monque/api-tsed/functions/jobcontroller/).
-Decorate each handler with [`@Job`](/monque/api-tsed/functions/job/) to register it.
+The `monque` configuration also accepts all
+[scheduler options](/monque/api/interfaces/monqueoptions/). `enabled: false` turns the module off. See
+[`MonqueTsedConfig`](/monque/api-tsed/interfaces/monquetsedconfig/).
 
-### Type Safety
-
-Define payload types with TypeScript interfaces and pass them to the [`Job<T>`](/monque/api/interfaces/job/) type:
+## Register workers
 
 ```typescript
-import { JobController, Job } from "@monque/tsed";
-import type { Job as MonqueJob } from "@monque/core";
+import type { Job as MonqueJob, JobHandlerContext } from "@monque/core";
+import { Job, JobController } from "@monque/tsed";
 
-interface SendEmailPayload {
-  to: string;
-  subject: string;
-  templateId: string;
+interface WebhookPayload {
+  url: string;
+  event: string;
 }
 
-@JobController("email") // Optional namespace prefix: "email."
-export class EmailJobs {
-  @Job("send", { concurrency: 5, maxRetries: 5 }) // Full job name: "email.send"
-  async sendEmail(job: MonqueJob<SendEmailPayload>) {
-    // job.data is fully typed
-    const { to, subject } = job.data;
-    console.log(`Sending email to ${to}...`);
+@JobController("webhook")
+export class WebhookJobs {
+  @Job("send", { concurrency: 5, maxRetries: 5 })
+  async send(job: MonqueJob<WebhookPayload>, { signal }: JobHandlerContext) {
+    const { url, event } = job.data;
+    const response = await fetch(url, { method: "POST", body: event, signal });
+
+    if (!response.ok) {
+      throw new Error(`The server answered ${response.status}`);
+    }
   }
 }
 ```
 
-Job methods also receive `{ signal }` as a second argument, typed as `JobHandlerContext`. See
-[Ending a handler on shutdown](/monque/core-concepts/workers/#ending-a-handler-on-shutdown).
+The argument of `@JobController` is optional. It becomes the first part of the job name, so this job is
+named `webhook.send`. Import the file in your application, because Ts.ED finds only controllers that are
+imported.
 
-`@Job()` also accepts `baseRetryInterval` and `maxBackoffDelay`. Omitted retry
-settings inherit your application's `monque` configuration. See
-[per-worker retry settings](/monque/core-concepts/retry/#per-worker-settings).
+`@Job` accepts the [worker options](/monque/core-concepts/workers/#register-a-worker). Options that you
+omit come from the `monque` configuration. The [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown)
+aborts if the job runs longer than `shutdownTimeout` when the application stops.
 
-For runtime payload validation, pass any Standard Schema compatible validator:
+### Check the payload
+
+Pass a [schema](/monque/core-concepts/workers/#with-payload-validation). Monque checks the payload before
+it calls the method:
 
 ```typescript
 import { z } from "zod";
@@ -192,194 +155,94 @@ import { z } from "zod";
 const emailSchema = z.object({ email: z.email() });
 
 @JobController("email")
-export class ValidatedEmailJobs {
-  @Job("deliver", { schema: emailSchema })
-  async deliver(job: MonqueJob<z.output<typeof emailSchema>>) {
-    await sendEmail(job.data.email);
+export class EmailJobs {
+  @Job("send", { schema: emailSchema })
+  async send(job: MonqueJob<z.output<typeof emailSchema>>) {
+    console.log(job.data.email);
   }
 }
 ```
 
-The handler receives validated output; invalid payloads fail before the method or
-its request-scoped dependencies are invoked. See
-[payload validation](/monque/core-concepts/workers/#with-payload-validation) for
-transformation, retry, and stored-input behavior.
+### Scope of a job
 
-Use `MonqueService.pause()`, `resume()`, and `isPaused()` for local processing controls.
-Pass the fully qualified name to control one worker, for example
-`monqueService.pause('email.send')`. Omitting the name controls the local instance.
-Running jobs continue; other instances are unaffected. See
-[pausing local processing](/monque/core-concepts/workers/#pausing-local-processing).
+Each job runs in its own `DIContext`. If the controller has the scope `ProviderScope.REQUEST`, every job
+gets a new instance.
 
-### 2. Schedule Jobs (Cron)
+### Errors
 
-Use the [`@Cron`](/monque/api-tsed/functions/cron/) decorator to schedule recurring tasks. Cron jobs are automatically registered and scheduled with Monque during the application's `$onInit` lifecycle phase.
+A method that throws is [retried](/monque/core-concepts/retry/). If a retry cannot help, throw a
+[`NonRetryableError`](/monque/core-concepts/retry/#errors-that-a-retry-cannot-fix) from `@monque/core`.
+
+## Repeat a job
+
+`@Cron` registers a worker and adds its recurring job when the application starts:
 
 ```typescript
-import { JobController, Cron } from "@monque/tsed";
+import { Cron, JobController } from "@monque/tsed";
 
-@JobController()
+@JobController("report")
 export class ReportJobs {
-  @Cron("0 9 * * *", { name: "daily-report", timezone: "Europe/Berlin", priority: 10 })
-  async generateDailyReport() {
-    console.log("Generating report...");
+  @Cron("0 9 * * *", { name: "daily", timezone: "Europe/Berlin", uniqueKey: "report.daily" })
+  async createDailyReport() {
+    console.log("Creating the report");
   }
 }
 ```
 
-`@Cron` also accepts the worker options of `@Job`, such as `concurrency` and `maxRetries`.
+Always set a `uniqueKey`. Without it, every start of the application adds another recurring job.
 
-Set `priority`, `timezone`, and `uniqueKey` with either `@Cron` or `MonqueService.schedule()`:
+A job with this key keeps its cron expression and its timezone. If you change them in the code,
+[cancel the old job](/monque/core-concepts/scheduling/#call-schedule-at-every-start) first.
 
-```typescript
-await monqueService.schedule(
-  "0 9 * * *",
-  "daily-report",
-  {},
-  {
-    timezone: "Europe/Berlin",
-    priority: 10,
-    uniqueKey: "daily-report",
-  },
-);
-```
+`@Cron` accepts the [schedule options](/monque/api/interfaces/scheduleoptions/), the worker options and
+`name`. Without `name`, the name of the method is used.
 
-Without `timezone`, the schedule uses the server's local time. See
-[timezone scheduling](/monque/core-concepts/scheduling/#timezone-considerations)
-for daylight saving behavior and rollout guidance.
+## Add and read jobs
 
-Priority belongs to each Job, not its Worker. `MonqueService.now(name, data, { priority, session })`
-accepts options for immediate Jobs; existing two-argument calls still work. The default
-priority is `0`, and supplied values must be signed safe integers. Recurring runs and
-retries retain priority. Submitting an active Unique Key again keeps the original Job.
-To change a pending Job's priority, call `MonqueService.setJobPriority(id, priority)`.
-
-### 3. Enqueue Jobs
-
-Inject [`MonqueService`](/monque/api-tsed/classes/monqueservice/) into any Ts.ED Service or Controller to dispatch jobs.
+Inject `MonqueService` and use the full job name:
 
 ```typescript
-import { Service, Inject } from "@tsed/di";
 import { MonqueService } from "@monque/tsed";
+import { Inject, Service } from "@tsed/di";
 
 @Service()
-export class AuthService {
-  @Inject()
-  declare private monque: MonqueService;
+export class OrderService {
+  constructor(@Inject(MonqueService) private readonly monque: MonqueService) {}
 
-  async registerUser(user: { email: string }) {
-    // Dispatch background job
-    await this.monque.enqueue("email.send", {
-      to: user.email,
-      subject: "Welcome!",
-      templateId: "welcome",
+  async placeOrder(orderId: string) {
+    await this.monque.enqueue("webhook.send", {
+      url: "https://example.com/orders",
+      event: orderId,
     });
   }
 }
 ```
 
-## Non-retryable failures
+The service has the methods of [`Monque`](/monque/api/classes/monque/) that add, read, change and pause
+jobs. See [Jobs](/monque/core-concepts/jobs/) for batches and transactions, and
+[Job management](/monque/core-concepts/management/) for the others.
 
-Import `NonRetryableError` from `@monque/core` and throw it from an `@Job` or `@Cron`
-handler when another attempt cannot help:
+One method differs: `getJob()` throws a `MonqueError` if the string is not a valid ID.
 
-```typescript
-import { NonRetryableError } from "@monque/core";
-import { Job, JobController } from "@monque/tsed";
+## Producer-only mode
 
-@JobController("reports")
-export class ReportJobs {
-  @Job("deliver")
-  async deliver() {
-    throw new NonRetryableError("Destination account no longer exists");
-  }
-}
-```
-
-Ts.ED preserves the error when passing it to the scheduler. A recurring job stops too.
-Manual retry through `MonqueService`, Management, or Dashboard remains available after fixing the cause. See [Retry & Backoff](/monque/core-concepts/retry/).
-
-## Job Isolation
-
-Each execution gets its own `DIContext`, so services with `ProviderScope.REQUEST` are
-created separately for each job. You can use Ts.ED context APIs such as `PlatformContext`
-inside the handler.
-
-## Producer-only Mode
-
-Set `disableJobProcessing` on API servers that enqueue jobs but leave processing to
-separate worker servers:
+A web server that only adds jobs sets `disableJobProcessing`:
 
 ```typescript
-// API Server - Only enqueues jobs, doesn't process them
 @Configuration({
   imports: [MonqueModule],
   monque: {
-    dbFactory: async () => client.db("myapp"),
-    disableJobProcessing: true, // Producer-only mode
+    dbFactory: () => client.db("my-app"),
+    disableJobProcessing: true,
   },
 })
 export class ApiServer {}
-
-// Worker Server - Processes jobs
-@Configuration({
-  imports: [MonqueModule],
-  monque: {
-    dbFactory: async () => client.db("myapp"),
-    // disableJobProcessing defaults to false
-  },
-})
-export class WorkerServer {}
 ```
 
-<Aside type="note">
-  When `disableJobProcessing: true`: - The database connection is still established -
-  `MonqueService` can enqueue jobs via `enqueue()`, `now()`, etc. - Jobs are **not** registered
-  (even if `@Job` decorators exist) - The polling loop is **not** started - `isHealthy()` returns
-  `false` (since the scheduler isn't running)
-</Aside>
-
-## API Reference
-
-### Services
-
-#### `MonqueService`
-
-Inject `MonqueService` to call methods on the application's [`Monque`](/monque/api/classes/monque/) instance.
-
-`MonqueService.getQueueViewSummaries()` returns queue counts and current local worker
-activity, pause state, retry settings, and schema presence. You can pass the injected
-service directly as the Management API's `monque` option, keeping its reads and actions
-attached to the same scheduler.
-
-Commonly used methods:
-
-- [`enqueue()`](/monque/api-tsed/classes/monqueservice/#enqueue) - Add a job to the queue.
-- [`enqueueMany()`](/monque/api-tsed/classes/monqueservice/#enqueuemany) - Submit a batch with per-job priorities, scheduling, and unique keys, including in producer-only applications. Returns inserted and deduplicated counts; see [batch submission](/monque/core-concepts/jobs/#enqueue-a-batch) for partial-failure behavior.
-- [`schedule()`](/monque/api-tsed/classes/monqueservice/#schedule) - Schedule a recurring job.
-- [`now()`](/monque/api-tsed/classes/monqueservice/#now) - Run a job immediately.
-
-For [transactional submission](/monque/core-concepts/jobs/#enqueue-in-a-transaction),
-pass `{ session }` to `enqueue()`, `now()`, `enqueueMany()`, or `schedule()`. Create the session
-from the same `MongoClient` used by your configured database connection. Your
-application owns the transaction and session lifetime.
-
-<Aside type="tip">
-  See the [Ts.ED API Reference](/monque/api-tsed/classes/monqueservice/) for queries, bulk actions,
-  and other methods.
-</Aside>
+This application registers no workers, adds no `@Cron` jobs and runs nothing. `MonqueService` works, but
+`isHealthy()` returns `false`. Run the workers in another application without this option.
 
 ## Dashboard and Management API
 
-`@monque/tsed` configures the scheduler and workers. To serve job inspection and actions over
-HTTP, use the [Management API](/monque/management/surface/). Express applications can also
-mount the [dashboard](/monque/dashboard/express/).
-
-In producer-only mode, an unhealthy scheduler status is expected because processing is not
-started. It does not indicate that workers in another process have stopped.
-
-## Next Steps
-
-- [Core Concepts](/monque/core-concepts/jobs/): job data and lifecycle.
-- [Scheduling](/monque/core-concepts/scheduling/): cron expressions and recurring jobs.
-- [Core API Reference](/monque/api/classes/monque/): scheduler methods and options.
+`MonqueService` works as the `monque` option of the [Management API](/monque/management/surface/). If your
+application uses Express, you can also mount the [Dashboard](/monque/dashboard/express/).

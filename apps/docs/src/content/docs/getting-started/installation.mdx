@@ -3,29 +3,28 @@ title: Installation
 description: Install the Monque packages and connect to MongoDB.
 ---
 
-import { Tabs, TabItem, Aside } from "@astrojs/starlight/components";
+import { Tabs, TabItem } from "@astrojs/starlight/components";
 
-## Prerequisites
+## Requirements
 
 - Node.js 22.12 or later.
-- MongoDB 4.4 or later. Choose a version your Node.js driver supports.
-  Workers can poll a standalone server. Change Streams and transactions require
-  a replica set or sharded cluster. MongoDB Atlas provides this by default.
+- The MongoDB driver `mongodb` in the `^6.22.0` or `^7.8.0` range.
+- MongoDB 4.4 or later. Make sure that your driver
+  [supports the server version](https://www.mongodb.com/docs/drivers/compatibility/).
 
-<Aside type="tip">
-  Start a local MongoDB replica set with Docker:
-  ```bash
-  docker run -d --name mongodb -p 27017:27017 mongo:8 --replSet rs0
-  docker exec -it mongodb mongosh --eval "rs.initiate()"
-  ```
+A standalone MongoDB server works. [Change Streams](/monque/advanced/change-streams/) and transactions
+need a replica set or a sharded cluster. MongoDB Atlas always runs one.
 
-Run the second command after MongoDB is accepting connections.
+### Start MongoDB on your computer
 
-For a local deployment with Atlas features, MongoDB also provides the Atlas Local image (`mongodb/mongodb-atlas-local`).
+```bash
+docker run -d --name mongodb -p 27017:27017 mongo:8 --replSet rs0
+docker exec -it mongodb mongosh --eval "rs.initiate()"
+```
 
-</Aside>
+If the second command cannot connect, wait a few seconds and run it again. MongoDB needs some time to start.
 
-## Install the Package
+## Install the core package
 
 <Tabs>
   <TabItem label="bun">
@@ -58,36 +57,20 @@ For a local deployment with Atlas features, MongoDB also provides the Atlas Loca
   </TabItem>
 </Tabs>
 
-## Peer Dependencies
-
-Install the MongoDB Node.js driver (`mongodb` `^6.22.0 || ^7.8.0`) alongside Monque. Pass a database
-from your existing client to share its connections. You choose the driver version within
-that supported range.
-
 ## Choose packages
 
-| Package                      | Use it for                                                                        |
-| ---------------------------- | --------------------------------------------------------------------------------- |
-| `@monque/core`               | Register workers, enqueue jobs, schedule recurring work, and query MongoDB jobs.  |
-| `@monque/tsed`               | Integrate workers and scheduler lifecycle with a Ts.ED application.               |
-| `@monque/management`         | Expose job queries and actions through an HTTP contract.                          |
-| `@monque/management-express` | Serve the Management API from Express.                                            |
-| `@monque/dashboard-express`  | Serve the bundled dashboard from Express. Includes `@monque/dashboard`.           |
-| `@monque/dashboard`          | Access built dashboard assets and configuration types for custom server adapters. |
+All packages have the same version. Upgrade them together.
 
-For an Express application with the dashboard:
+| Package                                                          | Use it to                                                   |
+| ---------------------------------------------------------------- | ----------------------------------------------------------- |
+| [`@monque/core`](/monque/getting-started/quick-start/)           | Add jobs, register workers and run the scheduler.           |
+| [`@monque/effect`](/monque/integrations/effect/)                 | Run the scheduler and its workers in an Effect application. |
+| [`@monque/tsed`](/monque/integrations/tsed/)                     | Register workers with decorators in a Ts.ED application.    |
+| [`@monque/management`](/monque/management/surface/)              | Read and change jobs over HTTP or RPC, with any framework.  |
+| [`@monque/management-express`](/monque/management/express/)      | Serve the Management API from Express.                      |
+| [`@monque/management-effect`](/monque/integrations/effect-host/) | Serve the Management API from an Effect HTTP server.        |
+| [`@monque/dashboard-express`](/monque/dashboard/express/)        | Serve the Dashboard from Express.                           |
+| [`@monque/dashboard-effect`](/monque/dashboard/effect/)          | Serve the Dashboard from an Effect HTTP server.             |
+| [`@monque/dashboard`](/monque/api-dashboard/readme/)             | Write your own adapter for the Dashboard.                   |
 
-```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb
-```
-
-Follow [Dashboard setup](/monque/dashboard/express/) for the server configuration. You do not need to
-install React or build the frontend in your application.
-
-Check [MongoDB's official compatibility tables](https://www.mongodb.com/docs/drivers/compatibility/)
-for your driver, server and Node.js versions. Driver updates can change server support.
-
-## Start processing
-
-Follow the [Quick Start](/monque/getting-started/quick-start/) to register a worker and enqueue
-its first job, or use the [Ts.ED integration](/monque/integrations/tsed/) in a Ts.ED application.
+Continue with the [Quick start](/monque/getting-started/quick-start/).

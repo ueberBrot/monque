@@ -60,7 +60,7 @@ export class LogJobs {
     await fetch("https://logs.example.com", { method: "POST", body: job.data.message, signal });
   }
 
-  @Cron("0 9 * * *", { name: "daily", timezone: "UTC" })
+  @Cron("0 9 * * *", { name: "daily", timezone: "UTC", uniqueKey: "logs.daily" })
   async daily() {
     console.log("Daily reminder");
   }
@@ -71,6 +71,8 @@ Import the file in your application. Ts.ED finds only controllers that are impor
 
 The Job Names are `logs.message` and `logs.daily`. `signal` aborts when the application stops and the job
 takes longer than `shutdownTimeout`.
+
+Always set a `uniqueKey` for `@Cron`. Without it, every start of the application adds another recurring job.
 
 `@Job()` accepts the worker options. `@Cron()` accepts the worker options, the schedule options and
 `name`. Without `name`, the name of the method is used.

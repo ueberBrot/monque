@@ -1,56 +1,100 @@
 ---
 title: Management API
-description: Inspect jobs, control job actions, and configure authorization through the Monque Management API.
+description: Read and change jobs over HTTP, and decide who can do it.
 ---
 
-`@monque/management` provides HTTP endpoints for job listings, queue counts, scheduler
-health, and job actions. Use the same `Monque` instance that processes your application's
-jobs so worker activity and health describe that scheduler.
+`@monque/management` puts an HTTP API and an RPC API in front of a scheduler. Its handlers use the Fetch
+API types `Request` and `Response`, so they work with any framework.
 
-For Express, start with [Express API setup](/monque/management/express/). To add a browser
-interface, see [Dashboard setup](/monque/dashboard/express/).
+For Express, use the [Express adapter](/monque/management/express/). For Effect, see the
+[Effect host example](/monque/integrations/effect-host/). To add a browser interface, see
+[Dashboard setup](/monque/dashboard/express/).
 
-## Use without Express
+## Set up the handler
 
 ```bash
 bun add @monque/management @monque/core mongodb
 ```
 
-Create a Management handler from an initialized instance:
+Pass your initialized scheduler. Use the instance that runs the workers, because the API shows the state of
+that instance:
 
 ```typescript
 import { createManagementSurface } from "@monque/management";
 
-const management = createManagementSurface<{ canManageJobs: boolean }>({
+const management = createManagementSurface<{ role: string }>({
   monque,
-  authorize: ({ action, context }) => action === "read" || context.canManageJobs,
+  authorize: ({ action, context }) => action === "read" || context.role === "operator",
 });
 
-const result = await management.openApiHandler.handle(request, {
-  context: {
-    managementContext: { canManageJobs: false },
-  },
-});
+export async function handleRequest(request: Request, session: { role: string }) {
+  const { matched, response } = await management.openApiHandler.handle(request, {
+    context: { managementContext: session },
+  });
 
-if (result.matched) {
-  return result.response;
+  return matched ? response : new Response("Not found", { status: 404 });
 }
 ```
 
-`request` is a standard `Request` supplied by your HTTP server. Return the response through
-that server and pass unmatched requests to its other routes. Authenticate requests before
-calling the handler and derive `managementContext` from the authenticated session.
+The API does not authenticate requests. Authenticate each request before you call `handle()`, and take
+`managementContext` from the session of the user.
 
-The Fetch handler returned by `createManagementSurface` and the router returned by
-`createManagementExpressRouter` enforce the origin checks and body limits below. If you
-mount `createManagementRouter` with a custom oRPC HTTP handler, configure both protections
-on that handler.
+## Authorization
+
+The API calls `authorize` before each read and each action, except the health check. If the hook returns
+`false`, the client gets `403`. Without the hook, everything is allowed.
+
+| Action name                                                 | Endpoint                                             |
+| ----------------------------------------------------------- | ---------------------------------------------------- |
+| `read`                                                      | All reads                                            |
+| `pause`, `resume`                                           | Pause and resume                                     |
+| `cancel`, `retry`, `reschedule`, `setJobPriority`, `delete` | One job, or each job of a selection                  |
+| `cancelBulk`, `retryBulk`, `deleteBulk`                     | All jobs that match a selector, or a whole selection |
+
+The input of the hook always contains `action` and `context`. The other fields depend on the request:
+
+| Field                | Set for                          |
+| -------------------- | -------------------------------- |
+| `job`                | An action on one job             |
+| `ids`                | The first check of a selection   |
+| `selector`           | An action on all jobs that match |
+| `name`, `instanceId` | Pause and resume                 |
+
+The capabilities endpoint also calls the hook, to find out which buttons the Dashboard shows. These calls
+have no `job`, `ids` or `selector`.
+
+A `read` is allowed or denied as a whole. You cannot hide single jobs or job names with the hook.
+
+To deny all actions, set `readOnly: true`.
+
+## Payload redaction
+
+By default, the API returns the stored payload. Add a serializer to remove secrets:
+
+```typescript
+import { z } from "zod";
+
+const EmailPreview = z.object({ subject: z.string() });
+
+const management = createManagementSurface({
+  monque,
+  serializePayload: async () => null,
+  serializePayloadByJobName: {
+    "send-email": async ({ job }) => EmailPreview.parse(job.data),
+  },
+});
+```
+
+This example returns only the subject of an email and no other payload. A serializer for a job name takes
+precedence. Serializers also get `context`, so the result can depend on the user.
 
 ## Browser mutation protection
 
-The HTTP handler rejects mutations with an untrusted `Origin` using `403`, before reading
-the body or invoking authorization and job operations. Same-origin browser requests work
-by default. Other origins, including sibling subdomains, must be explicitly trusted:
+A page on another website can make a browser send requests to your API. The API therefore rejects requests
+with a foreign `Origin` header with `403`. Requests from the origin of the API itself work, and so do
+clients that send no `Origin`, for example `curl`.
+
+If the Dashboard has another origin, trust it:
 
 ```typescript
 const management = createManagementSurface({
@@ -59,188 +103,129 @@ const management = createManagementSurface({
 });
 ```
 
-Each entry must be an exact HTTP or HTTPS origin, including a port when required, without
-a trailing slash, path, credentials, query, or fragment. Wildcards are not accepted.
-Malformed and `null` request origins are always rejected. The default same-origin check
-uses the supplied `Request` URL, so adapters must preserve its correct scheme and host.
+Write the exact origin without a path or a slash at the end. Wildcards do not work. You also have to
+configure CORS and the cookies in your application.
 
-Server clients without `Origin` remain supported. When `Origin` is absent, browser
-`Sec-Fetch-Site` values of `same-site`, `cross-site`, or an invalid value are rejected;
-`same-origin` and `none` are accepted. Read endpoints are unaffected. Authentication and
-operation authorization are still required, and CORS remains host-owned. For a trusted
-cross-origin Dashboard, allow only that origin in credentialed CORS and configure cookies
-for the intended browser access.
+HTTP reads (`GET`) are not checked. RPC sends all requests as `POST`, so there the check also applies to
+reads.
+
+The API compares `Origin` with the URL of the `Request`. If a reverse proxy changes the host or the
+protocol, restore them before you create the `Request`.
+
+These checks and the body limit belong to the handlers of `createManagementSurface()` and
+`createManagementExpressRouter()`. If you use `createManagementRouter()` with your own oRPC handler, add
+both yourself.
 
 ## Request body limits
 
-Management accepts request bodies up to 64 KiB by default. Larger bodies return HTTP 413
-before operation authorization, job lookups, or mutations. The limit counts bytes as the
-body arrives, including requests without a `Content-Length` header.
-
-Set `maxBodySize` in bytes when creating a Management Surface or Express router:
+The API reads bodies up to 64 KiB and answers `413` to larger ones. To change the limit, set `maxBodySize` in
+bytes:
 
 ```typescript
-const management = createManagementSurface({
-  monque,
-  maxBodySize: 32 * 1024,
-});
+const management = createManagementSurface({ monque, maxBodySize: 32 * 1024 });
 ```
 
-Use a nonnegative safe integer. Responses, including job payloads, are not limited by
-this setting. Configure your proxy and host body parser limits too: if middleware such
-as `express.json()` parses a body before Management, its original allocation has already
-happened, and Management checks the adapter's serialized body instead.
+If other middleware reads the body first, for example `express.json()`, set the limit there too.
 
 ## Endpoints
 
-Paths are relative to the Management router's mount URL:
+All paths are below the mount path of the API.
 
-| Method   | Path                                   | Operation                                                 |
-| -------- | -------------------------------------- | --------------------------------------------------------- |
-| `GET`    | `/api/v1/health`                       | Scheduler health                                          |
-| `GET`    | `/api/v1/capabilities`                 | Read-only mode and available actions                      |
-| `GET`    | `/api/v1/processing`                   | Local pause state and scheduler identity; optional `name` |
-| `POST`   | `/api/v1/processing/actions/pause`     | Pause all local workers or one job name                   |
-| `POST`   | `/api/v1/processing/actions/resume`    | Resume all local workers or one job name                  |
-| `GET`    | `/api/v1/queue-views`                  | Job counts grouped by name and local worker activity      |
-| `GET`    | `/api/v1/jobs`                         | Cursor-paginated jobs                                     |
-| `GET`    | `/api/v1/jobs/stats`                   | Job counts, optionally filtered by name                   |
-| `GET`    | `/api/v1/jobs/{id}`                    | Job detail and payload                                    |
-| `POST`   | `/api/v1/jobs/{id}/actions/cancel`     | Cancel a pending job                                      |
-| `POST`   | `/api/v1/jobs/{id}/actions/retry`      | Retry a failed or cancelled job                           |
-| `POST`   | `/api/v1/jobs/{id}/actions/reschedule` | Change a pending job's run time                           |
-| `POST`   | `/api/v1/jobs/{id}/actions/priority`   | Change a pending Job's priority                           |
-| `DELETE` | `/api/v1/jobs/{id}`                    | Delete a job                                              |
-| `POST`   | `/api/v1/jobs/actions/cancel`          | Cancel jobs matching a selector                           |
-| `POST`   | `/api/v1/jobs/actions/retry`           | Retry jobs matching a selector                            |
-| `POST`   | `/api/v1/jobs/actions/delete`          | Delete jobs matching a selector                           |
-| `POST`   | `/api/v1/jobs/actions/selected`        | Act on specific job IDs                                   |
+| Method   | Path                                   | Purpose                                                    |
+| -------- | -------------------------------------- | ---------------------------------------------------------- |
+| `GET`    | `/api/v1/health`                       | Shows if the scheduler runs. No `authorize` call.          |
+| `GET`    | `/api/v1/capabilities`                 | Actions that this user can run                             |
+| `GET`    | `/api/v1/processing`                   | Pause state and ID of the scheduler                        |
+| `POST`   | `/api/v1/processing/actions/pause`     | Pause all workers or one                                   |
+| `POST`   | `/api/v1/processing/actions/resume`    | Resume all workers or one                                  |
+| `GET`    | `/api/v1/queue-views`                  | Counts for each job name, and the workers of the scheduler |
+| `GET`    | `/api/v1/jobs`                         | List of jobs                                               |
+| `GET`    | `/api/v1/jobs/stats`                   | Counts for each status                                     |
+| `GET`    | `/api/v1/jobs/{id}`                    | One job                                                    |
+| `POST`   | `/api/v1/jobs/{id}/actions/cancel`     | Cancel a pending job                                       |
+| `POST`   | `/api/v1/jobs/{id}/actions/retry`      | Retry a failed or cancelled job                            |
+| `POST`   | `/api/v1/jobs/{id}/actions/reschedule` | Change the date of a pending job                           |
+| `POST`   | `/api/v1/jobs/{id}/actions/priority`   | Change the priority of a pending job                       |
+| `DELETE` | `/api/v1/jobs/{id}`                    | Delete a job                                               |
+| `POST`   | `/api/v1/jobs/actions/selected`        | Run one action on a list of job IDs                        |
+| `POST`   | `/api/v1/jobs/actions/cancel`          | Cancel all jobs that match a selector                      |
+| `POST`   | `/api/v1/jobs/actions/retry`           | Retry all jobs that match a selector                       |
+| `POST`   | `/api/v1/jobs/actions/delete`          | Delete all jobs that match a selector                      |
 
-Job IDs are MongoDB ObjectId strings. Dates in requests and responses use ISO 8601 UTC
-strings, such as `2026-09-19T12:00:00.000Z`. Job responses use `payload` for the job's data
-and `failureReason` for its latest failure. Absent lock and heartbeat timestamps are `null`;
-absent `heartbeatInterval`, `repeatInterval`, `timezone`, and `uniqueKey` fields are omitted.
+`/capabilities`, `/processing`, `/queue-views` and `/jobs/stats` accept a job name as `?name=`.
 
-Processing jobs also include `leaseExpiresAt`, an ISO UTC deadline measured by MongoDB.
-Heartbeats extend it while the claim remains valid. Jobs claimed by a 1.x scheduler without
-leases have no such field. Details, full and summary listings, and
-job action responses use the same representation.
+Dates are ISO 8601 strings in UTC. In a job, `payload` contains `data`, and `failureReason` contains
+`failReason`.
 
-Queue views include the local worker's effective `paused` state, `hasSchema` flag, and
-retry settings (`maxRetries`, `baseRetryInterval`, `maxBackoffDelay`). Delays are in
-milliseconds. These settings describe new executions on the attached scheduler;
-already-running jobs retain the policies captured when they started. A global pause
-also makes each local worker appear paused. Other scheduler instances may still run jobs.
-Custom scheduler facades can omit these fields when the information is unavailable.
-Validator functions and schemas are never serialized.
+Errors have the body `{ "error": "Message" }`:
 
-Recurring jobs expose their configured IANA `timezone` in detail, full and summary listings,
-and job action responses. When omitted, the schedule uses the worker server's local timezone.
-This metadata does not change UTC timestamp serialization. Rescheduling changes only the next
-run time; it preserves the recurring cron expression and timezone.
-
-Jobs stopped by a worker's `NonRetryableError` use the existing `failed` status and expose
-`failureReason` and the actual `failCount`, which may be only one. Existing single and bulk
-retry endpoints remain available.
-
-## Pause and resume processing
-
-Read `/api/v1/processing` first, then send its `instanceId` to either control endpoint:
-
-```json
-{ "instanceId": "scheduler-id-from-the-state-response", "name": "send-email" }
-```
-
-Omit `name` to control the whole attached scheduler. These controls are process-local:
-other instances continue processing. Running handlers finish and their leases keep renewing.
-Resuming the instance preserves individual worker pauses; resuming a worker cannot override
-an instance-wide pause. Responses include the effective `paused` state and `globallyPaused`.
-Pauses do not survive process restarts.
-
-`GET /api/v1/capabilities?name=send-email` checks processing permissions for that worker
-using the attached scheduler's identity. Without `name`, it checks instance-wide controls.
-The other job-action capability checks remain unscoped.
-
-The `pause` and `resume` authorization actions receive `name` and `instanceId`. Read-only
-mode denies both. Capabilities report them unavailable when the scheduler facade omits
-the corresponding methods or `getProcessingState()`. State reads require `read` access.
-
-A different scheduler identity returns `409` without changing processing. Behind a load
-balancer, use instance-specific or sticky routing. Refresh state after a conflict and
-confirm the intended instance before retrying. Give each scheduler a unique
-`schedulerInstanceId` if overriding the generated identifier.
+| Status | Meaning                                                                                     |
+| ------ | ------------------------------------------------------------------------------------------- |
+| `400`  | The input is not valid.                                                                     |
+| `403`  | `authorize`, `readOnly` or the origin check denies it, or the scheduler has no such method. |
+| `404`  | The job does not exist.                                                                     |
+| `409`  | The job has a status that does not allow the action, or the scheduler is another one.       |
+| `413`  | The body is too large.                                                                      |
 
 ## Job listings
 
-`GET /api/v1/jobs` accepts:
+`GET /api/v1/jobs` accepts these parameters:
 
-| Parameter                      | Meaning                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `name`                         | Exact job name; substring and payload search are not supported.                                             |
-| `status`                       | `pending`, `processing`, `completed`, `failed`, or `cancelled`. Repeat the parameter for multiple statuses. |
-| `limit`                        | Positive page size; defaults to 50 and values above 100 are capped at 100.                                  |
-| `cursor`                       | Opaque cursor returned by the previous response.                                                            |
-| `sortBy`                       | `identifier`, `createdAt` (default), `updatedAt`, or `nextRunAt`.                                           |
-| `sortDirection`                | `asc` or `desc`; defaults to `desc`.                                                                        |
-| `createdAtFrom`, `createdAtTo` | Inclusive creation-time range.                                                                              |
-| `updatedAtFrom`, `updatedAtTo` | Inclusive update-time range.                                                                                |
-| `nextRunAtFrom`, `nextRunAtTo` | Inclusive scheduled-time range.                                                                             |
-| `view`                         | `full` (default) or `summary`.                                                                              |
+| Parameter                      | Meaning                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| `name`                         | Exact job name                                                             |
+| `status`                       | `pending`, `processing`, `completed`, `failed` or `cancelled`. Repeatable. |
+| `limit`                        | Jobs for each page, up to 100. The default is 50.                          |
+| `cursor`                       | `cursor` of the last response                                              |
+| `sortBy`                       | `createdAt` (default), `updatedAt`, `nextRunAt` or `identifier`            |
+| `sortDirection`                | `desc` (default) or `asc`                                                  |
+| `createdAtFrom`, `createdAtTo` | Range of dates, both included                                              |
+| `updatedAtFrom`, `updatedAtTo` | Range of dates, both included                                              |
+| `nextRunAtFrom`, `nextRunAtTo` | Range of dates, both included                                              |
+| `view`                         | `full` (default) or `summary`                                              |
 
 ```text
-/ops/api/v1/jobs?name=send-email&status=failed&limit=20&sortBy=createdAt&sortDirection=desc&view=summary
+/ops/api/v1/jobs?name=send-email&status=failed&limit=20&view=summary
 ```
 
-Responses include `jobs`, `cursor`, `hasNextPage`, and `hasPreviousPage`. Keep the same
-filters and sort when following a cursor. Start a new page sequence when changing them.
+The response contains `jobs`, `cursor`, `hasNextPage` and `hasPreviousPage`. Use the same filters and the
+same sort for each page.
 
-`view=summary` returns metadata with `payload: null` and skips payload serialization. With
-a scheduler that supports summary queries, it also avoids loading payloads from MongoDB.
-Use the job detail endpoint when you need the payload. Full listings retain payload
-serialization and redaction.
+With `view=summary`, `payload` is `null`. This is faster, because MongoDB does not send the payloads.
 
-## Change one Job's priority
+## Change one job's priority
 
-Send `POST /api/v1/jobs/{id}/actions/priority` with a signed safe integer:
+```http
+POST /api/v1/jobs/507f1f77bcf86cd799439011/actions/priority
+Content-Type: application/json
 
-```json
 { "priority": -3 }
 ```
 
-Success returns the updated Job. The operation applies only to pending Jobs and leaves their
-scheduled time unchanged. For a recurring Job, the new priority also applies to future runs.
-Invalid input returns `400`, a missing Job returns `404`, and a Job claimed before the update
-returns `409`. Processing and terminal Jobs also return `409`.
-
-The `setJobPriority` authorization action receives the target `job` and request `context`.
-The matching capability, `actions.setJobPriority`, reflects method support, read-only mode,
-and authorization for the request. A scheduler without `setJobPriority`, a denied action,
-or a read-only surface returns `403`. Capability checks have no target Job; the mutation
-checks authorization again with the current Job.
-
-The Dashboard shows **Change priority** with its other Job actions. Enter a signed safe
-integer and confirm before applying it. Only pending Jobs with an available capability can
-be changed. After success, the table and detail refresh; unrelated valid selections remain.
-A stale state or authorization change shows the server error instead of a success message.
+The priority is an integer. The response is the changed job. Its date does not change. A recurring job
+keeps the new priority for later runs.
 
 ## Selected job actions
 
-Post a JSON body to `/api/v1/jobs/actions/selected`:
+Run one action on 1 to 100 job IDs:
 
-```json
+```http
+POST /api/v1/jobs/actions/selected
+Content-Type: application/json
+
 {
   "action": "retry",
   "ids": ["507f1f77bcf86cd799439011", "507f1f77bcf86cd799439012"]
 }
 ```
 
-Supported actions are `cancel`, `retry`, `delete`, `reschedule`, and `priority`. Rescheduling
-requires `nextRunAt`; a priority change requires `priority`. Requests accept 1 to 100 IDs
-before deduplication. Duplicate IDs are processed and counted once, including IDs that
-differ only in letter case. Only the supplied IDs are targets; filters and cursor pages
-never widen the selection.
+`action` is `cancel`, `retry`, `delete`, `reschedule` or `priority`. `reschedule` needs `nextRunAt` as an
+ISO string, and `priority` needs `priority`.
 
-The response reports successful changes and individual failures:
+The API calls `authorize` once with all `ids`, and then once for each `job`. For `cancel`, `retry` and
+`delete`, the first call uses the bulk name, for example `retryBulk`.
+
+If one job fails, the changes to the others stay. Check `errors` also if the status is `200`:
 
 ```json
 {
@@ -255,46 +240,9 @@ The response reports successful changes and individual failures:
 }
 ```
 
-A response can contain both successes and failures. Successful changes are not rolled back
-when another job fails. Check `errors` even when the request returns HTTP 200.
-
-### Change selected priorities
-
-Send `POST /api/v1/jobs/actions/selected` with one priority for the selected Jobs:
-
-```json
-{
-  "action": "priority",
-  "ids": ["507f1f77bcf86cd799439011", "507f1f77bcf86cd799439012"],
-  "priority": 10
-}
-```
-
-The priority must be a signed JavaScript safe integer. Invalid input returns `400` before
-any Job changes. Each target must still be pending when the API applies the change;
-future Jobs are eligible too. The operation keeps each Job's scheduled time and uses the
-same `setJobPriority` permission and capability as a single-Job change. Read-only mode
-and schedulers without that method reject the action with `403`.
-
-Authorization first checks `setJobPriority` with the selected `ids`, then checks the same
-action with each current `job` and request `context`. A missing Job returns a per-Job `404`,
-a denied Job returns `403`, and a processing or terminal Job returns `409`. A Job claimed
-before its update also returns `409`. Other selected Jobs can succeed; failed and unselected
-Jobs keep their values. There is no selector-wide priority action.
-
-In the Dashboard, select pending Jobs and choose **Change priority**. The bulk control is
-available only when every selected Job is pending and the action is enabled. Enter one
-priority, then review the selected count and value before confirming. The server rechecks
-state and permissions, so changes after selection can produce partial results.
-
-After the response, the Dashboard refreshes priorities, clears successful IDs from the
-selection, and reports success and failure counts with the first error. Failed IDs and unrelated selections
-remain selected while their rows are still in the current view. Polling preserves those
-selections and removes IDs whose rows disappear from the view.
-
 ## Selector-based bulk actions
 
-The `/actions/cancel`, `/actions/retry`, and `/actions/delete` endpoints accept a selector:
+`/actions/cancel`, `/actions/retry` and `/actions/delete` change all jobs that match, on every page:
 
 ```json
 {
@@ -304,85 +252,44 @@ The `/actions/cancel`, `/actions/retry`, and `/actions/delete` endpoints accept 
 }
 ```
 
-Selectors support `name`, `status`, `olderThan`, and `newerThan`. Date bounds refer to job
-creation time. These operations affect matching jobs across all pages. An empty selector
-matches all jobs eligible for the action. Use selected job actions when you want to target
-only explicit IDs or require authorization for each job.
+A selector has `name`, `status`, `olderThan` and `newerThan`. The dates compare the creation date.
 
-## Authorization
+An empty selector `{}` matches every job. The API calls `authorize` once with the selector and not for each
+job.
 
-Authentication establishes who is making a request. Your HTTP server must handle it before
-Management. `authorize` then decides which operations that user may perform:
+## Pause and resume processing
+
+Read `/api/v1/processing` first. Then send its `instanceId`:
+
+```http
+POST /api/v1/processing/actions/pause
+Content-Type: application/json
+
+{ "instanceId": "the-id-from-the-response", "name": "send-email" }
+```
+
+Without `name`, the action applies to all workers. It changes only the scheduler behind this API. See
+[Pausing local processing](/monque/core-concepts/workers/#pausing-local-processing).
+
+If the ID belongs to another scheduler, the API returns `409` and changes nothing. If several instances run
+behind a load balancer, make sure that both requests reach the same one.
+
+## RPC
+
+The Dashboard and other oRPC clients use `rpcHandler`. Give it the path of the mount as `prefix`:
 
 ```typescript
-const management = createManagementSurface<{ canManageJobs: boolean }>({
-  monque,
-  authorize: ({ action, context }) => action === "read" || context.canManageJobs,
+const { matched, response } = await management.rpcHandler.handle(request, {
+  prefix: "/ops/rpc",
+  context: { managementContext: session },
 });
 ```
 
-Available action names are `read`, `cancel`, `cancelBulk`, `retry`, `retryBulk`, `reschedule`,
-`setJobPriority`, `delete`, and `deleteBulk`. The callback receives:
+## Clients
 
-| Input      | Available when                               |
-| ---------- | -------------------------------------------- |
-| `context`  | Every authorization check                    |
-| `job`      | A single job is targeted                     |
-| `selector` | A selector-based bulk operation is requested |
-| `ids`      | The initial check for a selected-job request |
-
-Capabilities checks do not include a job, selector, or IDs. Handle those inputs as optional.
-Selected cancel, retry, and delete requests first check the corresponding bulk permission,
-then the individual permission for each job. Selected rescheduling checks `reschedule` at
-both stages; selected priority changes check `setJobPriority` at both stages. Selector-based
-bulk actions check the selector once, without per-job checks.
-
-Set `readOnly: true` to reject all mutations with HTTP 403. It does not bypass read
-authorization. Without `authorize`, supported operations are allowed unless read-only mode
-blocks them. Unsupported actions also return 403.
-
-Read authorization allows or denies the read operation as a whole; it does not filter jobs
-by tenant or hide individual Queue Views. Health reports the scheduler's running state and
-is available without a `read` authorization check, so protect the entire HTTP mount with
-authentication middleware when needed.
-
-`parallelCapabilityChecks: true` runs capability authorization checks concurrently. Enable
-it only if your callback can run independent checks without relying on their order.
-The default is sequential.
-
-## Payload redaction
-
-Choose which payload fields API clients can see:
-
-Install Zod with `bun add zod` if your application does not already use it.
-
-```typescript
-import { z } from "zod";
-
-const EmailPreview = z.object({ subject: z.string() });
-const management = createManagementSurface({
-  monque,
-  serializePayload: async () => null,
-  serializePayloadByJobName: {
-    "send-email": async ({ job }) => EmailPreview.parse(job.data),
-  },
-});
-```
-
-This returns only the email subject and hides all other payloads. A serializer registered
-for a job name takes precedence over the default serializer. Both receive `job` and request
-`context`, so you can decide which fields a user may see. Redaction affects
-API responses and the dashboard, not the payload stored in MongoDB. Without a serializer,
-Management returns the job data.
-
-## Clients and API reference
-
-Use the OpenAPI document served by the [Express adapter](/monque/management/express/#openapi)
-with an OpenAPI client generator. To generate a document yourself, call
+The Express and Effect adapters serve an OpenAPI document for client generators. To create it yourself, call
 [`generateManagementOpenApiDocument()`](/monque/api-management/functions/generatemanagementopenapidocument/).
 
-TypeScript clients can import `managementContract` and the API schemas from
-`@monque/management/contract`. See the [contract reference](/monque/api-management-contract/readme/).
-
-To enqueue jobs, register workers, or start and stop the scheduler, use the
-[Core API operations](/monque/api/classes/monque/).
+A TypeScript client can import `managementContract` and the Zod schemas from
+[`@monque/management/contract`](/monque/api-management-contract/readme/). This entry contains no server
+code.

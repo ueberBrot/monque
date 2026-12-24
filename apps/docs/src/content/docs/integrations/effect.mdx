@@ -1,21 +1,18 @@
 ---
 title: Effect
-description: Acquire a scoped scheduler and register native Effect Workers.
+description: Run a scheduler in an Effect scope and write workers as Effects.
 ---
 
-Use `MonqueEffect` from `@monque/effect` with Effect 4.2.1 or a later 4.2.x release.
+`@monque/effect` runs a scheduler in a scope of your application. It needs Effect 4.2.1 or a later 4.2.x
+release.
 
 ```sh
-bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
+bun add @monque/effect @monque/core effect@4.2.1 mongodb
 ```
-
-The scheduler borrows your MongoDB connection. Close it after the scheduler scope ends.
 
 ## Register and start Workers
 
-Pass a setup callback as the third argument to `MonqueEffect.layer` to register
-Workers and start processing. Setup resources are available until scheduler
-disposal and Worker cleanup finish.
+Register the Workers in the third argument of `MonqueEffect.layer`. The scheduler starts after this setup:
 
 ```typescript
 import { MonqueEffect } from "@monque/effect";
@@ -46,31 +43,32 @@ export const runMail = (db: Db, send: (to: string) => Effect.Effect<void>) =>
   }).pipe(Effect.provide(mailLayer(db).pipe(Layer.provide(Layer.succeed(Mailer, { send })))));
 ```
 
-Run the returned Effect once at your application entry point. Interrupting it
-starts scoped cleanup. Registration captures the supplied application services;
-keep them alive until Monque is disposed. Provide resource Layers to the scheduler
-Layer, as above. Acquire per-attempt resources in the Worker handler.
+Run this Effect once at the entry point of your application. If you interrupt it, the scheduler stops and
+the scope closes.
 
-For producers, `MonqueEffect.layer(db, options)` initializes without starting
-processing. You can register and start explicitly later. To acquire a scheduler without
-a Layer, use `MonqueEffect.make(db, options)` in a scope. See the
-[complete host example](/monque/integrations/effect-host/).
+- A Worker can use the services that you provide to the Layer. They stay open until the scheduler and its
+  Workers end.
+- Open resources that belong to one attempt in the handler.
+- Monque does not close your MongoDB client. Close it after the scope of the scheduler.
 
-The scheduler uses the `Clock` and `Random` of the Effect that acquires it, so `TestClock`
-also controls polling, retries and heartbeats in tests. It also reports spans and metrics to the
-`Tracer` and metric registry of that Effect, see
+Without the setup argument, the scheduler does not start. Use this in applications that only add Jobs, or
+call `scheduler.start` yourself. `MonqueEffect.make(db, options)` returns the scheduler in a scope without a
+Layer. The [Effect host example](/monque/integrations/effect-host/) shows a complete application.
+
+The scheduler uses the `Clock` and `Random` of the Effect that makes it, so a `TestClock` controls polls,
+retries and heartbeats in tests. It also uses its `Tracer` and metrics, see
 [OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications).
 
-## Operations and failures
+## Operations and errors
 
-The service exposes `enqueue`, `enqueueMany`, `now`, `schedule`, all public Job
-management and read methods, `pause`, `resume`, `isPaused`, `getProcessingState`,
-`start`, `stop`, `isHealthy`, and `dispose`. Controls without arguments are Effects
-(`yield* scheduler.start`); methods with arguments return Effects. Acquisition
-initializes the scheduler. `stop` permits a later `start`; `dispose` is terminal.
+The service has the methods of [`Monque`](/monque/api/classes/monque/) as Effects. Those without arguments
+are not functions, for example `yield* scheduler.start`. You do not call `initialize()`, because the Layer
+does it.
 
-Each operation lists the errors it can return. Use `Effect.catchTag` to handle
-a specific error. For example, if a saved cursor is invalid, fetch the first page.
+After `stop`, you can start the scheduler again. After `dispose`, you cannot.
+
+The type of each Effect lists its errors. Handle one of them with `Effect.catchTag`. In this example, a
+stored cursor is no longer valid, so the application reads the first page:
 
 ```typescript
 import { MonqueEffect } from "@monque/effect";
@@ -84,12 +82,11 @@ export const loadPage = (cursor: string) =>
   );
 ```
 
-Other errors still reach the caller. Existing `instanceof` checks continue to work.
-When Monque wraps a library error, `cause` holds the original error. For example,
-if `cron-parser` rejects a schedule, `InvalidCronError.expression` holds the input
-and `InvalidCronError.cause` holds the parser error.
+If an error comes from a library, `cause` contains it. For example, `InvalidCronError.cause` is the error of
+the cron parser.
 
-Worker failures follow the configured retry policy. `NonRetryableError` skips retries.
+A Worker that fails is [retried](/monque/core-concepts/retry/). If it fails with a `NonRetryableError`, the
+Job fails at once.
 
 ## Events
 
@@ -120,16 +117,17 @@ export const mailLayer = (db: Db) =>
   );
 ```
 
-A stream only sees events from the moment that it runs, so start it in `setup`, before
-processing. Slow readers do not slow down the scheduler, but their unread events stay in memory.
+A stream gets only the events after its start, so start it in the setup, before you register Workers. A slow
+reader does not slow down the scheduler, but unread events stay in memory.
 
-The stream ends after disposal. When the scheduler scope closes, it first waits up to
-`shutdownTimeout` for the readers that still handle events. With `MonqueEffect.make`, fork readers
-in a scope that closes after the one of the scheduler, or they miss the events of the shutdown.
+The stream ends when the scheduler is disposed. Before that, the scheduler waits up to `shutdownTimeout` for
+readers that still handle events. If you use `MonqueEffect.make`, fork the readers in a scope that closes
+after the one of the scheduler. Otherwise they miss the events of the shutdown.
 
 ## Shutdown
 
-`stop` waits up to `shutdownTimeout` for active work. A timeout emits `job:error`.
-`dispose` waits in the same way, then interrupts the Workers that still run and waits for
-their finalizers. Uninterruptible work can delay shutdown.
-Cancellation cannot undo MongoDB writes or external effects.
+`stop` waits up to `shutdownTimeout` for active Jobs. If some do not end in time, it emits `job:error`.
+
+`dispose` waits in the same way. Then it interrupts the Workers that still run and waits for their
+finalizers. A Worker that you made uninterruptible delays the shutdown. An interruption does not undo writes
+or calls to other systems.

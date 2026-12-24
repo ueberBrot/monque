@@ -1,12 +1,17 @@
 ---
-title: Effect HTTP
-description: Serve the bundled Dashboard through portable Effect routes.
+title: Dashboard with Effect
+description: Serve the Dashboard from an Effect HTTP server.
 ---
 
-Install `@monque/dashboard-effect` and the Effect platform package for your host.
-Use Effect 4.2.1 or a later 4.2.x release.
-The example uses `@effect/platform-node`. Version 4.2.1 requires Node.js 22.19 or later.
-Your application supplies authentication, platform services and the HTTP listener.
+`@monque/dashboard-effect` serves the built Dashboard from Effect routes. It needs Effect 4.2.1 or a later
+4.2.x release.
+
+```bash
+bun add @monque/dashboard-effect @monque/management-effect @monque/effect @monque/core effect@4.2.1 mongodb
+```
+
+Install the platform package of your runtime too. This example uses `@effect/platform-node`, which needs
+Node.js 22.19 or later:
 
 ```ts
 import { NodeFileSystem } from "@effect/platform-node";
@@ -22,22 +27,22 @@ const Platform = Layer.mergeAll(
 );
 
 const Dashboard = createDashboardEffectLayer({
-  basePath: "/ops/ui",
-  apiBaseUrl: "/control",
-  pollingIntervalMs: 5000,
+  basePath: "/ops/dashboard",
+  apiBaseUrl: "/ops/control",
+  pollingIntervalMs: 15_000,
 }).pipe(HttpRouter.provideRequest(Platform));
 ```
 
-Compose `Dashboard` with your router. Mount Management at `/control`; the
-browser uses `/control/rpc`. Before serving, add `HttpRouter.middleware`
-authentication with `Layer.provide(Authentication.layer)`. Protect assets and deep
-links too, and use the same identity policy for Management.
+| Option              | Meaning                                                                                 |
+| ------------------- | --------------------------------------------------------------------------------------- |
+| `basePath`          | Mount path of the Dashboard. The Management API needs another path.                     |
+| `apiBaseUrl`        | Mount path or URL of the Management API. If it depends on the request, pass an Effect.  |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone. |
 
-`apiBaseUrl` also accepts an `Effect<string, E, R>` that reads host services and
-the current `HttpServerRequest`. The host handles its failures. For Bun, supply
-Bun platform services.
+Serve the Dashboard with `HttpRouter.serve`, together with the routes of `@monque/management-effect` at
+`/ops/control`.
 
-HTML uses `Cache-Control: no-store`; assets use one-year immutable caching.
-The adapter supports GET, HEAD, custom mounts and Job/Queue View deep links.
-Missing assets return 404. Paths and symlinks cannot
-escape the built asset root.
+The routes do not authenticate requests. Create a middleware with `HttpRouter.middleware` and provide its
+Layer to both. The [Effect host example](/monque/integrations/effect-host/) shows a complete application.
+
+See [Dashboard configuration](/monque/dashboard/configuration/) for refresh, caching and problems.
