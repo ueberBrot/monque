@@ -1,10 +1,9 @@
 import type { Request, Response } from "express";
 
-// oxlint-disable-next-line typescript/consistent-type-definitions -- Preserve the public alias and its implicit index-signature assignability.
-type DashboardExpressApiBaseUrlResolverContext = {
+interface DashboardExpressApiBaseUrlResolverContext {
   readonly req: Request;
   readonly res: Response;
-};
+}
 
 type DashboardExpressApiBaseUrlResolver = (
   context: DashboardExpressApiBaseUrlResolverContext,
@@ -12,8 +11,7 @@ type DashboardExpressApiBaseUrlResolver = (
 
 type DashboardExpressApiBaseUrlValue = DashboardExpressApiBaseUrlResolver | string;
 
-// oxlint-disable-next-line typescript/consistent-type-definitions -- Preserve the public alias and its implicit index-signature assignability.
-type DashboardExpressRouterOptions = {
+interface DashboardExpressRouterOptions {
   /**
    * Management API base URL exposed to the Dashboard runtime config.
    *
@@ -25,7 +23,7 @@ type DashboardExpressRouterOptions = {
    * Optional polling interval injected into the Dashboard runtime config.
    */
   readonly pollingIntervalMs?: number;
-};
+}
 
 export type {
   DashboardExpressApiBaseUrlResolver,

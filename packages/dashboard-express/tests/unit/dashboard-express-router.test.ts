@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type * as DashboardModule from "@monque/dashboard";
 import express from "express";
-import type { Express, NextFunction, Request, Response } from "express";
+import type { ErrorRequestHandler, Express } from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, vi, it } from "vite-plus/test";
 
@@ -56,6 +56,10 @@ const createRouterOptions = function createRouterOptions(
     apiBaseUrl,
     pollingIntervalMs: options.pollingIntervalMs,
   };
+};
+
+const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
+  res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
 
 describe("Dashboard Express Adapter", () => {
@@ -215,16 +219,12 @@ describe("Dashboard Express Adapter", () => {
     expect(response.text).not.toContain('"pollingIntervalMs"');
   });
 
-  // oxlint-disable-next-line eslint/no-script-url, sonarjs/no-clear-text-protocols -- Invalid URL fixtures exercise rejection without issuing network requests.
-  it.each(["http://[", "javascript:alert(1)", "   "])(
+  // oxlint-disable-next-line eslint/no-script-url -- The router must reject script URLs.
+  it.each(["https://[", "javascript:alert(1)", "   "])(
     "forwards invalid API base URL %j to the host error handler",
     async (apiBaseUrl) => {
       const app = await createDashboardApp({ apiBaseUrl: () => apiBaseUrl });
-      // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- Express discovers four-argument error middleware and forwards arbitrary thrown values.
-      // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- Express discovers four-argument error middleware and forwards arbitrary thrown values.
-      app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-        res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-      });
+      app.use(sendErrorJson);
       const response = await request(app).get("/dashboard/jobs").expect(500);
       expect(response.text).toContain("apiBaseUrl");
       expect(response.text).not.toContain('<div id="app">');
@@ -238,10 +238,7 @@ describe("Dashboard Express Adapter", () => {
       },
     });
 
-    // oxlint-disable-next-line promise/prefer-await-to-callbacks, anti-slop/no-unknown-parameters -- Express discovers four-argument error middleware and forwards arbitrary thrown values.
-    app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
-      res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
-    });
+    app.use(sendErrorJson);
 
     const httpResponse4 = await request(app).get("/dashboard/jobs");
     expect(httpResponse4).toMatchObject({ status: 500, body: { error: "Resolver failed" } });
