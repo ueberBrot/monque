@@ -632,6 +632,27 @@ describe("Jobs route", () => {
     });
   });
 
+  it("returns to the first page when a filter changes", async () => {
+    const { router } = await renderJobsRoute({
+      fetch: createMockManagementFetch({ scenarioId: "large-dataset" }),
+      initialEntry: "/jobs?limit=10",
+    });
+
+    fireEvent.click(await screen.findByRole("link", { name: "Next page" }));
+    await screen.findByRole("link", { name: "Previous page" });
+    await waitFor(() => {
+      expect(router.state.location.search.cursor).toStrictEqual(expect.any(String));
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Pending" }));
+    await waitFor(() => {
+      expect(parseJobsRouteSearch(router.state.location.search)).toStrictEqual({
+        ...parseJobsRouteSearch({}),
+        limit: 10,
+        status: ["pending"],
+      });
+    });
+  });
+
   it("preserves selected rows across refreshes when the rows remain valid", async () => {
     const { router } = await renderJobsRoute({
       fetch: createMockManagementFetch({ scenarioId: "pending-jobs" }),
