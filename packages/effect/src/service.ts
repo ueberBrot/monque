@@ -8,6 +8,7 @@ import * as Random from "effect/Random";
 import * as Scope from "effect/Scope";
 import type { Db } from "mongodb";
 
+import { makeEvents } from "./events.js";
 import { classifyWith, failure } from "./failure.js";
 import { makeScheduler } from "./scheduler.js";
 import { toMonqueClock } from "./time.js";
@@ -19,7 +20,7 @@ export type MonqueScheduler = ReturnType<typeof makeScheduler>;
 
 const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   db: Db,
-  options: MonqueEffectOptions = {},
+  { shutdownTimeout = 30_000, ...options }: MonqueEffectOptions = {},
 ) {
   const clock = yield* Clock.Clock;
   const random = yield* Random.Random;
@@ -28,17 +29,24 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
     () =>
       new Monque(db, {
         ...options,
+        shutdownTimeout,
         clock: toMonqueClock(clock),
         random: () => random.nextDoubleUnsafe(),
       }),
   ).pipe(classifyWith(failure.base));
 
-  const scheduler = makeScheduler(monque);
+  const events = makeEvents(monque);
+  const scheduler = makeScheduler(monque, events);
   yield* Effect.acquireRelease(
     Effect.tryPromise(async () => {
       await monque.initialize();
     }).pipe(classifyWith(failure.connection)),
-    () => scheduler.dispose.pipe(Effect.orDie),
+    () =>
+      scheduler.dispose.pipe(
+        // Disposal emits events too. Readers get time to handle them before their scope closes.
+        Effect.ensuring(events.drained.pipe(Effect.timeoutOption(shutdownTimeout))),
+        Effect.orDie,
+      ),
   );
 
   return scheduler;
@@ -48,7 +56,10 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
 export class MonqueEffect extends Context.Service<MonqueEffect, MonqueScheduler>()(
   "@monque/effect/MonqueEffect",
 ) {
-  /** Initialize a scheduler and dispose it with the scope. It does not process jobs until `start`. */
+  /**
+   * Initialize a scheduler and dispose it with the scope. It does not process jobs until `start`.
+   * Fork readers of `events` in a scope that closes later, or they miss the last events.
+   */
   static readonly make = makeScoped;
 
   /** `setup` runs before processing starts. Without it, the scheduler stays stopped. */

@@ -2,4 +2,4 @@
 "@monque/core": major
 ---
 
-The Effect API moved from `@monque/core/effect` to the new `@monque/effect` package. Replace `Monque.scoped()` with `MonqueEffect.make()`, and call operations on the scheduler itself instead of `monque.effects`, also in the `setup` callback of `MonqueEffect.layer()`.
+The Effect API moved to the new `@monque/effect` package: `@monque/core/effect`, `monque.effects`, `Monque.scoped()` and the `MonqueEffect` export of `@monque/core` are gone. Use `MonqueEffect.make()` instead of `Monque.scoped()`, and call operations on the scheduler that it returns, also in the `setup` callback of `MonqueEffect.layer()`.

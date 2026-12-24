@@ -22,6 +22,7 @@ const coreVersion = corePackage.version;
 
 const apiReferences = [
   { package: "core", output: "api", label: "Core API" },
+  { package: "effect", output: "api-effect", label: "Effect API" },
   { package: "tsed", output: "api-tsed", label: "Ts.ED API" },
   { package: "management", output: "api-management", label: "Management API" },
   {

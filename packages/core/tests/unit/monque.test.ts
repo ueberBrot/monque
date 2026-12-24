@@ -385,6 +385,28 @@ describe(Monque, () => {
     },
   );
 
+  it("waits for every read when one fails during disposal", async () => {
+    await monque.initialize();
+    const first = Promise.withResolvers<null>();
+    const last = Promise.withResolvers<null>();
+    mockCollection.findOne.mockReturnValueOnce(first.promise).mockReturnValueOnce(last.promise);
+    const failed = Promise.allSettled([monque.getJob(new ObjectId())]);
+    const pending = monque.getJob(new ObjectId());
+    let disposed = false;
+
+    const disposing = monque.dispose().finally(() => {
+      disposed = true;
+    });
+
+    first.reject(new Error("offline"));
+    await expect(failed).resolves.toMatchObject([{ status: "rejected" }]);
+    await nextTurn();
+    expect(disposed).toBe(false);
+    last.resolve(null);
+    await expect(pending).resolves.toBeNull();
+    await disposing;
+  });
+
   describe("constructor", () => {
     it("should set maxListeners to 20", () => {
       expect(monque.getMaxListeners()).toBe(20);

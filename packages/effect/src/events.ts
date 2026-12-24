@@ -1,6 +1,7 @@
 import type { Monque, MonqueEventMap } from "@monque/core";
+import type * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import type * as Latch from "effect/Latch";
+import * as Latch from "effect/Latch";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as Struct from "effect/Struct";
@@ -40,33 +41,40 @@ const addListener = <K extends EventName>(
   construct: EventConstructors[K],
   publish: (event: MonqueEvent) => void,
 ) => {
-  const listener = (payload: MonqueEventMap[K]) => {
+  monque.on(name, (payload: MonqueEventMap[K]) => {
     publish(construct(payload));
-  };
-
-  monque.on(name, listener);
-
-  return () => {
-    monque.off(name, listener);
-  };
+  });
 };
 
-/** Each run of the stream has its own listeners. It ends when `closed` opens. */
-export const makeEvents = (monque: Monque, closed: Latch.Latch): Stream.Stream<MonqueEvent> =>
-  Stream.callback<MonqueEvent>(
-    Effect.fnUntraced(function* listenToEvents(queue) {
-      const publish = (event: MonqueEvent) => {
-        Queue.offerUnsafe(queue, event);
-      };
+/** All readers share one set of listeners. It lives as long as the scheduler. */
+export const makeEvents = (monque: Monque) => {
+  const readers = new Set<Queue.Queue<MonqueEvent, Cause.Done>>();
+  const closed = Latch.makeUnsafe();
+  const idle = Latch.makeUnsafe(true);
 
+  const publish = (event: MonqueEvent) => {
+    for (const queue of readers) {
+      Queue.offerUnsafe(queue, event);
+    }
+  };
+
+  for (const name of Struct.keys(toEvent)) {
+    addListener(monque, name, toEvent[name], publish);
+  }
+
+  const stream: Stream.Stream<MonqueEvent> = Stream.callback<MonqueEvent>(
+    Effect.fnUntraced(function* readEvents(queue) {
       yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Struct.keys(toEvent).map((name) => addListener(monque, name, toEvent[name], publish)),
-        ),
-        (removals) =>
+        Effect.sync(() => {
+          readers.add(queue);
+          idle.closeUnsafe();
+        }),
+        () =>
           Effect.sync(() => {
-            for (const remove of removals) {
-              remove();
+            readers.delete(queue);
+
+            if (readers.size === 0) {
+              idle.openUnsafe();
             }
           }),
       );
@@ -74,3 +82,12 @@ export const makeEvents = (monque: Monque, closed: Latch.Latch): Stream.Stream<M
       yield* Queue.end(queue);
     }),
   );
+
+  return {
+    stream,
+    /** End every stream after the events that it still has to deliver. */
+    close: closed.open,
+    /** Wait until no stream runs. */
+    drained: idle.await,
+  };
+};

@@ -7,6 +7,8 @@ import {
   ShutdownTimeoutError,
 } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
+import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
@@ -22,6 +24,7 @@ import { vi } from "vite-plus/test";
 
 import { MonqueEffect } from "@/index.js";
 import type { MonqueEvent, MonqueScheduler } from "@/index.js";
+import { toMonqueClock } from "@/time.js";
 import { claimOnce, fakeCollection, fakeDb, processingJob } from "@tests/setup/fake-db.js";
 
 const jobId = "000000000000000000000001";
@@ -38,6 +41,39 @@ const observe = (scheduler: MonqueScheduler, onEvent: (event: MonqueEvent) => vo
 
 const startFailure = (scheduler: MonqueScheduler) =>
   Effect.flip(scheduler.start).pipe(Effect.map(({ message }) => message));
+
+const yieldPoints = Array.from({ length: 12 }, (_, index) => index + 1);
+
+/** Interrupt an Effect at its nth yield point. Returns the number of yield points it reached. */
+const interruptAt = Effect.fnUntraced(function* interruptAt<A, E>(
+  effect: Effect.Effect<A, E>,
+  target: number,
+) {
+  let steps = 0;
+  const interrupting = new Scheduler.MixedScheduler();
+
+  interrupting.shouldYield = (fiber) => {
+    steps += 1;
+
+    if (steps !== target) {
+      return false;
+    }
+
+    queueMicrotask(() => {
+      fiber.interruptUnsafe();
+    });
+
+    return true;
+  };
+
+  yield* effect.pipe(
+    Effect.provideService(Scheduler.Scheduler, interrupting),
+    Effect.forkChild,
+    Effect.flatMap(Fiber.await),
+  );
+
+  return steps;
+});
 
 class Mailer extends Context.Service<Mailer, { send: Effect.Effect<void> }>()("test/Mailer") {}
 
@@ -299,6 +335,11 @@ describe("workers", () => {
 
   it.effect.each([
     { outcome: "typed failure", work: Effect.fail(typed), error: typed },
+    {
+      outcome: "failure during an interruption",
+      work: Effect.failCause(Cause.combine(Cause.interrupt(), Cause.fail(typed))),
+      error: typed,
+    },
     { outcome: "defect", work: Effect.die(defect), error: defect },
     {
       outcome: "interruption",
@@ -329,15 +370,98 @@ describe("workers", () => {
 });
 
 describe("events", () => {
-  it.effect("stops listening when a reader stops", () =>
-    Effect.gen(function* stopReading() {
-      const added = vi.spyOn(Monque.prototype, "on");
-      const removed = vi.spyOn(Monque.prototype, "off");
+  it.effect("does not warn about a memory leak when many readers run", () =>
+    Effect.gen(function* manyReaders() {
+      const warnings = vi.spyOn(process, "emitWarning").mockReturnValue(undefined);
       const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
-      yield* scheduler.events.pipe(Stream.take(1), Stream.runDrain, Effect.timeoutOption(0));
-      expect(added.mock.calls.length).toBeGreaterThan(0);
-      expect(removed.mock.calls).toStrictEqual(added.mock.calls);
+      yield* Effect.replicateEffect(
+        observe(scheduler, () => {}),
+        30,
+      );
+      expect(warnings).not.toHaveBeenCalled();
     }),
+  );
+
+  it.effect("lets a setup reader handle the events of the shutdown", () =>
+    Effect.gen(function* lastEvents() {
+      const started = yield* Deferred.make<undefined>();
+      const seen: string[] = [];
+
+      const layer = MonqueEffect.layer(
+        fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
+        { skipIndexCreation: true, workerConcurrency: 1, shutdownTimeout: 1000 },
+        Effect.fnUntraced(function* setup(scheduler) {
+          yield* scheduler.events.pipe(
+            Stream.filter(({ _tag }) => _tag.startsWith("job:")),
+            Stream.runForEach((event) =>
+              Effect.sleep(100).pipe(Effect.andThen(Effect.sync(() => seen.push(event._tag)))),
+            ),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* scheduler.register("mail", () =>
+            Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)),
+          );
+        }),
+      );
+
+      // SIGTERM interrupts the application, so its scope closes in an interrupted fiber.
+      const application = yield* Effect.never.pipe(Effect.provide(layer), Effect.forkChild);
+      yield* Deferred.await(started);
+      const closing = yield* Fiber.interrupt(application).pipe(Effect.forkChild);
+      yield* TestClock.adjust(1000);
+      yield* TestClock.adjust(1000);
+      yield* Fiber.join(closing);
+      expect(seen).toStrictEqual(["job:start", "job:error", "job:fail"]);
+    }),
+  );
+
+  it.effect("stops waiting for a blocked reader after the shutdown timeout", () =>
+    Effect.gen(function* blockedReader() {
+      const reading = yield* Deferred.make<undefined>();
+
+      const layer = MonqueEffect.layer(
+        fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
+        { skipIndexCreation: true, shutdownTimeout: 1000 },
+        Effect.fnUntraced(function* setup(scheduler) {
+          yield* scheduler.events.pipe(
+            Stream.runForEach(() =>
+              Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never)),
+            ),
+            Effect.forkScoped({ startImmediately: true }),
+          );
+          yield* scheduler.register("mail", () => Effect.void);
+        }),
+      );
+
+      const application = yield* Deferred.await(reading).pipe(
+        Effect.provide(layer),
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(reading);
+      yield* TestClock.adjust(999);
+      expect(application.pollUnsafe()).toBeUndefined();
+      yield* TestClock.adjust(1);
+      yield* Fiber.join(application);
+    }),
+  );
+
+  it.effect.each(yieldPoints)(
+    "ends only with a disposal that is interrupted at yield point %i",
+    (target) =>
+      Effect.gen(function* interruptedDisposal() {
+        const disposals = vi.spyOn(Monque.prototype, "dispose");
+        const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+        yield* interruptAt(scheduler.dispose, target);
+
+        const reader = yield* scheduler.events.pipe(
+          Stream.runDrain,
+          Effect.forkScoped({ startImmediately: true }),
+        );
+
+        yield* Effect.yieldNow;
+        expect(reader.pollUnsafe() !== undefined).toBe(disposals.mock.calls.length > 0);
+      }),
   );
 
   it.effect("delivers events to every reader and ends after disposal", () =>
@@ -446,38 +570,31 @@ describe("operations", () => {
     }),
   );
 
-  it.effect.each(Array.from({ length: 12 }, (_, index) => index + 1))(
-    "disposes after a read is interrupted at yield point %i",
-    (target) =>
-      Effect.gen(function* interruptedRead() {
-        const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
-        let steps = 0;
-        const interrupting = new Scheduler.MixedScheduler();
-
-        interrupting.shouldYield = (fiber) => {
-          steps += 1;
-
-          if (steps === target) {
-            queueMicrotask(() => {
-              fiber.interruptUnsafe();
-            });
-
-            return true;
-          }
-
-          return false;
-        };
-
-        yield* scheduler
-          .getJob(jobId)
-          .pipe(
-            Effect.provideService(Scheduler.Scheduler, interrupting),
-            Effect.forkChild,
-            Effect.flatMap(Fiber.await),
-          );
-        expect(steps).toBeGreaterThan(0);
-        yield* scheduler.dispose;
-        expect(yield* startFailure(scheduler)).toContain("disposed");
-      }),
+  it.effect.each(yieldPoints)("disposes after a read is interrupted at yield point %i", (target) =>
+    Effect.gen(function* interruptedRead() {
+      const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+      expect(yield* interruptAt(scheduler.getJob(jobId), target)).toBeGreaterThan(0);
+      yield* scheduler.dispose;
+      expect(yield* startFailure(scheduler)).toContain("disposed");
+    }),
   );
+});
+
+describe("time", () => {
+  it("reports a failing timer to the process", async () => {
+    const microtasks = vi.spyOn(globalThis, "queueMicrotask").mockReturnValue(undefined);
+    const problem = new Error("timer failed");
+
+    const failing = vi.fn<() => void>(() => {
+      throw problem;
+    });
+
+    toMonqueClock(Effect.runSync(Clock.Clock)).setTimer(failing, 0);
+    await vi.waitFor(() => {
+      expect(failing).toHaveBeenCalledOnce();
+    });
+    const report = microtasks.mock.lastCall?.[0];
+    microtasks.mockRestore();
+    expect(report).toThrow(problem);
+  });
 });

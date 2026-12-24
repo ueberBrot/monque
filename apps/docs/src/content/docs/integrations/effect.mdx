@@ -6,7 +6,7 @@ description: Acquire a scoped scheduler and register native Effect Workers.
 Use `MonqueEffect` from `@monque/effect` with Effect 4.2.1 or a later 4.2.x release.
 
 ```sh
-bun add @monque/effect @monque/core effect@4.2.1 mongodb
+bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
 ```
 
 The scheduler borrows your MongoDB connection. Close it after the scheduler scope ends.
@@ -98,22 +98,32 @@ Each element has the event name as `_tag` and its data as `payload`.
 import { MonqueEffect } from "@monque/effect";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import type { Db } from "mongodb";
 
-export const logFailures = MonqueEffect.use((scheduler) =>
-  scheduler.events.pipe(
-    Stream.runForEach((event) =>
-      event._tag === "job:fail"
-        ? Effect.logError(event.payload.job.name, event.payload.error)
-        : Effect.void,
-    ),
-    Effect.forkScoped({ startImmediately: true }),
-  ),
-);
+export const mailLayer = (db: Db) =>
+  MonqueEffect.layer(
+    db,
+    {},
+    Effect.fnUntraced(function* (scheduler) {
+      yield* scheduler.events.pipe(
+        Stream.runForEach((event) =>
+          event._tag === "job:fail"
+            ? Effect.logError(event.payload.job.name, event.payload.error)
+            : Effect.void,
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* scheduler.register("mail", () => Effect.log("Sending mail"));
+    }),
+  );
 ```
 
-A stream only sees events from the moment that it runs. Start it before processing, for
-example in `setup`. Slow readers do not lose events and do not slow down the scheduler, but
-their unread events stay in memory. The stream ends after disposal.
+A stream only sees events from the moment that it runs, so start it in `setup`, before
+processing. Slow readers do not slow down the scheduler, but their unread events stay in memory.
+
+The stream ends after disposal. When the scheduler scope closes, it first waits up to
+`shutdownTimeout` for the readers that still handle events. With `MonqueEffect.make`, fork readers
+in a scope that closes after the one of the scheduler, or they miss the events of the shutdown.
 
 ## Shutdown
 
