@@ -239,10 +239,8 @@ await monqueService.schedule(
 );
 ```
 
-Use a version of `@monque/core` with timezone support on every worker before enabling
-the option. Ts.ED uses the application's installed core peer dependency; upgrading Ts.ED
-alone does not upgrade core. Without `timezone`, existing server-local scheduling remains
-unchanged. See [timezone scheduling](/monque/core-concepts/scheduling/#timezone-considerations)
+Without `timezone`, the schedule uses the server's local time. See
+[timezone scheduling](/monque/core-concepts/scheduling/#timezone-considerations)
 for daylight saving behavior and rollout guidance.
 
 Priority belongs to each Job, not its Worker. `MonqueService.now(name, data, { priority, session })`

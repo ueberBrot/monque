@@ -2,4 +2,4 @@
 "@monque/core": major
 ---
 
-Cursors have one format now, so some cursors that 1.x created fail with `InvalidCursorError`. If your app stores cursors, start again from the first page after the upgrade.
+Cursors have one format now, so 1.x and 2.0 can reject each other's cursors with `InvalidCursorError`. Start again from the first page after the upgrade, and also while both versions run side by side.

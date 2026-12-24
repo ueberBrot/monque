@@ -29,7 +29,6 @@ import { JobFactoryHelpers } from "@tests/factories/job.factory.js";
 
 import { requireValue } from "./helpers";
 
-// removed calculateBackoffDelay import
 describe("Retry Logic", () => {
   let db: Db;
   let collectionName: string;
