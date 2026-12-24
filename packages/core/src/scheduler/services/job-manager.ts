@@ -1,14 +1,6 @@
-import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
-import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
-import * as Result from "effect/Result";
-import * as Stream from "effect/Stream";
 import { ObjectId } from "mongodb";
 import type { Collection, Document, WithId } from "mongodb";
 
-import type { MonqueEventMap } from "@/events";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { BulkOperationResult, JobSelector, PersistedJob } from "@/jobs";
 import {
@@ -22,29 +14,14 @@ import { definedProperty } from "@/shared/utils/defined-property.js";
 import { validateJobPriority } from "@/shared/utils/job-priority.js";
 import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
-import { attempt } from "../effects.js";
-import { buildSelectorQuery } from "../helpers.js";
+import { buildSelectorQuery, isNonEmptyName } from "../helpers.js";
+import type { MonqueClock } from "../types.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
-import { JobPersistenceError } from "./job-persistence-error.js";
-import { JobQueries } from "./job-queries.js";
 import { RETRYABLE_JOB_STATUSES } from "./types.js";
-import type { RetryableJobStatusType } from "./types.js";
+import type { EmitEvent, RetryableJobStatusType } from "./types.js";
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native database failures may be arbitrary values; preserve MonqueError identity and legacy fallback messages.
-const jobMutationError = (failure: unknown, operation: string, action: string): MonqueError => {
-  const error = failure instanceof JobPersistenceError ? failure.cause : failure;
-
-  if (error instanceof MonqueError) {
-    return error;
-  }
-
-  const message = error instanceof Error ? error.message : `Unknown error during ${operation}`;
-
-  return new ConnectionError(
-    `Failed to ${action}: ${message}`,
-    error instanceof Error ? { cause: error } : undefined,
-  );
-};
+/** The longest delay that `retryJobs` adds to spread the retried jobs. */
+const RETRY_SPREAD_MS = 30_000;
 
 type PendingNotificationDocument = Document & {
   name?: unknown;
@@ -61,195 +38,67 @@ type PendingJobEdit =
       priority: number;
     };
 
-/** Narrow native inputs; no Worker, execution, ownership or notification policy. */
-export interface JobManagementDependencies {
+export interface JobManagerDependencies {
   readonly collection: Collection;
-  readonly emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
+  readonly clock: Pick<MonqueClock, "now">;
+  readonly emit: EmitEvent;
   readonly notifyPendingJob: (name: string | undefined, nextRunAt: Date) => void;
+  readonly clearStatsCache: () => void;
 }
 
-/** Native driver failures retain the original object, including partial-write details. */
-const persist = <A>(operation: () => Promise<A>): Effect.Effect<A, JobPersistenceError> =>
-  Effect.tryPromise({ try: operation, catch: (cause) => new JobPersistenceError({ cause }) });
-
-const editPendingJob = Effect.fnUntraced(function* editSinglePendingJob(
-  dependencies: JobManagementDependencies,
-  jobId: string,
-  edit: PendingJobEdit,
-): Effect.fn.Return<PersistedJob | null, unknown> {
-  if (!ObjectId.isValid(jobId)) {
-    return null;
+/** Changes jobs that no worker holds, one at a time or by filter. */
+export class JobManager {
+  private readonly ctx: JobManagerDependencies;
+  constructor(ctx: JobManagerDependencies) {
+    this.ctx = ctx;
   }
-
-  if (edit.action === "reschedule") {
-    yield* attempt(() => {
-      validateJobRunAt(edit.runAt);
-    });
-  }
-
-  const _id = new ObjectId(jobId);
-  const now = yield* DateTime.nowAsDate;
-
-  const fields =
-    edit.action === "reschedule" ? { nextRunAt: edit.runAt } : { priority: edit.priority };
-
-  const result = yield* persist(
-    async () =>
-      await dependencies.collection.findOneAndUpdate(
-        { _id, status: JobStatus.PENDING },
-        { $set: { ...fields, updatedAt: now } },
-        { returnDocument: "after" },
-      ),
-  );
-
-  if (result) {
-    const job = yield* attempt(() => documentToPersistedJob(result));
-    yield* attempt(() => {
-      dependencies.notifyPendingJob(job.name, job.nextRunAt);
-    });
-
-    return job;
-  }
-
-  const currentJob = yield* persist(
-    async () => await dependencies.collection.findOne<WithId<{ status: string }>>({ _id }),
-  );
-
-  if (!currentJob) {
-    return null;
-  }
-
-  const action = edit.action === "reschedule" ? "reschedule" : "change priority of";
-
-  return yield* Effect.fail(
-    new JobStateError(
-      `Cannot ${action} job in status '${currentJob.status}'`,
-      jobId,
-      currentJob.status,
-      edit.action,
-    ),
-  );
-});
-
-const notifyRetriedPendingJobs = Effect.fnUntraced(function* notifyRetriedJobs(
-  dependencies: JobManagementDependencies,
-  filter: JobSelector,
-  updatedAt: Date,
-): Effect.fn.Return<void, unknown> {
-  // Retried Jobs are pending; retain only the original name and creation-date scope.
-  const query = yield* attempt(() =>
-    buildSelectorQuery({
-      ...definedProperty(filter, "name"),
-      ...definedProperty(filter, "olderThan"),
-      ...definedProperty(filter, "newerThan"),
-    }),
-  );
-
-  query["status"] = JobStatus.PENDING;
-  query["updatedAt"] = updatedAt;
-
-  const cursor = yield* attempt(() => {
-    const { collection } = dependencies;
-    const findNotificationJobs = collection.find.bind(collection);
-
-    return findNotificationJobs<PendingNotificationDocument>(query, {
-      projection: { name: 1, nextRunAt: 1 },
-    });
-  });
-
-  let notified = false;
-  yield* Stream.fromAsyncIterable(cursor, (error) => error).pipe(
-    Stream.runForEach((job) =>
-      attempt(() => {
-        notified = true;
-        const name = Predicate.isString(job.name) ? job.name : undefined;
-        const nextRunAt = job.nextRunAt instanceof Date ? job.nextRunAt : updatedAt;
-        dependencies.notifyPendingJob(name, nextRunAt);
-      }),
-    ),
-  );
-
-  if (!notified) {
-    yield* attempt(() => {
-      dependencies.notifyPendingJob(filter.name, updatedAt);
-    });
-  }
-});
-
-/** Management owns writes, synchronous delivery and final invalidation as one operation. */
-export const makeJobManagement = (
-  dependencies: JobManagementDependencies,
-  queries: Pick<JobQueries["Service"], "clearStatsCache">,
-) => {
-  const invalidate = Effect.ensuring(
-    Effect.sync(() => {
-      queries.clearStatsCache();
-    }),
-  );
-
-  const cancelJob = Effect.fnUntraced(
-    function* cancelSingleJob(jobId: string): Effect.fn.Return<PersistedJob | null, unknown> {
+  async cancelJob(jobId: string): Promise<PersistedJob | null> {
+    return await this.mutate("cancelJob", "cancel job", async () => {
       if (!ObjectId.isValid(jobId)) {
         return null;
       }
 
       const _id = new ObjectId(jobId);
-      const now = yield* DateTime.nowAsDate;
 
-      const result = yield* persist(
-        async () =>
-          await dependencies.collection.findOneAndUpdate(
-            { _id, status: JobStatus.PENDING },
-            {
-              $set: {
-                status: JobStatus.CANCELLED,
-                updatedAt: now,
-              },
-            },
-            { returnDocument: "after" },
-          ),
+      const result = await this.ctx.collection.findOneAndUpdate(
+        { _id, status: JobStatus.PENDING },
+        { $set: { status: JobStatus.CANCELLED, updatedAt: this.now() } },
+        { returnDocument: "after" },
       );
 
       if (result) {
-        const job = yield* attempt(() => documentToPersistedJob(result));
-        yield* attempt(() => dependencies.emit("job:cancelled", { job }));
+        const job = documentToPersistedJob(result);
+        this.ctx.emit("job:cancelled", { job });
 
         return job;
       }
 
-      const jobDoc = yield* persist(
-        async () => await dependencies.collection.findOne<WithId<{ status: string }>>({ _id }),
-      );
+      const current = await this.findCurrent(_id);
 
-      if (!jobDoc) {
+      if (!current) {
         return null;
       }
 
-      if (jobDoc.status === JobStatus.CANCELLED) {
-        return yield* attempt(() => documentToPersistedJob(jobDoc));
+      if (current.status === JobStatus.CANCELLED) {
+        return documentToPersistedJob(current);
       }
 
-      return yield* Effect.fail(
-        new JobStateError(
-          `Cannot cancel job in status '${jobDoc.status}'`,
-          jobId,
-          jobDoc.status,
-          "cancel",
-        ),
+      throw new JobStateError(
+        `Cannot cancel job in status '${current.status}'`,
+        jobId,
+        current.status,
+        "cancel",
       );
-    },
-    Effect.mapError((failure) => jobMutationError(failure, "cancelJob", "cancel job")),
-    invalidate,
-  );
-
-  const retryJob = Effect.fnUntraced(
-    function* retrySingleJob(jobId: string): Effect.fn.Return<PersistedJob | null, unknown> {
+    });
+  }
+  async retryJob(jobId: string): Promise<PersistedJob | null> {
+    return await this.mutate("retryJob", "retry job", async () => {
       if (!ObjectId.isValid(jobId)) {
         return null;
       }
 
       const _id = new ObjectId(jobId);
-      const now = yield* DateTime.nowAsDate;
+      const now = this.now();
 
       const update = {
         $set: {
@@ -261,34 +110,24 @@ export const makeJobManagement = (
         $unset: { failReason: "", ...CLAIM_CLEANUP_FIELDS },
       };
 
-      const result = yield* persist(
-        async () =>
-          await dependencies.collection.findOneAndUpdate(
-            {
-              _id,
-              status: { $in: RETRYABLE_JOB_STATUSES },
-            },
-            update,
-            { returnDocument: "before" },
-          ),
+      const result = await this.ctx.collection.findOneAndUpdate(
+        { _id, status: { $in: RETRYABLE_JOB_STATUSES } },
+        update,
+        { returnDocument: "before" },
       );
 
       if (!result) {
-        const currentJob = yield* persist(
-          async () => await dependencies.collection.findOne<WithId<{ status: string }>>({ _id }),
-        );
+        const current = await this.findCurrent(_id);
 
-        if (!currentJob) {
+        if (!current) {
           return null;
         }
 
-        return yield* Effect.fail(
-          new JobStateError(
-            `Cannot retry job in status '${currentJob.status}'`,
-            jobId,
-            currentJob.status,
-            "retry",
-          ),
+        throw new JobStateError(
+          `Cannot retry job in status '${current.status}'`,
+          jobId,
+          current.status,
+          "retry",
         );
       }
 
@@ -303,78 +142,50 @@ export const makeJobManagement = (
         delete updatedDoc[field];
       }
 
-      const job = yield* attempt(() => documentToPersistedJob(updatedDoc));
-      yield* attempt(() => {
-        dependencies.notifyPendingJob(job.name, job.nextRunAt);
-      });
-      yield* attempt(() => dependencies.emit("job:retried", { job, previousStatus }));
+      const job = documentToPersistedJob(updatedDoc);
+      this.ctx.notifyPendingJob(job.name, job.nextRunAt);
+      this.ctx.emit("job:retried", { job, previousStatus });
 
       return job;
-    },
-    Effect.mapError((failure) => jobMutationError(failure, "retryJob", "retry job")),
-    invalidate,
-  );
+    });
+  }
+  async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
+    return await this.mutate(
+      "rescheduleJob",
+      "reschedule job",
+      async () => await this.editPendingJob(jobId, { action: "reschedule", runAt }),
+    );
+  }
+  async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
+    return await this.mutate("setJobPriority", "change job priority", async () => {
+      if (priority === undefined) {
+        throw new InvalidJobPriorityError();
+      }
 
-  const rescheduleJob = Effect.fnUntraced(
-    function* rescheduleSingleJob(
-      jobId: string,
-      runAt: Date,
-    ): Effect.fn.Return<PersistedJob | null, unknown> {
-      return yield* editPendingJob(dependencies, jobId, { action: "reschedule", runAt });
-    },
-    Effect.mapError((failure) => jobMutationError(failure, "rescheduleJob", "reschedule job")),
-    invalidate,
-  );
+      validateJobPriority(priority);
 
-  const setJobPriority = Effect.fnUntraced(
-    function* setSingleJobPriority(
-      jobId: string,
-      priority: number,
-    ): Effect.fn.Return<PersistedJob | null, unknown> {
-      yield* attempt(() => {
-        if (priority === undefined) {
-          throw new InvalidJobPriorityError();
-        }
-
-        validateJobPriority(priority);
-      });
-
-      return yield* editPendingJob(dependencies, jobId, { action: "setJobPriority", priority });
-    },
-    Effect.mapError((failure) =>
-      jobMutationError(failure, "setJobPriority", "change job priority"),
-    ),
-    invalidate,
-  );
-
-  const deleteJob = Effect.fnUntraced(
-    function* deleteSingleJob(jobId: string): Effect.fn.Return<boolean, unknown> {
+      return await this.editPendingJob(jobId, { action: "setJobPriority", priority });
+    });
+  }
+  async deleteJob(jobId: string): Promise<boolean> {
+    return await this.mutate("deleteJob", "delete job", async () => {
       if (!ObjectId.isValid(jobId)) {
         return false;
       }
 
-      const _id = new ObjectId(jobId);
-      const result = yield* persist(async () => await dependencies.collection.deleteOne({ _id }));
+      const result = await this.ctx.collection.deleteOne({ _id: new ObjectId(jobId) });
 
-      if (result.deletedCount > 0) {
-        yield* attempt(() => dependencies.emit("job:deleted", { jobId }));
-
-        return true;
+      if (result.deletedCount === 0) {
+        return false;
       }
 
-      return false;
-    },
-    Effect.mapError((failure) => jobMutationError(failure, "deleteJob", "delete job")),
-    invalidate,
-  );
+      this.ctx.emit("job:deleted", { jobId });
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Bulk Operations
-  // ─────────────────────────────────────────────────────────────────────────────
-  const cancelJobs = Effect.fnUntraced(function* cancelMatchingJobs(
-    filter: JobSelector,
-  ): Effect.fn.Return<BulkOperationResult, unknown> {
-    const query = yield* attempt(() => buildSelectorQuery(filter));
+      return true;
+    });
+  }
+  async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = buildSelectorQuery(filter);
 
     // Enforce allowed status, but respect explicit status filters
     if (filter.status !== undefined) {
@@ -387,33 +198,20 @@ export const makeJobManagement = (
 
     query["status"] = JobStatus.PENDING;
 
-    return yield* Effect.gen(function* writeCancelledJobs() {
-      const now = yield* DateTime.nowAsDate;
-
-      const result = yield* persist(
-        async () =>
-          await dependencies.collection.updateMany(query, {
-            $set: {
-              status: JobStatus.CANCELLED,
-              updatedAt: now,
-            },
-          }),
-      );
-
-      const count = result.modifiedCount;
+    return await this.mutate("cancelJobs", "cancel jobs", async () => {
+      const { modifiedCount: count } = await this.ctx.collection.updateMany(query, {
+        $set: { status: JobStatus.CANCELLED, updatedAt: this.now() },
+      });
 
       if (count > 0) {
-        yield* attempt(() => dependencies.emit("jobs:cancelled", { count }));
+        this.ctx.emit("jobs:cancelled", { count });
       }
 
       return { count, errors: [] };
-    }).pipe(Effect.mapError((failure) => jobMutationError(failure, "cancelJobs", "cancel jobs")));
-  }, invalidate);
-
-  const retryJobs = Effect.fnUntraced(function* retryMatchingJobs(
-    filter: JobSelector,
-  ): Effect.fn.Return<BulkOperationResult, unknown> {
-    const query = yield* attempt(() => buildSelectorQuery(filter));
+    });
+  }
+  async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = buildSelectorQuery(filter);
 
     // Enforce allowed statuses, but respect explicit status filters
     if (filter.status === undefined) {
@@ -432,96 +230,151 @@ export const makeJobManagement = (
       query["status"] = allowed.length === 1 ? allowed[0] : { $in: allowed };
     }
 
-    // 30s max spread for staggered retry
-    const spreadWindowMs = 30_000;
+    return await this.mutate("retryJobs", "retry jobs", async () => {
+      const now = this.now();
 
-    return yield* Effect.gen(function* writeRetriedJobs() {
-      const now = yield* DateTime.nowAsDate;
-
-      const result = yield* persist(
-        async () =>
-          await dependencies.collection.updateMany(query, [
-            {
-              $set: {
-                status: JobStatus.PENDING,
-                failCount: 0,
-                nextRunAt: {
-                  $add: [now, { $multiply: [{ $rand: {} }, spreadWindowMs] }],
-                },
-                updatedAt: now,
-              },
-            },
-            {
-              $unset: ["failReason", ...Object.keys(CLAIM_CLEANUP_FIELDS)],
-            },
-          ]),
-      );
-
-      const count = result.modifiedCount;
+      const { modifiedCount: count } = await this.ctx.collection.updateMany(query, [
+        {
+          $set: {
+            status: JobStatus.PENDING,
+            failCount: 0,
+            nextRunAt: { $add: [now, { $multiply: [{ $rand: {} }, RETRY_SPREAD_MS] }] },
+            updatedAt: now,
+          },
+        },
+        {
+          $unset: ["failReason", ...Object.keys(CLAIM_CLEANUP_FIELDS)],
+        },
+      ]);
 
       if (count > 0) {
-        yield* attempt(() => dependencies.emit("jobs:retried", { count }));
-
-        const notification = yield* Effect.result(
-          notifyRetriedPendingJobs(dependencies, filter, now),
-        );
-
-        if (Result.isFailure(notification)) {
-          yield* attempt(() => {
-            dependencies.emit("job:error", { error: toError(notification.failure) });
-            dependencies.notifyPendingJob(filter.name, now);
-          });
-        }
+        this.ctx.emit("jobs:retried", { count });
+        await this.notifyRetriedJobs(filter, now);
       }
 
       return { count, errors: [] };
-    }).pipe(Effect.mapError((failure) => jobMutationError(failure, "retryJobs", "retry jobs")));
-  }, invalidate);
+    });
+  }
+  async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = buildSelectorQuery(filter);
 
-  const deleteJobs = Effect.fnUntraced(function* deleteMatchingJobs(
-    filter: JobSelector,
-  ): Effect.fn.Return<BulkOperationResult, unknown> {
-    const query = yield* attempt(() => buildSelectorQuery(filter));
+    return await this.mutate("deleteJobs", "delete jobs", async () => {
+      const { deletedCount: count } = await this.ctx.collection.deleteMany(query);
 
-    // Use deleteMany for efficiency
-    return yield* Effect.gen(function* writeDeletedJobs() {
-      const result = yield* persist(async () => await dependencies.collection.deleteMany(query));
-
-      if (result.deletedCount > 0) {
-        yield* attempt(() => dependencies.emit("jobs:deleted", { count: result.deletedCount }));
+      if (count > 0) {
+        this.ctx.emit("jobs:deleted", { count });
       }
 
-      return {
-        count: result.deletedCount,
-        errors: [],
-      };
-    }).pipe(Effect.mapError((failure) => jobMutationError(failure, "deleteJobs", "delete jobs")));
-  }, invalidate);
+      return { count, errors: [] };
+    });
+  }
+  private now(): Date {
+    return new Date(this.ctx.clock.now());
+  }
+  /** A write can succeed before a listener throws, so cached statistics expire in both cases. */
+  private async mutate<T>(operation: string, action: string, run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch (error) {
+      if (error instanceof MonqueError) {
+        throw error;
+      }
 
-  return {
-    cancelJob,
-    retryJob,
-    rescheduleJob,
-    setJobPriority,
-    deleteJob,
-    cancelJobs,
-    retryJobs,
-    deleteJobs,
-  };
-};
+      const message = error instanceof Error ? error.message : `Unknown error during ${operation}`;
 
-/** Semantic management Effects, composed once per initialized Scheduler Instance. @internal */
-export class JobManagement extends Context.Service<
-  JobManagement,
-  ReturnType<typeof makeJobManagement>
->()("@monque/core/scheduler/JobManagement") {}
+      throw new ConnectionError(
+        `Failed to ${action}: ${message}`,
+        error instanceof Error ? { cause: error } : undefined,
+      );
+    } finally {
+      this.ctx.clearStatsCache();
+    }
+  }
+  private async findCurrent(_id: ObjectId) {
+    return await this.ctx.collection.findOne<WithId<{ status: string }>>({ _id });
+  }
+  private async editPendingJob(jobId: string, edit: PendingJobEdit): Promise<PersistedJob | null> {
+    if (!ObjectId.isValid(jobId)) {
+      return null;
+    }
 
-export const makeJobManagementLayer = (
-  dependencies: JobManagementDependencies,
-): Layer.Layer<JobManagement, never, JobQueries> =>
-  Layer.effect(
-    JobManagement,
-    Effect.gen(function* acquireJobManagement() {
-      return makeJobManagement(dependencies, yield* JobQueries);
-    }),
-  );
+    if (edit.action === "reschedule") {
+      validateJobRunAt(edit.runAt);
+    }
+
+    const _id = new ObjectId(jobId);
+
+    const fields =
+      edit.action === "reschedule" ? { nextRunAt: edit.runAt } : { priority: edit.priority };
+
+    const result = await this.ctx.collection.findOneAndUpdate(
+      { _id, status: JobStatus.PENDING },
+      { $set: { ...fields, updatedAt: this.now() } },
+      { returnDocument: "after" },
+    );
+
+    if (result) {
+      const job = documentToPersistedJob(result);
+      this.ctx.notifyPendingJob(job.name, job.nextRunAt);
+
+      return job;
+    }
+
+    const current = await this.findCurrent(_id);
+
+    if (!current) {
+      return null;
+    }
+
+    const action = edit.action === "reschedule" ? "reschedule" : "change priority of";
+
+    throw new JobStateError(
+      `Cannot ${action} job in status '${current.status}'`,
+      jobId,
+      current.status,
+      edit.action,
+    );
+  }
+  /** The jobs are already retried, so a failed read is reported as an event. */
+  private async notifyRetriedJobs(filter: JobSelector, updatedAt: Date): Promise<void> {
+    try {
+      const notified = await this.notifyEachRetriedJob(filter, updatedAt);
+
+      if (!notified) {
+        this.ctx.notifyPendingJob(filter.name, updatedAt);
+      }
+    } catch (error) {
+      this.ctx.emit("job:error", { error: toError(error) });
+      this.ctx.notifyPendingJob(filter.name, updatedAt);
+    }
+  }
+  private async notifyEachRetriedJob(filter: JobSelector, updatedAt: Date): Promise<boolean> {
+    // Retried Jobs are pending; retain only the original name and creation-date scope.
+    const query = buildSelectorQuery({
+      ...definedProperty(filter, "name"),
+      ...definedProperty(filter, "olderThan"),
+      ...definedProperty(filter, "newerThan"),
+    });
+
+    query["status"] = JobStatus.PENDING;
+    query["updatedAt"] = updatedAt;
+
+    const { collection } = this.ctx;
+    const findNotificationJobs = collection.find.bind(collection);
+
+    const cursor = findNotificationJobs<PendingNotificationDocument>(query, {
+      projection: { name: 1, nextRunAt: 1 },
+    });
+
+    let notified = false;
+
+    for await (const job of cursor) {
+      notified = true;
+      const name = isNonEmptyName(job.name) ? job.name : undefined;
+      const nextRunAt = job.nextRunAt instanceof Date ? job.nextRunAt : updatedAt;
+      this.ctx.notifyPendingJob(name, nextRunAt);
+    }
+
+    return notified;
+  }
+}

@@ -3,19 +3,6 @@ import type * as Effect from "effect/Effect";
 
 import type { MonqueClock } from "@/scheduler/types.js";
 
-/** Follows the global timers, so `vi.useFakeTimers()` controls every reading. */
-export const globalTimerClock: MonqueClock = {
-  now: () => Date.now(),
-  monotonicNow: () => performance.now(),
-  setTimer: (callback, ms) => {
-    const timer = setTimeout(callback, ms);
-
-    return () => {
-      clearTimeout(timer);
-    };
-  },
-};
-
 /** Override wall time while retaining the source clock's elapsed time and sleep behavior. */
 export const clockWithWallTime = (
   clock: Clock.Clock,

@@ -1,10 +1,7 @@
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
 import { ObjectId } from "mongodb";
 import type { Collection, Document } from "mongodb";
 
-import { isValidJobStatus, JobStatus } from "@/jobs";
+import { documentToPersistedJob, isValidJobStatus, JobStatus } from "@/jobs";
 import type {
   CursorOptions,
   CursorPage,
@@ -16,11 +13,9 @@ import type {
 } from "@/jobs";
 import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
-import { attempt } from "../effects.js";
 import { parseJobNameFilter } from "../helpers.js";
+import type { MonqueClock } from "../types.js";
 import { CursorListing } from "./cursor-listing.js";
-import { JobPersistenceError } from "./job-persistence-error.js";
-import { JobPersistence } from "./job-persistence.js";
 import { QueryCache } from "./query-cache.js";
 import { readJobCursor } from "./read-job-cursor.js";
 import type { ResolvedMonqueOptions } from "./types.js";
@@ -30,6 +25,7 @@ import type { WorkerObservation } from "./worker-admission-state.js";
 export interface JobQueryDependencies {
   readonly collection: Collection;
   readonly options: Pick<ResolvedMonqueOptions, "statsCacheTtlMs">;
+  readonly clock: Pick<MonqueClock, "monotonicNow">;
   readonly workerObservations: (name?: string) => readonly WorkerObservation[];
 }
 
@@ -84,29 +80,6 @@ interface QueueViewStatsDocument {
   completedDurationCount?: number;
 }
 
-export const readJob = <T = unknown>(
-  id: ObjectId | string,
-): Effect.Effect<PersistedJob<T> | null, ConnectionError, JobPersistence> => {
-  if (!ObjectId.isValid(id)) {
-    return Effect.succeed(null);
-  }
-
-  return JobPersistence.use((persistence) => persistence.getJob<T>(new ObjectId(id))).pipe(
-    Effect.catchCause((cause) => {
-      const failure = Cause.squash(cause);
-      const error = failure instanceof JobPersistenceError ? failure.cause : failure;
-      const message = error instanceof Error ? error.message : "Unknown error during getJob";
-
-      return Effect.fail(
-        new ConnectionError(
-          `Failed to get job: ${message}`,
-          error instanceof Error ? { cause: error } : undefined,
-        ),
-      );
-    }),
-  );
-};
-
 /**
  * Internal service for job query operations.
  *
@@ -117,18 +90,34 @@ export const readJob = <T = unknown>(
  * @internal
  */
 export class JobQueryService {
-  private readonly statsCache: QueryCache<QueueStats, ConnectionError | AggregationTimeoutError>;
-  private readonly queueViewCache: QueryCache<
-    ReadonlyMap<string, QueueStats>,
-    ConnectionError | AggregationTimeoutError
-  >;
+  private readonly statsCache: QueryCache<QueueStats>;
+  private readonly queueViewCache: QueryCache<ReadonlyMap<string, QueueStats>>;
   private readonly cursorListing: CursorListing;
   private readonly ctx: JobQueryDependencies;
-  constructor(ctx: JobQueryDependencies, owner: Scope.Scope) {
-    this.statsCache = new QueryCache(owner);
-    this.queueViewCache = new QueryCache(owner);
+  constructor(ctx: JobQueryDependencies) {
+    this.statsCache = new QueryCache(ctx.clock);
+    this.queueViewCache = new QueryCache(ctx.clock);
     this.ctx = ctx;
     this.cursorListing = new CursorListing(ctx.collection);
+  }
+  /** Get one job, or `null` for an unknown or invalid ID. */
+  async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
+    if (!ObjectId.isValid(id)) {
+      return null;
+    }
+
+    try {
+      const doc = await this.ctx.collection.findOne({ _id: new ObjectId(id) });
+
+      return doc ? documentToPersistedJob<T>(doc) : null;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown error during getJob";
+
+      throw new ConnectionError(
+        `Failed to get job: ${message}`,
+        error instanceof Error ? { cause: error } : undefined,
+      );
+    }
   }
   /**
    * Get a paginated list of jobs using opaque cursors.
@@ -159,14 +148,12 @@ export class JobQueryService {
    * }
    * ```
    */
-  getJobsWithCursor<T = unknown>(
-    options: CursorOptions = {},
-  ): Effect.Effect<CursorPage<T>, unknown> {
-    return this.cursorListing.getJobsWithCursor<T>(options);
+  async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
+    return await this.cursorListing.getJobsWithCursor<T>(options);
   }
   /** List job metadata using the same cursor as full listings, without reading payloads. */
-  getJobSummariesWithCursor(options: CursorOptions = {}): Effect.Effect<JobSummaryPage, unknown> {
-    return this.cursorListing.getJobSummariesWithCursor(options);
+  async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
+    return await this.cursorListing.getJobSummariesWithCursor(options);
   }
   /**
    * Clear statistics and Queue View snapshots, including in-flight cache writes.
@@ -202,22 +189,18 @@ export class JobQueryService {
    * console.log(`${emailStats.total} email jobs in queue`);
    * ```
    */
-  getQueueStats = Effect.fnUntraced(function* getCachedQueueStats(
-    this: JobQueryService,
-    filter: Pick<JobSelector, "name"> = {},
-  ): Effect.fn.Return<QueueStats, unknown> {
-    const name = yield* attempt(() => parseJobNameFilter(filter));
+  async getQueueStats(filter: Pick<JobSelector, "name"> = {}): Promise<QueueStats> {
+    const name = parseJobNameFilter(filter);
 
-    const stats = yield* this.statsCache.get(name ?? "", this.ctx.options.statsCacheTtlMs, () =>
-      this.loadQueueStats(name),
+    const stats = await this.statsCache.get(
+      name ?? "",
+      this.ctx.options.statsCacheTtlMs,
+      async () => await this.loadQueueStats(name),
     );
 
     return { ...stats };
-  });
-  private readonly loadQueueStats = Effect.fnUntraced(function* loadQueueStatistics(
-    this: JobQueryService,
-    name?: string,
-  ): Effect.fn.Return<QueueStats, ConnectionError | AggregationTimeoutError> {
+  }
+  private async loadQueueStats(name?: string): Promise<QueueStats> {
     const pipeline: Document[] = [
       // Optional match stage for filtering by name
       ...(name === undefined ? [] : [{ $match: { name } }]),
@@ -259,21 +242,20 @@ export class JobQueryService {
       },
     ];
 
-    return yield* Effect.gen({ self: this }, function* aggregateQueueStatistics() {
-      const results = yield* readJobCursor(
-        () =>
-          this.ctx.collection.aggregate<{
-            statusCounts: {
-              _id: string;
-              count: number;
-            }[];
-            total: {
-              count: number;
-            }[];
-            avgDuration: {
-              avgMs: number | null;
-            }[];
-          }>(pipeline, { maxTimeMS: 30_000 }),
+    try {
+      const results = await readJobCursor(
+        this.ctx.collection.aggregate<{
+          statusCounts: {
+            _id: string;
+            count: number;
+          }[];
+          total: {
+            count: number;
+          }[];
+          avgDuration: {
+            avgMs: number | null;
+          }[];
+        }>(pipeline, { maxTimeMS: 30_000 }),
         async (cursor) => await cursor.toArray(),
       );
 
@@ -298,8 +280,10 @@ export class JobQueryService {
       }
 
       return stats;
-    }).pipe(Effect.mapError(({ cause }) => aggregationError(cause, "queue stats")));
-  });
+    } catch (error) {
+      throw aggregationError(error, "queue stats");
+    }
+  }
   /**
    * Get operator-facing Queue View summaries grouped by Job Name.
    *
@@ -307,16 +291,15 @@ export class JobQueryService {
    * Summaries are sorted by Job Name and contain immutable statistics and Worker
    * observability snapshots.
    */
-  getQueueViewSummaries = Effect.fnUntraced(function* getQueueSummaries(
-    this: JobQueryService,
+  async getQueueViewSummaries(
     filter: Pick<JobSelector, "name"> = {},
-  ): Effect.fn.Return<readonly QueueViewSummary[], unknown> {
-    const nameFilter = yield* attempt(() => parseJobNameFilter(filter));
+  ): Promise<readonly QueueViewSummary[]> {
+    const nameFilter = parseJobNameFilter(filter);
 
-    const persistedStats = yield* this.queueViewCache.get(
+    const persistedStats = await this.queueViewCache.get(
       JSON.stringify(nameFilter ?? null),
       this.ctx.options.statsCacheTtlMs,
-      () => this.loadQueueViewStats(nameFilter),
+      async () => await this.loadQueueViewStats(nameFilter),
     );
 
     const workers = new Map(
@@ -352,55 +335,51 @@ export class JobQueryService {
       });
 
     return Object.freeze(summaries);
-  });
-  private readonly loadQueueViewStats = Effect.fnUntraced(function* loadQueueViewStatistics(
-    this: JobQueryService,
-    name?: string,
-  ): Effect.fn.Return<ReadonlyMap<string, QueueStats>, ConnectionError | AggregationTimeoutError> {
+  }
+  private async loadQueueViewStats(name?: string): Promise<ReadonlyMap<string, QueueStats>> {
     const persistedStats = new Map<string, QueueStats>();
 
-    return yield* Effect.gen({ self: this }, function* aggregateQueueViewStatistics() {
-      const results = yield* readJobCursor(
-        () =>
-          this.ctx.collection.aggregate<QueueViewStatsDocument>(
-            [
-              ...(name === undefined ? [] : [{ $match: { name } }]),
-              {
-                $group: {
-                  _id: "$name",
-                  pending: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.PENDING] }, 1, 0] },
-                  },
-                  processing: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.PROCESSING] }, 1, 0] },
-                  },
-                  completed: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
-                  },
-                  failed: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.FAILED] }, 1, 0] },
-                  },
-                  cancelled: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.CANCELLED] }, 1, 0] },
-                  },
-                  total: { $sum: 1 },
-                  completedDurationTotal: {
-                    $sum: {
-                      $cond: [
-                        { $eq: ["$status", JobStatus.COMPLETED] },
-                        { $subtract: ["$updatedAt", "$createdAt"] },
-                        0,
-                      ],
-                    },
-                  },
-                  completedDurationCount: {
-                    $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
+    try {
+      const results = await readJobCursor(
+        this.ctx.collection.aggregate<QueueViewStatsDocument>(
+          [
+            ...(name === undefined ? [] : [{ $match: { name } }]),
+            {
+              $group: {
+                _id: "$name",
+                pending: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.PENDING] }, 1, 0] },
+                },
+                processing: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.PROCESSING] }, 1, 0] },
+                },
+                completed: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
+                },
+                failed: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.FAILED] }, 1, 0] },
+                },
+                cancelled: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.CANCELLED] }, 1, 0] },
+                },
+                total: { $sum: 1 },
+                completedDurationTotal: {
+                  $sum: {
+                    $cond: [
+                      { $eq: ["$status", JobStatus.COMPLETED] },
+                      { $subtract: ["$updatedAt", "$createdAt"] },
+                      0,
+                    ],
                   },
                 },
+                completedDurationCount: {
+                  $sum: { $cond: [{ $eq: ["$status", JobStatus.COMPLETED] }, 1, 0] },
+                },
               },
-            ],
-            { maxTimeMS: 30_000 },
-          ),
+            },
+          ],
+          { maxTimeMS: 30_000 },
+        ),
         async (cursor) => await cursor.toArray(),
       );
 
@@ -427,6 +406,8 @@ export class JobQueryService {
       }
 
       return persistedStats;
-    }).pipe(Effect.mapError(({ cause }) => aggregationError(cause, "queue view summaries")));
-  });
+    } catch (error) {
+      throw aggregationError(error, "queue view summaries");
+    }
+  }
 }

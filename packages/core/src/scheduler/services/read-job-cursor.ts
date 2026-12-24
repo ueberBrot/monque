@@ -1,22 +1,15 @@
-import * as Effect from "effect/Effect";
-
-import { JobPersistenceError } from "./job-persistence-error.js";
-
-/** Own only this read's cursor, never its borrowed Collection or connection. */
-export const readJobCursor = <T, C extends { readonly close: () => Promise<void> }>(
-  acquire: () => C,
+/** Close the cursor after `read`, also when `read` fails or a cursor method throws. */
+export const readJobCursor = async <T, C extends { readonly close: () => Promise<void> }>(
+  cursor: C,
   read: (cursor: C) => Promise<T[]>,
-): Effect.Effect<T[], JobPersistenceError> =>
-  Effect.acquireUseRelease(
-    Effect.try({ try: acquire, catch: (cause) => new JobPersistenceError({ cause }) }),
-    (cursor) =>
-      Effect.tryPromise({
-        try: async () => await read(cursor),
-        catch: (cause) => new JobPersistenceError({ cause }),
-      }),
-    // Match native cursor iteration: cleanup must not replace the read's failure.
-    (cursor) =>
-      Effect.promise(async () => {
-        await cursor.close();
-      }).pipe(Effect.ignoreCause),
-  );
+): Promise<T[]> => {
+  try {
+    return await read(cursor);
+  } finally {
+    try {
+      await cursor.close();
+    } catch {
+      // A failed close must not replace the result or the error of the read.
+    }
+  }
+};

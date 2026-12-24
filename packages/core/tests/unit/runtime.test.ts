@@ -9,8 +9,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-import * as ManagedRuntime from "effect/ManagedRuntime";
-import * as Result from "effect/Result";
 import * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
 import { ObjectId } from "mongodb";
@@ -22,10 +20,8 @@ import { makeSchedulerLayer, Processing } from "@/scheduler/runtime.js";
 import { makeChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import { JobExecution, makeJobExecution } from "@/scheduler/services/job-execution.js";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
-import { JobManagement } from "@/scheduler/services/job-manager.js";
 import { JobOwnership, makeNativeJobOwnershipLayer } from "@/scheduler/services/job-ownership.js";
-import { JobPersistence } from "@/scheduler/services/job-persistence.js";
-import { JobQueries, makeJobQueriesLayer } from "@/scheduler/services/job-queries.js";
+import { JobQueryService } from "@/scheduler/services/job-query.js";
 import { makeSchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
 import { makePendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
@@ -105,23 +101,13 @@ describe("composed initialization", () => {
       }),
   );
 
-  effectIt.effect("initializes without a notification when no claim expired", () =>
-    Effect.gen(function* noRecoveryNotification() {
-      const ctx = createMockContext();
-      ctx.mockCollection.updateMany.mockResolvedValue({
-        acknowledged: true,
-        matchedCount: 0,
-        modifiedCount: 0,
-        upsertedCount: 0,
-        upsertedId: null,
-      });
-      ctx.mockCollection.findOne.mockResolvedValueOnce(null);
-      yield* makeSchedulerLayer(ctx).pipe(Layer.build);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
-      expect(ctx.emit).not.toHaveBeenCalled();
-      expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
-    }),
-  );
+  it("initializes without a notification when no claim expired", async () => {
+    const ctx = createMockContext();
+    await Effect.runPromise(makeSchedulerLayer(ctx).pipe(Layer.build, Effect.scoped));
+    expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
+    expect(ctx.emit).not.toHaveBeenCalled();
+    expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
+  });
 
   effectIt.effect("keeps recovery unpublished while the whole graph acquires", () =>
     Effect.gen(function* recoveryReadiness() {
@@ -136,27 +122,21 @@ describe("composed initialization", () => {
         upsertedId: null,
       });
       const acquiring = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-      const ready = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
+      const ready: PromiseWithResolvers<void> = Promise.withResolvers();
 
-      const persistence = Layer.effect(
-        JobPersistence,
-        Effect.gen(function* acquireReads() {
-          yield* Deferred.succeed(acquiring, undefined);
-          yield* Deferred.await(ready);
+      ctx.mockCollection.findOne.mockImplementation(async () => {
+        Deferred.doneUnsafe(acquiring, Effect.void);
+        await ready.promise;
 
-          return JobPersistence.of({ getJob: () => Effect.succeed(null) });
-        }),
-      );
+        return null;
+      });
 
-      const building = yield* makeSchedulerLayer(ctx, persistence).pipe(
-        Layer.build,
-        Effect.forkChild,
-      );
+      const building = yield* makeSchedulerLayer(ctx).pipe(Layer.build, Effect.forkChild);
 
       yield* Deferred.await(acquiring);
       yield* TestClock.adjust(1000);
       expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
-      yield* Deferred.succeed(ready, undefined);
+      ready.resolve();
       const context = yield* Fiber.join(building);
       yield* TestClock.adjust(1000);
       expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
@@ -248,32 +228,6 @@ describe("composed initialization", () => {
       }
     }),
   );
-  effectIt.effect("invalidates shared reads after a persisted mutation whose listener fails", () =>
-    Effect.gen(function* managementInvalidation() {
-      const ctx = createMockContext();
-
-      const toArray = vi
-        .fn<() => Promise<unknown[]>>()
-        .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 1 }] }])
-        .mockResolvedValueOnce([{ statusCounts: [], avgDuration: [], total: [{ count: 2 }] }]);
-
-      ctx.mockCollection.aggregate.mockReturnValue(
-        fromPartial<ReturnType<typeof ctx.mockCollection.aggregate>>({ toArray }),
-      );
-      const context = yield* makeSchedulerLayer(ctx).pipe(Layer.build);
-      const reads = Context.get(context, JobQueries);
-      const management = Context.get(context, JobManagement);
-      const failure = new Error("Listener failed after persistence");
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-      vi.mocked(ctx.emit).mockImplementationOnce(() => {
-        throw failure;
-      });
-      expect((yield* reads.getQueueStats()).total).toBe(1);
-      const result = yield* Effect.result(management.cancelJob(new ObjectId().toHexString()));
-      expect(result).toMatchObject({ _tag: "Failure", failure: { cause: failure } });
-      expect((yield* reads.getQueueStats()).total).toBe(2);
-    }),
-  );
 
   effectIt.effect(
     "keeps reads, maintenance and Promise Workers alive across stream replacement and notification close",
@@ -344,9 +298,10 @@ describe("composed initialization", () => {
             }),
           );
 
-        const context = yield* Layer.mergeAll(
-          makeNativeJobOwnershipLayer(ctx.collection, ctx.options.schedulerInstanceId, ctx.options),
-          makeJobQueriesLayer(ctx),
+        const context = yield* makeNativeJobOwnershipLayer(
+          ctx.collection,
+          ctx.options.schedulerInstanceId,
+          ctx.options,
         ).pipe(Layer.build);
 
         const execution = yield* makeJobExecution(ctx).pipe(
@@ -366,14 +321,14 @@ describe("composed initialization", () => {
           activeClaimIds: () => ctx.admission.activeClaimIds(),
         });
 
-        const queries = Context.get(context, JobQueries);
+        const queries = new JobQueryService(ctx);
         const run = yield* timers.start;
 
         try {
           streams.setup();
           notifications.start();
           yield* Deferred.await(started);
-          const read = yield* queries.getQueueViewSummaries().pipe(Effect.forkChild);
+          const read = queries.getQueueViewSummaries();
           yield* Deferred.await(reading);
           const closing = yield* streams.close().pipe(Effect.forkChild);
           yield* Deferred.await(streamClosing);
@@ -390,7 +345,7 @@ describe("composed initialization", () => {
           streamClosed.resolve();
           yield* Fiber.join(closing);
           query.resolve([]);
-          expect(yield* Fiber.join(read)).toMatchObject([
+          expect(yield* Effect.promise(async () => await read)).toMatchObject([
             { name: "email", worker: { activeCount: 1 } },
           ]);
           yield* run.stop;
@@ -671,10 +626,11 @@ describe("composed initialization", () => {
 
         const context = yield* makeSchedulerLayer(ctx).pipe(Layer.build);
 
-        const reads = Context.get(context, JobQueries);
+        const reads = new JobQueryService(ctx);
+        const readSummaries = Effect.promise(async () => await reads.getQueueViewSummaries());
         const admission = Context.get(context, WorkerAdmission);
 
-        expect(yield* reads.getQueueViewSummaries()).toStrictEqual([]);
+        expect(yield* readSummaries).toStrictEqual([]);
 
         admission.register("work", () => {}, { concurrency: 2 });
 
@@ -683,7 +639,7 @@ describe("composed initialization", () => {
           JobFactoryHelpers.processing({ name: "work" }),
         );
 
-        const active = yield* reads.getQueueViewSummaries();
+        const active = yield* readSummaries;
 
         expect(active).toMatchObject([
           { worker: { concurrency: 2, activeCount: 1, paused: false } },
@@ -696,7 +652,7 @@ describe("composed initialization", () => {
         admission.start();
         expect({
           availableSlots: admission.availableSlots("later"),
-          views: yield* reads.getQueueViewSummaries(),
+          views: yield* readSummaries,
         }).toMatchObject({
           availableSlots: 0,
           views: [
@@ -720,7 +676,7 @@ describe("composed initialization", () => {
         expect({
           occupiedAfterRepeatedRelease,
           availableSlots: admission.availableSlots("work"),
-          views: yield* reads.getQueueViewSummaries(),
+          views: yield* readSummaries,
           previousSnapshot: active,
         }).toMatchObject({
           occupiedAfterRepeatedRelease: 0,
@@ -738,24 +694,21 @@ describe("composed initialization", () => {
     Effect.gen(function* controlsDuringAcquisition() {
       const ctx = createMockContext();
       const acquiring = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
-      const ready = yield* Deferred.make<Effect.Success<typeof Effect.void>>();
+      const ready: PromiseWithResolvers<void> = Promise.withResolvers();
 
-      const persistence = Layer.effect(
-        JobPersistence,
-        Effect.gen(function* awaitReadiness() {
-          yield* Deferred.succeed(acquiring, undefined);
-          yield* Deferred.await(ready);
+      ctx.mockCollection.findOne.mockImplementation(async () => {
+        Deferred.doneUnsafe(acquiring, Effect.void);
+        await ready.promise;
 
-          return JobPersistence.of({ getJob: () => Effect.succeed(null) });
-        }),
-      );
+        return null;
+      });
 
-      const build = yield* makeSchedulerLayer(ctx, persistence).pipe(Layer.build, Effect.forkChild);
+      const build = yield* makeSchedulerLayer(ctx).pipe(Layer.build, Effect.forkChild);
 
       yield* Deferred.await(acquiring);
       ctx.admission.register("work", () => {}, { concurrency: 2 });
       ctx.admission.pause("work");
-      yield* Deferred.succeed(ready, undefined);
+      ready.resolve();
       const context = yield* Fiber.join(build);
       const admission = Context.get(context, WorkerAdmission);
       expect(admission.processingState("work")).toMatchObject({
@@ -925,124 +878,5 @@ describe("composed initialization", () => {
       yield* TestClock.adjust(3000);
       expect(maintenanceWrites).toBe(2);
     }),
-  );
-
-  it("shares acquisition across concurrent reads and waits for full readiness", async () => {
-    const acquired: PromiseWithResolvers<void> = Promise.withResolvers();
-    const ready: PromiseWithResolvers<void> = Promise.withResolvers();
-    let acquisitions = 0;
-    let releases = 0;
-    let reads = 0;
-
-    const persistence = Layer.effect(
-      JobPersistence,
-      Effect.gen(function* acquirePersistence() {
-        yield* Effect.acquireRelease(
-          Effect.sync(() => {
-            acquisitions += 1;
-            acquired.resolve();
-          }),
-          () =>
-            Effect.sync(() => {
-              releases += 1;
-            }),
-        );
-        yield* Effect.promise(async () => {
-          await ready.promise;
-        });
-
-        return JobPersistence.of({
-          getJob: () =>
-            Effect.sync(() => {
-              reads += 1;
-
-              return null;
-            }),
-        });
-      }),
-    );
-
-    const ctx = createMockContext();
-
-    const runtime = ManagedRuntime.make(makeSchedulerLayer(ctx, persistence).pipe(Layer.orDie));
-
-    try {
-      const read = JobPersistence.use((store) => store.getJob(new ObjectId()));
-      const waiters = [runtime.runPromise(read), runtime.runPromise(read)];
-      await acquired.promise;
-      expect({ acquisitions, releases, reads }).toStrictEqual({
-        acquisitions: 1,
-        releases: 0,
-        reads: 0,
-      });
-      ready.resolve();
-      await expect(Promise.all(waiters)).resolves.toStrictEqual([null, null]);
-      expect({ acquisitions, releases, reads }).toStrictEqual({
-        acquisitions: 1,
-        releases: 0,
-        reads: 2,
-      });
-    } finally {
-      ready.resolve();
-      await runtime.dispose();
-    }
-
-    expect(releases).toBe(1);
-  });
-
-  effectIt.effect(
-    "releases resources when composed initialization fails and permits a fresh attempt",
-    () =>
-      Effect.gen(function* initializeWithOwnedResource() {
-        const failure = new Error("Persistence unavailable");
-        let acquisitions = 0;
-        let releases = 0;
-
-        const resource = Effect.acquireRelease(
-          Effect.sync(() => {
-            acquisitions += 1;
-          }),
-          () =>
-            Effect.sync(() => {
-              releases += 1;
-            }),
-        );
-
-        const persistence = Layer.effect(
-          JobPersistence,
-          Effect.gen(function* acquirePersistence() {
-            yield* resource;
-
-            if (acquisitions === 1) {
-              return yield* Effect.fail(failure);
-            }
-
-            return JobPersistence.of({ getJob: () => Effect.succeed(null) });
-          }),
-        );
-
-        const ctx = createMockContext();
-
-        const failed = yield* makeSchedulerLayer(ctx, persistence).pipe(
-          Layer.build,
-          Effect.scoped,
-          Effect.result,
-        );
-
-        expect(failed).toStrictEqual(Result.fail(failure));
-        expect({ acquisitions, releases }).toStrictEqual({ acquisitions: 1, releases: 1 });
-
-        yield* Effect.gen(function* readAfterRetry() {
-          const context = yield* makeSchedulerLayer(ctx, persistence).pipe(Layer.build);
-
-          const job = yield* JobPersistence.use((store) => store.getJob(new ObjectId())).pipe(
-            Effect.provideContext(context),
-          );
-
-          expect(job).toBeNull();
-          expect({ acquisitions, releases }).toStrictEqual({ acquisitions: 2, releases: 1 });
-        }).pipe(Effect.scoped);
-        expect({ acquisitions, releases }).toStrictEqual({ acquisitions: 2, releases: 2 });
-      }),
   );
 });

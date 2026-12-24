@@ -21,7 +21,7 @@ type CursorQueryFilter = JobSelector | JobCursorFilter;
 const isRecord = (value: unknown): value is { readonly name?: unknown } =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isNonEmptyName = (name: unknown): name is string =>
+export const isNonEmptyName = (name: unknown): name is string =>
   typeof name === "string" && name.length > 0;
 
 /** Validate an exact Job Name scope before query construction or cache lookup. */
