@@ -6,6 +6,7 @@ import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { createMockContext, JobFactory, JobFactoryHelpers } from "@tests/factories";
+import { createManualClock } from "@tests/setup/clock.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 
 const ownedJobFilter = (job: PersistedJob) => ({
@@ -62,6 +63,14 @@ describe(JobOwnership, () => {
     ctx.mockCollection.findOneAndUpdate.mockRejectedValue(failure);
     await expect(ownership.claimNext("work", "claim-1")).rejects.toBe(failure);
     expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
+  });
+  it("removes the claim from a released job", async () => {
+    const job = JobFactoryHelpers.processing();
+    await ownership.releaseOwnedClaim(job);
+    expect(ctx.mockCollection.updateOne).toHaveBeenCalledExactlyOnceWith(ownedJobFilter(job), {
+      $set: { status: JobStatus.PENDING, updatedAt: anyMatcher(Date) },
+      $unset: { lockedAt: "", claimedBy: "", claimId: "", leaseExpiresAt: "", lastHeartbeat: "" },
+    });
   });
   describe("completeOwned ownership", () => {
     it("returns null and skips notification when recurring completion loses ownership", async () => {
@@ -137,6 +146,27 @@ describe(JobOwnership, () => {
         }),
         { returnDocument: "after" },
       );
+    });
+    it("schedules the next run in the timezone of the job", async () => {
+      const { clock } = createManualClock(Date.parse("2026-01-15T12:00:00.000Z"));
+      ownership = new JobOwnership({ ...ctx, clock });
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
+      await ownership.completeOwned(
+        JobFactoryHelpers.processing({
+          repeatInterval: "0 9 * * *",
+          timezone: "America/New_York",
+        }),
+      );
+      expect(ctx.mockCollection.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({
+        $set: { status: JobStatus.PENDING, nextRunAt: new Date("2026-01-15T14:00:00.000Z") },
+      });
+    });
+    it("completes a job whose cron expression is empty", async () => {
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
+      await ownership.completeOwned(JobFactoryHelpers.processing({ repeatInterval: "" }));
+      expect(ctx.mockCollection.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({
+        $set: { status: JobStatus.COMPLETED },
+      });
     });
     it("should return null when job is no longer in PROCESSING state", async () => {
       const job = JobFactoryHelpers.processing();
