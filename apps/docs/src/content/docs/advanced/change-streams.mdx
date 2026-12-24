@@ -29,8 +29,10 @@ const monque = new Monque(db, {
 A job starts later if its worker has no free slot. For jobs with a later date, the scheduler sets a timer.
 It remembers the next 1,024 dates. If more jobs wait, a poll finds the others.
 
-Without a Change Stream, a job that waits for a slot also starts as soon as another job of the same
-scheduler ends.
+Both intervals must be between 1 and 2,147,483,647 milliseconds.
+
+When a job ends, the scheduler fills the free slot after about 100 milliseconds, also without a Change
+Stream.
 
 Polling reads only an index. If you create the collection yourself, do not give it a collation. With a
 collation, each poll must try to claim a job for every worker.

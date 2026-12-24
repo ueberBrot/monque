@@ -1,8 +1,9 @@
 import { Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
+import type { ManagementAuthorize } from "@/surface";
 
 import {
   createManagementMonque,
@@ -137,6 +138,24 @@ describe("local processing controls", () => {
       workerPaused: true,
       globallyPaused: false,
     });
+  });
+
+  it("passes no worker name to the authorization of a global action", async () => {
+    const monque = createScheduler();
+    const { instanceId } = monque.getProcessingState();
+    const authorize = vi.fn<ManagementAuthorize>(() => true);
+    const surface = createManagementSurface({ monque, authorize });
+    await handleManagementPost(surface, "/api/v1/processing/actions/pause", { instanceId });
+    await handleManagementGet(surface, "/api/v1/capabilities");
+
+    const inputs = authorize.mock.calls.flatMap(([input]) =>
+      input.action === "pause" ? [input] : [],
+    );
+
+    expect(inputs).toStrictEqual([
+      { action: "pause", context: {}, instanceId },
+      { action: "pause", context: {}, instanceId },
+    ]);
   });
 
   it("rejects a read of the state without scheduler support", async () => {

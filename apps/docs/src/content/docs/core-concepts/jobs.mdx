@@ -66,7 +66,8 @@ const result = await monque.enqueueMany([
 console.log(result.insertedCount, result.deduplicatedCount);
 ```
 
-Monque checks the whole batch first. If one job is invalid, it writes nothing.
+Monque checks the whole batch first. If one job is invalid, it writes nothing. If two new jobs in the batch
+have the same name and `uniqueKey`, only one of them is stored, and it is not defined which one.
 
 If the database fails during the write, some jobs can already be stored. The method then throws a
 `ConnectionError`, and its `cause` contains the result of the driver. To repeat such a batch safely, give
@@ -99,6 +100,7 @@ Workers see the job after the commit. If the transaction aborts, the job does no
 - Let errors leave the callback. `withTransaction()` can then repeat it. Monque passes MongoDB errors on
   unchanged, so the driver recognizes them.
 - Do not call other systems in the callback, because it can run more than once.
+- Do not use the returned job outside the callback before the commit.
 
 ## Prevent duplicates
 

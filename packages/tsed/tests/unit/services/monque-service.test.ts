@@ -26,7 +26,7 @@ const calls: SchedulerCall = {
   cancelJobs: ["cancelJobs", filter],
   retryJobs: ["retryJobs", filter],
   deleteJobs: ["deleteJobs", filter],
-  getJob: ["getJob", id],
+  getJob: ["getJob", "not-an-id"],
   getJobsWithCursor: ["getJobsWithCursor", page],
   getJobSummariesWithCursor: ["getJobSummariesWithCursor", page],
   getQueueStats: ["getQueueStats", { name: "mail" }],

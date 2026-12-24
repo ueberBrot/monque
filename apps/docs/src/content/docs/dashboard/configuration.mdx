@@ -89,3 +89,4 @@ before the Dashboard.
 | Jobs stay pending                            | Is a worker registered for exactly this name? Did you call `start()`? Is the date in the past? |
 | Health shows that the scheduler does not run | Did you call `start()` on the instance that you passed to the API? A producer only adds jobs.  |
 | A worker shows no active jobs                | The jobs probably run in another process.                                                      |
+| A date that passed is shown as "in …"        | Are the clocks of the server and of your computer synchronized?                                |

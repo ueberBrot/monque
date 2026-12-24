@@ -30,7 +30,11 @@ import type {
 } from "../schemas/index.js";
 import { ACTION_METHODS, createManagementActionPolicy } from "../surface/action-policy.js";
 import { parseJobId, toJobCursorOptions, toJobSelector } from "../surface/request-mapping.js";
-import type { ManagementAction, ManagementOptions } from "../surface/types.js";
+import type {
+  ManagementAction,
+  ManagementAuthorizationInput,
+  ManagementOptions,
+} from "../surface/types.js";
 
 const MAX_CONCURRENT_JOB_ACTIONS = 5;
 
@@ -53,6 +57,15 @@ const exposeError = async <A>(
     throw error instanceof expected ? new ORPCError(code, { message: error.message }) : error;
   }
 };
+
+/** Without a worker name, `authorize` gets no `name` property. */
+const toProcessingTarget = ({
+  name,
+  instanceId,
+}: Pick<ProcessingStateDto, "name" | "instanceId">): Pick<
+  ManagementAuthorizationInput,
+  "name" | "instanceId"
+> => (name === undefined ? { instanceId } : { name, instanceId });
 
 /** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
 export const createManagementOperations = function createManagementOperations<TContext>(
@@ -98,7 +111,7 @@ export const createManagementOperations = function createManagementOperations<TC
     policy.requireSupported(action);
     const method = options.monque[action]?.bind(options.monque);
     const mutate = policy.requireMutation(action, method);
-    await policy.requireAction(action, context, { name: input.name, instanceId: input.instanceId });
+    await policy.requireAction(action, context, toProcessingTarget(input));
     const state = await readProcessingState(input.name);
 
     if (state.instanceId !== input.instanceId) {
@@ -118,10 +131,7 @@ export const createManagementOperations = function createManagementOperations<TC
   ): Promise<CapabilitiesDto> => {
     const state = options.monque.getProcessingState ? await readProcessingState(name) : undefined;
 
-    return await policy.getCapabilities(
-      context,
-      state ? { name: state.name, instanceId: state.instanceId } : {},
-    );
+    return await policy.getCapabilities(context, state && toProcessingTarget(state));
   };
 
   const queueViews = async (

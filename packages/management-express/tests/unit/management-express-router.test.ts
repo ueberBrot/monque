@@ -198,6 +198,22 @@ describe("Express Management Adapter", () => {
     });
   });
 
+  it("uses the configured body limit", async () => {
+    const cancelJobs = createBulkAction();
+
+    const app = createManagementApp({
+      monque: createManagementMonque({ cancelJobs }),
+      maxBodySize: 32,
+    });
+
+    const cancel = (name: string) =>
+      request(app).post("/monque/api/v1/jobs/actions/cancel").send({ name });
+
+    await cancel("send-email").expect(200);
+    await cancel("x".repeat(32)).expect(413, { error: "Payload Too Large" });
+    expect(cancelJobs).toHaveBeenCalledOnce();
+  });
+
   it("rejects an oversized chunked upload before it ends", async () => {
     const getJob = vi.fn<NonNullable<ManagementMonque["getJob"]>>().mockResolvedValue(null);
     const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>().mockResolvedValue(null);

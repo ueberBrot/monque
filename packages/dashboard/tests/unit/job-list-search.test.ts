@@ -50,6 +50,13 @@ describe(parseJobsRouteSearch, () => {
     );
   });
 
+  it.each<Record<string, string | number>>([{}, { limit: "25abc" }, { limit: 0 }, { limit: 2.5 }])(
+    "uses the default page size for %j",
+    (search) => {
+      expect(parseJobsRouteSearch(search).limit).toBe(50);
+    },
+  );
+
   it("keeps valid filters", async () => {
     await fc.assert(
       fc.property(

@@ -19,7 +19,7 @@ need a replica set or a sharded cluster. MongoDB Atlas always runs one.
 
 ```bash
 docker run -d --name mongodb -p 27017:27017 mongo:8 --replSet rs0
-docker exec -it mongodb mongosh --eval "rs.initiate()"
+docker exec -it mongodb mongosh --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
 ```
 
 If the second command cannot connect, wait a few seconds and run it again. MongoDB needs some time to start.

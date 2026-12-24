@@ -88,7 +88,8 @@ export interface ManagementAuthorizationInput<TContext = unknown> {
 /**
  * Decides if a request can run an action.
  *
- * Return `false` to reject the request with `403`. If the hook throws, the request fails with `500`.
+ * Return `false` to reject the request with `403`. An `ORPCError` that the hook throws keeps its status.
+ * Any other error gives `500`.
  */
 export type ManagementAuthorize<TContext = unknown> = (
   input: ManagementAuthorizationInput<TContext>,
@@ -127,7 +128,8 @@ export interface ManagementOptions<TContext = unknown> {
   /** Largest request body in bytes. A larger body gets `413`. Defaults to 65,536. */
   maxBodySize?: number;
   /**
-   * Other origins from which a browser can send actions, for example `https://dashboard.example.com`.
+   * Other origins from which a browser can send actions and RPC requests, for example
+   * `https://dashboard.example.com`.
    * Requests from the origin of the API itself are always accepted.
    */
   trustedOrigins?: readonly string[];
