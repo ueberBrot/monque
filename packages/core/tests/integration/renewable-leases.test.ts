@@ -386,9 +386,14 @@ describe("renewable leases", () => {
       await setTimeout(1500);
     };
 
+    const running: PromiseWithResolvers<void> = Promise.withResolvers();
     owner.register("earlier", async () => {
+      running.resolve();
       await work("earlier");
     });
+    await owner.enqueue("earlier", {});
+    owner.start();
+    await running.promise;
     const { updateMany } = getCollectionMethods();
     const waiting: PromiseWithResolvers<void> = Promise.withResolvers();
     const respond: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -404,8 +409,6 @@ describe("renewable leases", () => {
 
       return result;
     });
-    await owner.enqueue("earlier", {});
-    owner.start();
     await waiting.promise;
 
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
