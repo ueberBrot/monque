@@ -266,11 +266,12 @@ describe("renewable leases", () => {
     await monque.initialize();
     const { updateMany } = getCollectionMethods();
     let recoveries = 0;
+    let working = false;
     vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRenewals(
       this: Collection,
       ...args
     ) {
-      if (!("$or" in args[0])) {
+      if (working && !("$or" in args[0])) {
         return {
           acknowledged: true,
           matchedCount: 0,
@@ -280,12 +281,15 @@ describe("renewable leases", () => {
         };
       }
 
-      recoveries += 1;
+      if ("$or" in args[0]) {
+        recoveries += 1;
+      }
 
       return await updateMany.apply(this, args);
     });
 
     const worker = vi.fn<() => Promise<void>>(async () => {
+      working = true;
       await setTimeout(600);
     });
 

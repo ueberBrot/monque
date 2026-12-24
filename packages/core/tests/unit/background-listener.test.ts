@@ -41,6 +41,7 @@ describe("background listener rejection delivery", () => {
 
       let claims = 0;
       let heartbeats = 0;
+      let working = false;
 
       const collection = {
         options: nativeAsyncMock<Collection["options"]>(() => ({})),
@@ -70,7 +71,7 @@ describe("background listener rejection delivery", () => {
         watch: () => stream,
         deleteMany: vi.fn<Collection["deleteMany"]>().mockRejectedValue(sourceError),
         updateMany: nativeAsyncMock<Collection["updateMany"]>((filter) => {
-          const heartbeat = !("$or" in filter);
+          const heartbeat = working && !("$or" in filter);
 
           if (heartbeat) {
             heartbeats += 1;
@@ -113,6 +114,7 @@ describe("background listener rejection delivery", () => {
       });
 
       const worker = vi.fn<WorkerRegistration["handler"]>(async () => {
+        working = true;
         await release.promise;
       });
 

@@ -347,7 +347,7 @@ export class JobProcessor {
     // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
     if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
       return yield* Effect.fail(
-        new ConnectionError(`Released job "${job.name}": its lease was renewed too slowly`),
+        new ConnectionError(`Did not start job "${job.name}": its lease was renewed too slowly`),
       );
     }
 
