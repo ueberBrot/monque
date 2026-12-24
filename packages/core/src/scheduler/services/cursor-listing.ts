@@ -123,7 +123,7 @@ const decodeCursorPayload = Schema.decodeUnknownSync(
 /** @throws {InvalidCursorError} If the cursor is malformed */
 const decodeCursor = (cursor: string) => {
   if (!/^[FB]/u.test(cursor)) {
-    throw new InvalidCursorError("Cursor must start with F or B");
+    throw new InvalidCursorError("Invalid cursor: it must start with F or B");
   }
 
   try {
