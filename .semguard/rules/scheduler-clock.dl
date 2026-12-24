@@ -7,6 +7,8 @@ matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance)$");
 core(File), ts:expr(Member, _, member, Global, File, Line), ts:operand(Member, 0, Object), ts:names(Object, Root),
 matchesRegex(Root, "^(global|globalThis)$"),
 matchesRegex(Global, "^(setTimeout|setInterval|setImmediate|performance|process|Date|Math)$");
+core(File), ts:expr(Name, _, name, Global, File, Line), ts:names(Name, Global),
+matchesRegex(Global, "^(global|globalThis)$"), !ts:operand(_, _, Name);
 core(File), ts:expr(Member, _, member, "hrtime", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "process");
 core(File), ts:expr(Member, _, member, "now", File, Line), ts:operand(Member, 0, Object), ts:names(Object, "Date");
 core(File), File != "packages/core/src/shared/utils/cron.ts",
