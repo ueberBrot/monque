@@ -38,8 +38,12 @@ const routes = createManagementEffectRoutes({
 `openApi: { path: "/docs/openapi.json", serverUrl: "https://ops.example/management" }`
 changes its path and advertised server.
 
-Supply a scheduler from [@monque/effect](../effect) or a `ManagementEffects` facade, services, identity, authentication,
-and your HTTP server. Authenticate the entire mount, including discovery.
+Supply a scheduler from [@monque/effect](../effect), or a `ManagementEffects` facade with the methods
+that you want to expose. Its Effects need no services. The hooks can use the services, the scope and
+the span of each request.
+
+Your application owns identity, authentication and the HTTP server. Authenticate the entire mount,
+including discovery.
 Per-Job-Name serializers override the default. Omitted methods report unsupported capabilities.
 Both transports share Management policy, including origin checks and the 64 KiB
 body limit.

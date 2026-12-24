@@ -1,11 +1,7 @@
 /* This adapter exposes effect/http types so hosts can mount its routes. */
 // @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
-import {
-  createNativeManagementSurface,
-  generateManagementOpenApiDocument,
-} from "@monque/management";
+import { generateManagementOpenApiDocument } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
-import type { WithEffectContext } from "@orpc/effect";
 import * as Effect from "effect/Effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
@@ -14,6 +10,7 @@ import type * as Scope from "effect/Scope";
 import { ManagementTransportError } from "./errors.js";
 import { normalizePrefix } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
+import { createEffectSurface } from "./surface.js";
 
 /**
  * Portable request effect. Provide host services per request and run in a request Scope.
@@ -24,7 +21,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
   R = never,
 >(options: ManagementEffectOptions<TContext, R>) {
   const prefix = normalizePrefix(options.prefix);
-  const surface = createNativeManagementSurface(options);
+  const surface = createEffectSurface(options);
 
   const discovery =
     options.openApi === false ? undefined : (options.openApi?.path ?? "/openapi.json");
@@ -67,7 +64,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const managementContext =
       options.context === undefined ? undefined : yield* options.context(request);
 
-    const context = yield* Effect.context<R | Scope.Scope>();
+    const runEffect = Effect.runPromiseWith(yield* Effect.context<R | Scope.Scope>());
     const rpcPrefix = `${prefix ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
     let pending: Promise<unknown> | undefined;
@@ -80,24 +77,24 @@ export const createManagementEffectHandler = function createManagementEffectHand
           signal: AbortSignal.any([original.signal, signal]),
         });
 
-        const transportContext: ManagementOpenApiContext<TContext> & WithEffectContext<R> = {
-          "effect/context": context,
-        };
+        const transportContext: ManagementOpenApiContext<TContext> = {};
 
         if (managementContext !== undefined) {
           transportContext.managementContext = managementContext;
         }
 
-        const result = (rpc ? surface.rpcHandler : surface.openApiHandler).handle(web, {
-          prefix: rpc ? rpcPrefix : prefix,
-          context: transportContext,
-        });
+        const result = surface.handle(
+          rpc ? "rpcHandler" : "openApiHandler",
+          web,
+          { prefix: rpc ? rpcPrefix : prefix, context: transportContext },
+          async (effect) => await runEffect(effect, { signal: web.signal }),
+        );
 
         pending = result;
         const response = await result;
 
-        return response.matched
-          ? HttpServerResponse.fromWeb(response.response)
+        return response
+          ? HttpServerResponse.fromWeb(response)
           : HttpServerResponse.empty({ status: 404 });
       },
       catch: (cause) => new ManagementTransportError({ cause }),

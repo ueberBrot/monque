@@ -2,8 +2,12 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
-import { CapabilitiesDtoSchema, JobDtoSchema, ProcessingStateDtoSchema } from "@monque/management";
-import type { ManagementContract } from "@monque/management";
+import {
+  CapabilitiesDtoSchema,
+  JobDtoSchema,
+  ProcessingStateDtoSchema,
+} from "@monque/management/contract";
+import type { ManagementContract } from "@monque/management/contract";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";

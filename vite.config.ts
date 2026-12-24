@@ -135,7 +135,6 @@ export default defineConfig({
         files: [
           "packages/effect/tests/**/*.test.ts",
           "packages/management-effect/tests/**/*.test.*",
-          "packages/management/tests/unit/native-*.test.ts",
           "packages/verification/effect-consumer.test.mts",
         ],
         // Sonar does not recognize @effect/vitest registrations; Vitest rejects empty suites.
@@ -189,20 +188,8 @@ export default defineConfig({
         rules: { "sonarjs/unused-import": "off" },
       },
       {
-        files: ["packages/management/src/**/*.ts"],
-        // Keep unstable Effect types out of published APIs.
-        rules: { "effecttsgo/api-stability-leak": "error" },
-      },
-      {
         files: ["packages/dashboard/**/*.{ts,tsx}", "apps/dashboard-dev/**/*.{ts,tsx}"],
         ...ultraciteReact,
-      },
-      {
-        files: ["packages/management/src/effects.ts"],
-        rules: {
-          // These boundaries must preserve unknown third-party rejection values.
-          "effecttsgo/unknown-in-effect-catch": "off",
-        },
       },
       {
         files: ["packages/dashboard/src/**/*.{ts,tsx}", "apps/dashboard-dev/src/**/*.{ts,tsx}"],
@@ -231,7 +218,7 @@ export default defineConfig({
       },
       "lint:effect": {
         command:
-          "vp run --filter @monque/effect --filter @monque/management --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
+          "vp run --filter @monque/effect --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
         cache: false,
       },
       benchmark: { command: "vp run @monque/verification#benchmark", cache: false },

@@ -126,9 +126,7 @@
         "name": "management",
         "patterns": [
           "packages/management/src/index.ts",
-          "packages/management/src/effects.ts",
-          "packages/management/src/native.ts",
-          "packages/management/src/compatibility.ts",
+          "packages/management/src/concurrency.ts",
           "packages/management/src/mappers/**",
           "packages/management/src/surface/**",
           "packages/management/src/orpc/{index,router,openapi,operations}.ts",

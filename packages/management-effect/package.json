@@ -47,10 +47,6 @@
   "publishConfig": {
     "access": "public"
   },
-  "dependencies": {
-    "@orpc/effect": "catalog:",
-    "effect": "catalog:runtime"
-  },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
     "@effect/vitest": "catalog:",
@@ -59,9 +55,11 @@
     "@monque/management": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",
+    "@orpc/effect": "catalog:",
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",
+    "effect": "catalog:",
     "mongodb": "catalog:",
     "unplugin-unused": "catalog:",
     "vite": "catalog:",
@@ -71,6 +69,7 @@
   "peerDependencies": {
     "@monque/core": "workspace:^",
     "@monque/management": "workspace:^",
+    "effect": "catalog:runtime",
     "mongodb": "catalog:peers"
   },
   "engines": {

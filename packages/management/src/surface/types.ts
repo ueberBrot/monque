@@ -1,10 +1,11 @@
+/* oxlint-disable sonarjs/no-redundant-optional -- With `exactOptionalPropertyTypes`, `?` alone rejects a value that is explicitly undefined. */
 import type {
-  BulkOperationResult,
   CursorOptions,
   CursorPage,
   JobSelector,
   Monque,
   PersistedJob,
+  ProcessingState,
   QueueStats,
 } from "@monque/core";
 import type { OpenAPIHandler } from "@orpc/openapi/fetch";
@@ -40,10 +41,10 @@ export type ManagementAction =
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
-  getProcessingState?: Monque["getProcessingState"];
-  pause?: Monque["pause"];
-  resume?: Monque["resume"];
-  isHealthy: Pick<Monque, "isHealthy">["isHealthy"];
+  getProcessingState?: ((name?: string) => ProcessingState | Promise<ProcessingState>) | undefined;
+  pause?: ((name?: string) => void | Promise<void>) | undefined;
+  resume?: ((name?: string) => void | Promise<void>) | undefined;
+  isHealthy(): boolean | Promise<boolean>;
   getQueueViewSummaries: Pick<Monque, "getQueueViewSummaries">["getQueueViewSummaries"];
   getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;
   getJobSummariesWithCursor(
@@ -51,14 +52,14 @@ export interface ManagementMonque {
   ): Promise<Omit<CursorPage, "jobs"> & { jobs: Omit<PersistedJob, "data">[] }>;
   getJob(id: string): Promise<PersistedJob | null>;
   getQueueStats(filter?: { name?: string }): Promise<QueueStats>;
-  cancelJob?(id: string): Promise<PersistedJob | null>;
-  retryJob?(id: string): Promise<PersistedJob | null>;
-  rescheduleJob?(id: string, runAt: Date): Promise<PersistedJob | null>;
-  setJobPriority?(id: string, priority: number): Promise<PersistedJob | null>;
-  deleteJob?(id: string): Promise<boolean>;
-  cancelJobs?(selector: JobSelector): Promise<BulkOperationResult>;
-  retryJobs?(selector: JobSelector): Promise<BulkOperationResult>;
-  deleteJobs?(selector: JobSelector): Promise<BulkOperationResult>;
+  cancelJob?: Monque["cancelJob"] | undefined;
+  retryJob?: Monque["retryJob"] | undefined;
+  rescheduleJob?: Monque["rescheduleJob"] | undefined;
+  setJobPriority?: Monque["setJobPriority"] | undefined;
+  deleteJob?: Monque["deleteJob"] | undefined;
+  cancelJobs?: Monque["cancelJobs"] | undefined;
+  retryJobs?: Monque["retryJobs"] | undefined;
+  deleteJobs?: Monque["deleteJobs"] | undefined;
 }
 /* oxlint-enable typescript/method-signature-style */
 
@@ -131,13 +132,13 @@ export interface ManagementOptions<TContext = unknown> {
   /** When true, all mutation endpoints return `403` even if the scheduler supports them. */
   readOnly?: boolean;
   /** Optional authorization hook invoked before reads and mutations. */
-  authorize?: ManagementAuthorize<TContext>;
+  authorize?: ManagementAuthorize<TContext> | undefined;
   /** Opt in only when authorization checks can run independently. Defaults to sequential. */
   parallelCapabilityChecks?: boolean;
   /** Default payload serializer for returned jobs. */
-  serializePayload?: ManagementPayloadSerializer<TContext>;
+  serializePayload?: ManagementPayloadSerializer<TContext> | undefined;
   /** Payload serializers keyed by job name, taking precedence over `serializePayload`. */
-  serializePayloadByJobName?: Record<string, ManagementPayloadSerializer<TContext>>;
+  serializePayloadByJobName?: Record<string, ManagementPayloadSerializer<TContext>> | undefined;
 }
 
 /**
@@ -156,6 +157,9 @@ export type ManagementOpenApiContext<TContext = unknown> = Record<string, unknow
  *
  * Call `openApiHandler.handle(request, options)` for public HTTP or
  * `rpcHandler.handle(request, { prefix, ...options })` for RPC.
+ *
+ * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
+ * change it.
  */
 export interface ManagementSurface<TContext = unknown> {
   readonly rpcHandler: Omit<RPCHandler<ManagementOpenApiContext<TContext>>, "handle"> & {

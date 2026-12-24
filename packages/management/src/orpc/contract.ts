@@ -54,6 +54,9 @@ const SingleJobActionErrors = {
  * The contract is REST-shaped under `/api/v1` and is exported for consumers that want
  * type-level route information or their own oRPC integration. Runtime support for mutation
  * routes still depends on the methods available on `ManagementOptions.monque`.
+ *
+ * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
+ * change it.
  */
 export const managementContract = {
   processingState: oc
@@ -288,5 +291,10 @@ export const managementContract = {
     .output(BulkActionResultDtoSchema),
 };
 
-/** Type-level representation of the management oRPC contract. */
+/**
+ * Type-level representation of the management oRPC contract.
+ *
+ * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
+ * change it.
+ */
 export type ManagementContract = typeof managementContract;

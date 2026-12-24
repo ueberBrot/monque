@@ -1,13 +1,53 @@
 /* This adapter exposes effect/http types so hosts can mount its routes. */
 // @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
-import type { NativeManagementOptions } from "@monque/management";
+/* oxlint-disable sonarjs/no-redundant-optional -- With `exactOptionalPropertyTypes`, `?` alone rejects a value that is explicitly undefined. */
+import type {
+  ManagementAuthorizationInput,
+  ManagementMonque,
+  ManagementOptions,
+  ManagementPayloadSerializationInput,
+} from "@monque/management";
 import type * as Effect from "effect/Effect";
 import type { HttpServerRequest } from "effect/http";
 
-export interface ManagementEffectOptions<
-  TContext = unknown,
-  R = never,
-> extends NativeManagementOptions<TContext, R> {
+type EffectMethod<F> = F extends (...args: infer A) => infer B
+  ? (...args: A) => Effect.Effect<Awaited<B>, unknown>
+  : never;
+
+/**
+ * The scheduler of `@monque/effect`, or a facade with the methods that you want to expose. A missing
+ * mutation method makes the matching endpoints return `403 Unsupported action`.
+ */
+export type ManagementEffects = {
+  [K in keyof ManagementMonque]: K extends "isHealthy"
+    ? Effect.Effect<boolean, unknown>
+    : | EffectMethod<ManagementMonque[K]>
+      | (undefined extends ManagementMonque[K] ? undefined : never);
+};
+
+type PayloadSerializer<TContext, R> = (
+  input: ManagementPayloadSerializationInput<TContext>,
+) => Effect.Effect<unknown, unknown, R>;
+
+/** The scheduler and the hooks as Effects. */
+interface ManagementHostEffects<TContext, R> {
+  /** Scheduler or facade behind the management endpoints. Its Effects need no services. */
+  monque: ManagementEffects;
+  /** Called before every read and mutation. `false` rejects the request with `403`. */
+  authorize?:
+    | ((input: ManagementAuthorizationInput<TContext>) => Effect.Effect<boolean, unknown, R>)
+    | undefined;
+  /** Default payload serializer for returned jobs. */
+  serializePayload?: PayloadSerializer<TContext, R> | undefined;
+  /** Payload serializers by job name. They take precedence over `serializePayload`. */
+  serializePayloadByJobName?: Record<string, PayloadSerializer<TContext, R>> | undefined;
+}
+
+/** The hooks run with the services, the scope and the span of the request. */
+export interface ManagementEffectOptions<TContext = unknown, R = never>
+  extends
+    Omit<ManagementOptions<TContext>, keyof ManagementHostEffects<TContext, R>>,
+    ManagementHostEffects<TContext, R> {
   /** Absolute mount path, without a trailing slash. Defaults to the root. */
   prefix?: `/${string}`;
   /** Host authentication and identity remain outside this adapter. */

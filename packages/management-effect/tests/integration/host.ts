@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { MonqueEffect } from "@monque/effect";
 import type { MonqueScheduler } from "@monque/effect";
-import type { ManagementContract, NativeManagementOptions } from "@monque/management";
+import type { ManagementContract } from "@monque/management/contract";
 import { ORPCError, createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";
@@ -16,6 +16,7 @@ import * as Scope from "effect/Scope";
 import { MongoClient } from "mongodb";
 
 import { createManagementEffectHandler } from "../../src/index";
+import type { ManagementEffectOptions } from "../../src/index";
 import { makeOfflineScheduler } from "../setup/scheduler";
 
 export class Identity extends Context.Service<Identity, string>()(
@@ -36,7 +37,7 @@ class Scheduler extends Context.Service<Scheduler, MonqueScheduler>()(
 export interface HostOptions {
   port?: number;
   uri?: string;
-  management?: Partial<NativeManagementOptions<string, Identity | Scope.Scope>>;
+  management?: Partial<ManagementEffectOptions<string, Identity | Scope.Scope>>;
   onRelease?: () => void;
   beforeAuthorize?: (identity: string) => Effect.Effect<void>;
   onRunnerFinalize?: () => Effect.Effect<void>;

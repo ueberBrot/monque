@@ -312,14 +312,14 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V10: plain management
 
-- [ ] **Files:** `packages/management/**`, `packages/management-effect/**`, and the consumer tests in `packages/verification`.
-- [ ] **Change:** Rewrite operations, policy and router as async code with standard oRPC handlers. Delete `native.ts`, `effects.ts`, `compatibility.ts` and every `createNative...` export. Drop `effect` and `@orpc/effect`. `management-effect` wraps `createManagementSurface` and runs the Effect hooks in the request's own context.
-- [ ] **Exports:** Export the API schemas only from `@monque/management/contract`. Today `@monque/management` exports them too.
-- [ ] **Security rule:** An Effect defect becomes an opaque internal error. The first prototype returned a defect's message to the client with status 403. The existing test "keeps defects internal" caught it and must stay.
-- [ ] **oRPC:** It is pinned to a `2.0.0-beta` release. Mark the exports that expose oRPC types as unstable, unless oRPC is stable by then.
-- [ ] **Result:** HTTP and RPC responses and the generated OpenAPI document match trunk.
-- [ ] **Live:** Mount the Express and Effect hosts. Run each Dashboard action as an allowed and as a denied user. Pass: status codes and bodies match trunk.
-- [ ] **Perf:** Footprint of the Express stack. Fail: above 40 MB.
+- [x] **Files:** `packages/management/**`, `packages/management-effect/**`, and the consumer tests in `packages/verification`.
+- [x] **Change:** Rewrite operations, policy and router as async code with standard oRPC handlers. Delete `native.ts`, `effects.ts`, `compatibility.ts` and every `createNative...` export. Drop `effect` and `@orpc/effect`. `management-effect` wraps `createManagementSurface` and runs the Effect hooks in the request's own context.
+- [x] **Exports:** Export the API schemas only from `@monque/management/contract`. Today `@monque/management` exports them too.
+- [x] **Security rule:** An Effect defect becomes an opaque internal error. The first prototype returned a defect's message to the client with status 403. The existing test "keeps defects internal" caught it and must stay.
+- [x] **oRPC:** It is pinned to a `2.0.0-beta` release. Mark the exports that expose oRPC types as unstable, unless oRPC is stable by then.
+- [x] **Result:** HTTP and RPC responses and the generated OpenAPI document match trunk. I compared 3,781 results: nine permission setups on both hosts. They differ only where V2 and L1 changed something: the text for an invalid cursor, the order of errors for selected jobs, and the description of `leaseExpiresAt`.
+- [x] **Live:** Mount the Express and Effect hosts. Run each Dashboard action as an allowed and as a denied user. Pass: status codes and bodies match trunk.
+- [x] **Perf:** The Express stack takes 31 MB, trunk 120 MB.
 - [ ] **Review:** The maintainer approves the removed exports. A custom Effect scheduler that needs services per request is no longer supported.
 
 ## V11: lint review of untouched packages

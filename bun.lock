@@ -294,15 +294,12 @@
       "version": "0.13.0",
       "dependencies": {
         "@orpc/contract": "catalog:",
-        "@orpc/effect": "catalog:",
         "@orpc/openapi": "catalog:",
         "@orpc/server": "catalog:",
         "@orpc/zod": "catalog:",
-        "effect": "catalog:runtime",
         "zod": "catalog:runtime",
       },
       "devDependencies": {
-        "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
         "@orpc/client": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
@@ -321,10 +318,6 @@
     "packages/management-effect": {
       "name": "@monque/management-effect",
       "version": "0.2.0",
-      "dependencies": {
-        "@orpc/effect": "catalog:",
-        "effect": "catalog:runtime",
-      },
       "devDependencies": {
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
@@ -333,9 +326,11 @@
         "@monque/management": "workspace:*",
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
+        "@orpc/effect": "catalog:",
         "@testcontainers/mongodb": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
         "@types/node": "catalog:",
+        "effect": "catalog:",
         "mongodb": "catalog:",
         "unplugin-unused": "catalog:",
         "vite": "catalog:",
@@ -345,6 +340,7 @@
       "peerDependencies": {
         "@monque/core": "workspace:^",
         "@monque/management": "workspace:^",
+        "effect": "catalog:runtime",
         "mongodb": "catalog:peers",
       },
     },
