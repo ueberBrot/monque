@@ -95,19 +95,11 @@ export default defineConfig({
   },
   lint: {
     env: ultraciteCore.env,
-    extends: [
-      ultraciteCore,
-      ultraciteTanstack,
-      ultraciteAntiSlop,
-      effectStrict,
-      vitestPreset,
-      sonarJs,
-    ],
+    extends: [ultraciteCore, ultraciteTanstack, ultraciteAntiSlop, vitestPreset, sonarJs],
     jsPlugins: [...(ultraciteAntiSlop.jsPlugins ?? []), ...(sonarJs.jsPlugins ?? [])],
     ignorePatterns: [
       ...(ultraciteCore.ignorePatterns ?? []),
       ...ignoredFiles,
-      "specs/**",
       // Registry-managed shadcn components are formatted but retain upstream code.
       "**/components/ui/**",
     ],
@@ -127,10 +119,13 @@ export default defineConfig({
       ],
       // Public Promise<void> and Effect fiber APIs use void generic arguments.
       "typescript/no-invalid-void-type": ["error", { allowInGenericTypeArguments: true }],
-      // Promise adapters preserve arbitrary third-party rejection values in the error channel.
-      "effecttsgo/any-unknown-in-error-context": "off",
     },
     overrides: [
+      {
+        files: ["packages/{effect,*-effect,verification}/**", "examples/effect-host/**"],
+        plugins: effectStrict.plugins,
+        rules: { ...effectStrict.rules, "effecttsgo/any-unknown-in-error-context": "error" },
+      },
       {
         files: [
           "packages/effect/tests/**/*.test.ts",
@@ -254,7 +249,6 @@ export default defineConfig({
         command: "bun scripts/renovate-generate-changeset.ts",
         cache: false,
       },
-      "lint:audit": { command: "node scripts/lint-audit.mts", cache: false },
       "lint:api-links": {
         command: "bun scripts/validate-api-links.ts",
         cache: false,

@@ -1,6 +1,5 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
-import type { ProcessingStateDto } from "@monque/management/contract";
 import { ORPCError } from "@orpc/client";
 import { createEffectClient } from "@orpc/effect";
 import * as Deferred from "effect/Deferred";
@@ -13,16 +12,18 @@ import type { ManagementTestHost } from "./host";
 const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.timeout(2000));
 
 describe.each(["rpc", "http"] as const)("%s", (transport) => {
-  const call = (
+  const call = Effect.fnUntraced(function* callProcessing(
     host: ManagementTestHost,
     identity: string,
     signal?: AbortSignal,
-  ): Effect.Effect<ProcessingStateDto | { status: number; body: unknown }, unknown> => {
+  ) {
     if (transport === "rpc") {
-      return createEffectClient(host.client(identity)).processingState(undefined, { signal });
+      return yield* createEffectClient(host.client(identity)).processingState(undefined, {
+        signal,
+      });
     }
 
-    return Effect.tryPromise(async () => {
+    return yield* Effect.tryPromise(async () => {
       const response = await fetch(`${host.url}/api/v1/processing`, {
         headers: { "x-identity": identity },
         signal: signal ?? null,
@@ -32,7 +33,7 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
 
       return { status: response.status, body };
     });
-  };
+  });
 
   it.live(
     "answers in the format of the transport and closes the request scope in the span of the host",

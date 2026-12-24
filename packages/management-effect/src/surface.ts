@@ -1,3 +1,5 @@
+/* The hooks and the facade of an application can fail with any error. */
+// @effect-diagnostics anyUnknownInErrorContext:off
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createManagementSurface } from "@monque/management";
 import type {
@@ -19,13 +21,13 @@ type TransportOptions<TContext> = Parameters<
   ManagementSurface<TContext>["rpcHandler"]["handle"]
 >[1];
 
-type RunEffect<R> = <A>(effect: Effect.Effect<A, unknown, R>) => Promise<A>;
+type RunEffect<R> = <A, E>(start: () => Effect.Effect<A, E, R>) => Promise<A>;
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- An application can throw any value.
 const toInternalError = (cause: unknown) => new Error("Management handler defect", { cause });
 
 /** A client must not see a defect, even if it looks like an error for clients. */
-const hideDefects = <A, R>(effect: Effect.Effect<A, unknown, R>): Effect.Effect<A, unknown, R> =>
+const hideDefects = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.catchDefect(effect, (cause) => Effect.die(toInternalError(cause)));
 
 /** The same for a getter of the application that throws. */
@@ -39,12 +41,12 @@ const readOption = <A>(read: () => A): A => {
 
 const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): ManagementMonque => {
   const adapt =
-    <A extends unknown[], B>(read: () => (...args: A) => Effect.Effect<B, unknown>) =>
+    <A extends unknown[], B, E>(read: () => (...args: A) => Effect.Effect<B, E>) =>
     async (...args: A): Promise<B> =>
-      await run(Effect.suspend(() => read().apply(monque, args)));
+      await run(() => read().apply(monque, args));
 
-  const adaptOptional = <A extends unknown[], B>(
-    read: () => ((...args: A) => Effect.Effect<B, unknown>) | undefined,
+  const adaptOptional = <A extends unknown[], B, E>(
+    read: () => ((...args: A) => Effect.Effect<B, E>) | undefined,
   ) => {
     const method = readOption(read);
 
@@ -52,7 +54,7 @@ const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): M
   };
 
   return {
-    isHealthy: async () => await run(Effect.suspend(() => monque.isHealthy)),
+    isHealthy: async () => await run(() => monque.isHealthy),
     getQueueViewSummaries: adapt(() => monque.getQueueViewSummaries),
     getJobsWithCursor: adapt(() => monque.getJobsWithCursor),
     getJobSummariesWithCursor: adapt(() => monque.getJobSummariesWithCursor),
@@ -96,20 +98,18 @@ const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): M
 
 /** The application can change its options while the handler runs, so every read is a new one. */
 const toPromiseOptions = <TContext, R>(
-  options: ManagementEffectOptions<TContext, R>,
+  options: Omit<ManagementEffectOptions<TContext, R>, "context">,
   run: RunEffect<R>,
 ): ManagementOptions<TContext> => {
   const serializePayload = async (input: ManagementPayloadSerializationInput<TContext>) =>
-    await run(
-      Effect.suspend(() => {
-        const { name } = input.job;
-        const byName = options.serializePayloadByJobName ?? {};
-        const named = Object.hasOwn(byName, name) ? byName[name] : undefined;
-        const serializer = named ?? options.serializePayload;
+    await run(() => {
+      const { name } = input.job;
+      const byName = options.serializePayloadByJobName ?? {};
+      const named = Object.hasOwn(byName, name) ? byName[name] : undefined;
+      const serializer = named ?? options.serializePayload;
 
-        return serializer ? serializer(input) : Effect.succeed(input.payload);
-      }),
-    );
+      return serializer ? serializer(input) : Effect.succeed(input.payload);
+    });
 
   const { maxBodySize, trustedOrigins } = options;
   let hasSerializer = false;
@@ -132,7 +132,7 @@ const toPromiseOptions = <TContext, R>(
       return (
         authorize &&
         (async (input: ManagementAuthorizationInput<TContext>) =>
-          await run(Effect.suspend(() => authorize.call(options, input))))
+          await run(() => authorize.call(options, input)))
       );
     },
     get serializePayload() {
@@ -170,23 +170,25 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
     FiberSet.makeRuntimePromise(),
     (runFiber) =>
       (signal: AbortSignal): RunEffect<R> =>
-      async (effect) =>
-        await runFiber(Effect.provideContext(effect, context), { signal }),
+      async (start) =>
+        await runFiber(Effect.provideContext(Effect.suspend(start), context), { signal }),
   );
 
 /** One Management Surface for all requests. Its Effects run in the context of each request. */
-export const createEffectSurface = <TContext, R>(options: ManagementEffectOptions<TContext, R>) => {
+export const createEffectSurface = <TContext, R>(
+  options: Omit<ManagementEffectOptions<TContext, R>, "context">,
+) => {
   const requests = new AsyncLocalStorage<RunEffect<R>>();
 
   const surface = createManagementSurface(
-    toPromiseOptions(options, async (effect) => {
+    toPromiseOptions(options, async (start) => {
       const run = requests.getStore();
 
       if (!run) {
         throw new Error("An Effect of the Management Surface ran outside of a request");
       }
 
-      return await run(hideDefects(effect));
+      return await run(() => hideDefects(Effect.suspend(start)));
     }),
   );
 

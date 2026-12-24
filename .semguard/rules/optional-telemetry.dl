@@ -1,6 +1,6 @@
 % Load OpenTelemetry only through the optional Core entry point.
 telemetry(File) :- ts:import_kind(File, Specifier, _, _),
-  matchesRegex(Specifier, "^(@opentelemetry/|@effect/opentelemetry(/|$)|@/opentelemetry([.]js)?$)").
+  matchesRegex(Specifier, "^(@opentelemetry/|@/opentelemetry([.]js)?$)").
 telemetry(File) :- ts:import_kind(File, _, "packages/core/src/opentelemetry.ts", _).
 telemetry(File),
 matchesRegex(File, "^packages/core/src/"),

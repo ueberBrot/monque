@@ -11,4 +11,20 @@ exclude = [
 ]
 
 [rules]
-packs = []
+packs = ["structure", "spock", "typescript"]
+off = [
+  # The linter covers these with types, and its suppressions carry the reasons.
+  "typescript/nested-closures",
+  "typescript/no-as-cast",
+  "typescript/no-await-in-loop",
+  "typescript/no-explicit-any",
+  "typescript/no-throw-literal",
+  "typescript/no-ts-nocheck",
+  # Tests of timers and polling need a real delay.
+  "typescript/no-sleep-in-tests",
+  # The Dashboard reads its runtime config from a global of the page.
+  "typescript/no-window-globals",
+  # Public option types and feature folders are larger than these limits.
+  "structure/large-types",
+  "structure/wide-modules",
+]

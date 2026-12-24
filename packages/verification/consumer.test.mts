@@ -53,6 +53,7 @@ describe("isolated package consumption", () => {
         reason instanceof Error ? reason : new Error("Consumer command failed", { cause: reason }),
       );
 
+    const lockSchema = z.object({ packages: z.record(z.string(), z.unknown()) });
     const packageManifestSchema = z.object({ name: z.string(), version: z.string() });
 
     const run = async (
@@ -234,6 +235,37 @@ describe("isolated package consumption", () => {
         });
       };
 
+      const verifyInstallWithoutEffect = async () => {
+        const directory = nodePath.join(scratch, "without-effect");
+        await mkdir(directory);
+
+        const packages = Object.fromEntries(
+          Object.entries(tarballs).filter(([name]) => name !== "@monque/effect"),
+        );
+
+        await writeFile(
+          nodePath.join(directory, "package.json"),
+          JSON.stringify({ private: true, dependencies: packages, overrides: packages }),
+        );
+        await run(
+          "npm",
+          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
+          directory,
+        );
+
+        const lock = lockSchema.parse(
+          JSON.parse(await readFile(nodePath.join(directory, "package-lock.json"), "utf-8")),
+        );
+
+        assert.deepEqual(
+          Object.keys(lock.packages).filter((name) =>
+            /node_modules\/(?:effect|@effect\/[^/]+|@orpc\/effect)$/u.test(name),
+          ),
+          [],
+          "Only the Effect packages may install Effect",
+        );
+      };
+
       // The current case upgrades this collection.
       const writeLegacyJobs = async () => {
         const directory = nodePath.join(scratch, "legacy");
@@ -258,6 +290,7 @@ describe("isolated package consumption", () => {
         });
       };
 
+      await verifyInstallWithoutEffect();
       await writeLegacyJobs();
       await verifyTelemetry("1.9.0", "2.0.0");
       await verifyTelemetry("1.10.0", "3.0.0");
