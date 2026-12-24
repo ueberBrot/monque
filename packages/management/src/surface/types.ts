@@ -88,8 +88,8 @@ export interface ManagementAuthorizationInput<TContext = unknown> {
 /**
  * Decides if a request can run an action.
  *
- * Return `false` to reject the request with `403`. If the hook throws, the client gets `500`, or the
- * status of an `ORPCError` with a standard code.
+ * Return `false` to reject the request with `403`. If the hook throws an error, the client gets `500`.
+ * The code of an `ORPCError` sets another status, for example `UNAUTHORIZED` for `401`.
  */
 export type ManagementAuthorize<TContext = unknown> = (
   input: ManagementAuthorizationInput<TContext>,

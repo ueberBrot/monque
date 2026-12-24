@@ -125,9 +125,9 @@ The limits apply to one scheduler. Two processes with a concurrency of 5 run up 
 | Uses much memory                  | The number of jobs that fit in the memory            |
 | Calls an API with a request limit | A low value, and a rate limiter in front of the call |
 
-Concurrency is not a rate limit. With the default poll intervals, each slot starts up to about 10 short
-jobs per second, because the scheduler waits 100 milliseconds after a job ends and then fills all free
-slots together.
+Concurrency is not a rate limit. With the default poll intervals, each slot starts up to about 10 short jobs
+per second, because the scheduler collects finished jobs for 100 milliseconds and then fills all free slots
+together.
 
 Handlers that block the event loop also block other jobs and
 [their heartbeats](/monque/advanced/heartbeat/). Move long calculations to a worker thread.

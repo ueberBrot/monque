@@ -42,9 +42,10 @@ The API does not authenticate requests. Authenticate each request before you cal
 ## Authorization
 
 The API calls `authorize` before each read and each action, except the health check. If the hook returns
-`false`, the client gets `403`. If the hook throws, the client gets `500`. To send another status, throw an
-`ORPCError` with a standard code, for example `UNAUTHORIZED` for `401`. Import it from the version of
-`@orpc/server` that `@monque/management` depends on. Without the hook, everything is allowed.
+`false`, the client gets `403`. If the hook throws an error, the client gets `500`. To send another status,
+throw an `ORPCError`. Its code sets the status, for example `401` for `UNAUTHORIZED`, and `400` for a code
+that oRPC does not know. Import it from the version of `@orpc/server` that `@monque/management` depends on.
+Without the hook, everything is allowed.
 
 | Action name                                                 | Endpoint                                             |
 | ----------------------------------------------------------- | ---------------------------------------------------- |

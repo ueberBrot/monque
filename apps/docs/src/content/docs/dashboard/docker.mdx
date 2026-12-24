@@ -37,8 +37,7 @@ configuration, but the data comes from your API. Protect the API, and do not put
 To change a value, start the container again.
 
 A base path starts with `/` and can contain letters, numbers, `/`, `.`, `_`, `~` and `-`. It cannot contain
-`//`, and no part between two slashes can be `.` or `..`. `/healthz` and `/__monque_dashboard_index` are
-reserved.
+`//`, and no part of the path can be `.` or `..`. `/healthz` and `/__monque_dashboard_index` are reserved.
 
 `GET /healthz` answers if the web server runs. It does not check the API or the scheduler. The container
 writes only to `/tmp`.
