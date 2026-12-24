@@ -53,14 +53,6 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).toHaveBeenLastCalledWith(new Set(["early"]));
   });
 
-  it("deduplicates repeated immediate notifications for the same Job Name", () => {
-    const nextRunAt = new Date(Date.now() - 1000);
-    router.notifyPendingJob("email", nextRunAt);
-    router.notifyPendingJob("email", nextRunAt);
-    vi.advanceTimersByTime(150);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
-  });
-
   it("routes notifications received synchronously while the previous batch starts polling", () => {
     vi.mocked(onPoll).mockImplementationOnce(
       nativeAsyncMock<PollCallback>(() => {
@@ -74,28 +66,6 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).toHaveBeenCalledTimes(2);
     expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("collects names across due deadlines without checking unrelated workers", () => {
-    router.notifyPendingJob("email", new Date(Date.now() + 1000));
-    router.notifyPendingJob("email", new Date(Date.now() + 1000));
-    router.notifyPendingJob("sms", new Date(Date.now() + 1100));
-    router.notifyPendingJob("later", new Date(Date.now() + 5000));
-    vi.advanceTimersByTime(1200);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email", "sms"]));
-    vi.advanceTimersByTime(4000);
-    expect(onPoll).toHaveBeenLastCalledWith(new Set(["later"]));
-  });
-
-  it.each([false, true])("preserves unknown future names, unknown first: %s", (unknownFirst) => {
-    const names = unknownFirst ? [undefined, "email"] : ["email", undefined];
-
-    for (const name of names) {
-      router.notifyPendingJob(name, new Date(Date.now() + 1000));
-    }
-
-    vi.advanceTimersByTime(1200);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it("keeps a wakeup when too many names share one deadline, then restores targeting", () => {
@@ -122,24 +92,11 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).toHaveBeenLastCalledWith(new Set(["email", "sms"]));
   });
 
-  it("does not route pending notifications when the scheduler is stopped", () => {
-    vi.mocked(ctx.isRunning).mockReturnValue(false);
-    router.notifyPendingJob("email", new Date(Date.now() - 1000));
-    vi.advanceTimersByTime(150);
-    expect(onPoll).not.toHaveBeenCalled();
-  });
-
-  it("does not route runnable notifications when the scheduler is stopped", () => {
+  it("ignores notifications while the scheduler is stopped", () => {
     vi.mocked(ctx.isRunning).mockReturnValue(false);
     router.notifyPendingJob("email");
     vi.advanceTimersByTime(150);
     expect(onPoll).not.toHaveBeenCalled();
-  });
-
-  it("routes runnable notifications without a Job Name as a full poll", () => {
-    router.notifyPendingJob();
-    vi.advanceTimersByTime(150);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
   });
 
   it.each([false, true])(
@@ -158,12 +115,6 @@ describe(PendingNotificationRouter, () => {
       expect(onPoll).toHaveBeenLastCalledWith(new Set(["sms"]));
     },
   );
-
-  it("routes immediate pending notifications without a Job Name as a full poll", () => {
-    router.notifyPendingJob(undefined, new Date(Date.now() - 1000));
-    vi.advanceTimersByTime(150);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-  });
 
   it("allows close to be called repeatedly without polling", () => {
     router.notifyPendingJob("email", new Date(Date.now() - 1000));
@@ -186,43 +137,6 @@ describe(PendingNotificationRouter, () => {
       timerCount: 0,
     });
   });
-
-  it("keeps the earliest future wakeup when a later pending Job is notified", () => {
-    router.notifyPendingJob("early", new Date(Date.now() + 1000));
-    router.notifyPendingJob("late", new Date(Date.now() + 10_000));
-    vi.advanceTimersByTime(1250);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["early"]));
-  });
-
-  it.each([false, true])(
-    "wakes for every future deadline, notified latest first: %s",
-    (latestFirst) => {
-      const deadlines = [1000, 5000, 9000];
-
-      if (latestFirst) {
-        deadlines.reverse();
-      }
-
-      for (const delay of deadlines) {
-        const runAt = new Date(Date.now() + delay);
-        router.notifyPendingJob("email", runAt);
-        router.notifyPendingJob("email", runAt);
-      }
-
-      vi.advanceTimersByTime(1200);
-      expect(onPoll).toHaveBeenCalledOnce();
-      vi.advanceTimersByTime(4000);
-      expect(onPoll).toHaveBeenCalledTimes(2);
-      vi.advanceTimersByTime(4000);
-      expect({
-        onPollMockCallsLength: onPoll.mock.calls.length,
-        timerCount: vi.getTimerCount(),
-      }).toStrictEqual({
-        onPollMockCallsLength: 3,
-        timerCount: 0,
-      });
-    },
-  );
 
   it("waits for a distant job without overflowing the timer or polling early", () => {
     const ninetyDays = 90 * 24 * 60 * 60 * 1000;

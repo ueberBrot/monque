@@ -84,6 +84,71 @@ describe("scheduler counterexamples", () => {
   );
 });
 
+describe("wakeup counterexamples", () => {
+  const idle = { running: true, due: false, in_one: false, in_two: false, overdue: false };
+
+  it("rejects a job that still waits after it became due", async () => {
+    const trace = createTrace({ ...idle, running: false });
+    trace.step("start", idle);
+    trace.step("enqueue_in_one", { ...idle, in_one: true });
+    trace.step("tick", { ...idle, due: true });
+    await expect(checkTrace("wakeup", trace)).resolves.toMatchObject({
+      kind: "diverges",
+      line: 4,
+    });
+  });
+});
+
+describe("change stream counterexamples", () => {
+  const stopped = { running: false, connected: false, waiting: false, fallback: false };
+  const connected = { ...stopped, running: true, connected: true };
+  const waiting = { ...stopped, running: true, waiting: true };
+
+  it.each([
+    { fault: "a stream and a timer at once", step: "start", state: { waiting: true } },
+    { fault: "a stream after stop()", step: "stop", state: { running: false } },
+    { fault: "a disconnect without a reconnect", step: "disconnect", state: { connected: false } },
+  ])("rejects $fault", async ({ step, state }) => {
+    const trace = createTrace(stopped);
+    trace.step("start", connected);
+    trace.step(step, { ...connected, ...state });
+    await expect(checkTrace("change_stream", trace)).resolves.toMatchObject({
+      kind: "diverges",
+      line: 3,
+    });
+  });
+
+  it("rejects a fifth stream if the server never answered", async () => {
+    const trace = createTrace(stopped);
+    trace.step("start", connected);
+
+    for (let reconnects = 0; reconnects < 3; reconnects += 1) {
+      trace.step("disconnect", waiting);
+      trace.step("reconnect", connected);
+    }
+
+    trace.step("disconnect", waiting);
+    await expect(checkTrace("change_stream", trace)).resolves.toMatchObject({
+      kind: "diverges",
+      line: 9,
+    });
+  });
+});
+
+describe("concurrency counterexamples", () => {
+  it.each([
+    { fault: "an idle slot", waiting: 1, running: 1 },
+    { fault: "more jobs than slots", waiting: 0, running: 3 },
+    { fault: "a lost job", waiting: 0, running: 1 },
+  ])("rejects $fault", async ({ waiting, running }) => {
+    const trace = createTrace({ first_waiting: 0, first_running: 0 });
+    trace.step("enqueue_first", {});
+    trace.step("enqueue_first", {});
+    trace.step("settle", { first_waiting: waiting, first_running: running });
+    await expect(checkTrace("concurrency", trace)).resolves.toMatchObject({ kind: "diverges" });
+  });
+});
+
 describe("queue counterexamples", () => {
   it.each([
     { action: "write", orders: false, jobs: true },

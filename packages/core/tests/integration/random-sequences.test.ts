@@ -1,81 +1,24 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
-import * as fc from "fast-check";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
-import { createTrace } from "vitest-spock";
 
 import { ConnectionError, JobStateError, JobStatus, Monque } from "@/index";
 import type { MonqueOptions } from "@/index";
-import { checkTrace } from "@test-utils/spock";
 import { cleanupTestDb, getTestDb, uniqueCollectionName, waitFor } from "@test-utils/test-utils";
-
-import { forEachSequential } from "./helpers";
-
-const TIMEOUT = 180_000;
+import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
 
 /** Long enough for a wrong claim or an early shutdown to show up in the next observation. */
 const SETTLE_MS = 25;
-
-interface Scenario<Action extends string> {
-  observe: () => Promise<Record<string, boolean>>;
-  /** Each action returns the model step it took, or null when it did not apply. */
-  perform: Record<Action, () => Promise<string | null>>;
-  /** ID of each job that a handler received. A handler must receive a job only once. */
-  received?: readonly string[];
-  cleanup: () => Promise<void>;
-}
-
-/** Run random sequences of the actions and check every step against `spec/<model>.spock`. */
-const checkSequences = async <Action extends string>(
-  model: string,
-  { actions, runs }: { actions: readonly Action[]; runs: number },
-  prepare: () => Promise<Scenario<Action>>,
-): Promise<void> => {
-  const sequences = fc.array(fc.constantFrom(...actions), { maxLength: 20, size: "max" });
-
-  await fc.assert(
-    fc.property(sequences, async (sequence) => {
-      const { observe, perform, received = [], cleanup } = await prepare();
-
-      try {
-        const trace = createTrace(await observe());
-        await forEachSequential(sequence, async (action) => {
-          const step = await perform[action]();
-
-          if (step !== null) {
-            trace.step(step, await observe());
-          }
-        });
-        await expect(checkTrace(model, trace)).resolves.toMatchObject({ kind: "matches" });
-        expect(received).toStrictEqual([...new Set(received)]);
-      } finally {
-        await cleanup();
-      }
-    }),
-    {
-      numRuns: runs,
-      // Stop before Vitest does, so that a failure still prints the sequence that caused it.
-      plugins: [fc.interruptAfterTimeLimit(TIMEOUT - 15_000, { failOnInterrupt: true })],
-    },
-  );
-};
 
 const waitBriefly = async (condition: () => boolean | Promise<boolean>) => {
   await waitFor(condition, { interval: 5, timeout: 2000 });
 };
 
-/** Turn a synchronous call into an action that always takes the same step. */
-const act = (step: string, change: () => void) => async () => {
-  change();
-
-  return await Promise.resolve(step);
-};
-
-/** Register a worker with one slot whose jobs run until the test releases them. */
-const holdJobs = (monque: Monque, received: string[]) => {
+/** Register a worker whose jobs run until the test releases them. */
+const holdJobs = (monque: Monque, received: string[], { name = "work", concurrency = 1 } = {}) => {
   const running = new Set<() => void>();
   monque.register(
-    "work",
+    name,
     async (job) => {
       received.push(String(job._id));
       const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -83,11 +26,20 @@ const holdJobs = (monque: Monque, received: string[]) => {
       await promise;
       running.delete(resolve);
     },
-    { concurrency: 1 },
+    { concurrency },
   );
 
   return {
     isRunning: () => running.size > 0,
+    count: () => running.size,
+    releaseOne: () => {
+      const [release] = running;
+
+      if (release) {
+        running.delete(release);
+        release();
+      }
+    },
     release: () => {
       for (const release of running) {
         release();
@@ -475,6 +427,78 @@ describe("random call sequences", () => {
     };
   };
 
+  const prepareConcurrency = async () => {
+    const received: string[] = [];
+
+    const monque = await createScheduler(uniqueCollectionName("concurrency"), {
+      instanceConcurrency: 3,
+    });
+
+    const holdQueue = (name: string) => {
+      const held = holdJobs(monque, received, { name, concurrency: 2 });
+      let unfinished = 0;
+      const waiting = () => unfinished - held.count();
+
+      return {
+        ...held,
+        waiting,
+        /** How many jobs run if only this worker claims. */
+        claimable: () => Math.min(2, unfinished),
+        enqueue: async () => {
+          if (waiting() === 3) {
+            return null;
+          }
+
+          unfinished += 1;
+          await monque.enqueue(name, {});
+
+          return `enqueue_${name}`;
+        },
+        finish: async () => {
+          if (!held.isRunning()) {
+            return await Promise.resolve(null);
+          }
+
+          unfinished -= 1;
+          held.releaseOne();
+
+          return `finish_${name}`;
+        },
+      };
+    };
+
+    const first = holdQueue("first");
+    const second = holdQueue("second");
+    monque.start();
+
+    return {
+      received,
+      observe: async () =>
+        await Promise.resolve({
+          first_waiting: first.waiting(),
+          first_running: first.count(),
+          second_waiting: second.waiting(),
+          second_running: second.count(),
+        }),
+      perform: {
+        enqueueFirst: first.enqueue,
+        enqueueSecond: second.enqueue,
+        finishFirst: first.finish,
+        finishSecond: second.finish,
+      },
+      settle: async () => {
+        const claimable = Math.min(3, first.claimable() + second.claimable());
+        await waitBriefly(() => first.count() + second.count() >= claimable);
+        await pauseFor(SETTLE_MS);
+      },
+      cleanup: async () => {
+        first.release();
+        second.release();
+        await monque.dispose();
+      },
+    };
+  };
+
   it(
     "keeps a worker blocked while either pause applies",
     async () => {
@@ -486,7 +510,7 @@ describe("random call sequences", () => {
         ),
       ).resolves.toBeUndefined();
     },
-    TIMEOUT,
+    SEQUENCES_TIMEOUT,
   );
 
   it(
@@ -514,7 +538,7 @@ describe("random call sequences", () => {
         ),
       ).resolves.toBeUndefined();
     },
-    TIMEOUT,
+    SEQUENCES_TIMEOUT,
   );
 
   it(
@@ -528,7 +552,7 @@ describe("random call sequences", () => {
         ),
       ).resolves.toBeUndefined();
     },
-    TIMEOUT,
+    SEQUENCES_TIMEOUT,
   );
 
   it(
@@ -552,7 +576,7 @@ describe("random call sequences", () => {
         ),
       ).resolves.toBeUndefined();
     },
-    TIMEOUT,
+    SEQUENCES_TIMEOUT,
   );
 
   it(
@@ -569,6 +593,30 @@ describe("random call sequences", () => {
         ),
       ).resolves.toBeUndefined();
     },
-    TIMEOUT,
+    SEQUENCES_TIMEOUT,
+  );
+
+  it(
+    "fills every free slot, but never more than the worker and the instance allow",
+    async () => {
+      await expect(
+        checkSequences(
+          "concurrency",
+          {
+            actions: [
+              "enqueueFirst",
+              "enqueueFirst",
+              "enqueueSecond",
+              "enqueueSecond",
+              "finishFirst",
+              "finishSecond",
+            ],
+            runs: 25,
+          },
+          prepareConcurrency,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    SEQUENCES_TIMEOUT,
   );
 });
