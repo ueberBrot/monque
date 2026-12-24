@@ -1,5 +1,6 @@
 import { JobCursorSortDirection, JobCursorSortField } from "@monque/core";
 import type { CursorOptions, JobCursorFilter, JobSelector } from "@monque/core";
+import { ORPCError } from "@orpc/server";
 import { ObjectId } from "mongodb";
 
 import type { JobListQueryDto, JobSelectorDto } from "../schemas/index.js";
@@ -13,30 +14,24 @@ const JOB_LIST_DATE_FILTER_KEYS = [
   "nextRunAtTo",
 ] as const;
 
-export const parseObjectId = function parseObjectId(
-  value: string | undefined,
-): { value: ObjectId } | { error: string } {
-  if (value === undefined || value === "" || !ObjectId.isValid(value)) {
-    return { error: "Invalid job id" };
+const badRequest = (message: string) => new ORPCError("BAD_REQUEST", { message });
+
+/** Returns the 24 lowercase hexadecimal digits of a job ID. */
+export const parseJobId = function parseJobId(value: string): string {
+  if (!ObjectId.isValid(value)) {
+    throw badRequest("Invalid job id");
   }
 
-  return { value: new ObjectId(value) };
+  return new ObjectId(value).toHexString();
 };
 
 export const toJobCursorOptions = function toJobCursorOptions(
   query: JobListQueryDto,
-): CursorOptions | { error: string } {
-  const limitInput = query.limit;
-  let limit = 50;
+): CursorOptions {
+  const limit = Number(query.limit ?? 50);
 
-  if (limitInput !== undefined) {
-    limit = Number(limitInput);
-
-    if (!Number.isInteger(limit) || limit < 1) {
-      return { error: "Invalid limit" };
-    }
-
-    limit = Math.min(limit, 100);
+  if (!Number.isInteger(limit) || limit < 1) {
+    throw badRequest("Invalid limit");
   }
 
   const filter: JobCursorFilter = {};
@@ -59,7 +54,7 @@ export const toJobCursorOptions = function toJobCursorOptions(
   }
 
   const options: CursorOptions = {
-    limit,
+    limit: Math.min(limit, 100),
     sort: {
       by: query.sortBy ?? JobCursorSortField.CREATED_AT,
       direction: query.sortDirection ?? JobCursorSortDirection.DESC,

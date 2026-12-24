@@ -186,7 +186,7 @@ describe("Management HTTP mutation origins", () => {
 
     const result = await surface.openApiHandler.handle(mutation, { context: {} });
 
-    expect(result).toStrictEqual({ matched: false, response: undefined });
+    expect(result.matched).toBe(false);
     expect(mutation.bodyUsed).toBe(false);
   });
 

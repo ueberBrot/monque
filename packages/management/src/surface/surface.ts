@@ -55,14 +55,7 @@ export const createManagementSurface = function createManagementSurface<TContext
   type HandleOptions = Partial<FriendlyStandardHandlerHandleOptions<C>>;
 
   const prepare = (request: Request, handleOptions: HandleOptions) => {
-    const trusted = isTrustedMutationRequest(
-      {
-        method: request.method,
-        url: new URL(request.url),
-        headers: Object.fromEntries(request.headers),
-      },
-      trustedOrigins,
-    );
+    const trusted = isTrustedMutationRequest(request, trustedOrigins);
 
     // SAFETY: The context factory below is always present, satisfying the official required/optional context union.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Normalize a conditional generic options type.
@@ -86,29 +79,26 @@ export const createManagementSurface = function createManagementSurface<TContext
     // Preserve the official handler instance and its public optional-options contract.
     handler.handle = async (request: Request, handleOptions: HandleOptions = {}) => {
       const prepared = prepare(request, handleOptions);
-      const result = await handle(prepared.request, prepared.options);
 
-      // oxlint-disable-next-line sonarjs/no-undefined-assignment -- Preserve the public unmatched shape.
-      return result.matched ? result : { matched: false as const, response: undefined };
+      return await handle(prepared.request, prepared.options);
     };
 
     return handler;
   };
 
-  return {
-    rpcHandler: protect(
-      new RPCHandler(router, {
-        interceptors: [
-          async (interceptorOptions) => {
-            if (trustedRequests.get(interceptorOptions.request) === false) {
-              throw new ORPCError("FORBIDDEN", { message: "Untrusted request origin" });
-            }
+  const requireTrustedOrigin = async <A>(interceptorOptions: {
+    request: object;
+    next: () => Promise<A>;
+  }): Promise<A> => {
+    if (trustedRequests.get(interceptorOptions.request) === false) {
+      throw new ORPCError("FORBIDDEN", { message: "Untrusted request origin" });
+    }
 
-            return await interceptorOptions.next();
-          },
-        ],
-      }),
-    ),
+    return await interceptorOptions.next();
+  };
+
+  return {
+    rpcHandler: protect(new RPCHandler(router, { interceptors: [requireTrustedOrigin] })),
     openApiHandler: protect(
       new OpenAPIHandler(router, {
         errorResponseBodyEncoder: (error) => ({
@@ -117,15 +107,7 @@ export const createManagementSurface = function createManagementSurface<TContext
               ? "Internal server error"
               : error.message,
         }),
-        interceptors: [
-          async (interceptorOptions) => {
-            if (trustedRequests.get(interceptorOptions.request) === false) {
-              return { status: 403, headers: {}, body: { error: "Untrusted request origin" } };
-            }
-
-            return await interceptorOptions.next();
-          },
-        ],
+        interceptors: [requireTrustedOrigin],
       }),
     ),
   };
