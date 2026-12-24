@@ -36,8 +36,10 @@ const apiReferences = [
     output: "api-management-express",
     label: "Management Express API",
   },
+  { package: "management-effect", output: "api-management-effect", label: "Management Effect API" },
   { package: "dashboard", output: "api-dashboard", label: "Dashboard API" },
   { package: "dashboard-express", output: "api-dashboard-express", label: "Dashboard Express API" },
+  { package: "dashboard-effect", output: "api-dashboard-effect", label: "Dashboard Effect API" },
 ];
 
 // https://astro.build/config
