@@ -17,12 +17,12 @@ matches, use the installed source and first-party documentation.
 ### Effect
 
 Before writing or reviewing Effect code, read
-`packages/core/node_modules/effect/AGENTS.md`, the relevant examples in its
+`packages/effect/node_modules/effect/AGENTS.md`, the relevant examples in its
 `ai-docs/src/`, and the source of the modules being used in its `src/`. Use these
 installed files to check v4 APIs and behavior. Keep the public API's synchronous
 and Promise contracts intact, and run `vp run lint:effect` after Effect changes.
 For native Effect time tests, read
-`packages/core/node_modules/@effect/vitest/AGENTS.md` and use `it.effect` with
+`packages/effect/node_modules/@effect/vitest/AGENTS.md` and use `it.effect` with
 `TestClock`. Exercise synchronous and Promise adapters with ordinary tests;
 retain Vitest fake timers when asserting native timer cleanup or synchronous
 callback delivery.

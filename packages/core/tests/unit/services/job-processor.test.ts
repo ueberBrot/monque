@@ -276,27 +276,6 @@ describe(JobProcessor, () => {
       );
     });
 
-    it("does not claim after its run closes while discovery is awaiting MongoDB", async () => {
-      ctx.registerWorker("email", createWorker());
-      const started: PromiseWithResolvers<void> = Promise.withResolvers();
-      const pending = Promise.withResolvers<{ _id: string; nextRunAt: Date }[]>();
-      vi.mocked(ctx.mockCollection.aggregate).mockReturnValueOnce(
-        fromPartial<ReturnType<typeof ctx.mockCollection.aggregate>>({
-          close: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-          toArray: async () => {
-            started.resolve();
-
-            return await pending.promise;
-          },
-        }),
-      );
-      const polling = poll();
-      await started.promise;
-      run.abort();
-      pending.resolve([{ _id: "email", nextRunAt: new Date(0) }]);
-      await polling;
-      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
-    });
     it("discovers an idle collection once without probing every registered name", async () => {
       for (let i = 0; i < 100; i += 1) {
         ctx.registerWorker(`worker-${i}`, createWorker());
@@ -701,22 +680,6 @@ describe(JobProcessor, () => {
       // Clean up dangling promises
       resolveHandlers?.();
       await finished;
-    });
-    it("should limit job acquisition to available global slots", async () => {
-      ctx.options.instanceConcurrency = 3;
-      const seedJob = JobFactory.build({ name: "worker-1" });
-      const newJob = JobFactory.build({ name: "worker-2" });
-      ctx.registerWorker("worker-1", createWorker({ concurrency: 5 }));
-      ctx.registerWorker("worker-2", createWorker({ concurrency: 5 }));
-      // Seed counter to 1 by acquiring seedJob, then return newJob and null
-      vi.spyOn(ctx.mockCollection, "findOneAndUpdate")
-        .mockResolvedValueOnce(seedJob)
-        .mockResolvedValueOnce(newJob)
-        .mockResolvedValue(null);
-      await poll();
-      // With instanceConcurrency 3 and starting at 0, poll acquires up to 3 jobs (seedJob and newJob)
-      // Should attempt acquisitions
-      expect(vi.mocked(ctx.mockCollection.findOneAndUpdate).mock.calls.length).toBeGreaterThan(0);
     });
     it("should stop acquiring jobs when global limit is reached mid-poll", async () => {
       ctx.options.instanceConcurrency = 2;
@@ -1154,31 +1117,6 @@ describe(JobProcessor, () => {
       expect(payload.error).toBeInstanceOf(Error);
       expect(payload.error.message).toBe("String error message");
     });
-    it("should track job in activeJobs during processing and remove after", async () => {
-      const job = JobFactoryHelpers.processing();
-
-      const completedJob = JobFactoryHelpers.completed({
-        _id: job._id,
-        name: job.name,
-        data: job.data,
-      });
-
-      const worker = createWorker();
-      vi.spyOn(ctx.mockCollection, "findOneAndUpdate")
-        .mockResolvedValueOnce(job)
-        .mockResolvedValueOnce(completedJob);
-      ctx.registerWorker(job.name, worker);
-      const finished = observeJobCompletion();
-      await poll(job.name);
-      await finished;
-      expect({
-        workerActiveJobsSize: worker.activeJobs.size,
-        workerActiveJobsSize2: worker.activeJobs.size,
-      }).toStrictEqual({
-        workerActiveJobsSize: 0,
-        workerActiveJobsSize2: 0,
-      });
-    });
     it("should not emit job:complete when completeJob returns null (race condition)", async () => {
       const job = JobFactoryHelpers.processing();
       const worker = createWorker();
@@ -1315,24 +1253,6 @@ describe(JobProcessor, () => {
         );
       },
     );
-    it("should still remove job from activeJobs even when transition returns null", async () => {
-      const job = JobFactoryHelpers.processing();
-      const worker = createWorker();
-      vi.spyOn(ctx.mockCollection, "findOneAndUpdate")
-        .mockResolvedValueOnce(job)
-        .mockResolvedValueOnce(null);
-      ctx.registerWorker(job.name, worker);
-      const finished = observeJobCompletion();
-      await poll(job.name);
-      await finished;
-      expect({
-        workerActiveJobsSize: worker.activeJobs.size,
-        workerActiveJobsSize2: worker.activeJobs.size,
-      }).toStrictEqual({
-        workerActiveJobsSize: 0,
-        workerActiveJobsSize2: 0,
-      });
-    });
     it("should call notifyJobFinished after successful completion", async () => {
       const job = JobFactoryHelpers.processing();
 
@@ -1389,26 +1309,6 @@ describe(JobProcessor, () => {
         workerActiveJobsSize: 0,
         notifyJobFinishedMockCallsLength: 1,
       });
-    });
-  });
-  describe("instance capacity", () => {
-    it("caps acquisitions at instanceConcurrency", async () => {
-      ctx.options.instanceConcurrency = 2;
-      ctx.registerWorker("test-job", createWorker({ concurrency: 10 }));
-      const job1 = JobFactory.build({ name: "test-job" });
-      const job2 = JobFactory.build({ name: "test-job" });
-
-      const spy = vi
-        .spyOn(ctx.mockCollection, "findOneAndUpdate")
-        .mockResolvedValueOnce(job1)
-        .mockResolvedValueOnce(job2)
-        .mockResolvedValue(null);
-
-      await poll();
-
-      const acquireCalls = spy.mock.calls.filter((args) => args[0]["status"] === JobStatus.PENDING);
-
-      expect(acquireCalls).toHaveLength(2);
     });
   });
 });

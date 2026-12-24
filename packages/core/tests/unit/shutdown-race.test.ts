@@ -176,7 +176,7 @@ describe("Monque Shutdown Race Condition", () => {
     await expect(disposing).resolves.toMatchObject([{ reason: { message: "Listener failed" } }]);
   });
 
-  it("keeps the new change stream when the clock restarts the scheduler during a stop", async () => {
+  it("keeps the new change stream when a driver callback restarts the scheduler during a stop", async () => {
     const streams = Array.from({ length: 2 }, () =>
       // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB streams use synchronous Node listeners.
       Object.assign(new EventEmitter(), { close: vi.fn<ChangeStream["close"]>() }),
@@ -186,28 +186,21 @@ describe("Monque Shutdown Race Condition", () => {
       collection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
     }
 
-    let restart = false;
-    monque = new Monque(fromPartial<Db>(db), {
-      clock: {
-        ...systemClock,
-        setTimer: (callback, delay) => {
-          const cancel = systemClock.setTimer(callback, delay);
+    const read = Promise.withResolvers<[]>();
+    collection.aggregate.mockImplementationOnce((_pipeline, options) => {
+      // The driver ends an aborted read at once.
+      options?.signal?.addEventListener("abort", () => {
+        monque.start();
+        read.resolve([]);
+      });
 
-          return () => {
-            cancel();
-
-            if (restart) {
-              restart = false;
-              monque.start();
-            }
-          };
-        },
-      },
+      return fromPartial({ toArray: async () => await read.promise });
     });
+    monque = new Monque(fromPartial<Db>(db), { clock: systemClock });
     await monque.initialize();
+    monque.register("work", () => {});
     monque.start();
     await vi.advanceTimersByTimeAsync(0);
-    restart = true;
     await monque.stop();
     expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 0]);
     await monque.dispose();

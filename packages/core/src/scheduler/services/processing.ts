@@ -32,8 +32,8 @@ interface ProcessingRun {
 }
 
 /**
- * Starts and stops everything that runs in the background. Listeners and a custom clock run at
- * once, so each of them can stop or restart this before the next step.
+ * Starts and stops everything that runs in the background. A listener, or application code that
+ * the MongoDB driver calls, can stop or restart this between two steps.
  */
 export class Processing {
   private readonly ctx: ProcessingDependencies;
@@ -105,6 +105,9 @@ export class Processing {
 
     if (run === this.run) {
       this.notifications.start();
+    }
+
+    if (run === this.run) {
       run.maintenance = this.maintenance.start();
     }
   }

@@ -113,26 +113,20 @@ describe(Processing, () => {
       expect(processing.running).toBe(true);
       expect(ctx.mockCollection.watch).toHaveBeenCalledOnce();
     });
-    it("sends no heartbeats when the clock stops it during the start", async () => {
-      const { clock, options } = ctx;
-      processing = new Processing({
-        ...ctx,
-        clock: {
-          ...clock,
-          setTimer: (callback, delay) => {
-            if (delay === options.heartbeatInterval) {
-              void processing.stop();
-            }
+    it("keeps the heartbeats when a driver callback restarts it during the start", async () => {
+      ctx.admission.register("email", () => {});
+      ctx.mockCollection.options.mockImplementationOnce(async () => {
+        void processing.stop();
+        processing.start();
 
-            return clock.setTimer(callback, delay);
-          },
-        },
+        return await Promise.resolve({});
       });
       processing.start();
-      await vi.advanceTimersByTimeAsync(options.heartbeatInterval);
-      expect(processing.running).toBe(false);
-      expect(ctx.mockCollection.updateMany).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.mockCollection.updateMany.mockClear();
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(processing.running).toBe(true);
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
     });
     it.each([false, true])(
       "lets a listener stop it during the start (restart: %s)",

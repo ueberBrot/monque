@@ -135,26 +135,27 @@ export class JobProcessor {
     this.waiting = { signal, names: all && all.size <= MAX_WAITING_NAMES ? all : undefined };
   }
   private async claimDueJobs({ names, signal }: PollRequest): Promise<void> {
-    for await (const name of this.dueNames(names, signal)) {
+    for (const name of await this.findDueNames(names, signal)) {
       const { admission } = this.ctx;
       const worker = admission.workers.get(name);
 
       if (worker) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- The jobs of one name can use the slots of the next.
         await this.claimJobs({ name, worker, signal }, admission.availableSlots(name));
       }
     }
   }
-  /** @yields {string} The names that can have due jobs and have a free slot, in claim order. */
-  private async *dueNames(
+  /** The names that can have due jobs and have a free slot, in claim order. */
+  private async findDueNames(
     targetNames: ReadonlySet<string> | undefined,
     signal: AbortSignal,
-  ): AsyncGenerator<string> {
+  ): Promise<string[]> {
     const { admission, options } = this.ctx;
     const names = admission.orderedNames().filter((name) => this.canStart({ name, signal }));
     const available = new Set(names.filter((name) => admission.availableSlots(name) > 0));
 
     if (available.size === 0) {
-      return;
+      return [];
     }
 
     const due = await this.discovery.discoverDue(
@@ -164,7 +165,7 @@ export class JobProcessor {
       signal,
     );
 
-    yield* names.filter((name) => due.has(name));
+    return names.filter((name) => due.has(name));
   }
   /** Claim up to `slots` jobs. The batches grow, because most polls find only a few jobs. */
   private async claimJobs(round: ClaimRound, slots: number, batchSize = 1): Promise<void> {
