@@ -89,25 +89,6 @@ describe("Management APIs: Bulk Operations", () => {
     );
   });
 
-  it("spreads the runs of retried jobs over 30 seconds", async () => {
-    const collectionName = uniqueCollectionName("retry_spread");
-    monque = new Monque(db, { collectionName });
-    monqueInstances.push(monque);
-    await monque.initialize();
-
-    await db
-      .collection(collectionName)
-      .insertMany(Array.from({ length: 100 }, () => JobFactoryHelpers.failed({ name: queueName })));
-    const before = Date.now();
-    await monque.retryJobs({ name: queueName });
-    const after = Date.now();
-    const jobs = await listJobs(monque);
-    const runs = jobs.map(({ nextRunAt }) => nextRunAt.getTime());
-    expect(Math.min(...runs)).toBeGreaterThanOrEqual(before);
-    expect(Math.max(...runs)).toBeLessThanOrEqual(after + 30_000);
-    expect(Math.max(...runs) - Math.min(...runs)).toBeGreaterThan(10_000);
-  });
-
   it("reports a retry that a unique index of the application rejects as a database error", async () => {
     const collectionName = uniqueCollectionName("own_index");
     monque = new Monque(db, { collectionName });

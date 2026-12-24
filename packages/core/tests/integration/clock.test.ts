@@ -69,7 +69,9 @@ describe("clock and random settings", () => {
     await monque.initialize();
     const past = new Date(START - HOUR);
 
-    const failed = [-7, 0, 19].map((priority) =>
+    const priorities = Array.from({ length: 50 }, (_, index) => index - 7);
+
+    const failed = priorities.map((priority) =>
       JobFactoryHelpers.failed({
         priority,
         name: "retry",
@@ -91,17 +93,23 @@ describe("clock and random settings", () => {
     advance(60_000);
     await expect(
       monque.retryJobs({ name: "retry", status: JobStatus.FAILED }),
-    ).resolves.toStrictEqual({ count: 2, errors: [] });
+    ).resolves.toStrictEqual({ count: 49, errors: [] });
 
     const jobs = await listJobs(monque, { name: "retry", status: JobStatus.PENDING });
-    expect(jobs.map(({ priority }) => priority)).toStrictEqual([-7, 0, 19]);
+    expect(jobs.map(({ priority }) => priority)).toStrictEqual(priorities);
     expect(
       jobs.flatMap((job) =>
         Object.keys(job).filter((key) => /claim|lock|lease|heartbeat|reason/iu.test(key)),
       ),
     ).toStrictEqual([]);
     const delays = jobs.slice(1).map((job) => job.nextRunAt.getTime() - clock.now());
-    expect(delays.every((delay) => delay >= 0 && delay < 30_000)).toBe(true);
+    const [shortest, longest] = [Math.min(...delays), Math.max(...delays)];
+
+    // The chance that 49 random delays lie within 15 seconds is below one in a billion.
+    expect({
+      inRange: shortest >= 0 && longest < 30_000,
+      spread: longest - shortest > 15_000,
+    }).toStrictEqual({ inRange: true, spread: true });
   });
 
   it("uses the clock for cron dates, and both settings for retry dates", async () => {
