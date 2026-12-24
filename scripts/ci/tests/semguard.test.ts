@@ -8,6 +8,7 @@ import { z } from "zod";
 const service = "packages/core/src/scheduler/services";
 const src = "packages/core/src";
 const systemClock = `${src}/scheduler/system-clock.ts`;
+const ownership = `${service}/job-ownership.ts`;
 const namespace = 'import * as Task from "effect/Effect";';
 
 const routes = "packages/dashboard/src/routes";
@@ -68,7 +69,18 @@ const cases = [
   [unit, 'import "node:timers/promises";', null],
   ["packages/core/src/jobs", 'import "@/scheduler";', "job-types"],
   ["packages/core/src/events", 'import "../scheduler/monque";', "job-types"],
+  ["packages/core/src/shared/utils", 'import "../../scheduler/helpers.js";', "job-types"],
   ["packages/core/src/jobs", 'import "@/shared";', null],
+  [service, 'import { Monque } from "../monque.js";', "scheduler-services"],
+  [service, 'import type { Monque } from "../index.js";', "scheduler-services"],
+  [service, 'import type { Monque } from "@/scheduler";', "scheduler-services"],
+  [service, 'import type { MonqueClock } from "../types.js";', null],
+  [service, "update({ $set: { leaseExpiresAt: date } })", "claim-fields"],
+  [service, 'update({ $unset: ["claimedBy"] })', "claim-fields"],
+  [service, 'match({ $lte: ["$lockedAt", date] })', "claim-fields"],
+  [service, "if (job.lastHeartbeat) run()", "claim-fields"],
+  [service, "update({ $set: { status } })", null],
+  ["packages/core/src/jobs", "const { lockedAt } = job", null],
   [src, 'import "effect/internal/core";', "effect-internals"],
   [src, 'import "effect/dist/Effect.js";', "effect-internals"],
   [unit, 'import "@effect/vitest/src/index";', "effect-internals"],
@@ -133,6 +145,8 @@ const checkCases = () => {
     writeFileSync(path.join(root, src, "opentelemetry.ts"), 'import "@opentelemetry/api"');
     mkdirSync(path.join(root, src, "scheduler"), { recursive: true });
     writeFileSync(path.join(root, systemClock), "Date.now()");
+    mkdirSync(path.join(root, service), { recursive: true });
+    writeFileSync(path.join(root, ownership), "update({ $set: { leaseExpiresAt: date } })");
 
     for (const [index, [dir, code]] of cases.entries()) {
       mkdirSync(path.join(root, dir), { recursive: true });
@@ -160,8 +174,8 @@ describe("Semguard rules", () => {
       new Set(cases.flatMap((entry) => (entry[2] ? [entry[2]] : []))),
     );
   });
-  it("lets the default clock read the time of Node.js", () => {
-    expect(report.violations.filter(({ file }) => file === systemClock)).toStrictEqual([]);
+  it.each([systemClock, ownership])("lets %s do what the other modules must not do", (allowed) => {
+    expect(report.violations.filter(({ file }) => file === allowed)).toStrictEqual([]);
   });
   it.each(
     cases.map(([dir, code, rule], index) => ({

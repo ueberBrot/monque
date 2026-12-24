@@ -1,4 +1,4 @@
-% Keep job documents and event types independent of the scheduler runtime.
+% Keep job documents, event types and shared code independent of the scheduler, which imports them.
 ts:import_kind(File, Specifier, _, _),
-matchesRegex(File, "^packages/core/src/(jobs|events)/"),
+matchesRegex(File, "^packages/core/src/(jobs|events|shared)/"),
 matchesRegex(Specifier, "^(@/|([.][.]/)+)scheduler(/|$)")

@@ -1,0 +1,4 @@
+% Pass dependencies to the modules in `services`. They must not import `Monque`, which creates them.
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(File, "^packages/core/src/scheduler/services/"),
+matchesRegex(Specifier, "^((@/scheduler|[.][.])(/(index|monque)([.]js)?)?|[.][.]/)$")
