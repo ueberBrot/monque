@@ -36,16 +36,6 @@ export default defineConfig({
         command: "rimraf dist",
         cache: false,
       },
-      "lint:effect": {
-        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
-        dependsOn: [
-          {
-            task: "build",
-            from: ["dependencies", "devDependencies"],
-          },
-        ],
-        cache: false,
-      },
       "type-check": {
         command: "effect-tsgo vp lint",
         dependsOn: [

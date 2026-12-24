@@ -1,7 +1,7 @@
 import { describe, expect, vi, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/surface";
+import type { ManagementMonque, ManagementOptions } from "@/surface";
 import {
   createManagementMonque,
   expectJsonResponse,
@@ -186,10 +186,17 @@ describe("oRPC Management capabilities route", () => {
     });
   });
 
-  it("returns a clear handler error when managementContext is missing", async () => {
+  it.each<[string, Partial<ManagementOptions<{ role: string }>>]>([
+    ["authorize", { authorize: () => true }],
+    ["serializePayload", { serializePayload: async () => await Promise.resolve(null) }],
+    [
+      "serializePayloadByJobName",
+      { serializePayloadByJobName: { mail: async () => await Promise.resolve(null) } },
+    ],
+  ])("returns a clear error when managementContext is missing for %s", async (_hook, hooks) => {
     const surface = createManagementSurface<{ role: string }>({
       monque: createManagementMonque({}, { mutations: true }),
-      authorize: () => true,
+      ...hooks,
     });
 
     const result = await surface.openApiHandler.handle(

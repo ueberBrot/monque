@@ -1,6 +1,6 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
-import type { ProcessingStateDto } from "@monque/management";
+import type { ProcessingStateDto } from "@monque/management/contract";
 import { ORPCError } from "@orpc/client";
 import { createEffectClient } from "@orpc/effect";
 import * as Deferred from "effect/Deferred";

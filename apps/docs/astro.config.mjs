@@ -26,6 +26,12 @@ const apiReferences = [
   { package: "tsed", output: "api-tsed", label: "Ts.ED API" },
   { package: "management", output: "api-management", label: "Management API" },
   {
+    package: "management",
+    entry: "contract",
+    output: "api-management-contract",
+    label: "Management Contract API",
+  },
+  {
     package: "management-express",
     output: "api-management-express",
     label: "Management Express API",
@@ -160,10 +166,10 @@ export default defineConfig({
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),
-        ...apiReferences.map(({ package: name, output, label }) =>
+        ...apiReferences.map(({ package: name, output, label, entry = "index" }) =>
           starlightTypeDoc({
             output,
-            entryPoints: [`../../packages/${name}/src/index.ts`],
+            entryPoints: [`../../packages/${name}/src/${entry}.ts`],
             tsconfig: `../../packages/${name}/tsconfig.json`,
             sidebar: { label, collapsed: true },
             typeDoc: {

@@ -169,6 +169,9 @@ RPC errors use the oRPC error format; HTTP errors use `{ error: string }`.
 DTO dates are ISO strings. RPC reads and writes use POST, including browser origin checks.
 Express mounts `/rpc` beneath its Management mount.
 
+oRPC 2 is still in beta. Exports that use its types, such as `createManagementSurface` and
+`managementContract`, can change in a minor release until it is stable.
+
 ## Compatibility
 
 All `@monque/*` packages share one version. Upgrade them together.

@@ -1,11 +1,9 @@
 import { InvalidCursorError, InvalidJobIdentifierError, JobStateError } from "@monque/core";
-import type { BulkOperationResult, CursorOptions, JobSelector, PersistedJob } from "@monque/core";
+import type { CursorOptions, PersistedJob } from "@monque/core";
 import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
-import * as Effect from "effect/Effect";
-import { forEach as forEachEffect } from "effect/Effect";
 
-import { attempt, fromPromise } from "../effects.js";
+import { mapConcurrently } from "../concurrency.js";
 import {
   toBulkActionResultDto,
   toDeleteJobDto,
@@ -15,76 +13,69 @@ import {
   toQueueViewSummaryListDto,
   toSchedulerHealthDto,
 } from "../mappers/index.js";
-import type { NativeManagementOptions } from "../native.js";
 import type {
   BulkActionResultDto,
+  CapabilitiesDto,
+  DeleteJobDto,
+  JobCursorPageDto,
+  JobDto,
   JobListQueryDto,
   JobSelectorDto,
   JobStatsQueryDto,
   ProcessingActionDto,
   ProcessingStateDto,
+  QueueStatsDto,
   QueueViewQueryDto,
+  QueueViewSummaryListDto,
+  SchedulerHealthDto,
   SelectedJobActionsDto,
 } from "../schemas/index.js";
 import { createManagementActionPolicy } from "../surface/action-policy.js";
 import { parseObjectId, toJobCursorOptions, toJobSelector } from "../surface/request-mapping.js";
-import type { ManagementAction } from "../surface/types.js";
+import type { ManagementAction, ManagementOptions } from "../surface/types.js";
 
-const jobNotFoundMessage = "Job not found";
+const MAX_CONCURRENT_JOB_ACTIONS = 5;
 
-type BulkManagementAction = "cancelBulk" | "retryBulk" | "deleteBulk";
-
-type BulkJobMutator<R> = (selector: JobSelector) => Effect.Effect<BulkOperationResult, unknown, R>;
+const BULK_METHODS = {
+  cancelBulk: "cancelJobs",
+  retryBulk: "retryJobs",
+  deleteBulk: "deleteJobs",
+} as const;
 
 type SingleJobMutationInput =
   | { action: "cancel" | "retry" }
   | { action: "reschedule"; nextRunAt: string }
   | { action: "setJobPriority"; priority: number };
 
-type SingleJobMutator<R> = (id: string) => Effect.Effect<PersistedJob | null, unknown, R>;
+const jobNotFound = () => new ORPCError("NOT_FOUND", { message: "Job not found" });
 
-type ManagementErrorCode = "BAD_REQUEST" | "FORBIDDEN" | "CONFLICT" | "NOT_FOUND";
-
-const managementError = function managementError(code: ManagementErrorCode, message: string) {
-  return Effect.fail(new ORPCError(code, { message }));
+/** Show the message of one kind of scheduler error to the client. Others stay internal. */
+const exposeError = async <A>(
+  expected: typeof InvalidCursorError | typeof InvalidJobIdentifierError | typeof JobStateError,
+  code: "BAD_REQUEST" | "CONFLICT",
+  operation: () => Promise<A>,
+): Promise<A> => {
+  try {
+    return await operation();
+  } catch (error) {
+    throw error instanceof expected ? new ORPCError(code, { message: error.message }) : error;
+  }
 };
 
-const mapJobStateConflict = function mapJobStateConflict<A, R>(
-  operation: Effect.Effect<A, unknown, R>,
+/** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
+export const createManagementOperations = function createManagementOperations<TContext>(
+  options: ManagementOptions<TContext>,
 ) {
-  return operation.pipe(
-    Effect.mapError((failure) =>
-      failure instanceof JobStateError
-        ? new ORPCError("CONFLICT", { message: failure.message })
-        : failure,
-    ),
-  );
-};
-
-export const createNativeManagementOperations = function createNativeManagementOperations<
-  TContext = unknown,
-  R = never,
->(options: NativeManagementOptions<TContext, R>) {
   const policy = createManagementActionPolicy(options);
 
-  const readProcessingState = Effect.fnUntraced(function* readProcessingState(
-    name?: string,
-  ): Effect.fn.Return<ProcessingStateDto, unknown, R> {
-    if (!options.monque.getProcessingState) {
-      return yield* managementError("FORBIDDEN", "Processing state is unsupported");
-    }
+  const readProcessingState = async (name?: string): Promise<ProcessingStateDto> =>
+    await exposeError(InvalidJobIdentifierError, "BAD_REQUEST", async () => {
+      if (!options.monque.getProcessingState) {
+        throw new ORPCError("FORBIDDEN", { message: "Processing state is unsupported" });
+      }
 
-    const state = yield* options.monque
-      .getProcessingState(name)
-      .pipe(
-        Effect.mapError((error) =>
-          error instanceof InvalidJobIdentifierError
-            ? new ORPCError("BAD_REQUEST", { message: error.message })
-            : error,
-        ),
-      );
+      const state = await options.monque.getProcessingState(name);
 
-    return yield* attempt(() => {
       const result: ProcessingStateDto = {
         instanceId: state.instanceId,
         paused: state.paused,
@@ -96,213 +87,187 @@ export const createNativeManagementOperations = function createNativeManagementO
       }
 
       return result;
-    }).pipe(
-      Effect.mapError((error) =>
-        error instanceof InvalidJobIdentifierError
-          ? new ORPCError("BAD_REQUEST", { message: error.message })
-          : error,
-      ),
-    );
-  });
+    });
 
-  const processingState = Effect.fnUntraced(function* processingState(
+  const processingState = async (
     name: string | undefined,
     context: TContext,
-  ) {
-    yield* policy.requireAction("read", context);
+  ): Promise<ProcessingStateDto> => {
+    await policy.requireAction("read", context);
 
-    return yield* readProcessingState(name);
-  });
+    return await readProcessingState(name);
+  };
 
-  const processingAction = Effect.fnUntraced(function* processingAction(
+  const processingAction = async (
     action: "pause" | "resume",
     input: ProcessingActionDto,
     context: TContext,
-  ) {
-    const mutate = options.monque[action];
-    yield* policy.requireSupported(action);
-    const supportedMutate = yield* policy.requireMutation(action, mutate);
-    yield* policy.requireAction(action, context, {
-      name: input.name,
-      instanceId: input.instanceId,
-    });
-    const state = yield* readProcessingState(input.name);
+  ): Promise<ProcessingStateDto> => {
+    policy.requireSupported(action);
+    const method = options.monque[action]?.bind(options.monque);
+    const mutate = policy.requireMutation(action, method);
+    await policy.requireAction(action, context, { name: input.name, instanceId: input.instanceId });
+    const state = await readProcessingState(input.name);
 
     if (state.instanceId !== input.instanceId) {
-      return yield* managementError(
-        "CONFLICT",
-        "Scheduler instance changed; refresh before retrying",
-      );
+      throw new ORPCError("CONFLICT", {
+        message: "Scheduler instance changed; refresh before retrying",
+      });
     }
 
-    yield* supportedMutate.call(options.monque, input.name);
+    await mutate(input.name);
 
-    return yield* readProcessingState(input.name);
-  });
+    return await readProcessingState(input.name);
+  };
 
-  const capabilities = Effect.fnUntraced(function* capabilities(
+  const capabilities = async (
     name: string | undefined,
     context: TContext,
-  ) {
-    const state = options.monque.getProcessingState ? yield* readProcessingState(name) : undefined;
+  ): Promise<CapabilitiesDto> => {
+    const state = options.monque.getProcessingState ? await readProcessingState(name) : undefined;
 
-    return yield* policy.getCapabilities(
+    return await policy.getCapabilities(
       context,
       state ? { name: state.name, instanceId: state.instanceId } : {},
     );
-  });
+  };
 
-  const queueViews = Effect.fnUntraced(function* queueViews(
+  const queueViews = async (
     filter: QueueViewQueryDto | undefined,
     context: TContext,
-  ) {
-    yield* policy.requireAction("read", context);
+  ): Promise<QueueViewSummaryListDto> => {
+    await policy.requireAction("read", context);
     const scope = filter?.name === undefined ? undefined : { name: filter.name };
-
-    const summaries = yield* options.monque.getQueueViewSummaries(scope);
+    const summaries = await options.monque.getQueueViewSummaries(scope);
 
     // A collation on the collection can also match names that differ only in case.
-    return yield* attempt(() =>
-      toQueueViewSummaryListDto(
-        scope ? summaries.filter((view) => view.name === scope.name) : summaries,
-      ),
+    return toQueueViewSummaryListDto(
+      scope ? summaries.filter((view) => view.name === scope.name) : summaries,
     );
-  });
+  };
 
-  const serializeJob = Effect.fnUntraced(function* serializeJob(
-    job: PersistedJob,
-    context: TContext,
-  ) {
-    const dto = yield* attempt(() => toJobSummaryDto(job));
-    const jobName = job.name;
+  const serializeJob = async (job: PersistedJob, context: TContext): Promise<JobDto> => {
+    const dto = toJobSummaryDto(job);
     const serializers = options.serializePayloadByJobName;
 
     const serializePayload =
-      (serializers && Object.hasOwn(serializers, jobName) ? serializers[jobName] : undefined) ??
+      (serializers && Object.hasOwn(serializers, job.name) ? serializers[job.name] : undefined) ??
       options.serializePayload;
 
-    dto.payload = serializePayload
-      ? yield* serializePayload({ job, context, payload: job.data })
-      : yield* fromPromise(() => job.data);
+    dto.payload = await (serializePayload
+      ? serializePayload({ job, context, payload: job.data })
+      : job.data);
 
     return dto;
-  });
+  };
 
-  const readJobsPage = Effect.fnUntraced(function* readJobsPage(
+  const readJobsPage = async (
     cursorOptions: CursorOptions,
     summary: boolean,
     context: TContext,
-  ) {
+  ): Promise<JobCursorPageDto> => {
     if (summary) {
-      const page = yield* options.monque.getJobSummariesWithCursor(cursorOptions);
-
-      return yield* attempt(() => toJobSummaryPageDto(page));
+      return toJobSummaryPageDto(await options.monque.getJobSummariesWithCursor(cursorOptions));
     }
 
-    const page = yield* options.monque.getJobsWithCursor(cursorOptions);
+    const page = await options.monque.getJobsWithCursor(cursorOptions);
 
-    const persistedJobs = yield* attempt(() => page.jobs);
-
-    const jobs = yield* forEachEffect(persistedJobs, (job) => serializeJob(job, context), {
-      concurrency: "unbounded",
-    });
-
-    return yield* attempt(() => ({
-      jobs,
+    return {
+      jobs: await Promise.all(page.jobs.map(async (job) => await serializeJob(job, context))),
       cursor: page.cursor,
       hasNextPage: page.hasNextPage,
       hasPreviousPage: page.hasPreviousPage,
-    }));
-  });
+    };
+  };
 
-  const jobs = Effect.fnUntraced(function* jobs(input: JobListQueryDto, context: TContext) {
-    yield* policy.requireAction("read", context);
-    const cursorOptions = yield* attempt(() => toJobCursorOptions(input));
+  const jobs = async (input: JobListQueryDto, context: TContext): Promise<JobCursorPageDto> => {
+    await policy.requireAction("read", context);
+    const cursorOptions = toJobCursorOptions(input);
 
     if ("error" in cursorOptions) {
-      return yield* managementError("BAD_REQUEST", cursorOptions.error);
+      throw new ORPCError("BAD_REQUEST", { message: cursorOptions.error });
     }
 
-    return yield* readJobsPage(cursorOptions, input.view === "summary", context).pipe(
-      Effect.mapError((error) =>
-        error instanceof InvalidCursorError
-          ? new ORPCError("BAD_REQUEST", { message: error.message })
-          : error,
+    return await exposeError(
+      InvalidCursorError,
+      "BAD_REQUEST",
+      async () => await readJobsPage(cursorOptions, input.view === "summary", context),
+    );
+  };
+
+  const jobStats = async (input: JobStatsQueryDto, context: TContext): Promise<QueueStatsDto> => {
+    await policy.requireAction("read", context);
+
+    return toQueueStatsDto(
+      await options.monque.getQueueStats(
+        input.name === undefined ? undefined : { name: input.name },
       ),
     );
-  });
+  };
 
-  const jobStats = Effect.fnUntraced(function* jobStats(
-    input: JobStatsQueryDto,
-    context: TContext,
-  ) {
-    yield* policy.requireAction("read", context);
-
-    const stats = yield* options.monque.getQueueStats(
-      input.name === undefined ? undefined : { name: input.name },
-    );
-
-    return yield* attempt(() => toQueueStatsDto(stats));
-  });
-
-  const resolvePersistedJob = Effect.fnUntraced(function* resolvePersistedJob(idInput: string) {
-    const id = yield* attempt(() => parseObjectId(idInput));
+  const readPersistedJob = async (
+    idInput: string,
+  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+    const id = parseObjectId(idInput);
 
     if ("error" in id) {
-      return yield* managementError("BAD_REQUEST", id.error);
+      throw new ORPCError("BAD_REQUEST", { message: id.error });
     }
 
-    const job = yield* options.monque.getJob(idInput);
+    const job = await options.monque.getJob(idInput);
 
     if (!job) {
-      return yield* managementError("NOT_FOUND", jobNotFoundMessage);
+      throw jobNotFound();
     }
 
-    return { id: id.value, job };
-  });
+    return { id: id.value.toHexString(), job };
+  };
 
-  const readJob = Effect.fnUntraced(function* readJob(idInput: string, context: TContext) {
-    yield* policy.requireAction("read", context);
-    const { job } = yield* resolvePersistedJob(idInput);
+  const readJob = async (idInput: string, context: TContext): Promise<JobDto> => {
+    await policy.requireAction("read", context);
+    const { job } = await readPersistedJob(idInput);
 
-    return yield* serializeJob(job, context);
-  });
+    return await serializeJob(job, context);
+  };
 
-  const resolveSingleJobTarget = Effect.fnUntraced(function* resolveSingleJobTarget(
+  /** Find the job and make sure that the caller may change it. Returns its normalized ID. */
+  const authorizeJobMutation = async (
     action: Exclude<ManagementAction, "read">,
     idInput: string,
     context: TContext,
-  ) {
-    const { id, job } = yield* resolvePersistedJob(idInput);
-    yield* policy.requireAction(action, context, { job });
+  ): Promise<string> => {
+    const { id, job } = await readPersistedJob(idInput);
+    await policy.requireAction(action, context, { job });
 
-    return yield* attempt(() => id.toHexString());
-  });
+    return id;
+  };
 
-  const resolveJobMutator = function resolveJobMutator(
+  const findJobMutator = (
     input: SingleJobMutationInput,
-  ): SingleJobMutator<R> | undefined {
+  ): ((id: string) => Promise<PersistedJob | null>) | undefined => {
+    const { monque } = options;
+
     switch (input.action) {
       case "cancel": {
-        return options.monque.cancelJob?.bind(options.monque);
+        return monque.cancelJob?.bind(monque);
       }
 
       case "retry": {
-        return options.monque.retryJob?.bind(options.monque);
+        return monque.retryJob?.bind(monque);
       }
 
       case "reschedule": {
         const runAt = new Date(input.nextRunAt);
-        const rescheduleJob = options.monque.rescheduleJob?.bind(options.monque);
+        const rescheduleJob = monque.rescheduleJob?.bind(monque);
 
-        return rescheduleJob === undefined ? undefined : (id) => rescheduleJob(id, runAt);
+        return rescheduleJob && (async (id) => await rescheduleJob(id, runAt));
       }
 
       case "setJobPriority": {
         const { priority } = input;
-        const setJobPriority = options.monque.setJobPriority?.bind(options.monque);
+        const setJobPriority = monque.setJobPriority?.bind(monque);
 
-        return setJobPriority === undefined ? undefined : (id) => setJobPriority(id, priority);
+        return setJobPriority && (async (id) => await setJobPriority(id, priority));
       }
 
       default: {
@@ -311,126 +276,82 @@ export const createNativeManagementOperations = function createNativeManagementO
     }
   };
 
-  const executeJobMutation = Effect.fnUntraced(function* executeJobMutation(
+  const executeJobMutation = async (
     input: SingleJobMutationInput,
     idInput: string,
     context: TContext,
-  ) {
-    const mutate = yield* attempt(() => resolveJobMutator(input));
-    const supportedMutate = yield* policy.requireMutation(input.action, mutate);
-    const id = yield* resolveSingleJobTarget(input.action, idInput, context);
-    const job = yield* mapJobStateConflict(supportedMutate(id));
+  ): Promise<PersistedJob> => {
+    const mutate = policy.requireMutation(input.action, findJobMutator(input));
+    const id = await authorizeJobMutation(input.action, idInput, context);
+    const updated = await exposeError(JobStateError, "CONFLICT", async () => await mutate(id));
 
-    if (!job) {
-      return yield* managementError("NOT_FOUND", jobNotFoundMessage);
+    if (!updated) {
+      throw jobNotFound();
     }
 
-    return job;
-  });
+    return updated;
+  };
 
-  const mutateJob = Effect.fnUntraced(function* mutateJob(
+  const mutateJob = async (
     input: SingleJobMutationInput,
     idInput: string,
     context: TContext,
-  ) {
-    const job = yield* executeJobMutation(input, idInput, context);
+  ): Promise<JobDto> =>
+    await serializeJob(await executeJobMutation(input, idInput, context), context);
 
-    return yield* serializeJob(job, context);
-  });
+  const executeJobDeletion = async (idInput: string, context: TContext): Promise<void> => {
+    const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));
+    const id = await authorizeJobMutation("delete", idInput, context);
 
-  const executeJobDeletion = Effect.fnUntraced(function* executeJobDeletion(
-    idInput: string,
-    context: TContext,
-  ) {
-    const mutate = yield* attempt(() => options.monque.deleteJob?.bind(options.monque));
-    const supportedMutate = yield* policy.requireMutation("delete", mutate);
-
-    const id = yield* resolveSingleJobTarget("delete", idInput, context);
-    const deleted = yield* supportedMutate(id);
-
-    if (!deleted) {
-      return yield* managementError("NOT_FOUND", jobNotFoundMessage);
+    if (!(await remove(id))) {
+      throw jobNotFound();
     }
+  };
 
-    return yield* Effect.void;
-  });
-
-  const deleteJob = Effect.fnUntraced(function* deleteJob(idInput: string, context: TContext) {
-    yield* executeJobDeletion(idInput, context);
+  const deleteJob = async (idInput: string, context: TContext): Promise<DeleteJobDto> => {
+    await executeJobDeletion(idInput, context);
 
     return toDeleteJobDto();
-  });
+  };
 
-  const bulkJobMutation = Effect.fnUntraced(function* bulkJobMutation(
-    action: BulkManagementAction,
+  const bulkJobMutation = async (
+    action: keyof typeof BULK_METHODS,
     input: JobSelectorDto,
     context: TContext,
-  ) {
-    const method = {
-      cancelBulk: "cancelJobs",
-      retryBulk: "retryJobs",
-      deleteBulk: "deleteJobs",
-    } as const;
+  ): Promise<BulkActionResultDto> => {
+    const method = options.monque[BULK_METHODS[action]]?.bind(options.monque);
+    const mutate = policy.requireMutation(action, method);
+    const selector = toJobSelector(input);
+    await policy.requireAction(action, context, { selector });
 
-    const mutate: BulkJobMutator<R> | undefined = options.monque[method[action]]?.bind(
-      options.monque,
+    return toBulkActionResultDto(
+      await exposeError(JobStateError, "CONFLICT", async () => await mutate(selector)),
     );
+  };
 
-    const supportedMutate = yield* policy.requireMutation(action, mutate);
-    const selector = yield* attempt(() => toJobSelector(input));
-    yield* policy.requireAction(action, context, { selector });
-
-    const result = yield* mapJobStateConflict(supportedMutate(selector));
-
-    return yield* attempt(() => toBulkActionResultDto(result));
-  });
-
-  const runJobAction = (
+  const runSelectedAction = async (
     input: SelectedJobActionsDto,
     id: string,
     context: TContext,
-  ): Effect.Effect<unknown, unknown, R> => {
+  ): Promise<void> => {
     if (input.action === "delete") {
-      return executeJobDeletion(id, context);
+      await executeJobDeletion(id, context);
+    } else if (input.action === "priority") {
+      const { priority } = input;
+      await executeJobMutation({ action: "setJobPriority", priority }, id, context);
+    } else if (input.action === "reschedule") {
+      await executeJobMutation(input, id, context);
+    } else {
+      await executeJobMutation({ action: input.action }, id, context);
     }
-
-    if (input.action === "priority") {
-      return executeJobMutation(
-        { action: "setJobPriority", priority: input.priority },
-        id,
-        context,
-      );
-    }
-
-    return input.action === "reschedule"
-      ? executeJobMutation(input, id, context)
-      : executeJobMutation({ action: input.action }, id, context);
   };
 
-  /** Resolves to the bulk error entry, or null when the action succeeded. */
-  const attemptJobAction = (input: SelectedJobActionsDto, id: string, context: TContext) =>
-    runJobAction(input, id, context).pipe(
-      Effect.match({
-        onSuccess: () => null,
-        onFailure: (failure) => {
-          if (!(failure instanceof ORPCError)) {
-            return { jobId: id, status: 500, error: "Job action failed" };
-          }
-
-          const known = Object.entries(COMMON_ERROR_STATUSES).find(
-            ([code]) => code === failure.code,
-          );
-
-          return { jobId: id, status: known?.[1] ?? 400, error: failure.message };
-        },
-      }),
-    );
-
-  const selectedJobActions = Effect.fnUntraced(function* selectedJobActions(
+  const selectedJobActions = async (
     input: SelectedJobActionsDto,
     context: TContext,
-  ): Effect.fn.Return<BulkActionResultDto, unknown, R> {
-    let capability: ManagementAction;
+    signal?: AbortSignal,
+  ): Promise<BulkActionResultDto> => {
+    let capability: Exclude<ManagementAction, "read">;
 
     if (input.action === "priority") {
       capability = "setJobPriority";
@@ -440,22 +361,40 @@ export const createNativeManagementOperations = function createNativeManagementO
       capability = `${input.action}Bulk`;
     }
 
-    yield* policy.requireSupported(capability);
+    policy.requireSupported(capability);
 
     const ids = [
       ...new Set(input.ids.map((id) => (/^[a-fA-F0-9]{24}$/u.test(id) ? id.toLowerCase() : id))),
     ];
 
-    yield* policy.requireAction(capability, context, { ids });
+    await policy.requireAction(capability, context, { ids });
 
-    const failures = yield* forEachEffect(ids, (id) => attemptJobAction(input, id, context), {
-      concurrency: 5,
+    const failures = await mapConcurrently(ids, MAX_CONCURRENT_JOB_ACTIONS, async (jobId) => {
+      // A client that is gone does not want the remaining actions.
+      signal?.throwIfAborted();
+
+      try {
+        await runSelectedAction(input, jobId, context);
+
+        return null;
+      } catch (error) {
+        if (!(error instanceof ORPCError)) {
+          return { jobId, status: 500, error: "Job action failed" };
+        }
+
+        const known = Object.entries(COMMON_ERROR_STATUSES).find(([code]) => code === error.code);
+
+        return { jobId, status: known?.[1] ?? 400, error: error.message };
+      }
     });
 
     const errors = failures.filter((failure) => failure !== null);
 
     return { count: ids.length - errors.length, errors };
-  });
+  };
+
+  const health = async (): Promise<SchedulerHealthDto> =>
+    toSchedulerHealthDto(await options.monque.isHealthy());
 
   return {
     processingState,
@@ -468,7 +407,7 @@ export const createNativeManagementOperations = function createNativeManagementO
     deleteJob,
     bulkJobMutation,
     selectedJobActions,
+    health,
     job: readJob,
-    health: () => options.monque.isHealthy.pipe(Effect.map(toSchedulerHealthDto)),
   };
 };

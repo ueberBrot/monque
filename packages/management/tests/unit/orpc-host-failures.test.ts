@@ -12,7 +12,7 @@ import {
   handleManagementPost,
 } from "@tests/unit/management-test-utils";
 
-describe("management Effect compatibility", () => {
+describe("failures of host code", () => {
   describe.each(["authorization", "facade", "serializer"] as const)("%s failures", (seam) => {
     it.each([undefined, null, "External failure", { reason: "External failure" }])(
       "preserves an arbitrary rejection value %j",
@@ -319,12 +319,15 @@ describe("management Effect compatibility", () => {
     }
   });
 
-  it("reports selected action facade errors independently for every job", async () => {
+  it.each([
+    ["CONFLICT", 409],
+    ["QUOTA_REACHED", 400],
+  ])("reports a facade error %s for every selected job as %i", async (code, status) => {
     const jobs = [createManagementJob(), createManagementJob()];
     const monque = createManagementMonque({}, { mutations: true });
     Object.defineProperty(monque, "deleteJob", {
       get: () => {
-        throw new ORPCError("CONFLICT", { message: "Facade unavailable" });
+        throw new ORPCError(code, { message: "Facade unavailable" });
       },
     });
     const surface = createManagementSurface({ monque });
@@ -338,7 +341,7 @@ describe("management Effect compatibility", () => {
       200,
       {
         count: 0,
-        errors: ids.map((jobId) => ({ jobId, status: 409, error: "Facade unavailable" })),
+        errors: ids.map((jobId) => ({ jobId, status, error: "Facade unavailable" })),
       },
     );
   });

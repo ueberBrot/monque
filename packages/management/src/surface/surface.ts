@@ -1,6 +1,4 @@
-import type { WithEffectContext } from "@orpc/effect";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import type { Router } from "@orpc/server";
 import { ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type {
@@ -8,9 +6,7 @@ import type {
   StandardHandlerInterceptorOptions,
 } from "@orpc/server/standard";
 
-import type { NativeManagementOptions } from "../native.js";
 import { createManagementRouter } from "../orpc/index.js";
-import { createNativeManagementRouter } from "../orpc/router.js";
 import { createLimitedRequest } from "./body-limit.js";
 import { isTrustedMutationRequest, parseTrustedOrigins } from "./csrf.js";
 import type { ManagementOpenApiContext, ManagementOptions, ManagementSurface } from "./types.js";
@@ -34,28 +30,16 @@ import type { ManagementOpenApiContext, ManagementOptions, ManagementSurface } f
  * 	context: { managementContext: { userId: 'operator-1' } },
  * });
  * ```
+ *
+ * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
+ * change it.
  */
 export const createManagementSurface = function createManagementSurface<TContext = unknown>(
   options: ManagementOptions<TContext>,
 ): ManagementSurface<TContext> {
-  return createProtectedSurface(createManagementRouter(options), options);
-};
+  type C = ManagementOpenApiContext<TContext>;
 
-/** Shared native router with the same request protections and protocol encoders. */
-export const createNativeManagementSurface = function createNativeManagementSurface<
-  TContext = unknown,
-  R = never,
->(options: NativeManagementOptions<TContext, R>) {
-  return createProtectedSurface<ManagementOpenApiContext<TContext> & WithEffectContext<R>>(
-    createNativeManagementRouter(options),
-    options,
-  );
-};
-
-const createProtectedSurface = function createProtectedSurface<C extends Record<string, unknown>>(
-  router: Router<C>,
-  options: { maxBodySize?: number; trustedOrigins?: readonly string[] },
-) {
+  const router = createManagementRouter(options);
   const maxBodySize = options.maxBodySize ?? 64 * 1024;
 
   if (!Number.isSafeInteger(maxBodySize) || maxBodySize < 0) {
@@ -87,12 +71,10 @@ const createProtectedSurface = function createProtectedSurface<C extends Record<
       context: async (standardRequest: StandardHandlerInterceptorOptions<C>["request"]) => {
         trustedRequests.set(standardRequest, trusted);
 
-        // SAFETY: An absent context is supported by the compatibility factory; native callers must supply effect/context.
-        /* oxlint-disable typescript/no-unsafe-type-assertion, anti-slop/no-runtime-typeof -- Official context value-or-factory and compatible empty context. */
+        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- oRPC accepts a context or a function that creates it.
         return await (typeof handleOptions.context === "function"
           ? handleOptions.context(standardRequest)
-          : (handleOptions.context ?? ({} as C)));
-        /* oxlint-enable typescript/no-unsafe-type-assertion, anti-slop/no-runtime-typeof */
+          : (handleOptions.context ?? {}));
       },
     } as FriendlyStandardHandlerHandleOptions<C>;
 

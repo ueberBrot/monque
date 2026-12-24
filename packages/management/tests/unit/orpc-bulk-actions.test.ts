@@ -111,6 +111,47 @@ describe("oRPC Management bulk action routes", () => {
     await expect(response1.json()).resolves.toMatchObject({ count: 8, errors: [] });
   });
 
+  it("starts no more selected jobs after the client aborted the request", async () => {
+    const jobs = Array.from({ length: 8 }, () => createManagementJob({ status: "failed" }));
+    const release: PromiseWithResolvers<void> = Promise.withResolvers();
+    const client = new AbortController();
+    const started: string[] = [];
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque(
+        {
+          getJob: async (id) =>
+            await Promise.resolve(jobs.find((job) => job._id.toHexString() === id) ?? null),
+          retryJob: async (id) => {
+            started.push(id);
+            await release.promise;
+
+            return createManagementJob({ status: "pending" });
+          },
+        },
+        { mutations: true },
+      ),
+    });
+
+    const response = surface.openApiHandler.handle(
+      new Request("http://localhost/api/v1/jobs/actions/selected", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "retry", ids: jobs.map((job) => job._id.toHexString()) }),
+        signal: client.signal,
+      }),
+      { context: {} },
+    );
+
+    await expect.poll(() => started.length).toBe(5);
+    client.abort();
+    release.resolve();
+    await Promise.allSettled([response]);
+    await delay(20);
+
+    expect(started).toHaveLength(5);
+  });
+
   it("selected actions authorize each job and report partial failures without touching other jobs", async () => {
     const allowed = createManagementJob({ status: "failed" });
     const denied = createManagementJob({ status: "failed" });

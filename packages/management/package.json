@@ -60,15 +60,12 @@
   },
   "dependencies": {
     "@orpc/contract": "catalog:",
-    "@orpc/effect": "catalog:",
     "@orpc/openapi": "catalog:",
     "@orpc/server": "catalog:",
     "@orpc/zod": "catalog:",
-    "effect": "catalog:runtime",
     "zod": "catalog:runtime"
   },
   "devDependencies": {
-    "@effect/vitest": "catalog:",
     "@monque/core": "workspace:*",
     "@orpc/client": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
