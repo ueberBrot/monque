@@ -44,8 +44,8 @@ interface ManagementHostEffects<TContext, R> {
 }
 
 /**
- * The hooks run with the services, the scope and the span of the request.
- * The handler fails with `E`, the error of `context`.
+ * The hooks run with the services, the scope and the span of the request. `E` is the error of
+ * `context`. The handler can fail with it.
  */
 export interface ManagementEffectOptions<TContext = unknown, R = never, E = never>
   extends

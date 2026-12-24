@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { globSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -8,21 +9,20 @@ import { assert, it, describe } from "vitest";
 import { z } from "zod";
 
 import rootManifest from "../../package.json" with { type: "json" };
+import { isEffectPackage } from "../../scripts/ci/effect-packages.mts";
 import { packRelease } from "../../scripts/verification/pack-release.mts";
 
 describe("isolated package consumption", () => {
   it("packed package compatibility matrix", async () => {
     const root = nodePath.resolve(import.meta.dirname, "../..");
 
-    const packageNames = [
-      "core",
-      "effect",
-      "management",
-      "management-express",
-      "dashboard",
-      "dashboard-express",
-      "tsed",
-    ];
+    const packageNames = globSync("packages/*/package.json", { cwd: root })
+      .filter((file) => {
+        const manifest: unknown = JSON.parse(readFileSync(nodePath.join(root, file), "utf-8"));
+
+        return !z.object({ private: z.boolean().default(false) }).parse(manifest).private;
+      })
+      .map((file) => nodePath.basename(nodePath.dirname(file)));
 
     const driver = process.env.MONQUE_VERIFY_MONGODB;
     assert.ok(
@@ -53,7 +53,10 @@ describe("isolated package consumption", () => {
         reason instanceof Error ? reason : new Error("Consumer command failed", { cause: reason }),
       );
 
-    const lockSchema = z.object({ packages: z.record(z.string(), z.unknown()) });
+    const lockSchema = z.object({
+      packages: z.record(z.string(), z.object({ name: z.string().optional() })),
+    });
+
     const packageManifestSchema = z.object({ name: z.string(), version: z.string() });
 
     const run = async (
@@ -240,7 +243,7 @@ describe("isolated package consumption", () => {
         await mkdir(directory);
 
         const packages = Object.fromEntries(
-          Object.entries(tarballs).filter(([name]) => name !== "@monque/effect"),
+          Object.entries(tarballs).filter(([name]) => !isEffectPackage(name)),
         );
 
         await writeFile(
@@ -258,9 +261,10 @@ describe("isolated package consumption", () => {
         );
 
         assert.deepEqual(
-          Object.keys(lock.packages).filter((name) =>
-            /node_modules\/(?:effect|@effect\/[^/]+|@orpc\/effect)$/u.test(name),
-          ),
+          Object.entries(lock.packages)
+            // npm writes the name only if it differs from the folder, as for an alias.
+            .map(([folder, { name }]) => name ?? folder.split("node_modules/").at(-1) ?? "")
+            .filter(isEffectPackage),
           [],
           "Only the Effect packages may install Effect",
         );

@@ -1,5 +1,5 @@
 ---
-"@monque/management-effect": minor
+"@monque/management-effect": major
 ---
 
-The error type of `createManagementEffectHandler` and `createManagementEffectRoutes` is the error of your `context` Effect and `ManagementTransportError`, instead of `unknown`.
+The handler and the routes keep the error type of your `context` Effect, instead of `unknown`. If you write the type arguments of `createManagementEffectHandler` or `createManagementEffectRoutes` yourself, pass the error type as the third one.

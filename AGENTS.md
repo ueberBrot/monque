@@ -8,9 +8,11 @@ For pstack tasks, use the [project models](.agents/pstack-models.md).
 
 ### Packages
 
-Only packages with `effect` in their name may use Effect. The others are plain
-TypeScript. `@monque/effect` wraps the public API of `@monque/core`, and each
-framework has its own adapter package.
+Only packages with `effect` in their name may use Effect, and
+`packages/verification`, which tests them. The others are plain TypeScript.
+`@monque/effect` wraps the public API of `@monque/core`, and each framework has
+its own adapter package. Run `vp test run --project ci` after you change a
+dependency.
 
 `.semguard/rules` holds these boundaries. Run `vp run lint:semguard` after you
 move code or change imports. Add a case to `scripts/ci/tests/semguard.test.ts`

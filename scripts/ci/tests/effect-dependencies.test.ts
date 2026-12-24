@@ -2,6 +2,8 @@ import { globSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import { isEffectPackage, resolveAlias } from "../effect-packages.mts";
+
 const dependencies = z.record(z.string(), z.string()).default({});
 
 const manifestSchema = z.object({
@@ -15,17 +17,32 @@ const manifestSchema = z.object({
 
 const plainPackages = globSync("packages/*/package.json")
   .map((file) => manifestSchema.parse(JSON.parse(readFileSync(file, "utf-8"))))
-  .filter((manifest) => !manifest.private && !manifest.name.endsWith("effect"));
+  .filter((manifest) => !manifest.private && !isEffectPackage(manifest.name));
 
 describe("published packages without Effect in their name", () => {
-  it.each(plainPackages)("$name does not depend on Effect", (manifest) => {
-    const names = Object.keys({
-      ...manifest.dependencies,
-      ...manifest.devDependencies,
-      ...manifest.optionalDependencies,
-      ...manifest.peerDependencies,
-    });
+  it.each([
+    ["effect", "^4.2.1", true],
+    ["@effect/vitest", "catalog:", true],
+    ["@orpc/effect", "catalog:", true],
+    ["@monque/management-effect", "workspace:^", true],
+    ["fx", "npm:effect@4.2.1", true],
+    ["fx", "npm:@effect/platform@1.0.0", true],
+    ["@radix-ui/react-use-layout-effect", "^1.0.0", false],
+    ["@monque/core", "workspace:^", false],
+  ])("%s at %s needs Effect: %s", (name, range, expected) => {
+    expect(isEffectPackage(resolveAlias(name, range))).toBe(expected);
+  });
 
-    expect(names.filter((name) => /^@?effect(?:\/|$)|[/-]effect$/u.test(name))).toStrictEqual([]);
+  it.each(plainPackages)("$name does not depend on Effect", (manifest) => {
+    const names = [
+      manifest.dependencies,
+      manifest.devDependencies,
+      manifest.optionalDependencies,
+      manifest.peerDependencies,
+    ].flatMap((entries) =>
+      Object.entries(entries).map(([name, range]) => resolveAlias(name, range)),
+    );
+
+    expect(names.filter(isEffectPackage)).toStrictEqual([]);
   });
 });

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vite-plus/test";
@@ -18,8 +18,7 @@ const schemas = `${management}/schemas`;
 const dashboard = "packages/dashboard/src";
 
 const cases = [
-  ["packages/dashboard/src/forms", 'import "@monque/management-effect"', "browser-contract"],
-  ["packages/dashboard/src/forms", 'import "@monque/effect"', "browser-contract"],
+  ["packages/dashboard/src/forms", 'import "@monque/management-effect"', "effect-packages"],
   [
     "packages/dashboard/src/features/jobs",
     'import "@monque/management-express"',
@@ -40,6 +39,8 @@ const cases = [
   [unit, 'import "@effect/vitest";', "effect-packages"],
   [management, 'import type { Effect } from "effect/Effect";', "effect-packages"],
   ["packages/tsed/src", 'import "@orpc/effect";', "effect-packages"],
+  ["packages/tsed/src", 'import type { MonqueEffect } from "@monque/effect";', "effect-packages"],
+  [management, 'import "@monque/management-effect";', "effect-packages"],
   [effect, 'import "effect/Tracer";', null],
   ["packages/dashboard-effect/tests", 'import "@effect/vitest";', null],
   ["packages/verification", 'import "effect/Effect";', null],
@@ -148,12 +149,20 @@ const reportSchema = z.object({
   violations: z.array(z.object({ file: z.string(), rule: z.string() })),
 });
 
+/** Only the rules of this repository. Turning one of them off must fail a case. */
+const configWithoutPacks = () =>
+  readFileSync("semguard.toml", "utf-8")
+    .replace(/^packs = .*$/mu, "packs = []")
+    .split("\n")
+    .filter((line) => !/^"[a-z]+\//u.test(line.trim()))
+    .join("\n");
+
 const checkCases = () => {
   const root = mkdtempSync(path.join(tmpdir(), "monque-semguard-"));
 
   try {
     cpSync(".semguard/rules", path.join(root, ".semguard/rules"), { recursive: true });
-    writeFileSync(path.join(root, "semguard.toml"), '[project]\nlanguages = ["typescript"]\n');
+    writeFileSync(path.join(root, "semguard.toml"), configWithoutPacks());
 
     mkdirSync(path.join(root, src), { recursive: true });
     writeFileSync(path.join(root, src, "opentelemetry.ts"), 'import "@opentelemetry/api"');
