@@ -13,15 +13,11 @@ type DashboardExpressApiBaseUrlValue = DashboardExpressApiBaseUrlResolver | stri
 
 interface DashboardExpressRouterOptions {
   /**
-   * Management API base URL exposed to the Dashboard runtime config.
-   *
-   * This should point at the Management adapter mount, for example `/ops`.
-   * Contract paths such as `/api/v1/jobs` are appended by the dashboard client.
+   * URL of the mounted Management router, for example `/ops`, or a function that returns it for a
+   * request. The Dashboard adds `/rpc` to it.
    */
   readonly apiBaseUrl: DashboardExpressApiBaseUrlValue;
-  /**
-   * Optional polling interval injected into the Dashboard runtime config.
-   */
+  /** Time between two refreshes in milliseconds. Without it, the Dashboard does not refresh alone. */
   readonly pollingIntervalMs?: number;
 }
 

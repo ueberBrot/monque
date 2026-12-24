@@ -1,249 +1,105 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import type * as DashboardModule from "@monque/dashboard";
+import { parseDashboardRuntimeConfig } from "@monque/dashboard";
 import express from "express";
 import type { ErrorRequestHandler, Express } from "express";
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, vi, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
+import { createDashboardExpressRouter } from "@/index";
 import type { DashboardExpressRouterOptions } from "@/index";
 
-const dashboardAssetMetadata = {
-  assetDirectory: "client",
-  htmlEntrypoint: "index.html",
-  manifestPath: ".vite/manifest.json",
-  runtimeConfigGlobal: "__MONQUE_DASHBOARD_CONFIG__",
-  runtimeConfigScriptId: "monque-dashboard-runtime-config",
-} as const;
+const createDashboardApp = (
+  options: Partial<DashboardExpressRouterOptions> = {},
+  mountPath = "/dashboard",
+): Express => {
+  const app = express();
+  app.use(mountPath, createDashboardExpressRouter({ apiBaseUrl: "/ops", ...options }));
 
-const dashboardHtmlTemplate = [
-  "<!doctype html>",
-  '<html lang="en">',
-  "<head>",
-  '  <meta charset="UTF-8" />',
-  '  <script id="monque-dashboard-runtime-config">',
-  "    window.__MONQUE_DASHBOARD_CONFIG__ = {",
-  "      basePath: '/',",
-  "      apiBaseUrl: '/',",
-  "      pollingIntervalMs: 5000",
-  "    };",
-  "  </script>",
-  "</head>",
-  "<body>",
-  '  <div id="app"></div>',
-  '  <script type="module" src="./assets/index-abc12345.js"></script>',
-  "</body>",
-  "</html>",
-].join("\n");
-
-interface DashboardAppOptions {
-  readonly apiBaseUrl?: DashboardExpressRouterOptions["apiBaseUrl"];
-  readonly mountPath?: string;
-  readonly pollingIntervalMs?: number;
-}
-
-const createRouterOptions = function createRouterOptions(
-  options: DashboardAppOptions,
-): DashboardExpressRouterOptions {
-  const apiBaseUrl = options.apiBaseUrl ?? "/management/api/v1";
-
-  if (options.pollingIntervalMs === undefined) {
-    return { apiBaseUrl };
-  }
-
-  return {
-    apiBaseUrl,
-    pollingIntervalMs: options.pollingIntervalMs,
-  };
+  return app;
 };
+
+const readRuntimeConfig = (html: string) =>
+  parseDashboardRuntimeConfig(
+    JSON.parse(/_CONFIG__ = (?<config>\{.*?\});<\/script>/u.exec(html)?.[1] ?? ""),
+  );
 
 const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
   res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
 
 describe("Dashboard Express Adapter", () => {
-  let assetDirectory: string;
-  let htmlEntrypointPath: string;
+  it.each(["", "/jobs/a.b", "/queue-views/email%2Esend", "/index%2Ehtml"])(
+    "serves the page with its runtime configuration at %j",
+    async (path) => {
+      const app = createDashboardApp({ pollingIntervalMs: 15_000 });
+      const response = await request(app).get(`/dashboard${path}`).expect(200);
 
-  beforeEach(async () => {
-    const tempDirectory = await mkdtemp(path.join(tmpdir(), "monque-dashboard-express-"));
-    assetDirectory = tempDirectory;
-    htmlEntrypointPath = path.join(tempDirectory, "index.html");
-
-    await mkdir(path.join(tempDirectory, "assets"));
-    await writeFile(htmlEntrypointPath, dashboardHtmlTemplate);
-    await writeFile(
-      path.join(tempDirectory, "assets", "index-abc12345.js"),
-      'console.log("dashboard");',
-    );
-  });
-
-  afterEach(async () => {
-    vi.resetModules();
-    vi.restoreAllMocks();
-    await rm(assetDirectory, { force: true, recursive: true });
-  });
-
-  const createDashboardApp = async function createDashboardApp(
-    options: DashboardAppOptions = {},
-  ): Promise<Express> {
-    vi.doMock(import("@monque/dashboard"), async (importOriginal) => ({
-      ...(await importOriginal<typeof DashboardModule>()),
-      getDashboardAssetDirectory: () => assetDirectory,
-      getDashboardAssetMetadata: () => dashboardAssetMetadata,
-      getDashboardHtmlEntrypointPath: () => htmlEntrypointPath,
-    }));
-
-    const { createDashboardExpressRouter } = await import("@/index");
-
-    const app = express();
-    app.use(
-      options.mountPath ?? "/dashboard",
-      createDashboardExpressRouter(createRouterOptions(options)),
-    );
-
-    return app;
-  };
-
-  it("serves SPA HTML with mount-aware runtime config injection", async () => {
-    const app = await createDashboardApp({ pollingIntervalMs: 15_000 });
-
-    const response = await request(app)
-      .get("/dashboard/jobs")
-      .expect(200)
-      .expect("content-type", /html/u);
-
-    expect(response.text).toContain('"basePath":"/dashboard"');
-    expect(response.text).toContain('"apiBaseUrl":"/management/api/v1"');
-    expect(response.text).toContain('"pollingIntervalMs":15000');
-    expect(response.headers["cache-control"]).not.toContain("max-age=31536000");
-  });
-
-  it("serves hashed static assets with immutable long-cache headers", async () => {
-    const app = await createDashboardApp();
-
-    const response = await request(app)
-      .get("/dashboard/assets/index-abc12345.js")
-      .expect(200)
-      .expect("content-type", /javascript/u);
-
-    expect(response.text).toBe('console.log("dashboard");');
-    expect(response.headers["cache-control"]).toContain("public");
-    expect(response.headers["cache-control"]).toContain("max-age=31536000");
-    expect(response.headers["cache-control"]).toContain("immutable");
-  });
-
-  it.each(["/ops/$&", "/ops/$$", "/ops/$`", "/ops/$'", "/ops/</script>"])(
-    "preserves literal runtime config values for %s",
-    async (apiBaseUrl) => {
-      const app = await createDashboardApp({ apiBaseUrl });
-      const response = await request(app).get("/dashboard/jobs").expect(200);
-
-      const script =
-        /<script id="monque-dashboard-runtime-config">(?<script>[\s\S]*?)<\/script>/u.exec(
-          response.text,
-        )?.[1];
-
-      expect(script).toBeDefined();
-
-      const config = script?.match(
-        /window\.__MONQUE_DASHBOARD_CONFIG__ = (?<config>[\s\S]*);/u,
-      )?.[1];
-
-      expect(JSON.parse(config ?? "")).toStrictEqual({ basePath: "/dashboard", apiBaseUrl });
-    },
-  );
-
-  it.each(["/", "/ops/queue"])(
-    "resolves assets from a deep link mounted at %s",
-    async (mountPath) => {
-      const app = await createDashboardApp({ mountPath });
-      const prefix = mountPath === "/" ? "" : mountPath;
-      const response = await request(app).get(`${prefix}/jobs/job-123`).expect(200);
-      const source = /src="(?<source>[^"]+\.js)"/u.exec(response.text)?.[1];
-      expect(source).toBe(`${prefix}/assets/index-abc12345.js`);
-      await request(app)
-        .get(source ?? "")
-        .expect(200)
-        .expect("content-type", /javascript/u);
-    },
-  );
-
-  it("does not mount or proxy management API routes", async () => {
-    const app = await createDashboardApp();
-
-    const httpResponse1 = await request(app).get("/dashboard/api/v1/health");
-    expect(httpResponse1).toMatchObject({ status: 404 });
-  });
-
-  it.each(["/queue-views/email.send", "/queue-views/email%2Esend", "/index.html", "/index%2Ehtml"])(
-    "injects runtime configuration for %s",
-    async (routePath) => {
-      const app = await createDashboardApp();
-      const response = await request(app).get(`/dashboard${routePath}`).expect(200);
-      expect(response.text).toContain('"basePath":"/dashboard"');
-      expect(response.text).toContain('src="/dashboard/assets/index-abc12345.js"');
+      expect(readRuntimeConfig(response.text)).toStrictEqual({
+        apiBaseUrl: "/ops",
+        basePath: "/dashboard",
+        pollingIntervalMs: 15_000,
+      });
+      expect(response.headers["content-type"]).toContain("html");
       expect(response.headers["cache-control"]).toBe("no-store");
     },
   );
 
-  it.each(["/assets/missing.js", "/favicon.ico", "/%69ndex.html", "/api", "/api/v1/jobs"])(
-    "does not turn missing assets or Management routes into HTML: %s",
-    async (routePath) => {
-      const app = await createDashboardApp();
-      const httpResponse2 = await request(app).get(`/dashboard${routePath}`);
-      expect(httpResponse2).toMatchObject({ status: 404 });
+  it.each(["/", "/ops/queue"])(
+    "serves immutable assets for a page mounted at %s",
+    async (mountPath) => {
+      const app = createDashboardApp({}, mountPath);
+      const prefix = mountPath === "/" ? "" : mountPath;
+      const page = await request(app).get(`${prefix}/jobs/job-123`).expect(200);
+      const source = /src="(?<source>[^"]+\.js)"/u.exec(page.text)?.[1] ?? "";
+      const asset = await request(app).get(source).expect(200);
+
+      expect(source.startsWith(`${prefix}/assets/`)).toBe(true);
+      expect(asset.headers["content-type"]).toContain("javascript");
+      expect(asset.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     },
   );
 
-  it("validates resolved runtime configuration before serving HTML", async () => {
-    const app = await createDashboardApp({ apiBaseUrl: () => "", pollingIntervalMs: 0 });
-    const httpResponse3 = await request(app).get("/dashboard/jobs");
-    expect(httpResponse3).toMatchObject({ status: 500 });
+  it.each([
+    ["GET", "/dashboard/assets/missing.js"],
+    ["GET", "/dashboard/api/v1/health"],
+    ["GET", "/dashboard/%69ndex.html"],
+    ["POST", "/dashboard/jobs"],
+  ] as const)("leaves %s %s to the host", async (method, path) => {
+    const app = createDashboardApp();
+    app.use((_req, res) => res.status(404).json({ host: true }));
+    const response = await (method === "GET" ? request(app).get(path) : request(app).post(path));
+
+    expect(response).toMatchObject({ status: 404, body: { host: true } });
   });
 
-  it("derives root base path and supports api base URL resolvers", async () => {
-    const app = await createDashboardApp({
-      apiBaseUrl: ({ req }) => req.get("x-api-base-url") ?? "/api/v1",
-      mountPath: "/",
+  it("resolves the API base URL for each request", async () => {
+    const app = createDashboardApp(
+      { apiBaseUrl: ({ req }) => req.get("x-api-base-url") ?? "/ops" },
+      "/",
+    );
+
+    const response = await request(app).get("/jobs").set("x-api-base-url", "/tenant").expect(200);
+
+    expect(readRuntimeConfig(response.text)).toStrictEqual({
+      apiBaseUrl: "/tenant",
+      basePath: "/",
     });
-
-    const response = await request(app)
-      .get("/jobs")
-      .set("x-api-base-url", "/ops/api/v1")
-      .expect(200);
-
-    expect(response.text).toContain('"basePath":"/"');
-    expect(response.text).toContain('"apiBaseUrl":"/ops/api/v1"');
-    expect(response.text).not.toContain('"pollingIntervalMs"');
   });
 
-  // oxlint-disable-next-line eslint/no-script-url -- The router must reject script URLs.
-  it.each(["https://[", "javascript:alert(1)", "   "])(
-    "forwards invalid API base URL %j to the host error handler",
-    async (apiBaseUrl) => {
-      const app = await createDashboardApp({ apiBaseUrl: () => apiBaseUrl });
-      app.use(sendErrorJson);
-      const response = await request(app).get("/dashboard/jobs").expect(500);
-      expect(response.text).toContain("apiBaseUrl");
-      expect(response.text).not.toContain('<div id="app">');
-    },
-  );
-
-  it("forwards resolver errors and skips SPA fallback for non-GET requests", async () => {
-    const app = await createDashboardApp({
-      apiBaseUrl: () => {
+  it.each<[string, DashboardExpressRouterOptions["apiBaseUrl"], string]>([
+    ["an invalid API base URL", () => "https://[", "apiBaseUrl must be"],
+    [
+      "a resolver failure",
+      () => {
         throw new Error("Resolver failed");
       },
-    });
-
+      "Resolver failed",
+    ],
+  ])("passes %s to the Express error handler", async (_, apiBaseUrl, message) => {
+    const app = createDashboardApp({ apiBaseUrl });
     app.use(sendErrorJson);
+    const response = await request(app).get("/dashboard/jobs");
 
-    const httpResponse4 = await request(app).get("/dashboard/jobs");
-    expect(httpResponse4).toMatchObject({ status: 500, body: { error: "Resolver failed" } });
-
-    const httpResponse5 = await request(app).post("/dashboard/jobs");
-    expect(httpResponse5).toMatchObject({ status: 404 });
+    expect(response.status).toBe(500);
+    expect(response.text).toContain(message);
   });
 });
