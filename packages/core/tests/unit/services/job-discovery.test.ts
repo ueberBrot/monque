@@ -44,6 +44,33 @@ describe(JobDiscovery, () => {
     });
   });
 
+  it("repeats a collation read that fails after the abort", async () => {
+    const read = Promise.withResolvers<{ collation: { locale: string } }>();
+    ctx.mockCollection.options.mockReturnValueOnce(read.promise);
+    const names = new Set(["email"]);
+    const aborted = discovery.discoverDue(names, undefined, controller.signal);
+    controller.abort();
+    read.reject(new Error("Connection closed"));
+    await expect(aborted).resolves.toStrictEqual(new Set());
+    await discovery.discoverDue(names, names, new AbortController().signal);
+    expect(ctx.mockCollection.options).toHaveBeenCalledTimes(2);
+    expect(ctx.emitHistory).toStrictEqual([]);
+  });
+
+  it("lets a claim decide about a stored date that does not fit into JavaScript", async () => {
+    ctx.mockCollection.aggregate.mockReturnValueOnce(
+      fromPartial<JobCursor>({
+        toArray: async () =>
+          await Promise.resolve([{ _id: "email", nextRunAt: new Date(Number.NaN) }]),
+      }),
+    );
+    const names = new Set(["email"]);
+    await expect(discovery.discoverDue(names, undefined, controller.signal)).resolves.toStrictEqual(
+      names,
+    );
+    expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
+  });
+
   it("ignores jobs that arrive after the abort", async () => {
     ctx.mockCollection.aggregate.mockReturnValueOnce(
       fromPartial<JobCursor>({

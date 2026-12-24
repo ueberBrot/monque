@@ -1,5 +1,5 @@
 import type { MonqueClock } from "../types.js";
-import { setTimer } from "./timers.js";
+import { MAX_TIMER_DELAY } from "./timers.js";
 import type { ResolvedMonqueOptions } from "./types.js";
 import { WakeupDeadlines } from "./wakeup-deadlines.js";
 
@@ -77,10 +77,14 @@ export class PendingNotificationRouter {
     }
   }
   notifyPendingJob(jobName: string | undefined, nextRunAt: Date): void {
-    if (nextRunAt.getTime() <= this.ctx.clock.now()) {
+    const time = nextRunAt.getTime();
+    const now = this.ctx.clock.now();
+
+    // MongoDB can store dates that are NaN in JavaScript. Such a job waits for a full poll.
+    if (time <= now) {
       this.notifyRunnableJob(jobName);
-    } else if (this.accepts()) {
-      this.scheduleWakeup(this.currentRun(), jobName, nextRunAt.getTime());
+    } else if (time > now && this.accepts()) {
+      this.scheduleWakeup(this.currentRun(), jobName, time);
     }
   }
   notifyRunnableJob(jobName?: string): void {
@@ -151,14 +155,10 @@ export class PendingNotificationRouter {
     timers.get(key)?.();
     timers.set(
       key,
-      setTimer(
-        this.ctx.clock,
-        () => {
-          timers.delete(key);
-          action();
-        },
-        delay,
-      ),
+      this.ctx.clock.setTimer(() => {
+        timers.delete(key);
+        action();
+      }, delay),
     );
   }
   /** One timer waits for the earliest deadline. */
@@ -176,8 +176,15 @@ export class PendingNotificationRouter {
       return;
     }
 
-    this.setRunTimer(run, "wakeup", next - this.ctx.clock.now() + POLL_GRACE_PERIOD, () => {
-      this.startPoll(run, run.deadlines.takeDue(this.ctx.clock.now()));
+    const delay = next - this.ctx.clock.now() + POLL_GRACE_PERIOD;
+
+    // After a shortened delay, or if the wall clock went back, no job is due yet.
+    this.setRunTimer(run, "wakeup", Math.min(delay, MAX_TIMER_DELAY), () => {
+      const names = run.deadlines.takeDue(this.ctx.clock.now());
+
+      if (names?.size !== 0) {
+        this.startPoll(run, names);
+      }
 
       if (run === this.run) {
         this.armWakeup(run);

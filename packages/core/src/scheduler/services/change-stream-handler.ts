@@ -5,7 +5,6 @@ import { JobStatus } from "@/jobs";
 import { isNonEmptyName } from "../helpers.js";
 import type { MonqueClock } from "../types.js";
 import type { PendingNotificationSink } from "./pending-notification-router.js";
-import { setTimer } from "./timers.js";
 import type { EmitEvent } from "./types.js";
 
 interface StreamDependencies {
@@ -200,6 +199,13 @@ export class ChangeStreamHandler {
 
       cursor = current;
 
+      if (!this.isCurrent(lifetime)) {
+        // The driver can call a listener of the application before it returns the cursor.
+        void this.track(cursor.close());
+
+        return;
+      }
+
       lifetime.cursor = cursor;
 
       // The change listener starts the stream, so the error listener comes first.
@@ -275,6 +281,11 @@ export class ChangeStreamHandler {
     this.pendingNotifications.setChangeStreamActive(false);
     void this.track(cursor.close());
 
+    // The driver can call a listener of the application, and that one can stop or restart.
+    if (!this.isCurrent(lifetime)) {
+      return;
+    }
+
     if (lifetime.attempts > MAX_RECONNECT_ATTEMPTS) {
       this.ctx.emit("changestream:fallback", {
         reason: `Exhausted ${MAX_RECONNECT_ATTEMPTS} reconnection attempts: ${error.message}`,
@@ -283,8 +294,7 @@ export class ChangeStreamHandler {
       return;
     }
 
-    lifetime.cancelReconnect = setTimer(
-      this.ctx.clock,
+    lifetime.cancelReconnect = this.ctx.clock.setTimer(
       () => {
         if (this.ctx.isRunning()) {
           this.open(lifetime);

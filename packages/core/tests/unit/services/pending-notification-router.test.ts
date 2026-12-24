@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import type { PendingWorkDispatch } from "@/scheduler/services/pending-notification-router.js";
+import { MAX_TIMER_DELAY } from "@/scheduler/services/timers.js";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { createMockContext } from "@tests/factories";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
@@ -230,6 +231,27 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).not.toHaveBeenCalled();
     vi.advanceTimersByTime(201);
     expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["annual-report"]));
+  });
+
+  it("follows the wall clock while it waits for a distant job", () => {
+    const start = Date.now();
+    router.notifyPendingJob("late", new Date(start + MAX_TIMER_DELAY + 60_000));
+    vi.advanceTimersByTime(1000);
+    vi.setSystemTime(start + 41_000);
+    vi.advanceTimersByTime(MAX_TIMER_DELAY - 1000);
+    expect(onPoll).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(20_199);
+    expect(onPoll).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["late"]));
+  });
+
+  it("wakes for other jobs when a stored date does not fit into JavaScript", () => {
+    router.notifyPendingJob("never", new Date(Number.NaN));
+    router.notifyPendingJob("email", new Date(Date.now() + 1000));
+    vi.advanceTimersByTime(1200);
+    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it.each([false, true])(

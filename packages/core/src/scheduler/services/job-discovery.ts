@@ -37,8 +37,14 @@ export class JobDiscovery {
     targetNames: ReadonlySet<string> | undefined,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
+    const binaryNameMatching = await this.usesBinaryNameMatching(signal);
+
+    if (signal.aborted) {
+      return new Set();
+    }
+
     // With another collation, one worker name can match several stored names. Only a claim knows.
-    if (!(await this.usesBinaryNameMatching())) {
+    if (!binaryNameMatching) {
       return names;
     }
 
@@ -101,17 +107,18 @@ export class JobDiscovery {
     const dueNames = new Set<string>();
 
     for (const { _id: name, nextRunAt } of pending) {
-      if (nextRunAt.getTime() <= now) {
-        dueNames.add(name);
-      } else {
+      // MongoDB can store dates that are NaN in JavaScript, so let a claim decide about those.
+      if (nextRunAt.getTime() > now) {
         this.ctx.notifyPendingJob(name, nextRunAt);
+      } else {
+        dueNames.add(name);
       }
     }
 
     return dueNames;
   }
   /** Whether the collection compares names exactly. Reads this once. */
-  private async usesBinaryNameMatching(): Promise<boolean> {
+  private async usesBinaryNameMatching(signal: AbortSignal): Promise<boolean> {
     if (this.binaryNameMatching === undefined) {
       try {
         const options = await this.ctx.collection.options({ readPreference: "primary" });
@@ -119,6 +126,10 @@ export class JobDiscovery {
         this.binaryNameMatching =
           collation === undefined || collation === null || hasSimpleCollation(collation);
       } catch (error) {
+        if (signal.aborted) {
+          return false;
+        }
+
         // Do not repeat a failed read in every poll.
         this.binaryNameMatching = false;
         this.ctx.emit("job:error", { error: toError(error) });

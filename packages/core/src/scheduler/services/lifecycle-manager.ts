@@ -20,7 +20,7 @@ const MAX_CONCURRENT_HEARTBEATS = 10;
 /** Statuses covered by the completed/failed retention index. */
 export const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED] as const;
 
-/** A `stop()` keeps this run until its jobs end, also when the scheduler starts again. */
+/** When the scheduler stops, this run ends after its jobs, even if another run has started. */
 export interface MaintenanceRun {
   /** Stops recovery and cleanup. Heartbeats continue, so draining jobs keep their leases. */
   readonly beginDrain: () => void;
@@ -64,9 +64,9 @@ export class SchedulerMaintenance {
       clock,
       () => {
         this.dispatch(async () => {
-          await this.heartbeat();
+          const renewed = await this.heartbeat();
 
-          if (!draining) {
+          if (renewed && !draining) {
             await this.recover();
           }
         });
@@ -134,9 +134,10 @@ export class SchedulerMaintenance {
     this.current?.stop();
     await Promise.allSettled(this.operations);
   }
-  private async heartbeat(): Promise<void> {
+  /** Returns false if too many heartbeats still wait for a response. */
+  private async heartbeat(): Promise<boolean> {
     if (this.heartbeats === MAX_CONCURRENT_HEARTBEATS) {
-      return;
+      return false;
     }
 
     this.heartbeats += 1;
@@ -144,6 +145,8 @@ export class SchedulerMaintenance {
     try {
       this.lastHeartbeatAt = this.ctx.clock.monotonicNow();
       await this.ctx.ownership.renewClaims(this.ctx.activeClaimIds());
+
+      return true;
     } finally {
       this.heartbeats -= 1;
     }

@@ -179,6 +179,7 @@ describe("scheduler maintenance", () => {
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(3);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 20);
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(10);
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(10);
       heartbeat.resolve(writeResult);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(11);

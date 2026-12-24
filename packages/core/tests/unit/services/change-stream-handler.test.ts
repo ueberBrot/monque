@@ -141,6 +141,34 @@ describe(ChangeStreamHandler, () => {
     expect(stream.listenerCount("error")).toBe(0);
   });
 
+  it("closes a cursor that arrives after it is disposed", async () => {
+    let disposal: Promise<void> | undefined;
+    ctx.mockCollection.watch.mockImplementationOnce(() => {
+      disposal = handler.dispose();
+
+      return fromPartial<ChangeStream>(stream);
+    });
+    handler.setup();
+    await disposal;
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(stream.eventNames()).toStrictEqual([]);
+    expect(ctx.emitHistory).toStrictEqual([]);
+  });
+
+  it("does not reconnect for a cursor that a restart replaces while it closes", async () => {
+    vi.useFakeTimers();
+    stream.close.mockImplementationOnce(async () => {
+      handler.setup();
+      await Promise.resolve();
+    });
+    handler.setup();
+    stream.emit("error", new Error("Disconnected"));
+    vi.advanceTimersByTime(10_000);
+    expect(streams).toHaveLength(2);
+    await handler.dispose();
+    expect(streams.map((cursor) => cursor.listenerCount("error"))).toStrictEqual([0, 0]);
+  });
+
   describe("setup", () => {
     it("opens one cursor when closing the previous one starts another setup", () => {
       stream.close.mockImplementationOnce(async () => {
