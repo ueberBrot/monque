@@ -27,13 +27,13 @@ export const JobController = function JobController(namespace?: string): ClassDe
   return (target) => {
     registerProvider(target);
     const store = Store.from(target);
-    const existing = store.get<Partial<JobStore> | undefined>(MONQUE) ?? {};
+    const existing = store.get<JobStore | undefined>(MONQUE);
 
     store.set(MONQUE, {
       type: "controller",
       ...(namespace !== undefined && { namespace }),
-      jobs: existing.jobs ?? [],
-      cronJobs: existing.cronJobs ?? [],
+      jobs: existing?.jobs ?? [],
+      cronJobs: existing?.cronJobs ?? [],
     } satisfies JobStore);
   };
 };

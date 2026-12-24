@@ -1,4 +1,4 @@
-import { fromPartial, fromAny } from "@total-typescript/shoehorn";
+import { fromAny } from "@total-typescript/shoehorn";
 import { Provider } from "@tsed/di";
 import type { TokenProvider } from "@tsed/di";
 import { MongooseModule, MongooseService } from "@tsed/mongoose";
@@ -122,23 +122,4 @@ export const resetMonque = async function resetMonque(): Promise<void> {
       Provider.Registry.delete(key);
     }
   }
-};
-
-export const getTestDb = function getTestDb(): Db {
-  if (db) {
-    return db;
-  }
-
-  try {
-    const mongooseService = PlatformTest.get<MongooseService>(MongooseService);
-    const conn = mongooseService.get("default");
-
-    if (conn?.db) {
-      return fromPartial<Db>(conn.db);
-    }
-  } catch {
-    // Ignore
-  }
-
-  throw new Error("Test database not initialized or not accessible");
 };

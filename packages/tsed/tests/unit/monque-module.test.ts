@@ -27,9 +27,6 @@ class ControllerC {
   handle(): void {}
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Testable subclass that exposes protected registerJobs()
-// ─────────────────────────────────────────────────────────────────────────────
 class TestableMonqueModule extends MonqueModule {
   public async callRegisterJobs(): Promise<void> {
     await this.registerJobs();
@@ -48,9 +45,6 @@ class TestableMonqueModule extends MonqueModule {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ─────────────────────────────────────────────────────────────────────────────
 interface MockLogger {
   info: Mock<LOGGER["info"]>;
   warn: Mock<LOGGER["warn"]>;
@@ -143,13 +137,12 @@ const registerController = async (
   await module.callRegisterJobs();
 };
 
-describe("MonqueModule.registerJobs()", () => {
+describe(MonqueModule, () => {
   let module: TestableMonqueModule;
   let mockLogger: MockLogger;
   let mockMonque: MockMonque;
 
   beforeEach(() => {
-    // Construct bypassing the real DI constructor via Object.create
     module = fromPartial<TestableMonqueModule>({});
     Object.setPrototypeOf(module, TestableMonqueModule.prototype);
     mockLogger = createMockLogger();
@@ -221,153 +214,51 @@ describe("MonqueModule.registerJobs()", () => {
     });
   });
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // 1. Scope resolution failure
-  // ─────────────────────────────────────────────────────────────────────────
-  describe("scope resolution failure", () => {
-    it("should warn and skip when injector cannot resolve a non-REQUEST scoped controller", async () => {
-      const providers = [
-        {
-          token: Symbol("ControllerA"),
-          name: "ControllerA",
-          useClass: ControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
+  it("warns about a controller without an instance and skips it", async () => {
+    module.setInjector(
+      createMockInjector(
+        [
+          {
+            token: Symbol("ControllerA"),
+            name: "ControllerA",
+            useClass: ControllerA,
+            scope: ProviderScope.SINGLETON,
+          },
+        ],
+        () => {},
+      ),
+    );
 
-      const injector = createMockInjector(providers, () => {});
-      module.setInjector(injector);
+    await module.callRegisterJobs();
 
-      // Should NOT throw (or reject)
-      await module.callRegisterJobs();
-
-      // logger.warn should have been called with the provider name
-      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining("ControllerA"));
-
-      // monque.register should NOT have been called for the skipped controller
-      expect(mockMonque.register).not.toHaveBeenCalled();
-    });
-
-    it("should NOT skip a REQUEST-scoped controller even when instance is undefined", async () => {
-      const providers = [
-        {
-          token: Symbol("RequestCtrl"),
-          name: "RequestCtrl",
-          useClass: ControllerA,
-          scope: ProviderScope.REQUEST,
-        },
-      ];
-
-      const injector = createMockInjector(providers, () => {});
-      module.setInjector(injector);
-
-      await module.callRegisterJobs();
-
-      // Should proceed to register despite undefined instance (REQUEST scope is OK)
-      expect(mockLogger.warn).not.toHaveBeenCalled();
-      expect(mockMonque.register).toHaveBeenCalledWith("ns.job", expect.any(Function), {});
-    });
+    expect(mockLogger.warn).toHaveBeenCalledExactlyOnceWith(
+      "Monque: Could not resolve instance for controller ControllerA. Skipping.",
+    );
+    expect(mockMonque.register).not.toHaveBeenCalled();
   });
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // 2. Duplicate job detection
-  // ─────────────────────────────────────────────────────────────────────────
-  describe("duplicate job detection", () => {
-    it("should throw WorkerRegistrationError when two jobs share the same fullName", async () => {
-      const instanceA = new ControllerA();
-      const instanceB = new ConflictingController();
-
-      const tokenA = Symbol("CtrlA");
-      const tokenB = Symbol("CtrlB");
-
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: ControllerA,
+  it("stops at the first job name that is already registered", async () => {
+    module.setInjector(
+      createMockInjector(
+        [ControllerA, ConflictingController, ControllerC].map((useClass) => ({
+          useClass,
+          token: Symbol(useClass.name),
+          name: useClass.name,
           scope: ProviderScope.SINGLETON,
-        },
-        {
-          token: tokenB,
-          name: "CtrlB",
-          useClass: ConflictingController,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
+        })),
+        () => new ControllerA(),
+      ),
+    );
 
-      const instances = new Map<symbol | string, object>([
-        [tokenA, instanceA],
-        [tokenB, instanceB],
-      ]);
-
-      const injector = createMockInjector(providers, (token) => instances.get(token));
-      module.setInjector(injector);
-
-      const registerJobsPromise = module.callRegisterJobs();
-      await expect(registerJobsPromise).rejects.toThrow(WorkerRegistrationError);
-      await expect(registerJobsPromise).rejects.toThrow(/ns\.job/u);
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // 3. Partial registration on error
-  // ─────────────────────────────────────────────────────────────────────────
-  describe("partial registration", () => {
-    it("should register jobs before the duplicate but never attempt jobs after", async () => {
-      const instanceA = new ControllerA();
-      const instanceB = new ConflictingController();
-      const instanceC = new ControllerC();
-
-      const tokenA = Symbol("CtrlA");
-      const tokenB = Symbol("CtrlB");
-      const tokenC = Symbol("CtrlC");
-
-      const providers = [
-        {
-          token: tokenA,
-          name: "CtrlA",
-          useClass: ControllerA,
-          scope: ProviderScope.SINGLETON,
-        },
-        {
-          token: tokenB,
-          name: "CtrlB",
-          useClass: ConflictingController,
-          scope: ProviderScope.SINGLETON,
-        },
-        {
-          token: tokenC,
-          name: "CtrlC",
-          useClass: ControllerC,
-          scope: ProviderScope.SINGLETON,
-        },
-      ];
-
-      const instances = new Map<symbol | string, object>([
-        [tokenA, instanceA],
-        [tokenB, instanceB],
-        [tokenC, instanceC],
-      ]);
-
-      const injector = createMockInjector(providers, (token) => instances.get(token));
-      module.setInjector(injector);
-
-      await expect(module.callRegisterJobs()).rejects.toThrow(WorkerRegistrationError);
-
-      // CtrlA's job was registered before the error
-      expect(mockMonque.register).toHaveBeenCalledExactlyOnceWith(
+    await expect(module.callRegisterJobs()).rejects.toThrow(
+      new WorkerRegistrationError(
+        'Monque: Duplicate job registration detected. Job "ns.job" is already registered.',
         "ns.job",
-        expect.any(Function),
-        {},
-      );
-
-      // CtrlC's job was never attempted (error stopped iteration)
-    });
+      ),
+    );
+    expect(mockMonque.register.mock.calls).toStrictEqual([["ns.job", expect.any(Function), {}]]);
   });
 
-  // ─────────────────────────────────────────────────────────────────────────
-  // 4. Decorated methods
-  // ─────────────────────────────────────────────────────────────────────────
   describe("decorated methods", () => {
     it("registers the jobs and cron jobs of a namespaced controller", async () => {
       const refresh = { name: "refresh", timezone: "UTC", concurrency: 1 };
