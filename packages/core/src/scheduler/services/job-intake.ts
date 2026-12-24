@@ -1,4 +1,4 @@
-import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
+import { BSON, MongoBulkWriteError, ObjectId } from "mongodb";
 import type { BulkWriteResult, ClientSession, Collection, Document, Filter, WithId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
@@ -25,7 +25,7 @@ import { validateJobRunAt } from "@/shared/utils/job-run-at.js";
 
 import type { MonqueClock, MonqueOptions } from "../types.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
-import { isUniqueJobBulkConflict, isUniqueJobIndexPattern } from "./unique-job-index.js";
+import { DUPLICATE_KEY, isUniqueJobBulkConflict, isUniqueJobConflict } from "./unique-job-index.js";
 
 type NewJob<T = unknown> = Omit<Job<T>, "_id">;
 
@@ -33,8 +33,6 @@ interface JobKey {
   readonly name: string;
   readonly uniqueKey: string;
 }
-
-const DUPLICATE_KEY = 11_000;
 
 /** The jobs that hold their unique key. */
 const ACTIVE_STATUSES = { $in: [JobStatus.PENDING, JobStatus.PROCESSING] };
@@ -250,12 +248,7 @@ export class JobIntake {
       );
     } catch (error) {
       // Two upserts can both find no job. The unique index then rejects the later insert.
-      if (
-        session?.inTransaction() === true ||
-        !(error instanceof MongoServerError) ||
-        error.code !== DUPLICATE_KEY ||
-        !isUniqueJobIndexPattern(error["keyPattern"])
-      ) {
+      if (session?.inTransaction() === true || !isUniqueJobConflict(error)) {
         throw error;
       }
 

@@ -4,7 +4,7 @@ import type { WriteError } from "mongodb";
 export const DUPLICATE_KEY = 11_000;
 
 /** The index that allows one pending or processing job for each name and unique key. */
-export const isUniqueJobIndexPattern = (value: unknown): value is { name: 1; uniqueKey: 1 } => {
+const isUniqueJobIndexPattern = (value: unknown): value is { name: 1; uniqueKey: 1 } => {
   if (typeof value !== "object" || value === null || !("name" in value)) {
     return false;
   }
