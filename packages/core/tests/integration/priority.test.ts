@@ -116,9 +116,11 @@ describe("Job priorities", () => {
     await expect(listJobs(monque)).resolves.toStrictEqual([]);
   });
 
-  it("claims urgent and default Jobs ahead of negative priorities", async () => {
+  it("claims due Jobs by priority and Jobs without a stored priority last", async () => {
+    const collectionName = uniqueCollectionName("priority-order");
+
     const monque = new Monque(db, {
-      collectionName: uniqueCollectionName("priority-order"),
+      collectionName,
       workerConcurrency: 1,
     });
 
@@ -127,17 +129,22 @@ describe("Job priorities", () => {
     await monque.enqueue("work", "negative", { priority: -3, runAt: new Date(0) });
     await monque.enqueue("work", "default");
     await monque.enqueue("work", "urgent", { priority: 7 });
+    const unprioritized = await monque.enqueue("work", "unprioritized", { runAt: new Date(0) });
+    await db
+      .collection(collectionName)
+      .updateOne({ _id: unprioritized._id }, { $unset: { priority: "" } });
     const started: unknown[] = [];
     monque.on("job:start", ({ data, priority }) => {
       started.push({ data, priority });
     });
     monque.register("work", () => {});
     monque.start();
-    await waitFor(() => started.length === 3);
+    await waitFor(() => started.length === 4);
     expect(started).toStrictEqual([
       { data: "urgent", priority: 7 },
       { data: "default", priority: 0 },
       { data: "negative", priority: -3 },
+      { data: "unprioritized", priority: 0 },
     ]);
   });
 

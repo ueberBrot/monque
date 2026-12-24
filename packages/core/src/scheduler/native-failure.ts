@@ -62,7 +62,6 @@ export const nativeFailure = {
   schedule,
   state,
   priority,
-  query,
   bulk,
   cursor,
   stats,
