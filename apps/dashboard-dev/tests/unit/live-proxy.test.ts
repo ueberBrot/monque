@@ -21,7 +21,7 @@ describe("live development proxy", () => {
       "/ops",
       createManagementExpressRouter({
         monque: {
-          isHealthy: () => true,
+          isRunning: () => true,
           getQueueViewSummaries: unsupported,
           getJobsWithCursor: unsupported,
           getJobSummariesWithCursor: unsupported,

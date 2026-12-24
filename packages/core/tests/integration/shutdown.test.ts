@@ -32,9 +32,9 @@ describe("shutdown", () => {
     const first = await monque.enqueue("work", {});
     monque.start();
     await waitFor(() => handler.mock.calls.length === 1);
-    expect(monque.isHealthy()).toBe(true);
+    expect(monque.isRunning()).toBe(true);
     await monque.stop();
-    expect(monque.isHealthy()).toBe(false);
+    expect(monque.isRunning()).toBe(false);
     const second = await monque.enqueue("work", {});
     await pauseFor(200);
 
@@ -100,8 +100,8 @@ describe("shutdown", () => {
     try {
       const { monque } = await suite.create({ pollInterval: 50, shutdownTimeout: 150 });
       const started: PromiseWithResolvers<Job> = Promise.withResolvers();
-      const errors: MonqueEventMap["job:error"][] = [];
-      monque.on("job:error", (payload) => {
+      const errors: MonqueEventMap["scheduler:error"][] = [];
+      monque.on("scheduler:error", (payload) => {
         errors.push(payload);
       });
       monque.register("work", async (job) => {

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { createManagementEffectRoutes } from "@monque/management-effect";
+import { createManagementEffectLayer } from "@monque/management-effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -25,7 +25,7 @@ describe("isolated package consumption", () => {
     }
 
     assert.strictEqual(
-      typeof require("@monque/management-effect").createManagementEffectRoutes,
+      typeof require("@monque/management-effect").createManagementEffectLayer,
       "function",
     );
 
@@ -36,9 +36,9 @@ describe("isolated package consumption", () => {
     );
 
     const { handler, dispose } = HttpRouter.toWebHandler(
-      createManagementEffectRoutes({
+      createManagementEffectLayer({
         monque,
-        prefix: "/ops",
+        basePath: "/ops",
         context: () => Identity,
         authorize: ({ context }) =>
           Effect.gen(function* authorize() {

@@ -1,5 +1,5 @@
 import { Monque } from "@monque/core";
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import { createManagementExpressRouter } from "@monque/management-express";
 import type { MonqueTsedConfig } from "@monque/tsed";
 import * as Effect from "effect/Effect";
@@ -13,8 +13,8 @@ export const checkConsumerTypes = async (client: MongoClient) => {
   const id: ObjectId = job._id;
   await monque.getJob(id);
 
-  const native = MonqueEffect.use((scheduler) => scheduler.enqueue("typed", {})).pipe(
-    Effect.provide(MonqueEffect.layer(client.db())),
+  const native = MonqueScheduler.use((scheduler) => scheduler.enqueue("typed", {})).pipe(
+    Effect.provide(MonqueScheduler.layer(client.db())),
   );
 
   return { native, config, router: createManagementExpressRouter({ monque }) };

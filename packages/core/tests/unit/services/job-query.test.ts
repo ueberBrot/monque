@@ -16,14 +16,14 @@ describe(JobQueryService, () => {
   let advance: (ms: number) => void;
   let queries: JobQueryService;
 
-  const createQueries = (statsCacheTtlMs = TTL) => {
+  const createQueries = (statsCacheTtl = TTL) => {
     const manual = createManualClock(0);
     ({ advance } = manual);
 
     return new JobQueryService({
       collection: ctx.collection,
       workerSummaries: ctx.workerSummaries,
-      options: { statsCacheTtlMs },
+      options: { statsCacheTtl },
       clock: manual.clock,
     });
   };
@@ -98,7 +98,7 @@ describe(JobQueryService, () => {
   });
 
   it.each([
-    { avgMs: 150.5, average: { avgProcessingDurationMs: 151 } },
+    { avgMs: 150.5, average: { avgTimeToCompletionMs: 151 } },
     { avgMs: null, average: {} },
     { avgMs: Number.NaN, average: {} },
   ])("rounds an average duration of $avgMs or leaves it out", async ({ avgMs, average }) => {
@@ -195,12 +195,12 @@ describe(JobQueryService, () => {
   it("reads the workers after the statistics, as a snapshot", async () => {
     const stats: PromiseWithResolvers<object[]> = Promise.withResolvers();
     returnStats(stats.promise);
-    ctx.admission.register("email", () => {}, { concurrency: 2, maxRetries: 1 });
+    ctx.admission.register("email", () => {}, { concurrency: 2, maxAttempts: 1 });
 
     const slot = requireValue(ctx.admission.occupy("email", 1)[0]);
     slot.running = true;
     const pending = queries.getQueueViewSummaries({ name: "email" });
-    ctx.admission.register("email", () => {}, { replace: true, concurrency: 3, maxRetries: 7 });
+    ctx.admission.register("email", () => {}, { replace: true, concurrency: 3, maxAttempts: 7 });
     ctx.admission.pause();
     stats.resolve([]);
     const before = await pending;
@@ -209,7 +209,7 @@ describe(JobQueryService, () => {
       concurrency: 3,
       activeCount: 1,
       paused: true,
-      maxRetries: 7,
+      maxAttempts: 7,
       baseRetryInterval: ctx.options.baseRetryInterval,
     });
     await expect(queries.getQueueViewSummaries({ name: "email" })).resolves.toMatchObject([
@@ -230,7 +230,7 @@ describe(JobQueryService, () => {
       "activeCount",
       "paused",
       "hasSchema",
-      "maxRetries",
+      "maxAttempts",
       "baseRetryInterval",
       "maxBackoffDelay",
     ]);

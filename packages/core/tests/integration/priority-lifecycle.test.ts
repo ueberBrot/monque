@@ -53,7 +53,7 @@ describe("priority across Job intake and lifecycle", () => {
   it("validates the whole batch before writing and claims mixed priorities in order", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("batch"),
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
     });
 
     await forEachSequential(
@@ -248,7 +248,7 @@ describe("priority across Job intake and lifecycle", () => {
   it("retains priority through manual single and bulk retry, rescheduling and completion", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("manual"),
-      maxRetries: 0,
+      maxAttempts: 1,
     });
 
     const job = await monque.now("work", {}, { priority: -6 });

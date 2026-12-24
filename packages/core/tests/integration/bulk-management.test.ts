@@ -32,7 +32,7 @@ describe("management of many jobs", () => {
 
       const monque = new Monque(suite.db, {
         collectionName,
-        statsCacheTtlMs: 60_000,
+        statsCacheTtl: 60_000,
         skipIndexCreation: index !== undefined,
       });
 
@@ -251,8 +251,16 @@ describe("management of many jobs", () => {
   });
 
   it.each([
-    { label: "older than a date", filter: { olderThan: minutesFromNow(-60) }, remaining: ["new"] },
-    { label: "newer than a date", filter: { newerThan: minutesFromNow(-60) }, remaining: ["old"] },
+    {
+      label: "older than a date",
+      filter: { createdBefore: minutesFromNow(-60) },
+      remaining: ["new"],
+    },
+    {
+      label: "newer than a date",
+      filter: { createdAfter: minutesFromNow(-60) },
+      remaining: ["old"],
+    },
     { label: "in every status", filter: {}, remaining: [] },
     { label: "of no matching name", filter: { name: "missing" }, remaining: ["old", "new"] },
   ])("deletes the jobs $label, and announces their number", async ({ filter, remaining }) => {

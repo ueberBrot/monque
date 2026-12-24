@@ -55,6 +55,7 @@ export { Monque } from "@/scheduler";
 export {
   AggregationTimeoutError,
   ConnectionError,
+  SchedulerStateError,
   getNextCronDate,
   InvalidCronError,
   InvalidCursorError,

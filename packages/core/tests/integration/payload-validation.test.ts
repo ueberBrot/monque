@@ -15,7 +15,7 @@ describe("payload validation", () => {
   it("fails invalid persisted input without invoking the handler or retrying", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("validation"),
-      maxRetries: 10,
+      maxAttempts: 10,
     });
 
     const job = await monque.enqueue("send", { email: "invalid" });
@@ -107,7 +107,7 @@ describe("payload validation", () => {
     };
 
     const handler = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
-    monque.register("work", handler, { schema, maxRetries: 2, baseRetryInterval: 0 });
+    monque.register("work", handler, { schema, maxAttempts: 2, baseRetryInterval: 0 });
     const job = await monque.enqueue("work", "input");
     monque.start();
     await waitForStatus(monque, job._id, JobStatus.COMPLETED);

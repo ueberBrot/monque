@@ -3,17 +3,17 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 
-import { createManagementEffectHandler, createManagementEffectRoutes } from "../../src/index.js";
+import { createManagementEffectHandler, createManagementEffectLayer } from "../../src/index.js";
 import { makeOfflineScheduler } from "../setup/scheduler.js";
 
 describe("portable handler", () => {
-  it.effect("serves the API and its OpenAPI document under the prefix", () =>
+  it.effect("serves the API and its OpenAPI document under the base path", () =>
     Effect.gen(function* mountRoutes() {
       const monque = yield* makeOfflineScheduler("native-691");
 
       const routes = yield* Effect.acquireRelease(
         Effect.sync(() =>
-          HttpRouter.toWebHandler(createManagementEffectRoutes({ monque, prefix: "/ops/" })),
+          HttpRouter.toWebHandler(createManagementEffectLayer({ monque, basePath: "/ops/" })),
         ),
         (app) =>
           Effect.promise(async () => {
@@ -60,7 +60,7 @@ describe("host request modifications", () => {
 
       const response = yield* createManagementEffectHandler({
         monque,
-        prefix: "/ops",
+        basePath: "/ops",
       }).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request));
 
       expect(response.status).toBe(200);

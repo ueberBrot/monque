@@ -30,7 +30,7 @@ monque.register<{ message: string }>(
   async (job) => {
     console.log(job.data.message);
   },
-  { concurrency: 2, maxRetries: 3 },
+  { concurrency: 2, maxAttempts: 3 },
 );
 monque.start();
 
@@ -83,8 +83,8 @@ disposal finishes.
 | Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                                       |
 | Jobs committed with business data | Pass `{ session }` to `enqueue()`, `now()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction |
 | Payload validation                | Pass a Standard Schema compatible `schema` to `register()`                                                   |
-| Retry policy                      | Set `maxRetries`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                          |
-| Concurrency limits                | Set `workerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                                  |
+| Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                         |
+| Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                           |
 | Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                             |
 
 A unique key prevents duplicate pending or processing jobs with the same name. Once a
@@ -156,8 +156,8 @@ For HTTP access, use [@monque/management](../management). Express applications c
 
 ## Effect applications
 
-Use `MonqueEffect` from [@monque/effect](../effect) with Effect 4.2.1 or a later 4.2.x release.
-Pass a setup callback to `MonqueEffect.layer(db, options, setup)` to register workers
+Use `MonqueScheduler` from [@monque/effect](../effect) with Effect 4.2.1 or a later 4.2.x release.
+Pass a setup callback to `MonqueScheduler.layer(db, options, setup)` to register workers
 and start processing. Omit the callback if you only enqueue jobs.
 The scope disposes the scheduler when it closes. Close your MongoDB client afterward.
 

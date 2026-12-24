@@ -78,7 +78,7 @@ describe("MonqueModule", () => {
 
       const mailJobs: unknown = expect.any(MailJobs);
       const plainJobs: unknown = expect.any(PlainJobs);
-      expect(service.isHealthy()).toBe(true);
+      expect(service.isRunning()).toBe(true);
       expect(handled).toStrictEqual(
         expect.arrayContaining([
           { method: "send", data: 1, controller: mailJobs },
@@ -103,7 +103,7 @@ describe("MonqueModule", () => {
     await bootstrapMonque({
       connectionStrategy: "db",
       imports: [AccountJobs],
-      monqueConfig: { maxRetries: 10 },
+      monqueConfig: { maxAttempts: 10 },
     });
     const logError = vi.spyOn(PlatformTest.get<LOGGER>(LOGGER), "error");
     const { _id: jobId } = await getService().enqueue("account.sync", {});
@@ -173,7 +173,7 @@ describe("MonqueModule", () => {
 
     await getService().enqueue("mail.send", {});
 
-    expect(getService().isHealthy()).toBe(false);
+    expect(getService().isRunning()).toBe(false);
     await expect(getService().getQueueViewSummaries({ name: "mail.send" })).resolves.toMatchObject([
       { name: "mail.send", stats: { pending: 1 }, worker: null },
     ]);

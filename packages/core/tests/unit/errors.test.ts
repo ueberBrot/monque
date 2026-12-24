@@ -8,6 +8,7 @@ import {
   InvalidJobIdentifierError,
   JobStateError,
   MonqueError,
+  SchedulerStateError,
   ShutdownTimeoutError,
   WorkerRegistrationError,
 } from "@/shared";
@@ -18,6 +19,7 @@ describe("errors", () => {
     { name: "MonqueError", create: () => new MonqueError("Test message") },
     { name: "InvalidCronError", create: () => new InvalidCronError("bad cron", "Test message") },
     { name: "ConnectionError", create: () => new ConnectionError("Test message") },
+    { name: "SchedulerStateError", create: () => new SchedulerStateError("Test message") },
     { name: "ShutdownTimeoutError", create: () => new ShutdownTimeoutError("Test message", []) },
     {
       name: "WorkerRegistrationError",

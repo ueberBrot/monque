@@ -62,10 +62,10 @@ describe("Queue Views routes", () => {
     );
     expect(screen.queryByLabelText(/job name/iu)).toBeNull();
     expect({
-      failureLimit: screen.getByText("Failure limit").nextElementSibling?.textContent,
+      attemptLimit: screen.getByText("Attempt limit").nextElementSibling?.textContent,
       retryDelay: screen.getByText("Base retry delay").nextElementSibling?.textContent,
       validation: screen.getByText("Payload validation").nextElementSibling?.textContent,
-    }).toStrictEqual({ failureLimit: "3", retryDelay: "1000 ms", validation: "Not configured" });
+    }).toStrictEqual({ attemptLimit: "3", retryDelay: "1000 ms", validation: "Not configured" });
     fireEvent.click(await screen.findByRole("button", { name: "Pause worker" }));
     await expect(screen.findByRole("button", { name: "Resume worker" })).resolves.toBeInstanceOf(
       HTMLElement,

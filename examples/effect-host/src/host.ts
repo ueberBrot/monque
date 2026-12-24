@@ -2,8 +2,8 @@
 /* oxlint-disable eslint/max-classes-per-file, sonarjs/no-nested-functions -- The services are used only in this file. */
 import { BunHttpServer } from "@effect/platform-bun";
 import { createDashboardEffectLayer } from "@monque/dashboard-effect";
-import { MonqueEffect } from "@monque/effect";
-import { createManagementEffectRoutes } from "@monque/management-effect";
+import { MonqueScheduler } from "@monque/effect";
+import { createManagementEffectLayer } from "@monque/management-effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -45,7 +45,7 @@ const acquireHost = (options: HostOptions) =>
     yield* Effect.tryPromise(async () => await client.connect());
     const db = client.db(options.databaseName);
     yield* Effect.addFinalizer(() => Effect.log("Released Monque"));
-    const scheduler = yield* MonqueEffect.make(db, { pollInterval: 100, shutdownTimeout: 5000 });
+    const scheduler = yield* MonqueScheduler.make(db, { pollInterval: 100, shutdownTimeout: 5000 });
     yield* scheduler
       .register("receipt", (job) =>
         Effect.gen(function* processReceipt() {
@@ -104,11 +104,11 @@ const acquireHost = (options: HostOptions) =>
     );
 
     const routes = Layer.mergeAll(
-      createManagementEffectRoutes({
+      createManagementEffectLayer({
         monque: scheduler,
         // SAFETY: `validateOptions` made sure that the path starts with a slash.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
-        prefix: options.managementPath as `/${string}`,
+        basePath: options.managementPath as `/${string}`,
         readOnly: options.readOnly ?? false,
         context: () => Identity,
         authorize:

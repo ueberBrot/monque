@@ -42,7 +42,7 @@ export interface ManagementMonque {
     | undefined;
   pause?: Monque["pause"] | ((name?: string) => Promise<void>) | undefined;
   resume?: Monque["resume"] | ((name?: string) => Promise<void>) | undefined;
-  isHealthy(): boolean | Promise<boolean>;
+  isRunning(): boolean | Promise<boolean>;
   getQueueViewSummaries: Pick<Monque, "getQueueViewSummaries">["getQueueViewSummaries"];
   getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;
   getJobSummariesWithCursor(

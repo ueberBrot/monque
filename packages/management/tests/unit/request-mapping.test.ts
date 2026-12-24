@@ -123,8 +123,8 @@ describe("request mapping", () => {
           {
             name: names,
             status: fc.oneof(fc.constantFrom(...JobStatusDtoSchema.options), statuses),
-            olderThan: instants,
-            newerThan: instants,
+            createdBefore: instants,
+            createdAfter: instants,
           },
           { requiredKeys: [], noNullPrototype: true },
         ),

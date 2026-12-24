@@ -223,14 +223,12 @@ monque.register("delete-old-emails", async () => {
   await monque.deleteJobs({
     name: "send-email",
     status: JobStatus.COMPLETED,
-    olderThan: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    createdBefore: new Date(Date.now() - 24 * 60 * 60 * 1000),
   });
 });
 
 await monque.schedule("0 3 * * *", "delete-old-emails", {}, { uniqueKey: "delete-old-emails" });
 ```
-
-`olderThan` compares the creation date.
 
 ## Indexes
 

@@ -16,8 +16,8 @@ export const toQueueStatsDto = function toQueueStatsDto(stats: QueueStats): Queu
     total: stats.total,
   };
 
-  if (stats.avgProcessingDurationMs !== undefined) {
-    dto.avgProcessingDurationMs = stats.avgProcessingDurationMs;
+  if (stats.avgTimeToCompletionMs !== undefined) {
+    dto.avgTimeToCompletionMs = stats.avgTimeToCompletionMs;
   }
 
   return dto;
@@ -37,7 +37,7 @@ const toQueueViewSummaryDto = function toQueueViewSummaryDto(
           activeCount: queueView.worker.activeCount,
           paused: queueView.worker.paused,
           hasSchema: queueView.worker.hasSchema,
-          maxRetries: queueView.worker.maxRetries,
+          maxAttempts: queueView.worker.maxAttempts,
           baseRetryInterval: queueView.worker.baseRetryInterval,
           maxBackoffDelay: queueView.worker.maxBackoffDelay,
         }

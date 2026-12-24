@@ -2,7 +2,7 @@ import { setTimeout as pauseFor } from "node:timers/promises";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { ConnectionError, JobStateError, JobStatus, Monque } from "@/index";
+import { JobStateError, JobStatus, Monque, SchedulerStateError } from "@/index";
 import type { MonqueOptions } from "@/index";
 import { cleanupTestDb, getTestDb, uniqueCollectionName, waitFor } from "@test-utils/test-utils";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
@@ -137,7 +137,7 @@ describe("random call sequences", () => {
       received,
       observe: async () =>
         await Promise.resolve({
-          running: monque.isHealthy(),
+          running: monque.isRunning(),
           busy: heldJob.isRunning(),
           draining: pendingStops > 0,
           closed,
@@ -149,13 +149,13 @@ describe("random call sequences", () => {
 
             return await Promise.resolve("start");
           } catch (error) {
-            return error instanceof ConnectionError && error.message.includes("disposed")
+            return error instanceof SchedulerStateError && error.message.includes("disposed")
               ? "rejected_start"
               : "unexpected_error";
           }
         },
         beginJob: async () => {
-          if (!monque.isHealthy() || heldJob.isRunning()) {
+          if (!monque.isRunning() || heldJob.isRunning()) {
             return null;
           }
 
@@ -165,7 +165,7 @@ describe("random call sequences", () => {
           return "begin_job";
         },
         enqueueWhileStopped: async () => {
-          if (monque.isHealthy() || disposed) {
+          if (monque.isRunning() || disposed) {
             return null;
           }
 
@@ -259,7 +259,7 @@ describe("random call sequences", () => {
       const claimed = isClaimed();
 
       if (!claimed && !done) {
-        if (!first.isHealthy() && !second.isHealthy()) {
+        if (!first.isRunning() && !second.isRunning()) {
           await pauseFor(SETTLE_MS);
 
           return "wait";

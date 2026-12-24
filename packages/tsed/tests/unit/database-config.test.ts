@@ -1,4 +1,4 @@
-import { ConnectionError, MonqueError } from "@monque/core";
+import { MonqueError } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
 import { Db } from "mongodb";
@@ -58,7 +58,7 @@ describe("database configuration", () => {
 
   it.each([undefined, null])("reports a token that resolves to %j", async (resolved) => {
     await expect(initialize({ config: { dbToken: "DATABASE" }, resolved })).rejects.toThrow(
-      new ConnectionError(
+      new MonqueError(
         "Could not resolve database from token: DATABASE. Make sure the provider is registered in the DI container.",
       ),
     );
@@ -109,7 +109,7 @@ describe("database configuration", () => {
     { db: { collection: "jobs" } },
   ])("rejects a token that resolves to %j", async (resolved) => {
     await expect(initialize({ config: { dbToken: "DATABASE" }, resolved })).rejects.toThrow(
-      new ConnectionError(
+      new MonqueError(
         'Resolved value from token "DATABASE" does not appear to be a valid MongoDB Db instance.',
       ),
     );

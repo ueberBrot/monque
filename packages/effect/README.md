@@ -15,26 +15,26 @@ Use Effect 4.2.1 or a later 4.2.x release. Install the
 ## Usage
 
 ```ts
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import * as Effect from "effect/Effect";
 import { MongoClient } from "mongodb";
 
 const client = new MongoClient("mongodb://localhost:27017");
 
-const scheduler = MonqueEffect.layer(client.db("app"), {}, (monque) =>
+const scheduler = MonqueScheduler.layer(client.db("app"), {}, (monque) =>
   monque.register<{ to: string }, never, never>("mail", (job) =>
     Effect.log(`Sending mail to ${job.data.to}`),
   ),
 );
 
 const program = Effect.gen(function* () {
-  const monque = yield* MonqueEffect;
+  const monque = yield* MonqueScheduler;
   yield* monque.now("mail", { to: "ada@example.com" });
   return yield* Effect.never;
 }).pipe(Effect.provide(scheduler));
 ```
 
-- `MonqueEffect.layer(db, options, setup)` initializes the scheduler, runs `setup`, then starts
+- `MonqueScheduler.layer(db, options, setup)` initializes the scheduler, runs `setup`, then starts
   processing. Leave out `setup` if you only enqueue jobs.
 - Workers can use the services that are available in `setup`. Each attempt has its own scope.
 - `monque.events` is a stream of all scheduler events.

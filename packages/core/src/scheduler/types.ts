@@ -70,7 +70,7 @@ export interface MonqueClock {
  * ```typescript
  * const monque = new Monque(db, {
  *   collectionName: 'jobs',
- *   maxRetries: 5,
+ *   maxAttempts: 5,
  *   instanceConcurrency: 20,
  * });
  * ```
@@ -99,10 +99,10 @@ export interface MonqueOptions {
    */
   pollInterval?: number;
   /**
-   * Failed attempts after which a job fails for good. With 0 or 1, no attempt is repeated.
+   * How often a job runs before it fails for good, from 1. With 1, no attempt is repeated.
    * @default 10
    */
-  maxRetries?: number;
+  maxAttempts?: number;
   /**
    * Delay before a retry in milliseconds, doubled for every failure: `2^failCount * baseRetryInterval`,
    * up to 25% shorter or longer at random.
@@ -123,7 +123,7 @@ export interface MonqueOptions {
    * The most jobs that a worker runs at once, unless `register()` sets its `concurrency`.
    * @default 5
    */
-  workerConcurrency?: number;
+  defaultWorkerConcurrency?: number;
   /**
    * How long a claim stays valid without a heartbeat, in milliseconds.
    *
@@ -180,7 +180,7 @@ export interface MonqueOptions {
    * milliseconds. With 0, only calls at the same time share a result.
    * @default 5000
    */
-  statsCacheTtlMs?: number;
+  statsCacheTtl?: number;
   /**
    * Milliseconds between two polls while a change stream is open. These polls find jobs that the
    * stream did not report.
@@ -191,7 +191,7 @@ export interface MonqueOptions {
 
 export type RetryOptions = Pick<
   MonqueOptions,
-  "maxRetries" | "baseRetryInterval" | "maxBackoffDelay"
+  "maxAttempts" | "baseRetryInterval" | "maxBackoffDelay"
 >;
 
 /**
@@ -199,7 +199,7 @@ export type RetryOptions = Pick<
  *
  * @example
  * ```typescript
- * monque.register('send-email', emailHandler, { concurrency: 3, maxRetries: 5 });
+ * monque.register('send-email', emailHandler, { concurrency: 3, maxAttempts: 5 });
  * ```
  */
 export interface WorkerOptions<T = unknown> extends RetryOptions {
@@ -210,7 +210,7 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
   schema?: StandardSchemaV1<unknown, T>;
   /**
    * The most jobs that this worker runs at once.
-   * @default `workerConcurrency` of the scheduler
+   * @default `defaultWorkerConcurrency` of the scheduler
    */
   concurrency?: number;
   /**

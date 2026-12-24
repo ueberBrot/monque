@@ -11,8 +11,8 @@ export const JobSelectorDtoSchema = z
   .object({
     name: z.string().min(1).optional(),
     status: z.union([JobStatusDtoSchema, z.array(JobStatusDtoSchema).min(1)]).optional(),
-    olderThan: z.iso.datetime().optional(),
-    newerThan: z.iso.datetime().optional(),
+    createdBefore: z.iso.datetime().optional(),
+    createdAfter: z.iso.datetime().optional(),
   })
   .strict()
   .meta({ id: "JobSelector" });

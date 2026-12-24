@@ -310,7 +310,7 @@ const QueueViewDetailHeader = ({
         {(
           [
             ["Concurrency", queueView.worker.concurrency],
-            ["Failure limit", queueView.worker.maxRetries],
+            ["Attempt limit", queueView.worker.maxAttempts],
             [
               "Base retry delay",
               queueView.worker.baseRetryInterval === undefined

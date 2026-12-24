@@ -4,6 +4,8 @@ export { InvalidCronError } from "./errors/invalid-cron-error.js";
 
 export { ConnectionError } from "./errors/connection-error.js";
 
+export { SchedulerStateError } from "./errors/scheduler-state-error.js";
+
 export { ShutdownTimeoutError } from "./errors/shutdown-timeout-error.js";
 
 export { WorkerRegistrationError } from "./errors/worker-registration-error.js";

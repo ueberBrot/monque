@@ -377,7 +377,7 @@ describe("isolated package consumption", () => {
       assert.ok(updatedTsedJob !== null);
       assert.strictEqual(updatedTsedJob.priority, -2);
       assert.strictEqual(
-        service.isHealthy(),
+        service.isRunning(),
         false,
         "Producer-only Ts.ED instance started processing",
       );

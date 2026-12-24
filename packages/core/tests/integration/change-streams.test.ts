@@ -25,7 +25,7 @@ describe("change streams", () => {
 
       const monque = new Monque(suite.db, {
         collectionName,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         pollInterval: 60_000,
         safetyPollInterval: 60_000,
       });

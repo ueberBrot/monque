@@ -64,7 +64,7 @@ describe("local pause and resume", () => {
 
         return renewed instanceof Date && original instanceof Date && renewed > original;
       });
-      expect(monque.isHealthy()).toBe(true);
+      expect(monque.isRunning()).toBe(true);
       await expect(monque.getJob(next._id)).resolves.toMatchObject({ status: JobStatus.PENDING });
       release.resolve();
       await waitForStatus(monque, active._id, JobStatus.COMPLETED);

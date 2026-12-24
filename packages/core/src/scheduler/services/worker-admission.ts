@@ -24,7 +24,7 @@ export interface WorkerRegistration<T = unknown> {
   readonly concurrency: number;
   /** Worker options, or else the scheduler options from the time of the registration. */
   readonly retryOptions: RetryOptions &
-    Required<Pick<RetryOptions, "maxRetries" | "baseRetryInterval">>;
+    Required<Pick<RetryOptions, "maxAttempts" | "baseRetryInterval">>;
   readonly schema?: StandardSchemaV1<unknown, T>;
   /** A replacement worker takes over the same set. */
   readonly slots: Set<Slot>;
@@ -32,9 +32,9 @@ export interface WorkerRegistration<T = unknown> {
 
 type AdmissionOptions = Pick<
   ResolvedMonqueOptions,
-  | "workerConcurrency"
+  | "defaultWorkerConcurrency"
   | "instanceConcurrency"
-  | "maxRetries"
+  | "maxAttempts"
   | "baseRetryInterval"
   | "maxBackoffDelay"
   | "schedulerInstanceId"
@@ -58,11 +58,11 @@ export class WorkerAdmission {
   }
   register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
     validateJobName(name);
-    const concurrency = options.concurrency ?? this.options.workerConcurrency;
+    const concurrency = options.concurrency ?? this.options.defaultWorkerConcurrency;
     validateIntegerOption("concurrency", concurrency);
 
     const retryOptions: WorkerRegistration["retryOptions"] = {
-      maxRetries: options.maxRetries ?? this.options.maxRetries,
+      maxAttempts: options.maxAttempts ?? this.options.maxAttempts,
       baseRetryInterval: options.baseRetryInterval ?? this.options.baseRetryInterval,
       maxBackoffDelay: options.maxBackoffDelay ?? this.options.maxBackoffDelay,
     };
@@ -135,7 +135,7 @@ export class WorkerAdmission {
           activeCount: countRunning(worker),
           paused: this.paused || this.pausedNames.has(workerName),
           hasSchema: worker.schema !== undefined,
-          maxRetries: worker.retryOptions.maxRetries,
+          maxAttempts: worker.retryOptions.maxAttempts,
           baseRetryInterval: worker.retryOptions.baseRetryInterval,
           maxBackoffDelay: worker.retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
         },

@@ -238,14 +238,14 @@ describe("read routes", () => {
           failed: 4,
           cancelled: 5,
           total: 15,
-          avgProcessingDurationMs: 123,
+          avgTimeToCompletionMs: 123,
         },
         worker: {
           concurrency: 10,
           activeCount: 2,
           paused: true,
           hasSchema: true,
-          maxRetries: 0,
+          maxAttempts: 1,
           baseRetryInterval: 0.5,
           maxBackoffDelay: 100,
         },
@@ -292,14 +292,14 @@ describe("read routes", () => {
             failed: 4,
             cancelled: 5,
             total: 15,
-            avgProcessingDurationMs: 123,
+            avgTimeToCompletionMs: 123,
           },
           worker: {
             concurrency: 10,
             activeCount: 2,
             paused: true,
             hasSchema: true,
-            maxRetries: 0,
+            maxAttempts: 1,
             baseRetryInterval: 0.5,
             maxBackoffDelay: 100,
           },
@@ -350,7 +350,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     } satisfies QueueStats;
 
     const surface = createManagementSurface({
@@ -373,7 +373,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     });
     await expectJsonResponse(globalResponse, 200, {
       pending: 4,
@@ -382,7 +382,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     });
     expect(calls).toStrictEqual([{ name: "send-email" }, undefined]);
   });

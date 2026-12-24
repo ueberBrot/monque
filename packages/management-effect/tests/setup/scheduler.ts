@@ -1,4 +1,4 @@
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { Collection, Db, UpdateResult } from "mongodb";
 
@@ -9,7 +9,7 @@ export const makeOfflineScheduler = (schedulerInstanceId: string) => {
     updateMany: async () => await Promise.resolve(fromPartial<UpdateResult>({})),
   });
 
-  return MonqueEffect.make(fromPartial<Db>({ collection: () => collection }), {
+  return MonqueScheduler.make(fromPartial<Db>({ collection: () => collection }), {
     schedulerInstanceId,
     skipIndexCreation: true,
   });

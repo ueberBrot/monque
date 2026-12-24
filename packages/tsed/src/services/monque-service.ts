@@ -191,7 +191,7 @@ export class MonqueService {
   }
 
   /** Whether the scheduler runs. Always `false` with `disableJobProcessing`. */
-  isHealthy(): boolean {
-    return this.monque.isHealthy();
+  isRunning(): boolean {
+    return this.monque.isRunning();
   }
 }

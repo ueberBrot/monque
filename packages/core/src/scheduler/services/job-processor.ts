@@ -1,6 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { Collection } from "mongodb";
 
+import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
@@ -281,7 +282,7 @@ export class JobProcessor {
       foundLast = await observe("dispatch", async () => await this.claimAndStart(claim));
     } catch (error) {
       this.tryAgainLater(name);
-      this.ctx.emit("job:error", { error: toError(error) });
+      reportError(this.ctx.emit, error);
     } finally {
       for (const slot of slots) {
         if (!slot.running) {
@@ -408,7 +409,7 @@ export class JobProcessor {
     } catch (error) {
       if (this.ctx.isRunning()) {
         for (const { job } of claimed) {
-          this.ctx.emit("job:error", { error: toError(error), job });
+          reportError(this.ctx.emit, error, job);
         }
       }
     }
@@ -432,7 +433,7 @@ export class JobProcessor {
           : this.fail(job, worker, toError(error)));
       }
     } catch (error) {
-      emit("job:error", { error: toError(error), job });
+      reportError(emit, error, job);
     } finally {
       this.executions.delete(execution);
       admission.release(slot);
@@ -527,7 +528,7 @@ export class JobProcessor {
 
     if (cause !== undefined) {
       this.tryAgainLater(job.name);
-      this.ctx.emit("job:error", { error: toError(cause), job });
+      reportError(this.ctx.emit, cause, job);
     }
   }
   private async fail(job: PersistedJob, worker: WorkerRegistration, error: Error): Promise<void> {

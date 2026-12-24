@@ -80,12 +80,12 @@ export const toJobSelector = function toJobSelector(input: JobSelectorDto): JobS
     selector.status = input.status;
   }
 
-  if (input.olderThan !== undefined) {
-    selector.olderThan = new Date(input.olderThan);
+  if (input.createdBefore !== undefined) {
+    selector.createdBefore = new Date(input.createdBefore);
   }
 
-  if (input.newerThan !== undefined) {
-    selector.newerThan = new Date(input.newerThan);
+  if (input.createdAfter !== undefined) {
+    selector.createdAfter = new Date(input.createdAfter);
   }
 
   return selector;

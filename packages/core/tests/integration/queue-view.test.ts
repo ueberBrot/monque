@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { QueueStats } from "@/jobs";
 import { useSchedulers } from "@test-utils/test-utils";
 
-type QueueStatsCounts = Omit<QueueStats, "avgProcessingDurationMs">;
+type QueueStatsCounts = Omit<QueueStats, "avgTimeToCompletionMs">;
 
 const zeroQueueStats: QueueStatsCounts = {
   pending: 0,
@@ -26,14 +26,14 @@ describe("Management APIs: Queue View Summaries", () => {
   describe("getQueueViewSummaries", () => {
     it("refreshes effective worker policies and pause state even while counts are cached", async () => {
       const { monque } = await suite.create({
-        statsCacheTtlMs: 60_000,
-        maxRetries: 2,
+        statsCacheTtl: 60_000,
+        maxAttempts: 2,
         baseRetryInterval: 25,
       });
 
       monque.register("default", () => {});
       monque.register("custom", () => {}, {
-        maxRetries: 4,
+        maxAttempts: 4,
         baseRetryInterval: 0,
         maxBackoffDelay: 100,
         schema: z.object({}),
@@ -45,7 +45,7 @@ describe("Management APIs: Queue View Summaries", () => {
           worker: {
             paused: false,
             hasSchema: true,
-            maxRetries: 4,
+            maxAttempts: 4,
             baseRetryInterval: 0,
             maxBackoffDelay: 100,
           },
@@ -55,7 +55,7 @@ describe("Management APIs: Queue View Summaries", () => {
           worker: {
             paused: false,
             hasSchema: false,
-            maxRetries: 2,
+            maxAttempts: 2,
             baseRetryInterval: 25,
             maxBackoffDelay: 86_400_000,
           },
@@ -66,20 +66,20 @@ describe("Management APIs: Queue View Summaries", () => {
       expect(views.every((view) => view.worker?.paused === true)).toBe(true);
       monque.resume();
       monque.pause("custom");
-      monque.register("custom", () => {}, { replace: true, maxRetries: 1 });
+      monque.register("custom", () => {}, { replace: true, maxAttempts: 1 });
       await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
         {
           name: "custom",
-          worker: { paused: true, hasSchema: false, maxRetries: 1, baseRetryInterval: 25 },
+          worker: { paused: true, hasSchema: false, maxAttempts: 1, baseRetryInterval: 25 },
         },
         { name: "default", worker: { paused: false } },
       ]);
-      expect(before[0]?.worker).toMatchObject({ paused: false, hasSchema: true, maxRetries: 4 });
+      expect(before[0]?.worker).toMatchObject({ paused: false, hasSchema: true, maxAttempts: 4 });
     });
 
     it("filters persisted and worker-only names with isolated caches and mutation invalidation", async () => {
       const { monque } = await suite.create({
-        statsCacheTtlMs: 60_000,
+        statsCacheTtl: 60_000,
       });
 
       const job = await monque.enqueue("alpha", {});
@@ -119,7 +119,7 @@ describe("Management APIs: Queue View Summaries", () => {
 
     it("cached counts remain isolated, workers stay fresh, and mutations invalidate snapshots", async () => {
       const { monque } = await suite.create({
-        statsCacheTtlMs: 60_000,
+        statsCacheTtl: 60_000,
       });
 
       const job = await monque.enqueue("email", {});

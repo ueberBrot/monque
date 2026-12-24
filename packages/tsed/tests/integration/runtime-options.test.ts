@@ -87,7 +87,7 @@ describe("runtime options", () => {
   it("uses retry overrides supplied through a Job decorator", async () => {
     @JobController("retry")
     class EphemeralRetryController {
-      @MonqueJob("custom", { maxRetries: 2, baseRetryInterval: 0 })
+      @MonqueJob("custom", { maxAttempts: 2, baseRetryInterval: 0 })
       custom() {
         throw new Error("Unavailable");
       }
@@ -100,7 +100,7 @@ describe("runtime options", () => {
     await bootstrapMonque({
       imports: [EphemeralRetryController],
       connectionStrategy: "db",
-      monqueConfig: { maxRetries: 1 },
+      monqueConfig: { maxAttempts: 1 },
     });
     const service = PlatformTest.get<MonqueService>(MonqueService);
     const custom = await service.enqueue("retry.custom", {});
@@ -126,7 +126,7 @@ describe("runtime options", () => {
     await expect(
       bootstrapMonque({
         connectionStrategy: "db",
-        monqueConfig: { workerConcurrency: Number.NaN },
+        monqueConfig: { defaultWorkerConcurrency: Number.NaN },
       }),
     ).rejects.toThrow(MonqueError);
   });

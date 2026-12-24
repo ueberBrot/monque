@@ -12,7 +12,7 @@ const coreModuleSchema = z.object({ Monque: z.custom<typeof Monque>() });
 
 const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
   const db = client.db(`monque_cpu_${randomUUID().replaceAll("-", "")}`);
-  const monque = new MonqueClass(db, { pollInterval: 100, workerConcurrency: 10 });
+  const monque = new MonqueClass(db, { pollInterval: 100, defaultWorkerConcurrency: 10 });
 
   try {
     await monque.initialize();
@@ -36,7 +36,7 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
         finished.resolve(undefined);
       }
     });
-    monque.on("job:error", ({ error }) => {
+    monque.on("scheduler:error", ({ error }) => {
       finished.reject(error);
     });
     monque.on("job:fail", ({ error }) => {

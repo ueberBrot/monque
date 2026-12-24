@@ -33,7 +33,7 @@ describe("abort signal", () => {
     /** Let the current drain reach its deadline. */
     const passShutdownTimeout = async () => {
       const timedOut: PromiseWithResolvers<void> = Promise.withResolvers();
-      monque.once("job:error", () => {
+      monque.once("scheduler:error", () => {
         timedOut.resolve();
       });
 

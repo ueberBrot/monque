@@ -73,7 +73,7 @@ The scheduler emits an event when it recovers jobs or cannot renew a lease. Add 
 monque.on("stale:recovered", ({ count }) => {
   console.warn(`Recovered ${count} jobs`);
 });
-monque.on("job:error", ({ error }) => {
+monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error:", error.message);
 });
 ```
@@ -88,6 +88,6 @@ does, another scheduler recovers the job after the lease. See
 
 | Problem                                   | What to check                                                                 |
 | ----------------------------------------- | ----------------------------------------------------------------------------- |
-| Another scheduler recovers a running job  | Look for `job:error` events and for handlers that block the event loop.       |
+| Another scheduler recovers a running job  | Look for `scheduler:error` events and for handlers that block the event loop. |
 | A job stays in processing after a crash   | Does another scheduler run? Is `leaseExpiresAt` in the past?                  |
 | Each deployment is followed by recoveries | Does your application call `dispose()`? Is the process killed before it ends? |

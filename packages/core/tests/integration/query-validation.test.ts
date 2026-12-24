@@ -101,9 +101,9 @@ describe("Public query input validation", () => {
     { status: null },
     { status: "" },
     { status: ["pending", null] },
-    { olderThan: null },
-    { olderThan: { $gt: "" } },
-    { newerThan: new Date(Number.NaN) },
+    { createdBefore: null },
+    { createdBefore: { $gt: "" } },
+    { createdAfter: new Date(Number.NaN) },
   ])("rejects invalid status or date selectors %j without changing jobs", async (input) => {
     // Deliberately cross the TypeScript boundary, as a JavaScript/JSON caller can.
     const filter = fromAny<JobSelector, unknown>(input);
@@ -120,7 +120,7 @@ describe("Public query input validation", () => {
       listJobs(monque, { name: "alpha", status: ["pending", "failed"] }),
     ).resolves.toHaveLength(1);
     await expect(
-      monque.cancelJobs({ name: "alpha", olderThan: new Date(Date.now() + 1000) }),
+      monque.cancelJobs({ name: "alpha", createdBefore: new Date(Date.now() + 1000) }),
     ).resolves.toStrictEqual({ count: 1, errors: [] });
     await expect(listJobs(monque, { name: "beta", status: "pending" })).resolves.toHaveLength(1);
   });

@@ -119,7 +119,7 @@ describe("per-instance core composition", () => {
     first.pause();
     second.pause("work");
     await Promise.all([first.initialize(), second.initialize(), first.initialize()]);
-    expect([first.isHealthy(), second.isHealthy()]).toStrictEqual([false, false]);
+    expect([first.isRunning(), second.isRunning()]).toStrictEqual([false, false]);
 
     await expect(
       Promise.all([first.getQueueViewSummaries(), second.getQueueViewSummaries()]),
@@ -130,12 +130,12 @@ describe("per-instance core composition", () => {
     first.start();
     first.resume();
     expect({
-      healthy: [first.isHealthy(), second.isHealthy()],
+      healthy: [first.isRunning(), second.isRunning()],
       paused: [first.isPaused(), first.isPaused("work"), second.isPaused("work")],
     }).toStrictEqual({ healthy: [true, false], paused: [false, false, true] });
     second.start();
     await first.stop();
-    expect([first.isHealthy(), second.isHealthy()]).toStrictEqual([false, true]);
+    expect([first.isRunning(), second.isRunning()]).toStrictEqual([false, true]);
     await expect(
       Promise.all([first.getQueueViewSummaries(), second.getQueueViewSummaries()]),
     ).resolves.toMatchObject([

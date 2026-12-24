@@ -199,22 +199,21 @@ export type JobCursorSortDirectionType =
   (typeof JobCursorSortDirection)[keyof typeof JobCursorSortDirection];
 
 /**
- * Selects jobs for a bulk operation. A job must match every property. `olderThan` and `newerThan`
- * compare the creation date.
+ * Selects jobs for a bulk operation. A job must match every property.
  *
  * @example Failed jobs that are older than a week
  * ```typescript
  * const selector: JobSelector = {
  *   status: JobStatus.FAILED,
- *   olderThan: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+ *   createdBefore: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
  * };
  * ```
  */
 export interface JobSelector {
   name?: string;
   status?: JobStatusType | JobStatusType[];
-  olderThan?: Date;
-  newerThan?: Date;
+  createdBefore?: Date;
+  createdAfter?: Date;
 }
 
 export interface JobCursorFilter {
@@ -284,7 +283,7 @@ export interface QueueStats {
   cancelled: number;
   total: number;
   /** Average time from creation to completion of the completed jobs, with waiting and retries. */
-  avgProcessingDurationMs?: number;
+  avgTimeToCompletionMs?: number;
 }
 
 /** The worker of one job name on this scheduler, at the time of the call. */
@@ -297,8 +296,8 @@ export interface QueueViewWorkerSummary {
   readonly paused?: boolean;
   /** Whether the worker checks payloads against a schema. */
   readonly hasSchema?: boolean;
-  /** Retry limit of the worker, or else of the scheduler. */
-  readonly maxRetries?: number;
+  /** Attempt limit of the worker, or else of the scheduler. */
+  readonly maxAttempts?: number;
   /** Base retry delay of the worker, or else of the scheduler, in milliseconds. */
   readonly baseRetryInterval?: number;
   /** Longest retry delay of the worker, or else of the scheduler, in milliseconds. */

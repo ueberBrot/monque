@@ -31,7 +31,7 @@ Run the same code in each process:
 ```typescript
 const monque = new Monque(db, {
   collectionName: "monque_jobs",
-  workerConcurrency: 5,
+  defaultWorkerConcurrency: 5,
   instanceConcurrency: 20,
 });
 
@@ -59,7 +59,7 @@ const monque = new Monque(db, { schedulerInstanceId: `${hostname()}-${randomUUID
 ```
 
 Two active schedulers must never use the same ID. If `initialize()` finds a running job of another
-scheduler with the same ID, it throws a `ConnectionError`. If that scheduler runs no job, Monque cannot
+scheduler with the same ID, it throws a `SchedulerStateError`. If that scheduler runs no job, Monque cannot
 detect the conflict.
 
 ## Results of an old claim

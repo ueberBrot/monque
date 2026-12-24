@@ -1,6 +1,7 @@
 import { MongoBulkWriteError, ObjectId } from "mongodb";
 import type { Collection, Document, Filter, WithId } from "mongodb";
 
+import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { BulkOperationResult, JobSelector, JobStatusType, PersistedJob } from "@/jobs";
@@ -9,7 +10,6 @@ import {
   InvalidJobPriorityError,
   JobStateError,
   MonqueError,
-  toError,
   validateJobPriority,
   validateJobRunAt,
 } from "@/shared";
@@ -462,7 +462,7 @@ export class JobManager {
         this.ctx.notifyPendingJob(filter.name, updatedAt);
       }
     } catch (error) {
-      this.ctx.emit("job:error", { error: toError(error) });
+      reportError(this.ctx.emit, error);
       this.ctx.notifyPendingJob(filter.name, updatedAt);
     }
   }

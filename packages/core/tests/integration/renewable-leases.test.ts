@@ -96,7 +96,7 @@ describe("renewable leases", () => {
 
   /** Jobs that run in the order of their payloads. After the first two, a claim takes many. */
   const createBatch = async () => {
-    const created = await suite.create({ leaseDuration: 1000, workerConcurrency: 20 });
+    const created = await suite.create({ leaseDuration: 1000, defaultWorkerConcurrency: 20 });
     const payloads = Array.from({ length: 20 }, (_, index) => index + 1);
     await created.monque.enqueueMany(
       payloads.map((data) => ({ data, name: "work", priority: -data })),
@@ -239,7 +239,7 @@ describe("renewable leases", () => {
     const worker = vi.fn<() => void>();
     monque.register("work", worker);
     const errors: string[] = [];
-    monque.on("job:error", ({ error }) => {
+    monque.on("scheduler:error", ({ error }) => {
       errors.push(error.message);
     });
     const { _id } = await monque.enqueue("work", {});
@@ -320,7 +320,7 @@ describe("renewable leases", () => {
     it.each([200, 600])(
       "starts jobs when each response takes %i ms of a lease of 1000 ms",
       async (delay) => {
-        const { monque } = await suite.create({ leaseDuration: 1000, statsCacheTtlMs: 0 });
+        const { monque } = await suite.create({ leaseDuration: 1000, statsCacheTtl: 0 });
         slowDown(delay);
         const worker = vi.fn<() => void>();
         monque.register("work", worker);
@@ -344,7 +344,7 @@ describe("renewable leases", () => {
         const { monque } = await suite.create({ leaseDuration, pollInterval: 60_000 });
         slowDown(delay);
         const failed = Promise.withResolvers<Error>();
-        monque.on("job:error", ({ error }) => {
+        monque.on("scheduler:error", ({ error }) => {
           failed.resolve(error);
         });
         const worker = vi.fn<() => void>();
@@ -367,7 +367,7 @@ describe("renewable leases", () => {
       const options = {
         collectionName: uniqueCollectionName("late-both-ways"),
         leaseDuration: 3000,
-        statsCacheTtlMs: 0,
+        statsCacheTtl: 0,
       };
 
       const owner = new Monque(suite.db, options);
@@ -488,7 +488,7 @@ describe("renewable leases", () => {
       leaseDuration: 1000,
       pollInterval: 25,
       safetyPollInterval: 25,
-      statsCacheTtlMs: 0,
+      statsCacheTtl: 0,
     };
 
     const owner = new Monque(suite.db, options);

@@ -268,11 +268,11 @@ const listJobs = (input: JobListQueryDto, scenario: MutableScenario): JobCursorP
 const matchesJobSelector = (job: JobDto, input: JobSelectorDto): boolean => {
   const createdAt = Date.parse(job.createdAt);
 
-  if (input.olderThan !== undefined && createdAt >= Date.parse(input.olderThan)) {
+  if (input.createdBefore !== undefined && createdAt >= Date.parse(input.createdBefore)) {
     return false;
   }
 
-  if (input.newerThan !== undefined && createdAt <= Date.parse(input.newerThan)) {
+  if (input.createdAfter !== undefined && createdAt <= Date.parse(input.createdAfter)) {
     return false;
   }
 

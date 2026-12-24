@@ -23,6 +23,7 @@ import {
   InvalidJobIdentifierError,
   InvalidJobPriorityError,
   MonqueError,
+  SchedulerStateError,
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
@@ -207,7 +208,7 @@ describe(Monque, () => {
     const disposing = monque.dispose();
     expect(monque.dispose()).toBe(disposing);
     await disposing;
-    expect(monque.isHealthy()).toBe(false);
+    expect(monque.isRunning()).toBe(false);
     await expect(monque.initialize()).rejects.toThrow("disposed");
     await expect(monque.getJobsWithCursor()).rejects.toThrow("disposed");
     await monque.stop();
@@ -257,7 +258,7 @@ describe(Monque, () => {
 
     await expect(result).resolves.toMatchObject([{ status: "rejected" }]);
     await disposing;
-    expect(monque.isHealthy()).toBe(false);
+    expect(monque.isRunning()).toBe(false);
     await expect(monque.initialize()).rejects.toThrow("disposed");
   });
 
@@ -401,10 +402,10 @@ describe(Monque, () => {
         };
       });
       const initializing = monque.initialize();
-      await expect(monque.enqueue("test-job", {})).rejects.toThrow(ConnectionError);
+      await expect(monque.enqueue("test-job", {})).rejects.toThrow(SchedulerStateError);
       expect(() => {
         monque.start();
-      }).toThrow(ConnectionError);
+      }).toThrow(SchedulerStateError);
       expect(mockCollection.insertOne).not.toHaveBeenCalled();
       recovery.resolve();
       await initializing;
@@ -429,10 +430,10 @@ describe(Monque, () => {
           { status: "rejected", reason },
         ]);
         expect(mockCollection[method]).toHaveBeenCalledOnce();
-        await expect(monque.getJob("invalid-id")).rejects.toThrow(ConnectionError);
+        await expect(monque.getJob("invalid-id")).rejects.toThrow(SchedulerStateError);
         expect(() => {
           monque.start();
-        }).toThrow(ConnectionError);
+        }).toThrow(SchedulerStateError);
         await monque.initialize();
         await expect(monque.getJob("invalid-id")).resolves.toBeNull();
       },
@@ -458,12 +459,12 @@ describe(Monque, () => {
         initialization.resolve(null);
         await second;
         expect({
-          monqueIsHealthy: Object.is(monque.isHealthy(), true),
+          monqueIsRunning: Object.is(monque.isRunning(), true),
           mockCollectionCreateIndexesMockCallsLength:
             mockCollection.createIndexes.mock.calls.length,
           mockCollectionFindOneMockCallsLength: mockCollection.findOne.mock.calls.length,
         }).toStrictEqual({
-          monqueIsHealthy: true,
+          monqueIsRunning: true,
           mockCollectionCreateIndexesMockCallsLength: 1,
           mockCollectionFindOneMockCallsLength: 1,
         });
@@ -521,7 +522,7 @@ describe(Monque, () => {
       },
       { label: "cancelJob", operation: async () => await monque.cancelJob("123") },
     ])("rejects $label before it looks at the arguments", async ({ operation }) => {
-      await expect(operation()).rejects.toBeInstanceOf(ConnectionError);
+      await expect(operation()).rejects.toBeInstanceOf(SchedulerStateError);
     });
   });
   describe("restart during shutdown", () => {
@@ -554,8 +555,8 @@ describe(Monque, () => {
           clock: systemClock,
           shutdownTimeout: timeout,
         });
-        const errors = vi.fn<(payload: MonqueEventMap["job:error"]) => void>();
-        monque.on("job:error", errors);
+        const errors = vi.fn<(payload: MonqueEventMap["scheduler:error"]) => void>();
+        monque.on("scheduler:error", errors);
         await monque.initialize();
         monque.start();
         let stopped = false;
@@ -603,7 +604,7 @@ describe(Monque, () => {
 
       monque.start();
       await monque.enqueue("next", {}, { runAt: new Date(Date.now() + 1000) });
-      expect(monque.isHealthy()).toBe(true);
+      expect(monque.isRunning()).toBe(true);
       expect(vi.getTimerCount()).toBeGreaterThan(0);
       await monque.dispose();
       expect(vi.getTimerCount()).toBe(0);
@@ -627,7 +628,7 @@ describe(Monque, () => {
       });
       monque.start();
       await stopping;
-      expect(monque.isHealthy()).toBe(false);
+      expect(monque.isRunning()).toBe(false);
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockCollection.deleteMany).not.toHaveBeenCalled();
       expect(stream.close).toHaveBeenCalledOnce();
@@ -657,7 +658,7 @@ describe(Monque, () => {
       try {
         monque.start();
         await stopping;
-        expect(monque.isHealthy()).toBe(true);
+        expect(monque.isRunning()).toBe(true);
         expect(replacement.close).not.toHaveBeenCalled();
         expect(mockCollection.deleteMany).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(500);
@@ -671,7 +672,7 @@ describe(Monque, () => {
       expect(mockCollection.deleteMany).toHaveBeenCalledTimes(deletionsAfterStop);
       expect(oldStream.close).toHaveBeenCalledOnce();
       expect(replacement.close).toHaveBeenCalledOnce();
-      expect(monque.isHealthy()).toBe(false);
+      expect(monque.isRunning()).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
     });
 
@@ -697,13 +698,13 @@ describe(Monque, () => {
       deletion.resolve({ acknowledged: true, deletedCount: 0 });
       await vi.advanceTimersByTimeAsync(5000);
       expect(mockCollection.deleteMany).toHaveBeenCalledOnce();
-      expect(monque.isHealthy()).toBe(false);
+      expect(monque.isRunning()).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
     });
 
     it("resolves overlapping stops when their shared active handler finishes", async () => {
       monque = new Monque(fromPartial<Db>(mockDb), {
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         leaseDuration: 10_000,
         shutdownTimeout: 10_000,
       });
@@ -773,7 +774,7 @@ describe(Monque, () => {
       const indexes = Promise.withResolvers<string[]>();
       mockCollection.createIndexes.mockReturnValueOnce(indexes.promise);
       const initializing = monque.initialize();
-      monque.register("work", () => {}, { concurrency: 2, maxRetries: 4 });
+      monque.register("work", () => {}, { concurrency: 2, maxAttempts: 4 });
       monque.pause("work");
       monque.pause();
       monque.resume();
@@ -781,7 +782,7 @@ describe(Monque, () => {
         paused: true,
         globallyPaused: false,
       });
-      expect(monque.isHealthy()).toBe(false);
+      expect(monque.isRunning()).toBe(false);
       expect(() => {
         monque.register("work", () => {});
       }).toThrow(WorkerRegistrationError);
@@ -789,7 +790,7 @@ describe(Monque, () => {
       indexes.resolve([]);
       await initializing;
       await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
-        { name: "work", worker: { concurrency: 3, paused: true, maxRetries: 10 } },
+        { name: "work", worker: { concurrency: 3, paused: true, maxAttempts: 10 } },
       ]);
       monque.resume("work");
       expect(monque.isPaused("work")).toBe(false);

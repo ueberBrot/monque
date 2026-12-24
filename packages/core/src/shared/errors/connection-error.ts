@@ -2,8 +2,7 @@ import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
- * MongoDB failed, or the scheduler is not initialized or already disposed. `cause` has the error
- * of the driver.
+ * MongoDB failed or answered too slowly. `cause` has the error of the driver.
  *
  * @example
  * ```typescript

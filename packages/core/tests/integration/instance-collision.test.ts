@@ -3,7 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
-import { ConnectionError } from "@/shared";
+import { SchedulerStateError } from "@/shared";
 import { uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils.js";
 import { createMockContext } from "@tests/factories";
 import { JobFactoryHelpers } from "@tests/factories/job.factory.js";
@@ -45,7 +45,7 @@ describe("Instance Collision Detection", () => {
       });
 
       suite.track(monque2);
-      await expect(monque2.initialize()).rejects.toThrow(ConnectionError);
+      await expect(monque2.initialize()).rejects.toThrow(SchedulerStateError);
       await expect(
         // Need fresh instance since initialize() may have partially set state
         new Monque(suite.db, {

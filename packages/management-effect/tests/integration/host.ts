@@ -2,8 +2,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
-import { MonqueEffect } from "@monque/effect";
-import type { MonqueScheduler } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import type { ManagementContract } from "@monque/management/contract";
 import { ORPCError, createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
@@ -30,7 +29,7 @@ class Authorization extends Context.Service<
   }
 >()("tests/management-effect/Authorization") {}
 
-class Scheduler extends Context.Service<Scheduler, MonqueScheduler>()(
+class Scheduler extends Context.Service<Scheduler, MonqueScheduler["Service"]>()(
   "tests/management-effect/Scheduler",
 ) {}
 
@@ -54,7 +53,7 @@ const connectScheduler = Effect.fnUntraced(function* connectScheduler(uri: strin
       }),
   );
 
-  return yield* MonqueEffect.make(client.db(`native-${crypto.randomUUID()}`), {
+  return yield* MonqueScheduler.make(client.db(`native-${crypto.randomUUID()}`), {
     schedulerInstanceId: "proof-686",
   });
 });
@@ -73,7 +72,7 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
 
   const scope = yield* Scope.fork(yield* Effect.scope, "sequential");
 
-  const makeApp = (scheduler: MonqueScheduler) =>
+  const makeApp = (scheduler: MonqueScheduler["Service"]) =>
     Effect.gen(function* app() {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const identity = request.headers["x-identity"] ?? "anonymous";

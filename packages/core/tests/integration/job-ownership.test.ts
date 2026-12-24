@@ -12,7 +12,7 @@ import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
-const RETRY = { maxRetries: 3, baseRetryInterval: 1000 };
+const RETRY = { maxAttempts: 3, baseRetryInterval: 1000 };
 
 const makeOwnership = (
   collection: Collection,

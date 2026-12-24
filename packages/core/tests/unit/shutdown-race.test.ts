@@ -50,7 +50,7 @@ describe("Monque during a shutdown", () => {
       clock: systemClock,
       pollInterval: 1000,
       // Must exceed one to exercise continuation of the claim loop.
-      workerConcurrency: 5,
+      defaultWorkerConcurrency: 5,
     });
   });
   afterEach(() => {
@@ -68,7 +68,7 @@ describe("Monque during a shutdown", () => {
     async ({ timeout, concurrentStop }) => {
       monque = new Monque(fromPartial<Db>(db), {
         clock: systemClock,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         shutdownTimeout: 10,
       });
       await monque.initialize();
@@ -93,7 +93,7 @@ describe("Monque during a shutdown", () => {
       );
 
       const errors: Error[] = [];
-      monque.on("job:error", ({ error }) => {
+      monque.on("scheduler:error", ({ error }) => {
         errors.push(error);
       });
       monque.start();
@@ -105,7 +105,7 @@ describe("Monque during a shutdown", () => {
         disposed = true;
       });
 
-      expect(monque.isHealthy()).toBe(false);
+      expect(monque.isRunning()).toBe(false);
       expect(() => {
         monque.start();
       }).toThrow("disposed");
@@ -136,7 +136,7 @@ describe("Monque during a shutdown", () => {
       signals.push(signal);
       await release.promise;
     });
-    monque.on("job:error", () => {
+    monque.on("scheduler:error", () => {
       release.resolve();
     });
     monque.start();
@@ -159,7 +159,7 @@ describe("Monque during a shutdown", () => {
       started.resolve();
       await release.promise;
     });
-    monque.on("job:error", () => {
+    monque.on("scheduler:error", () => {
       throw new Error("Listener failed");
     });
     monque.start();
@@ -205,7 +205,7 @@ describe("Monque during a shutdown", () => {
   it("drains workers and stops lease renewal when a change stream closed listener throws", async () => {
     monque = new Monque(fromPartial<Db>(db), {
       clock: systemClock,
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
       leaseDuration: 1000,
     });
 
@@ -243,7 +243,7 @@ describe("Monque during a shutdown", () => {
       const stopped = Promise.allSettled([monque.stop()]);
       await vi.advanceTimersByTimeAsync(0);
       expect({
-        healthy: monque.isHealthy(),
+        healthy: monque.isRunning(),
         completionEvents,
       }).toStrictEqual({
         healthy: false,
@@ -289,7 +289,7 @@ describe("Monque during a shutdown", () => {
       monque.pause();
       expect({
         state: monque.getProcessingState("test-job"),
-        healthy: monque.isHealthy(),
+        healthy: monque.isRunning(),
       }).toMatchObject({
         state: { paused: true, globallyPaused: true },
         healthy: true,

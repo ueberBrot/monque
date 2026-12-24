@@ -12,10 +12,10 @@ bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
 
 ## Register and start Workers
 
-Register the Workers in the third argument of `MonqueEffect.layer`. The scheduler starts after this setup:
+Register the Workers in the third argument of `MonqueScheduler.layer`. The scheduler starts after this setup:
 
 ```typescript
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,7 +26,7 @@ class Mailer extends Context.Service<Mailer, { send: (to: string) => Effect.Effe
 ) {}
 
 export const mailLayer = (db: Db) =>
-  MonqueEffect.layer(db, { pollInterval: 100 }, (scheduler) =>
+  MonqueScheduler.layer(db, { pollInterval: 100 }, (scheduler) =>
     scheduler.register<{ to: string }, never, Mailer>("mail", (job) =>
       Effect.gen(function* () {
         const mailer = yield* Mailer;
@@ -37,7 +37,7 @@ export const mailLayer = (db: Db) =>
 
 export const runMail = (db: Db, send: (to: string) => Effect.Effect<void>) =>
   Effect.gen(function* () {
-    const scheduler = yield* MonqueEffect;
+    const scheduler = yield* MonqueScheduler;
     yield* scheduler.now("mail", { to: "ada@example.com" });
     return yield* Effect.never;
   }).pipe(Effect.provide(mailLayer(db).pipe(Layer.provide(Layer.succeed(Mailer, { send })))));
@@ -52,7 +52,7 @@ the scope closes.
 - Monque does not close your MongoDB client. Close it after the scope of the scheduler.
 
 Without the setup argument, the scheduler does not start. Use this in applications that only add Jobs, or
-call `scheduler.start` yourself. `MonqueEffect.make(db, options)` returns the scheduler in a scope without a
+call `scheduler.start` yourself. `MonqueScheduler.make(db, options)` returns the scheduler in a scope without a
 Layer. The [Effect host example](/monque/integrations/effect-host/) shows a complete application.
 
 The scheduler uses the `Clock` and `Random` of the Effect that makes it, so a `TestClock` controls polls,
@@ -71,11 +71,11 @@ The type of each Effect lists its errors. Handle one of them with `Effect.catchT
 stored cursor is no longer valid, so the application reads the first page:
 
 ```typescript
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import * as Effect from "effect/Effect";
 
 export const loadPage = (cursor: string) =>
-  MonqueEffect.use((scheduler) =>
+  MonqueScheduler.use((scheduler) =>
     scheduler
       .getJobsWithCursor({ cursor })
       .pipe(Effect.catchTag("InvalidCursorError", () => scheduler.getJobsWithCursor())),
@@ -97,13 +97,13 @@ function. Use it to end the work when the scheduler shuts down.
 Each element has the event name as `_tag` and its data as `payload`.
 
 ```typescript
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { Db } from "mongodb";
 
 export const mailLayer = (db: Db) =>
-  MonqueEffect.layer(
+  MonqueScheduler.layer(
     db,
     {},
     Effect.fnUntraced(function* (scheduler) {
@@ -124,12 +124,12 @@ A stream gets only the events after its start, so start it in the setup, before 
 reader does not slow down the scheduler, but unread events stay in memory.
 
 The stream ends when the scheduler is disposed. Before that, the scheduler waits up to `shutdownTimeout` for
-readers that still handle events. If you use `MonqueEffect.make`, fork the readers in a scope that closes
+readers that still handle events. If you use `MonqueScheduler.make`, fork the readers in a scope that closes
 after the one of the scheduler. Otherwise they miss the events of the shutdown.
 
 ## Shutdown
 
-`stop` waits up to `shutdownTimeout` for active Jobs. If some do not end in time, it emits `job:error`.
+`stop` waits up to `shutdownTimeout` for active Jobs. If some do not end in time, it emits `scheduler:error`.
 
 `dispose` waits in the same way. Then it interrupts the Workers that still run and waits for their
 finalizers. A Worker that you made uninterruptible delays the shutdown. An interruption does not undo writes

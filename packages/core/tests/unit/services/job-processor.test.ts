@@ -216,7 +216,7 @@ describe(JobProcessor, () => {
       expect(ctx.mockCollection.aggregate.mock.calls.length).toBeLessThan(3);
       expect(ctx.mockCollection.options).toHaveBeenCalledOnce();
       expect(ctx.emitHistory).toStrictEqual(
-        unavailable ? [{ event: "job:error", payload: { error } }] : [],
+        unavailable ? [{ event: "scheduler:error", payload: { error } }] : [],
       );
     });
 
@@ -237,7 +237,7 @@ describe(JobProcessor, () => {
       const error = new Error("Read unavailable");
       discovers(async () => await Promise.reject(error));
       await poll();
-      expect(ctx.emitHistory).toStrictEqual([{ event: "job:error", payload: { error } }]);
+      expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
       expect(claimedNames()).toStrictEqual(["work"]);
     });
   });
@@ -426,7 +426,7 @@ describe(JobProcessor, () => {
       await poll("work");
       await settle();
       expect(ctx.mockCollection.find.mock.calls[0]?.[1]?.limit).toBe(100);
-      expect(ctx.emitHistory.filter(({ event }) => event === "job:error")).toStrictEqual([]);
+      expect(ctx.emitHistory.filter(({ event }) => event === "scheduler:error")).toStrictEqual([]);
     });
 
     it("drains a claim that instrumentation sees before its response", async () => {
@@ -553,7 +553,7 @@ describe(JobProcessor, () => {
       await settle();
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
       expect(ctx.emitHistory).toStrictEqual(
-        reported ? [{ event: "job:error", payload: { error, job } }] : [],
+        reported ? [{ event: "scheduler:error", payload: { error, job } }] : [],
       );
     });
 
@@ -584,7 +584,7 @@ describe(JobProcessor, () => {
         "second",
         "kept",
       ]);
-      expect(ctx.emitHistory.filter(({ event }) => event === "job:error")).toStrictEqual([]);
+      expect(ctx.emitHistory.filter(({ event }) => event === "scheduler:error")).toStrictEqual([]);
     });
 
     it("gives back a claim whose response got lost, and wakes up again after the poll interval", async () => {
@@ -593,7 +593,7 @@ describe(JobProcessor, () => {
       ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(error);
       await poll("work");
       await settle();
-      expect(ctx.emitHistory).toStrictEqual([{ event: "job:error", payload: { error } }]);
+      expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledExactlyOnceWith(
         {
           status: JobStatus.PROCESSING,
@@ -699,11 +699,11 @@ describe(JobProcessor, () => {
         claimsOne(job);
         ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
         ctx.emit.mockImplementation((event, payload) => {
-          if (event === "job:error" && payload && "error" in payload) {
+          if (event === "scheduler:error" && payload && "error" in payload) {
             reported.push(payload.error);
           }
 
-          if (listenerThrows && event === "job:error" && reported.length === 1) {
+          if (listenerThrows && event === "scheduler:error" && reported.length === 1) {
             throw new Error("Listener failed");
           }
 

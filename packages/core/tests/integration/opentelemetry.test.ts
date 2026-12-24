@@ -88,7 +88,7 @@ describe("OpenTelemetry", () => {
       collectionName: uniqueCollectionName("listeners"),
       instrumentation: openTelemetry(host),
       pollInterval: 10,
-      maxRetries: 0,
+      maxAttempts: 1,
     });
 
     instances.push(scheduler);

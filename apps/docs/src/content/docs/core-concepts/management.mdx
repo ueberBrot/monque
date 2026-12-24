@@ -93,13 +93,13 @@ const cancelled = await monque.cancelJobs({ name: "send-email" });
 const retried = await monque.retryJobs({ name: "send-email", status: "failed" });
 const deleted = await monque.deleteJobs({
   status: ["completed", "cancelled"],
-  olderThan: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
+  createdBefore: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
 });
 
 console.log(cancelled.count, retried.count, deleted.count);
 ```
 
-A selector has `name`, `status`, `olderThan` and `newerThan`. The dates compare `createdAt`. An empty
+A selector has `name`, `status`, `createdBefore` and `createdAfter`. An empty
 selector matches every job.
 
 - `cancelJobs()` changes only pending jobs.
@@ -134,10 +134,10 @@ The list contains every name that has jobs or a worker. The counts include all j
 
 ### Stats caching
 
-Both methods keep their counts for `statsCacheTtlMs`, by default 5 seconds:
+Both methods keep their counts for `statsCacheTtl`, by default 5 seconds:
 
 ```typescript
-const monque = new Monque(db, { statsCacheTtlMs: 10_000 });
+const monque = new Monque(db, { statsCacheTtl: 10_000 });
 ```
 
 Actions of this scheduler, for example `cancelJob()`, clear the cache. Jobs that run and changes of other

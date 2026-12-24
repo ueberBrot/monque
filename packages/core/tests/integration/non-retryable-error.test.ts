@@ -16,7 +16,7 @@ describe("non-retryable handler errors", () => {
   it("fails immediately, reports no automatic retry, and permits manual retry", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("permanent"),
-      maxRetries: 10,
+      maxAttempts: 10,
       baseRetryInterval: 10,
     });
 
@@ -117,7 +117,7 @@ describe("non-retryable handler errors", () => {
   it("keeps retrying ordinary errors even when their name matches the special error", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("transient"),
-      maxRetries: 3,
+      maxAttempts: 3,
       baseRetryInterval: 10,
     });
 
@@ -141,7 +141,7 @@ describe("non-retryable handler errors", () => {
 
   it("does not overwrite a recovered job when its former owner fails later", async () => {
     const collectionName = uniqueCollectionName("ownership");
-    const { monque: first } = await suite.create({ collectionName, workerConcurrency: 1 });
+    const { monque: first } = await suite.create({ collectionName, defaultWorkerConcurrency: 1 });
     const started: PromiseWithResolvers<void> = Promise.withResolvers();
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
     const failures: boolean[] = [];
@@ -159,7 +159,12 @@ describe("non-retryable handler errors", () => {
     try {
       await started.promise;
       await expireLease(suite.db.collection<Job>(collectionName), job._id);
-      const { monque: second } = await suite.create({ collectionName, workerConcurrency: 1 });
+
+      const { monque: second } = await suite.create({
+        collectionName,
+        defaultWorkerConcurrency: 1,
+      });
+
       second.register("owned", () => {});
       second.start();
       await waitForStatus(second, job._id, JobStatus.COMPLETED);

@@ -10,26 +10,26 @@ attempt the job gets the status `failed`.
 
 ```typescript
 const monque = new Monque(db, {
-  maxRetries: 10,
+  maxAttempts: 10,
   baseRetryInterval: 1000,
   maxBackoffDelay: 60 * 60 * 1000,
 });
 ```
 
-| Option              | Default               | Meaning                                                              |
-| ------------------- | --------------------- | -------------------------------------------------------------------- |
-| `maxRetries`        | `10`                  | Number of failed attempts after which the job fails, first included. |
-| `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.                |
-| `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                       |
+| Option              | Default               | Meaning                                                       |
+| ------------------- | --------------------- | ------------------------------------------------------------- |
+| `maxAttempts`       | `10`                  | How often a job runs before it fails, first attempt included. |
+| `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.         |
+| `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                |
 
-`maxRetries` is an integer from 0. With `0` or `1`, a job runs only once.
+`maxAttempts` is an integer from 1. With `1`, a job runs only once.
 
 ### Per-worker settings
 
 `register()` accepts the same options. Options that you omit come from the scheduler:
 
 ```typescript
-monque.register("send-email", emailHandler, { maxRetries: 5, baseRetryInterval: 2000 });
+monque.register("send-email", emailHandler, { maxAttempts: 5, baseRetryInterval: 2000 });
 ```
 
 The options belong to the worker, not to the job. If several processes run the same job name, use the same

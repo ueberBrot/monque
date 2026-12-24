@@ -30,9 +30,9 @@ describe("local retry wakeups", () => {
       const { monque, collection } = await suite.create({
         pollInterval: 30_000,
         safetyPollInterval: 30_000,
-        maxRetries: 2,
+        maxAttempts: 2,
         baseRetryInterval: 10,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
       });
 
       const starts: number[] = [];
@@ -46,7 +46,7 @@ describe("local retry wakeups", () => {
       monque.on("job:fail", (event) => {
         failures.push(event);
       });
-      monque.on("job:error", ({ error }) => {
+      monque.on("scheduler:error", ({ error }) => {
         errors.push(error);
       });
       monque.register("retry", () => {

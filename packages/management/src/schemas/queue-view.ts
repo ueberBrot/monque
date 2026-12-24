@@ -9,7 +9,7 @@ export const QueueStatsDtoSchema = z
     failed: z.number().int().nonnegative(),
     cancelled: z.number().int().nonnegative(),
     total: z.number().int().nonnegative(),
-    avgProcessingDurationMs: z.number().nonnegative().optional(),
+    avgTimeToCompletionMs: z.number().nonnegative().optional(),
   })
   .strict()
   .meta({ id: "QueueStats" });
@@ -39,7 +39,7 @@ export const QueueViewWorkerDtoSchema = z
     activeCount: z.number().int().nonnegative(),
     paused: z.boolean().optional(),
     hasSchema: z.boolean().optional(),
-    maxRetries: z.number().int().nonnegative().optional(),
+    maxAttempts: z.number().int().positive().optional(),
     baseRetryInterval: z.number().nonnegative().optional(),
     maxBackoffDelay: z.number().nonnegative().optional(),
   })

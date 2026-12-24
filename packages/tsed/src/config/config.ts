@@ -24,7 +24,7 @@ interface MongooseService {
  *       await client.connect();
  *       return client.db("my-app");
  *     },
- *     workerConcurrency: 5,
+ *     defaultWorkerConcurrency: 5,
  *   },
  * })
  * export class Server {}

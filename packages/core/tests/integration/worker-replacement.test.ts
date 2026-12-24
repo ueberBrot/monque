@@ -11,8 +11,8 @@ describe("replacing a running worker", () => {
     async (fail) => {
       const { monque } = await suite.create({
         collectionName: uniqueCollectionName("replacement"),
-        workerConcurrency: 1,
-        maxRetries: 1,
+        defaultWorkerConcurrency: 1,
+        maxAttempts: 1,
         pollInterval: 20,
         safetyPollInterval: 20,
       });

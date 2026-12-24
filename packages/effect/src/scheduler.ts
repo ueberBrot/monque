@@ -64,7 +64,7 @@ export const makeScheduler = (
     deleteJobs: (filter: JobSelector) =>
       call(async () => await monque.deleteJobs(filter), failure.bulk),
     getJob: <T = unknown>(id: ObjectId | string) =>
-      call(async () => await monque.getJob<T>(id), failure.connection),
+      call(async () => await monque.getJob<T>(id), failure.common),
     getJobsWithCursor: <T = unknown>(options?: CursorOptions) =>
       call(async () => await monque.getJobsWithCursor<T>(options), failure.cursor),
     getJobSummariesWithCursor: (options?: CursorOptions) =>
@@ -89,7 +89,7 @@ export const makeScheduler = (
       ),
     start: control(() => {
       monque.start();
-    }, failure.connection),
+    }, failure.common),
     /** Wait for running jobs, at most `shutdownTimeout`. The scheduler can start again. */
     stop: Effect.promise(async () => {
       await monque.stop();
@@ -97,7 +97,7 @@ export const makeScheduler = (
     /** Stop for good. This also interrupts workers that outlast `shutdownTimeout`. */
     dispose: call(async () => {
       await monque.dispose();
-    }, failure.connection).pipe(Effect.ensuring(events.close), Effect.uninterruptible),
+    }, failure.common).pipe(Effect.ensuring(events.close), Effect.uninterruptible),
     pause: (name?: string) =>
       control(() => {
         monque.pause(name);
@@ -107,7 +107,7 @@ export const makeScheduler = (
         monque.resume(name);
       }, failure.name),
     isPaused: (name?: string) => control(() => monque.isPaused(name), failure.name),
-    isHealthy: Effect.sync(() => monque.isHealthy()),
+    isRunning: Effect.sync(() => monque.isRunning()),
     getProcessingState: (name?: string) =>
       control(() => monque.getProcessingState(name), failure.name),
     /** Events from the moment that the stream runs. The stream ends after disposal. */

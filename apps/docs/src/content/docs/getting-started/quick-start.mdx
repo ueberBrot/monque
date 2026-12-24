@@ -23,7 +23,7 @@ monque.on("job:complete", ({ job, duration }) => {
 monque.on("job:fail", ({ job, error, willRetry }) => {
   console.error(job.name, error.message, { willRetry });
 });
-monque.on("job:error", ({ error }) => {
+monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error:", error.message);
 });
 
@@ -91,7 +91,7 @@ See [Job management](/monque/core-concepts/management/) for more queries and act
 ## Handle graceful shutdown
 
 Call `dispose()` before you close the MongoDB client. Monque does not close the client. After `dispose()`,
-you cannot start this instance again, and its operations throw a `ConnectionError`.
+you cannot start this instance again, and its operations throw a `SchedulerStateError`.
 
 1. The scheduler claims no more jobs.
 2. It waits up to `shutdownTimeout` (30 seconds by default) for running handlers and open claims.
@@ -102,6 +102,6 @@ A handler that ignores its signal delays the shutdown. An abort does not undo wr
 systems.
 
 To stop only for a time, call `stop()`. It waits in the same way but aborts nothing, and you can call
-`start()` again. Both methods report jobs that did not finish in time with a `job:error` event.
+`start()` again. Both methods report jobs that did not finish in time with a `scheduler:error` event.
 
 Read the [Production checklist](/monque/advanced/production-checklist/) before you deploy.

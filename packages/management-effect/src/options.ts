@@ -19,7 +19,7 @@ type EffectMethod<F> = F extends (...args: infer A) => infer B
  * mutation method makes the matching endpoints return `403 Unsupported action`.
  */
 export type ManagementEffects = {
-  [K in keyof ManagementMonque]: K extends "isHealthy"
+  [K in keyof ManagementMonque]: K extends "isRunning"
     ? Effect.Effect<boolean, unknown>
     : | EffectMethod<ManagementMonque[K]>
       | (undefined extends ManagementMonque[K] ? undefined : never);
@@ -52,18 +52,18 @@ export interface ManagementEffectOptions<TContext = unknown, R = never, E = neve
     Omit<ManagementOptions<TContext>, keyof ManagementHostEffects<TContext, R>>,
     ManagementHostEffects<TContext, R> {
   /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
-  prefix?: `/${string}`;
+  basePath?: `/${string}`;
   /** Creates the `context` that `authorize` and the payload serializers receive. */
   context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, E, R>;
   /**
-   * Path of the OpenAPI document below `prefix`, and the server URL that it names. The defaults are
-   * `/openapi.json` and `prefix`. `false` disables the route.
+   * Path of the OpenAPI document below `basePath`, and the server URL that it names. The defaults are
+   * `/openapi.json` and `basePath`. `false` disables the route.
    */
   openApi?: false | { path?: `/${string}`; serverUrl?: string };
 }
 
-export const normalizePrefix = (prefix: `/${string}` | undefined): `/${string}` | undefined => {
-  let normalized = prefix;
+export const normalizeBasePath = (basePath: `/${string}` | undefined): `/${string}` | undefined => {
+  let normalized = basePath;
 
   while (normalized?.endsWith("/") === true) {
     // SAFETY: Removing trailing slashes preserves a leading slash until the root becomes empty.

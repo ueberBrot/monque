@@ -7,8 +7,8 @@ import type { JobSelector } from "@/jobs";
 import { buildSelectorQuery } from "@/scheduler";
 
 const limits = [
-  { option: "olderThan", field: "createdAt", operator: "$lt" },
-  { option: "newerThan", field: "createdAt", operator: "$gt" },
+  { option: "createdBefore", field: "createdAt", operator: "$lt" },
+  { option: "createdAfter", field: "createdAt", operator: "$gt" },
   { option: "createdAtFrom", field: "createdAt", operator: "$gte" },
   { option: "createdAtTo", field: "createdAt", operator: "$lte" },
   { option: "updatedAtFrom", field: "updatedAt", operator: "$gte" },
@@ -59,7 +59,12 @@ describe(buildSelectorQuery, () => {
 
   it("selects every job without a filter, but none if a limit has no date", () => {
     expect(buildSelectorQuery({})).toStrictEqual({});
-    const filter = fromAny<JobSelector, unknown>({ olderThan: undefined });
+    const filter = fromAny<JobSelector, unknown>({ createdBefore: undefined });
     expect(buildSelectorQuery(filter)).toStrictEqual({ createdAt: {} });
+  });
+
+  it("rejects an unknown key instead of selecting every job", () => {
+    const filter = fromAny<JobSelector, unknown>({ olderThan: new Date() });
+    expect(() => buildSelectorQuery(filter)).toThrow('Unknown job filter "olderThan"');
   });
 });

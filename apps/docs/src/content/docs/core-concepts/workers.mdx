@@ -30,14 +30,14 @@ The type parameter describes `job.data`. It does not check the payload at run ti
 You can register workers before and after `start()`. If a worker for the name already exists, `register()`
 throws a `WorkerRegistrationError`.
 
-| Option              | Default                              | Effect                                                           |
-| ------------------- | ------------------------------------ | ---------------------------------------------------------------- |
-| `concurrency`       | `workerConcurrency` of the scheduler | The most jobs that this worker runs at once.                     |
-| `schema`            | none                                 | [Checks the payload](#with-payload-validation) before each run.  |
-| `replace`           | `false`                              | [Replaces the worker](#replace-a-worker) of this name.           |
-| `maxRetries`        | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
-| `baseRetryInterval` | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
-| `maxBackoffDelay`   | value of the scheduler               | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+| Option              | Default                                     | Effect                                                           |
+| ------------------- | ------------------------------------------- | ---------------------------------------------------------------- |
+| `concurrency`       | `defaultWorkerConcurrency` of the scheduler | The most jobs that this worker runs at once.                     |
+| `schema`            | none                                        | [Checks the payload](#with-payload-validation) before each run.  |
+| `replace`           | `false`                                     | [Replaces the worker](#replace-a-worker) of this name.           |
+| `maxAttempts`       | value of the scheduler                      | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+| `baseRetryInterval` | value of the scheduler                      | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
+| `maxBackoffDelay`   | value of the scheduler                      | See [Retries](/monque/core-concepts/retry/#per-worker-settings). |
 
 ### With payload validation
 
@@ -102,7 +102,7 @@ the handlers end. If a handler throws because of the signal, that counts as a fa
 
 ```typescript
 const monque = new Monque(db, {
-  workerConcurrency: 5, // Each worker runs up to 5 jobs, which is the default
+  defaultWorkerConcurrency: 5, // Each worker runs up to 5 jobs, which is the default
   instanceConcurrency: 20, // All workers together run up to 20 jobs
 });
 

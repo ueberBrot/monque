@@ -15,7 +15,7 @@ import * as Tracer from "effect/Tracer";
 import { ObjectId } from "mongodb";
 import type { Collection } from "mongodb";
 
-import { MonqueEffect } from "@/index.js";
+import { MonqueScheduler } from "@/index.js";
 import { makeTelemetry } from "@/telemetry.js";
 import { claimOnce, fakeDb, processingJob } from "@tests/setup/fake-db.js";
 
@@ -47,13 +47,13 @@ const recordSpans = () => {
 
 /** A scheduler that finds one job. */
 const acquireWithJob = Effect.suspend(() =>
-  MonqueEffect.make(
+  MonqueScheduler.make(
     fakeDb({
       findOneAndUpdate: claimOnce(processingJob("mail")),
       insertOne: async () =>
         await Promise.resolve(fromPartial<InsertResult>({ insertedId: new ObjectId() })),
     }),
-    { skipIndexCreation: true, workerConcurrency: 1 },
+    { skipIndexCreation: true, defaultWorkerConcurrency: 1 },
   ),
 );
 
@@ -286,7 +286,7 @@ describe("telemetry", () => {
       };
 
       yield* Effect.gen(function* tracedJobs() {
-        const scheduler = yield* MonqueEffect.make(
+        const scheduler = yield* MonqueScheduler.make(
           fakeDb({
             insertOne: async () => {
               await Promise.resolve();

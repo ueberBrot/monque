@@ -25,7 +25,7 @@ describe("Job priorities", () => {
       fc.property(priorityLists, async (priorities) => {
         const monque = new Monque(suite.db, {
           collectionName: uniqueCollectionName("priority_order"),
-          workerConcurrency: 1,
+          defaultWorkerConcurrency: 1,
           pollInterval: 20,
         });
 
@@ -98,7 +98,7 @@ describe("Job priorities", () => {
   });
 
   it("claims due Jobs by priority and Jobs without a stored priority last", async () => {
-    const { monque, collection } = await suite.create({ workerConcurrency: 1 });
+    const { monque, collection } = await suite.create({ defaultWorkerConcurrency: 1 });
     await monque.enqueue("work", "negative", { priority: -3, runAt: new Date(0) });
     await monque.enqueue("work", "default");
     await monque.enqueue("work", "urgent", { priority: 7 });
@@ -158,7 +158,7 @@ describe("Job priorities", () => {
         updatedAt: now,
       })),
     );
-    const { monque } = await suite.create({ collectionName, workerConcurrency: 1 });
+    const { monque } = await suite.create({ collectionName, defaultWorkerConcurrency: 1 });
     const received: unknown[] = [];
     monque.register("work", (job) => {
       received.push(job.data);
@@ -182,7 +182,7 @@ describe("Job priorities", () => {
 
       const consumer = new Monque(suite.db, {
         collectionName,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         pollInterval: polling ? 20 : 60_000,
         safetyPollInterval: 60_000,
       });

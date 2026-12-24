@@ -71,10 +71,32 @@ interface SelectorQuery extends Partial<Record<(typeof DATE_FIELDS)[number], Dat
   status?: ReturnType<typeof statusCondition>;
 }
 
-/** Build the MongoDB filter for a selector or for the filter of a listing. */
+const FILTER_KEYS = {
+  name: true,
+  status: true,
+  createdBefore: true,
+  createdAfter: true,
+  createdAtFrom: true,
+  createdAtTo: true,
+  updatedAtFrom: true,
+  updatedAtTo: true,
+  nextRunAtFrom: true,
+  nextRunAtTo: true,
+} as const satisfies Record<keyof (JobSelector & JobCursorFilter), true>;
+
+/**
+ * Build the MongoDB filter for a selector or for the filter of a listing.
+ *
+ * An unknown key must fail, because `deleteJobs({ olderThan })` would otherwise delete every job.
+ */
 export const buildSelectorQuery = (filter: JobSelector & JobCursorFilter): Filter<Document> => {
   const query: SelectorQuery = {};
   const name = parseJobNameFilter(filter);
+  const unknownKey = Object.keys(filter).find((key) => !Object.hasOwn(FILTER_KEYS, key));
+
+  if (unknownKey !== undefined) {
+    throw new InvalidJobQueryError(`Unknown job filter "${unknownKey}"`);
+  }
 
   if (name !== undefined) {
     query.name = name;
@@ -84,11 +106,11 @@ export const buildSelectorQuery = (filter: JobSelector & JobCursorFilter): Filte
     query.status = statusCondition(filter.status);
   }
 
-  // A range without a date matches no job, so `{ olderThan: undefined }` cannot select them all.
-  if ("olderThan" in filter || "newerThan" in filter) {
+  // A range without a date matches no job, so `{ createdBefore: undefined }` cannot select them all.
+  if ("createdBefore" in filter || "createdAfter" in filter) {
     query.createdAt = dateRange([
-      { operator: "$lt", option: "olderThan", date: filter.olderThan },
-      { operator: "$gt", option: "newerThan", date: filter.newerThan },
+      { operator: "$lt", option: "createdBefore", date: filter.createdBefore },
+      { operator: "$gt", option: "createdAfter", date: filter.createdAfter },
     ]);
   }
 

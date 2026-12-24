@@ -13,14 +13,16 @@ import { MongoClient } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll } from "vite-plus/test";
 
-import { MonqueEffect } from "@/index.js";
-import type { MonqueEvent, MonqueScheduler } from "@/index.js";
+import { MonqueScheduler } from "@/index.js";
+import type { MonqueEvent } from "@/index.js";
 
 class MailFailure extends Data.TaggedError("MailFailure") {}
 
 type FailedJob = Extract<MonqueEvent, { _tag: "job:fail" }>["payload"]["job"];
 
-const watchFailure = Effect.fnUntraced(function* watchFailure(scheduler: MonqueScheduler) {
+const watchFailure = Effect.fnUntraced(function* watchFailure(
+  scheduler: MonqueScheduler["Service"],
+) {
   const failed = yield* Deferred.make<FailedJob>();
   yield* scheduler.events.pipe(
     Stream.runForEach((event) =>
@@ -59,7 +61,7 @@ describe("scheduler with MongoDB", () => {
 
   it.live("shares intake, management and reads", () =>
     Effect.gen(function* manageJob() {
-      const scheduler = yield* MonqueEffect;
+      const scheduler = yield* MonqueScheduler;
       const { _id } = yield* scheduler.enqueue("mail", { subject: "Hello" });
       const id = _id.toHexString();
       const cancelled = yield* scheduler.cancelJob(id);
@@ -71,7 +73,7 @@ describe("scheduler with MongoDB", () => {
         JobStatus.PENDING,
       ]);
       expect(jobs).toStrictEqual([stored]);
-    }).pipe(Effect.provide(MonqueEffect.layer(db, { collectionName: newCollection() }))),
+    }).pipe(Effect.provide(MonqueScheduler.layer(db, { collectionName: newCollection() }))),
   );
 
   it.effect.each([
@@ -83,7 +85,7 @@ describe("scheduler with MongoDB", () => {
       const start = Date.UTC(2026, 0, 1);
       yield* TestClock.setTime(start);
 
-      const scheduler = yield* MonqueEffect.make(db, {
+      const scheduler = yield* MonqueScheduler.make(db, {
         collectionName: newCollection(),
         baseRetryInterval: 1000,
         maxBackoffDelay: 1000,
@@ -118,7 +120,7 @@ describe("scheduler with MongoDB", () => {
     },
   ])("stores a $outcome as $status and runs finalizers", ({ work, status }) =>
     Effect.gen(function* workerOutcome() {
-      const scheduler = yield* MonqueEffect.make(db, { collectionName: newCollection() });
+      const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
       let finalized = 0;
       yield* scheduler.register("mail", () =>
         Effect.ensuring(
@@ -144,7 +146,7 @@ describe("scheduler with MongoDB", () => {
       let finalized = false;
 
       const { _id } = yield* Effect.gen(function* closeWhileRunning() {
-        const scheduler = yield* MonqueEffect;
+        const scheduler = yield* MonqueScheduler;
         yield* scheduler.register("work", () =>
           Deferred.succeed(started, undefined).pipe(
             Effect.andThen(Effect.never),
@@ -160,10 +162,10 @@ describe("scheduler with MongoDB", () => {
         yield* Deferred.await(started);
 
         return pending;
-      }).pipe(Effect.provide(MonqueEffect.layer(db, { collectionName, shutdownTimeout: 0 })));
+      }).pipe(Effect.provide(MonqueScheduler.layer(db, { collectionName, shutdownTimeout: 0 })));
 
       expect(finalized).toBe(true);
-      const observer = yield* MonqueEffect.make(db, { collectionName });
+      const observer = yield* MonqueScheduler.make(db, { collectionName });
       expect(yield* observer.getJob(_id)).toMatchObject({
         status: JobStatus.PENDING,
         failCount: 1,

@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { createRequire } from "node:module";
 import { assert, it, describe } from "@effect/vitest";
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -18,7 +18,7 @@ describe("isolated package consumption", () => {
       Effect.gen(function* packedConsumer() {
         const require = createRequire(import.meta.url);
         const commonJsEntry: unknown = require("@monque/effect");
-        assert.ok(Predicate.hasProperty(commonJsEntry, "MonqueEffect"));
+        assert.ok(Predicate.hasProperty(commonJsEntry, "MonqueScheduler"));
 
         const client = yield* Effect.acquireRelease(
           Effect.tryPromise(async () => {
@@ -39,7 +39,7 @@ describe("isolated package consumption", () => {
         const db = client.db("packed_effect");
         const completed = yield* Deferred.make<undefined>();
 
-        const workers = MonqueEffect.layer(db, {}, (scheduler) =>
+        const workers = MonqueScheduler.layer(db, {}, (scheduler) =>
           scheduler.register("greet", () =>
             Effect.gen(function* greet() {
               const greeting = yield* Greeting;
@@ -50,8 +50,8 @@ describe("isolated package consumption", () => {
         ).pipe(Layer.provide(Layer.succeed(Greeting, { text: "hello" })));
 
         yield* Effect.gen(function* application() {
-          const scheduler = yield* MonqueEffect;
-          assert.strictEqual(yield* scheduler.isHealthy, true);
+          const scheduler = yield* MonqueScheduler;
+          assert.strictEqual(yield* scheduler.isRunning, true);
 
           const invalid = yield* scheduler
             .getJobsWithCursor({ cursor: "bad" })
