@@ -13,7 +13,7 @@ import * as Path from "effect/Path";
 import type { DashboardEffectOptions } from "./options.js";
 
 /** Portable routes only. The host supplies platform services, authentication and listener. */
-export const dashboardEffectLayer = <E = never, R = never>(
+export const createDashboardEffectLayer = <E = never, R = never>(
   options: DashboardEffectOptions<E, R>,
 ) => {
   const config = parseDashboardRuntimeConfig({ ...options, apiBaseUrl: "/" });

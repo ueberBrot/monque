@@ -11,7 +11,7 @@ import { packRelease } from "../../../../scripts/verification/pack-release.mts";
 describe("isolated package consumption", () => {
   it("packed Dashboard adapter supports an isolated Node consumer", async () => {
     const { effect, vitest } = rootManifest.workspaces.catalog;
-    // oxlint-disable-next-line typescript/strict-void-return -- Node promisify accepts the value-returning execFile callback API.
+    // oxlint-disable-next-line typescript/strict-void-return -- Node documents promisify(execFile), whose callback form returns the child process.
     const exec = promisify(execFile);
     const directory = await mkdtemp(path.join(tmpdir(), "dashboard-effect-consumer-"));
     const root = path.resolve(import.meta.dirname, "../../../..");

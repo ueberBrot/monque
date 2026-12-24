@@ -10,7 +10,7 @@ Your application supplies authentication, platform services and the HTTP listene
 
 ```ts
 import { NodeFileSystem } from "@effect/platform-node";
-import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { Etag, HttpPlatform, HttpRouter } from "effect/http";
@@ -21,7 +21,7 @@ const Platform = Layer.mergeAll(
   HttpPlatform.layer.pipe(Layer.provide([NodeFileSystem.layer, Etag.layerWeak])),
 );
 
-const Dashboard = dashboardEffectLayer({
+const Dashboard = createDashboardEffectLayer({
   basePath: "/ops/ui",
   apiBaseUrl: "/control",
   pollingIntervalMs: 5000,

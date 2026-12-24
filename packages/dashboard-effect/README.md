@@ -16,11 +16,11 @@ See [compatibility](../management/README.md#compatibility).
 ## Usage
 
 ```ts
-import { dashboardEffectLayer } from "@monque/dashboard-effect";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
 import { HttpRouter } from "effect/http";
 import * as Layer from "effect/Layer";
 
-const Dashboard = dashboardEffectLayer({
+const Dashboard = createDashboardEffectLayer({
   basePath: "/ops/ui",
   apiBaseUrl: "/control", // independent Management mount; browser appends /rpc
   pollingIntervalMs: 5000,

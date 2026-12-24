@@ -1,3 +1,3 @@
 export type { DashboardEffectOptions } from "./options.js";
 
-export { dashboardEffectLayer } from "./routes.js";
+export { createDashboardEffectLayer } from "./routes.js";
