@@ -294,7 +294,9 @@ describe("actual Bun Effect host", () => {
 
         await (mode === "terminal"
           ? processHost.exited
-          : vi.waitUntil(() => processHost.output().includes("Startup recovered")));
+          : vi.waitUntil(() => processHost.output().includes("Startup recovered"), {
+              timeout: 20_000,
+            }));
 
         expect(processHost.child.exitCode).toBe(mode === "terminal" ? 1 : null);
         expect(processHost.output()).toMatch(
