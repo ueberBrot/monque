@@ -135,7 +135,7 @@ describe("scheduler maintenance", () => {
         .mockReturnValueOnce(heartbeat.promise)
         .mockReturnValueOnce(recovery.promise);
       run = Effect.runSync(manager.start);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
       heartbeat.resolve(writeResult);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
@@ -164,6 +164,19 @@ describe("scheduler maintenance", () => {
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(9);
       expect(ctx.emitHistory).toContainEqual({ event: "stale:recovered", payload: { count: 2 } });
       expect(ctx.notifyPendingJob).toHaveBeenCalledWith(undefined, anyMatcher(Date));
+    });
+
+    it("keeps sending heartbeats while earlier ones wait for a response, up to a limit", async () => {
+      const heartbeat = Promise.withResolvers<typeof writeResult>();
+      vi.mocked(ctx.mockCollection.updateMany).mockReturnValue(heartbeat.promise);
+      run = Effect.runSync(manager.start);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 3);
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(3);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 20);
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(10);
+      heartbeat.resolve(writeResult);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(11);
     });
 
     it("keeps renewing leases after stopping during a heartbeat without recovering stale jobs", async () => {
@@ -338,26 +351,26 @@ describe("scheduler maintenance", () => {
           yield* TestClock.adjust(1000);
           yield* earlier.beginDrain;
           yield* TestClock.adjust(2000);
-          expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
+          expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);
           const later = yield* manager.start;
           yield* later.beginDrain;
           heartbeat.resolve(writeResult);
           yield* TestClock.adjust(1000);
-          expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
+          expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(4);
           yield* earlier.stop;
           yield* earlier.beginDrain;
           yield* TestClock.adjust(1000);
           expect({
             heartbeats: ctx.mockCollection.updateMany.mock.calls.length,
             cleanups: ctx.mockCollection.deleteMany.mock.calls.length,
-          }).toStrictEqual({ heartbeats: 3, cleanups: 3 });
+          }).toStrictEqual({ heartbeats: 5, cleanups: 3 });
           expect(ctx.mockCollection.updateMany).not.toHaveBeenCalledWith(
             objectContainingMatcher({ $or: anyMatcher(Array) }),
             anythingMatcher(),
           );
           yield* later.stop;
           yield* TestClock.adjust(5000);
-          expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);
+          expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(5);
         } finally {
           heartbeat.resolve(writeResult);
         }

@@ -365,6 +365,70 @@ describe("renewable leases", () => {
     });
   });
 
+  it("renews a new claim while an earlier heartbeat waits for its response", async () => {
+    const options = {
+      collectionName: uniqueCollectionName("slow-heartbeat"),
+      leaseDuration: 1000,
+      pollInterval: 25,
+      safetyPollInterval: 25,
+      statsCacheTtlMs: 0,
+    };
+
+    const owner = new Monque(db, options);
+    const peer = new Monque(db, options);
+    instances.push(owner, peer);
+    await owner.initialize();
+    await peer.initialize();
+    const executions: string[] = [];
+
+    const work = async (name: string): Promise<void> => {
+      executions.push(name);
+      await setTimeout(1500);
+    };
+
+    owner.register("earlier", async () => {
+      await work("earlier");
+    });
+    const { updateMany } = getCollectionMethods();
+    const waiting: PromiseWithResolvers<void> = Promise.withResolvers();
+    const respond: PromiseWithResolvers<void> = Promise.withResolvers();
+    const update = vi.spyOn(Collection.prototype, "updateMany");
+    update.mockImplementation(async function slowHeartbeat(this: Collection, ...args) {
+      const result = await updateMany.apply(this, args);
+
+      if (!("$or" in args[0])) {
+        update.mockRestore();
+        waiting.resolve();
+        await respond.promise;
+      }
+
+      return result;
+    });
+    await owner.enqueue("earlier", {});
+    owner.start();
+    await waiting.promise;
+
+    const started: PromiseWithResolvers<void> = Promise.withResolvers();
+
+    for (const scheduler of [owner, peer]) {
+      scheduler.register("later", async () => {
+        started.resolve();
+        await work("later");
+      });
+    }
+
+    await owner.enqueue("later", {});
+    await started.promise;
+    peer.start();
+    await waitFor(async () => {
+      const { completed } = await owner.getQueueStats();
+
+      return completed === 2;
+    });
+    respond.resolve();
+    expect(executions).toStrictEqual(["earlier", "later"]);
+  });
+
   it("runs a job that outlives its lease only once", async () => {
     const options = { collectionName: uniqueCollectionName("long-job"), leaseDuration: 5000 };
     const executions: Date[] = [];

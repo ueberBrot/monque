@@ -31,6 +31,12 @@ const monotonicFixed = (interval: number): Schedule.Schedule<number> =>
 
 const DEFAULT_RETENTION_INTERVAL = 3_600_000;
 
+/**
+ * A heartbeat does not wait for the previous one, because a slow response must not leave newer
+ * claims without a renewal. The limit keeps an unresponsive database from piling up writes.
+ */
+const MAX_CONCURRENT_HEARTBEATS = 10;
+
 /** Statuses covered by the completed/failed retention index. */
 export const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED] as const;
 
@@ -67,7 +73,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
 ): Effect.fn.Return<SchedulerMaintenance, never, Scope.Scope> {
   const { options, ownership, collection, activeClaimIds, emit, notifyPendingJob } = dependencies;
   const instanceScope = yield* Scope.Scope;
-  const heartbeatPermit = yield* Semaphore.make(1);
+  const heartbeatPermits = yield* Semaphore.make(MAX_CONCURRENT_HEARTBEATS);
   const recoveryPermit = yield* Semaphore.make(1);
   const cleanupPermit = yield* Semaphore.make(1);
   let current: MaintenanceRun | undefined;
@@ -171,7 +177,7 @@ export const makeSchedulerMaintenance = Effect.fnUntraced(function* makeSchedule
         // A slow recovery must not hold up the next renewal.
         yield* dispatch(recovery);
       }
-    }).pipe(heartbeatPermit.withPermitsIfAvailable(1), reportFailure);
+    }).pipe(heartbeatPermits.withPermitsIfAvailable(1), reportFailure);
 
     yield* Effect.forkIn(
       Effect.sleep(options.heartbeatInterval).pipe(

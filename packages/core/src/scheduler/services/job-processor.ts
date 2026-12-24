@@ -286,7 +286,7 @@ export class JobProcessor {
 
               if (!this.canDispatch(name, isCurrent)) {
                 yield* this.releaseClaim(job);
-              } else if (this.isFresh(age)) {
+              } else if (Duration.toMillis(age) < this.ctx.options.heartbeatInterval) {
                 yield* this.dispatchClaim(job, worker, name, isCurrent);
               } else {
                 // Heartbeats must renew the claim until its handler starts.
@@ -325,17 +325,8 @@ export class JobProcessor {
     }
   });
   /**
-   * A renewal that does not include this claim can already be running. If it takes as long as
-   * the claim did, the next heartbeat must still arrive within the lease.
-   */
-  private isFresh(claimAge: Duration.Duration): boolean {
-    const { leaseDuration, heartbeatInterval } = this.ctx.options;
-
-    return 2 * Duration.toMillis(claimAge) + heartbeatInterval < leaseDuration;
-  }
-  /**
-   * Renew a claim whose response took almost half the lease, for example because a handler
-   * blocked the event loop. Another scheduler can have recovered it in the meantime.
+   * Renew a claim whose response took a heartbeat interval or longer, for example because a
+   * handler blocked the event loop. Another scheduler can have recovered it in the meantime.
    */
   private readonly confirmClaim = Effect.fnUntraced(function* confirmLateClaim(
     this: JobProcessor,
@@ -351,7 +342,7 @@ export class JobProcessor {
       return false;
     }
 
-    // The next heartbeat must still arrive within the lease.
+    // If the next heartbeat takes as long as this renewal did, it must arrive within the lease.
     if (Duration.toMillis(renewalAge) + heartbeatInterval >= leaseDuration) {
       yield* this.ownership.releaseOwnedClaim(job);
 
