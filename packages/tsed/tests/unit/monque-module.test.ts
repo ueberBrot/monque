@@ -3,6 +3,7 @@ import type { JobHandlerContext, Monque, PersistedJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { DIContext, ProviderScope } from "@tsed/di";
 import type { LOGGER } from "@tsed/di";
+import { ObjectId } from "mongodb";
 import type { Mock } from "vite-plus/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -187,7 +188,9 @@ describe("MonqueModule.registerJobs()", () => {
         Object.defineProperty(instance, "handle", { value: replacement });
         const destroy = vi.spyOn(DIContext.prototype, "destroy");
 
-        await expect(handler(fromPartial<PersistedJob>({}), handlerContext)).rejects.toThrow(
+        await expect(
+          handler(fromPartial<PersistedJob>({ _id: new ObjectId() }), handlerContext),
+        ).rejects.toThrow(
           new MonqueError('Monque: Handler "handle" for job "ns.job" is not callable'),
         );
         expect(destroy).toHaveBeenCalledOnce();
@@ -209,7 +212,7 @@ describe("MonqueModule.registerJobs()", () => {
 
       const handler = await registerHandler(module, mockMonque, instance);
       const destroy = vi.spyOn(DIContext.prototype, "destroy");
-      const job = fromPartial<PersistedJob>({ data: { message: "hello" } });
+      const job = fromPartial<PersistedJob>({ _id: new ObjectId(), data: { message: "hello" } });
 
       await expect(handler(job, handlerContext)).resolves.toBeUndefined();
       expect(received).toStrictEqual([job]);

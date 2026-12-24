@@ -1,4 +1,4 @@
-import { ConnectionError } from "@monque/core";
+import { ConnectionError, MonqueError } from "@monque/core";
 import { nameOf } from "@tsed/core";
 import type { InjectorService } from "@tsed/di";
 import type { Db } from "mongodb";
@@ -37,6 +37,12 @@ export const resolveDatabase = async function resolveDatabase(
   config: MonqueTsedConfig,
   injector: Pick<InjectorService, "get">,
 ): Promise<Db> {
+  if ([config.db, config.dbFactory, config.dbToken].filter(Boolean).length > 1) {
+    throw new MonqueError(
+      "MonqueTsedConfig accepts only one of 'db', 'dbFactory', or 'dbToken' - multiple were provided",
+    );
+  }
+
   if (config.db) {
     return config.db;
   }
@@ -46,8 +52,8 @@ export const resolveDatabase = async function resolveDatabase(
   }
 
   if (config.dbToken === undefined || config.dbToken === "") {
-    throw new ConnectionError(
-      "MonqueTsedConfig requires 'db', 'dbFactory', or 'dbToken' to be set",
+    throw new MonqueError(
+      "MonqueTsedConfig requires exactly one of 'db', 'dbFactory', or 'dbToken' to be set",
     );
   }
 
