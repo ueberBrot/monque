@@ -50,6 +50,7 @@ const cases = [
   [src, "const start = setInterval;", "scheduler-clock"],
   [src, "performance.now()", "scheduler-clock"],
   [src, "globalThis.setTimeout(run, 10)", "scheduler-clock"],
+  [src, "globalThis.structuredClone(data)", null],
   [src, "setImmediate(run)", "scheduler-clock"],
   [src, "process.hrtime.bigint()", "scheduler-clock"],
   [src, "Date.now()", "scheduler-clock"],

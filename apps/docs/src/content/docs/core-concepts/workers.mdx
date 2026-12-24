@@ -143,7 +143,7 @@ individually paused workers; resuming a worker does not override a whole-instanc
 so management clients can distinguish a worker pause from an instance-wide pause.
 The same method is available on Ts.ED's `MonqueService`.
 
-Use `stop()` when you need to drain and shut down. A paused, connected scheduler stays
+Use `dispose()` to drain and shut down. A paused, connected scheduler stays
 healthy. To stop execution across a fleet, pause each consumer instance.
 
 ### Replacing a Handler
