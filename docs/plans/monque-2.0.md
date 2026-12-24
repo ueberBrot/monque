@@ -324,13 +324,13 @@ Intervals, durations and cache expiry must keep using monotonic time, which 1.17
 
 ## V11: lint review of untouched packages
 
-- [ ] **Files:** `packages/dashboard`, `dashboard-express`, `management-express`, `dashboard-effect`, `tsed` (without the lines V3 changes), `apps/dashboard-dev`, `scripts`.
-- [ ] **Change:** Apply the lint box to each package, with one commit per package. Replace the public type aliases that exist only for 1.x assignability with interfaces.
-- [ ] **Ts.ED exports:** Remove `collectJobMetadata`, `getJobToken`, `buildJobName`, `resolveDatabase`, `validateDatabaseConfig` and `InjectorFn`.
-- [ ] **Adapter names:** Use one pattern, `create<Package><Host>...`, for example `createDashboardEffectLayer` instead of `dashboardEffectLayer`.
-- [ ] **Result:** The PR lists every remaining suppression with its reason.
+- [x] **Files:** `packages/dashboard`, `dashboard-express`, `management-express`, `dashboard-effect`, `tsed` (without the lines V3 changes), `apps/dashboard-dev`, `scripts`.
+- [x] **Change:** Apply the lint box to each package, with one commit per package. Replace the public type aliases that exist only for 1.x assignability with interfaces.
+- [x] **Ts.ED exports:** Remove `collectJobMetadata`, `getJobToken`, `buildJobName`, `resolveDatabase`, `validateDatabaseConfig` and `InjectorFn`.
+- [x] **Adapter names:** Use one pattern, `create<Package><Host>...`, for example `createDashboardEffectLayer` instead of `dashboardEffectLayer`.
+- [x] **Result:** The PR lists every remaining suppression with its reason.
 - [ ] **Live:** Run the Dashboard end-to-end tests and the Ts.ED consumer app. Pass: both succeed.
-- [ ] **Perf:** Dashboard asset size. Fail: larger than trunk by more than 1 KB.
+- [x] **Perf:** Dashboard asset size. Fail: larger than trunk by more than 1 KB.
 
 ## V12: dependency rule and final lint configuration
 

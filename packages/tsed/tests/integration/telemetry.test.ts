@@ -26,7 +26,6 @@ const find = (name: string) => exporter.getFinishedSpans().find((span) => span.n
 @JobController("telemetry")
 class TelemetryController {
   @MonqueJob("trace")
-  // oxlint-disable-next-line eslint/class-methods-use-this -- Decorated TsED handlers must remain prototype methods for discovery.
   async trace() {
     await Promise.resolve();
     tracerProvider.getTracer("application").startSpan("send mail").end();
