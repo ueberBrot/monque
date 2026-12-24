@@ -180,7 +180,7 @@ describe("capabilities", () => {
 
     await expectJsonResponse(result.response, 500, {
       error:
-        "Missing managementContext in openApiHandler.handle() context; managementContext is required for authorize/serializePayload hooks.",
+        "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
     });
   });
 });

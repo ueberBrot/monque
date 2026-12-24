@@ -7,7 +7,7 @@ import type { ManagementContract } from "./contract.js";
 import { createManagementOperations } from "./operations.js";
 
 /**
- * oRPC router type returned by `createManagementRouter()`.
+ * Type of the router that `createManagementRouter()` returns.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
@@ -23,10 +23,9 @@ const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): 
   Object.keys(options.serializePayloadByJobName ?? {}).length > 0;
 
 /**
- * Create an oRPC router that implements the management contract.
+ * Creates an oRPC router for `managementContract`.
  *
- * Use this when integrating with oRPC directly. For a framework-neutral fetch handler,
- * prefer `createManagementSurface()`.
+ * The router does not check the request origin or the body size. `createManagementSurface()` does.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
@@ -42,7 +41,7 @@ export const createManagementRouter = function createManagementRouter<TContext =
     if (requireContext && managementContext === undefined) {
       throw new ORPCError("INTERNAL_SERVER_ERROR", {
         message:
-          "Missing managementContext in openApiHandler.handle() context; managementContext is required for authorize/serializePayload hooks.",
+          "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
       });
     }
 

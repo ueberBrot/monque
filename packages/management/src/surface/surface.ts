@@ -12,22 +12,20 @@ import { isTrustedMutationRequest, parseTrustedOrigins } from "./csrf.js";
 import type { ManagementOpenApiContext, ManagementOptions, ManagementSurface } from "./types.js";
 
 /**
- * Create protected RPC and OpenAPI handlers over one Management router.
+ * Creates the RPC and the HTTP handler of the Management API.
  *
- * The returned handler can be mounted by any framework that can provide a standard
- * `Request` object. Pass application request state through `managementContext` when
- * calling either handler’s `handle()` method.
+ * Both handlers take a standard `Request`. Pass data about the request, for example the signed-in
+ * user, as `managementContext`. The hooks receive it as `context`.
  *
  * @example
  * ```typescript
- * const management = createManagementSurface({
- * 	monque,
- * 	readOnly: true,
- * 	authorize: ({ action }) => action === 'read',
+ * const management = createManagementSurface<{ role: string }>({
+ *   monque,
+ *   authorize: ({ action, context }) => action === "read" || context.role === "operator",
  * });
  *
  * await management.openApiHandler.handle(request, {
- * 	context: { managementContext: { userId: 'operator-1' } },
+ *   context: { managementContext: { role: "operator" } },
  * });
  * ```
  *
@@ -76,7 +74,6 @@ export const createManagementSurface = function createManagementSurface<TContext
 
   const protect = <T extends Handler>(handler: T): T => {
     const handle = handler.handle.bind(handler);
-    // Preserve the official handler instance and its public optional-options contract.
     handler.handle = async (request: Request, handleOptions: HandleOptions = {}) => {
       const prepared = prepare(request, handleOptions);
 

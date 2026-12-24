@@ -36,15 +36,12 @@ export const toJobCursorOptions = function toJobCursorOptions(
 
   const filter: JobCursorFilter = {};
 
-  const status =
-    Array.isArray(query.status) && query.status.length === 1 ? query.status[0] : query.status;
-
   if (query.name !== undefined) {
     filter.name = query.name;
   }
 
-  if (status !== undefined) {
-    filter.status = status;
+  if (query.status !== undefined) {
+    filter.status = query.status;
   }
 
   for (const key of JOB_LIST_DATE_FILTER_KEYS) {

@@ -49,11 +49,9 @@ const SingleJobActionErrors = {
 } as const;
 
 /**
- * oRPC contract for the versioned Monque management HTTP API.
+ * oRPC contract of the Management API. Use it to create a typed oRPC client.
  *
- * The contract is REST-shaped under `/api/v1` and is exported for consumers that want
- * type-level route information or their own oRPC integration. Runtime support for mutation
- * routes still depends on the methods available on `ManagementOptions.monque`.
+ * It has every route, also for actions that the scheduler behind the API does not support.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
@@ -292,7 +290,7 @@ export const managementContract = {
 };
 
 /**
- * Type-level representation of the management oRPC contract.
+ * Type of `managementContract`.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.

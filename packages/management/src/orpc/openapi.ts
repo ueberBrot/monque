@@ -30,10 +30,9 @@ const generateDocument = async (): Promise<OpenAPI.OpenAPIObject> => {
 };
 
 /**
- * Generate an OpenAPI 3.1 document for the Monque management API.
+ * Generates the OpenAPI 3.1 document of the Management API.
  *
- * The document includes every v1 route, including mutation routes that may return `403`
- * at runtime when the configured scheduler facade does not support them.
+ * It has every route, also for actions that the scheduler behind the API does not support.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
