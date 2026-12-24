@@ -1,86 +1,73 @@
+import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { InvalidJobIdentifierError, validateJobName, validateUniqueKey } from "@/shared";
+import { validateJobName, validateUniqueKey } from "@/shared";
 
-describe("job identifier validation", () => {
-  describe(validateJobName, () => {
-    it("accepts supported job names", () => {
-      expect(() => {
-        validateJobName("email:send.v2_worker-1");
-      }).not.toThrow();
-    });
+const printable = fc.constantFrom("a", "Z", "0", "-", "*", "/", ":", ".", "é", "漢", "🎉");
+const control = fc.constantFrom("\0", "\n", "\t", "\u001F", "\u007F", "\u0085");
+const space = fc.constantFrom(" ", "\u00A0", "\u2028", "\u3000");
 
-    it("accepts printable symbols used by existing schedule names", () => {
-      expect(() => {
-        validateJobName("job-*/15-*-*-*-*");
-      }).not.toThrow();
-    });
+describe.each([
+  {
+    validate: validateJobName,
+    field: "name",
+    limit: 255,
+    allowed: printable,
+    forbidden: fc.oneof(control, space),
+  },
+  {
+    validate: validateUniqueKey,
+    field: "uniqueKey",
+    limit: 1024,
+    allowed: fc.oneof(printable, space),
+    forbidden: control,
+  },
+])("$validate.name", ({ validate, field, limit, allowed, forbidden }) => {
+  const failureOf = (value: string) => {
+    try {
+      validate(value);
 
-    it("rejects empty job names", () => {
-      expect(() => {
-        validateJobName("");
-      }).toThrow(InvalidJobIdentifierError);
-    });
+      return null;
+    } catch (error) {
+      return error;
+    }
+  };
 
-    it("rejects whitespace-only job names", () => {
-      expect(() => {
-        validateJobName("   ");
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  const rejection = (value: string) => ({ field, value, name: "InvalidJobIdentifierError" });
 
-    it("rejects names with whitespace", () => {
-      expect(() => {
-        validateJobName("email send");
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  const values = fc
+    .tuple(printable, fc.string({ unit: allowed, maxLength: 100 }))
+    .map(([first, rest]) => first + rest);
 
-    it("rejects non-whitespace control characters", () => {
-      expect(() => {
-        validateJobName("\u0000");
-      }).toThrow(InvalidJobIdentifierError);
-    });
-
-    it("rejects names with control characters", () => {
-      expect(() => {
-        validateJobName("email\nsend");
-      }).toThrow(InvalidJobIdentifierError);
-    });
-
-    it("rejects names longer than 255 characters", () => {
-      expect(() => {
-        validateJobName(`a${"b".repeat(255)}`);
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  it("accepts printable characters", async () => {
+    await fc.assert(
+      fc.property(values, (value) => {
+        expect(failureOf(value)).toBeNull();
+      }),
+    );
   });
-  describe(validateUniqueKey, () => {
-    it("accepts printable unique keys", () => {
-      expect(() => {
-        validateUniqueKey("tenant-42:user:abc 123");
-      }).not.toThrow();
-    });
 
-    it("rejects empty unique keys", () => {
-      expect(() => {
-        validateUniqueKey("");
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  it("rejects a forbidden character at any position", async () => {
+    await fc.assert(
+      fc.property(values, forbidden, fc.nat(), (value, character, position) => {
+        const index = position % (value.length + 1);
+        const invalid = value.slice(0, index) + character + value.slice(index);
+        expect(failureOf(invalid)).toMatchObject(rejection(invalid));
+      }),
+    );
+  });
 
-    it("rejects whitespace-only unique keys", () => {
-      expect(() => {
-        validateUniqueKey("   ");
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  it("rejects blank values", async () => {
+    await fc.assert(
+      fc.property(fc.string({ unit: fc.oneof(space, control) }), (value) => {
+        expect(failureOf(value)).toMatchObject(rejection(value));
+      }),
+    );
+  });
 
-    it("rejects control characters", () => {
-      expect(() => {
-        validateUniqueKey("tenant\n42");
-      }).toThrow(InvalidJobIdentifierError);
-    });
-
-    it("rejects keys longer than 1024 characters", () => {
-      expect(() => {
-        validateUniqueKey("a".repeat(1025));
-      }).toThrow(InvalidJobIdentifierError);
-    });
+  it(`accepts ${limit} characters, but not one more`, () => {
+    const longest = "a".repeat(limit);
+    expect(failureOf(longest)).toBeNull();
+    expect(failureOf(`${longest}a`)).toMatchObject(rejection(`${longest}a`));
   });
 });
