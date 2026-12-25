@@ -177,9 +177,9 @@ export interface MonqueOptions {
    */
   skipIndexCreation?: boolean;
   /**
-   * Largest payload in bytes of BSON. A method that stores a larger one throws a
+   * Largest payload in bytes of BSON, at most 16,711,680. A method that stores a larger one throws a
    * `PayloadTooLargeError`.
-   * @default no limit
+   * @default 16_711_680
    */
   maxPayloadSize?: number | undefined;
   /**

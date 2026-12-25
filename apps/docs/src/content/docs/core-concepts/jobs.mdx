@@ -156,8 +156,8 @@ try {
 }
 ```
 
-The limit is an integer in bytes of BSON. Without `maxPayloadSize`, only the limit of MongoDB applies (16 MB for each
-document).
+The limit is an integer in bytes of BSON. The default is also the maximum: 16,711,680 bytes. MongoDB allows 16
+MB for each document, and Monque needs the rest for its own fields.
 
 ## Idempotent operations
 

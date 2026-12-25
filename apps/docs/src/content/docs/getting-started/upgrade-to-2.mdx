@@ -36,6 +36,9 @@ While both versions run, a page cursor of one version can fail in the other with
 
 ## Scheduler options
 
+`maxPayloadSize` must be at most 16,711,680 bytes. This is also its default, so that every job has room for the
+fields of a claim.
+
 2.0 ignores the removed options without a warning, and TypeScript does not always report them. Search
 your code for each name in the first column.
 

@@ -50,7 +50,7 @@ const DEFAULT_TEST_OPTIONS: ResolvedMonqueOptions = {
   jobRetention: undefined,
   instanceConcurrency: undefined,
   skipIndexCreation: false,
-  maxPayloadSize: undefined,
+  maxPayloadSize: 16_711_680,
   statsCacheTtl: 5000,
 };
 

@@ -406,7 +406,7 @@ const operations = [
   async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ name: "work", data }]),
 ];
 
-const intakeWithLimit = (maxPayloadSize?: number) => {
+const intakeWithLimit = (maxPayloadSize: number) => {
   const ctx = createMockContext();
   const stored = new Error("Reached the database");
   ctx.options.maxPayloadSize = maxPayloadSize;
@@ -425,8 +425,8 @@ describe("payload size", () => {
         async (store, text) => {
           const actualSize = BSON.serialize({ data: { text } }).length;
 
-          for (const limit of [undefined, actualSize, actualSize + 1]) {
-            // oxlint-disable-next-line eslint/no-await-in-loop -- Three calls in a fixed order.
+          for (const limit of [actualSize, actualSize + 1]) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Two calls in a fixed order.
             await expect(store(intakeWithLimit(limit), { text })).rejects.toThrow(
               "Reached the database",
             );

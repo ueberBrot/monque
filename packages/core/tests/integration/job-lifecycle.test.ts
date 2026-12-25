@@ -4,10 +4,11 @@ import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { Job, PersistedJob } from "@/jobs";
 import type { MonqueOptions } from "@/scheduler";
-import { NonRetryableError } from "@/shared";
+import { NonRetryableError, PayloadTooLargeError } from "@/shared";
 import { minutesFromNow, useSchedulers, waitFor } from "@test-utils/test-utils.js";
 import { JobFactory } from "@tests/factories";
 import { anyMatcher } from "@tests/setup/matchers.js";
+import { rejectionOf } from "@tests/setup/rejection.js";
 
 interface Run {
   outcome: string;
@@ -158,5 +159,31 @@ describe("job lifecycle", () => {
     expect(willRetry).toBe(true);
     expect(delay).toBeGreaterThanOrEqual(750);
     expect(delay).toBeLessThanOrEqual(1000);
+  });
+
+  it("runs the largest payload, and stores its failure with a shortened error message", async () => {
+    const { monque, collection } = await suite.create({ maxAttempts: 1 });
+    const tooLarge = "x".repeat(16 * 1024 * 1024 - 1000);
+
+    const rejection = await rejectionOf(monque.enqueue("work", tooLarge));
+
+    if (!(rejection instanceof PayloadTooLargeError)) {
+      throw rejection;
+    }
+
+    const { actualSize, maxSize } = rejection;
+    const failed = vi.fn<(payload: MonqueEventMap["job:fail"]) => void>();
+    monque.on("job:fail", failed);
+    monque.register<string>("work", ({ data }) => {
+      throw new Error(data);
+    });
+    await monque.enqueue("work", tooLarge.slice(actualSize - maxSize));
+    monque.start();
+    await waitFor(() => failed.mock.calls.length > 0);
+
+    await expect(collection.findOne({}, { projection: { data: 0 } })).resolves.toMatchObject({
+      status: JobStatus.FAILED,
+      failReason: "x".repeat(10_000),
+    });
   });
 });
