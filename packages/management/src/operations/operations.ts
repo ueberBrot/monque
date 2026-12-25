@@ -1,4 +1,9 @@
-import { InvalidCursorError, InvalidJobIdentifierError, JobStateError } from "@monque/core";
+import {
+  InvalidCursorError,
+  InvalidJobIdentifierError,
+  InvalidJobQueryError,
+  JobStateError,
+} from "@monque/core";
 import type { CursorOptions, PersistedJob } from "@monque/core";
 import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
@@ -41,16 +46,22 @@ type SingleJobMutationInput =
 
 const jobNotFound = () => new ORPCError("NOT_FOUND", { message: "Job not found" });
 
-/** Show the message of one kind of scheduler error to the client. Others stay internal. */
-const exposeError = async <A>(
-  expected: typeof InvalidCursorError | typeof InvalidJobIdentifierError | typeof JobStateError,
-  code: "BAD_REQUEST" | "CONFLICT",
-  operation: () => Promise<A>,
-): Promise<A> => {
+const INPUT_ERRORS = [InvalidCursorError, InvalidJobIdentifierError, InvalidJobQueryError];
+
+/** Show the client why the scheduler rejects its request. Other errors stay internal. */
+const exposeError = async <A>(operation: () => Promise<A>): Promise<A> => {
   try {
     return await operation();
   } catch (error) {
-    throw error instanceof expected ? new ORPCError(code, { message: error.message }) : error;
+    if (error instanceof JobStateError) {
+      throw new ORPCError("CONFLICT", { message: error.message });
+    }
+
+    const rejected = INPUT_ERRORS.some((expected) => error instanceof expected);
+
+    throw rejected && error instanceof Error
+      ? new ORPCError("BAD_REQUEST", { message: error.message })
+      : error;
   }
 };
 
@@ -70,7 +81,7 @@ export const createManagementOperations = function createManagementOperations<TC
   const policy = createManagementActionPolicy(options);
 
   const readProcessingState = async (name?: string): Promise<ProcessingStateDto> =>
-    await exposeError(InvalidJobIdentifierError, "BAD_REQUEST", async () => {
+    await exposeError(async () => {
       if (!options.monque.getProcessingState) {
         throw new ORPCError("FORBIDDEN", { message: "Processing state is unsupported" });
       }
@@ -183,8 +194,6 @@ export const createManagementOperations = function createManagementOperations<TC
     const cursorOptions = toJobCursorOptions(input);
 
     return await exposeError(
-      InvalidCursorError,
-      "BAD_REQUEST",
       async () => await readJobsPage(cursorOptions, input.view === "summary", context),
     );
   };
@@ -260,7 +269,7 @@ export const createManagementOperations = function createManagementOperations<TC
   ): Promise<PersistedJob> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
     const id = await authorizeJobMutation(input.action, idInput, context);
-    const updated = await exposeError(JobStateError, "CONFLICT", async () => await mutate(id));
+    const updated = await exposeError(async () => await mutate(id));
 
     if (!updated) {
       throw jobNotFound();
@@ -301,9 +310,7 @@ export const createManagementOperations = function createManagementOperations<TC
     const selector = toJobSelector(input);
     await policy.requireAction(action, context, { selector });
 
-    return toBulkActionResultDto(
-      await exposeError(JobStateError, "CONFLICT", async () => await mutate(selector)),
-    );
+    return toBulkActionResultDto(await exposeError(async () => await mutate(selector)));
   };
 
   const runSelectedAction = async (

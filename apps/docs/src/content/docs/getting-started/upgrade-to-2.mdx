@@ -41,6 +41,7 @@ your code for each name in the first column.
 
 | 1.x                  | 2.0                                                                |
 | -------------------- | ------------------------------------------------------------------ |
+| `workerConcurrency`  | `defaultWorkerConcurrency`                                         |
 | `defaultConcurrency` | `defaultWorkerConcurrency`                                         |
 | `maxConcurrency`     | `instanceConcurrency`                                              |
 | `lockTimeout`        | `leaseDuration`, 5 minutes by default                              |
@@ -58,7 +59,7 @@ new Monque(db, { defaultWorkerConcurrency: 10, leaseDuration: 600_000 });
 ```
 
 `maxRetries` always counted the first attempt too, so keep your value. Rename it in the options of
-`register()`, `@Job` and `@Cron` as well.
+`register()` and `@Job` as well.
 
 `leaseDuration` accepts 10 to 2,147,483,647 milliseconds, which is about 24 days. The constructor
 throws an error for other values. If you had a long `lockTimeout` only because of long jobs, use the
@@ -73,11 +74,11 @@ default. A lease no longer limits how long a job can run.
 | `olderThan` and `newerThan` in `cancelJobs()`, `retryJobs()` and `deleteJobs()` | `createdBefore` and `createdAfter` |
 | `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`            |
 
-The bulk methods and `getJobsWithCursor()` throw an `InvalidJobQueryError` for an unknown filter key, so an
-old name cannot select every job. TypeScript reports the other old names.
+All methods with a filter throw an `InvalidJobQueryError` for an unknown key, so an old name cannot select
+every job. TypeScript reports the other old names.
 
 A scheduler that is not initialized or is disposed now throws a `SchedulerStateError`. It was a
-`ConnectionError`, which now always means that MongoDB failed. The same applies to `initialize()`, if an
+`ConnectionError`. The same applies to `initialize()`, if an
 active scheduler has the same `schedulerInstanceId`.
 
 ## Leases
@@ -296,7 +297,10 @@ With `@monque/management-effect`:
 
 ## Ts.ED
 
-- The changes to [scheduler options](#scheduler-options) also apply to the `monque` configuration.
+- The changes to [scheduler options](#scheduler-options) also apply to the `monque` configuration, and the
+  [renamed members](#renamed-members-of-core) to `MonqueService`.
+- If the database of your configuration cannot be resolved, `MonqueModule` throws a `MonqueError`. It was a
+  `ConnectionError`.
 - Replace `MonqueService.getJobs()` with `getJobsWithCursor()`. See [Read jobs](#read-jobs).
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second

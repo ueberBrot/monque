@@ -66,17 +66,17 @@ const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCa
   scheduler.healthy
     ? {
         title: "Scheduler",
-        heading: "Scheduler healthy",
-        description: "The scheduler reports that it is healthy.",
-        badgeLabel: "Healthy",
+        heading: "Scheduler running",
+        description: "The scheduler is started.",
+        badgeLabel: "Running",
         badgeVariant: "success",
         icon: <CheckCircle2 className="size-4" />,
       }
     : {
         title: "Scheduler",
-        heading: "Scheduler unavailable",
-        description: "The scheduler reports that it is not available.",
-        badgeLabel: "Unavailable",
+        heading: "Scheduler not running",
+        description: "The scheduler is not started, or it is stopped.",
+        badgeLabel: "Not running",
         badgeVariant: "danger",
         icon: <AlertTriangle className="size-4" />,
       };

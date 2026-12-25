@@ -2,7 +2,8 @@ import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
- * MongoDB failed or answered too slowly. `cause` has the error of the driver.
+ * An operation on the jobs collection failed, for example because MongoDB is not reachable. `cause` has
+ * the original error.
  *
  * @example
  * ```typescript

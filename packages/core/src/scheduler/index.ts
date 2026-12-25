@@ -1,4 +1,4 @@
-export { buildSelectorQuery } from "./helpers.js";
+export { buildCursorFilterQuery, buildSelectorQuery } from "./helpers.js";
 
 export { Monque } from "./monque.js";
 

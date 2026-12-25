@@ -18,11 +18,12 @@ const monque = new Monque(db, {
 
 | Option              | Default               | Meaning                                                       |
 | ------------------- | --------------------- | ------------------------------------------------------------- |
-| `maxAttempts`       | `10`                  | How often a job runs before it fails, first attempt included. |
+| `maxAttempts`       | `10`                  | Failed attempts after which the job gets the status `failed`. |
 | `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.         |
 | `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                |
 
-`maxAttempts` is an integer from 1. With `1`, a job runs only once.
+`maxAttempts` is an integer from 1. With `1`, a job is not retried after a failure. An attempt that
+ends because its process crashed does not count, so the job runs again.
 
 ### Per-worker settings
 

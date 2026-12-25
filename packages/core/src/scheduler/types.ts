@@ -99,7 +99,7 @@ export interface MonqueOptions {
    */
   pollInterval?: number;
   /**
-   * How often a job runs before it fails for good, from 1. With 1, no attempt is repeated.
+   * The failed attempts after which a job fails for good, from 1. With 1, a failed job is not retried.
    * @default 10
    */
   maxAttempts?: number;

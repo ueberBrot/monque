@@ -37,7 +37,7 @@ test("development MongoDB mode starts its scheduler and processes live demo jobs
       expect(response.status()).toBe(200);
     }
 
-    await expect(page.getByRole("heading", { name: "Scheduler healthy" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Scheduler running" })).toBeVisible();
   };
 
   await openHealth();

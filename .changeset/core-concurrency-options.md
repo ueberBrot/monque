@@ -1,5 +1,6 @@
 ---
 "@monque/core": major
+"@monque/tsed": major
 ---
 
-Remove the deprecated `defaultConcurrency` and `maxConcurrency` options. Use `defaultWorkerConcurrency` and `instanceConcurrency` instead, because 2.0 ignores the old names without a warning.
+The `workerConcurrency` option is now `defaultWorkerConcurrency`. The deprecated `defaultConcurrency` and `maxConcurrency` are gone, use `defaultWorkerConcurrency` and `instanceConcurrency`. 2.0 ignores the old names without a warning.

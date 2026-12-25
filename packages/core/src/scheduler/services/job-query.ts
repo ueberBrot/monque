@@ -12,7 +12,7 @@ import type {
 } from "@/jobs";
 import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
-import { parseJobNameFilter } from "../helpers.js";
+import { parseNameFilter } from "../helpers.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { QueryCache } from "./query-cache.js";
@@ -93,7 +93,7 @@ export class JobQueryService {
     this.queueViews.clear();
   }
   async getQueueStats(filter: Pick<JobSelector, "name"> = {}): Promise<QueueStats> {
-    const name = parseJobNameFilter(filter);
+    const name = parseNameFilter(filter);
 
     const stats = await this.queueStats.get(
       name ?? ALL_JOBS,
@@ -106,7 +106,7 @@ export class JobQueryService {
   async getQueueViewSummaries(
     filter: Pick<JobSelector, "name"> = {},
   ): Promise<readonly QueueViewSummary[]> {
-    const nameFilter = parseJobNameFilter(filter);
+    const nameFilter = parseNameFilter(filter);
 
     const stats = await this.queueViews.get(
       nameFilter ?? ALL_JOBS,

@@ -1,4 +1,4 @@
-import { InvalidCursorError } from "@monque/core";
+import { InvalidCursorError, InvalidJobQueryError } from "@monque/core";
 import type {
   CursorOptions,
   CursorPage,
@@ -205,23 +205,26 @@ describe("read routes", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("reports a cursor that the scheduler rejects", async () => {
-    const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJobsWithCursor: vi
-          .fn<ManagementMonque["getJobsWithCursor"]>()
-          .mockRejectedValue(new InvalidCursorError("Invalid cursor")),
-      }),
-    });
+  it.each([InvalidCursorError, InvalidJobQueryError])(
+    "reports an $name of the scheduler",
+    async (RejectedError) => {
+      const surface = createManagementSurface({
+        monque: createManagementMonque({
+          getJobsWithCursor: vi
+            .fn<ManagementMonque["getJobsWithCursor"]>()
+            .mockRejectedValue(new RejectedError("Rejected")),
+        }),
+      });
 
-    await expectJsonResponse(
-      await handleManagementGet(surface, "/api/v1/jobs?cursor=broken"),
-      400,
-      {
-        error: "Invalid cursor",
-      },
-    );
-  });
+      await expectJsonResponse(
+        await handleManagementGet(surface, "/api/v1/jobs?cursor=broken"),
+        400,
+        {
+          error: "Rejected",
+        },
+      );
+    },
+  );
 
   it("lists Queue Views through the public scheduler summary API", async () => {
     const scopes: ({ name?: string } | undefined)[] = [];

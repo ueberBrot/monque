@@ -4,17 +4,48 @@ import { isValidJobStatus } from "@/jobs";
 import type { JobCursorFilter, JobSelector, JobStatusType } from "@/jobs";
 import { InvalidJobQueryError } from "@/shared";
 
+const SELECTOR_KEYS = {
+  name: true,
+  status: true,
+  createdBefore: true,
+  createdAfter: true,
+} as const satisfies Record<keyof JobSelector, true>;
+
+const CURSOR_FILTER_KEYS = {
+  name: true,
+  status: true,
+  createdAtFrom: true,
+  createdAtTo: true,
+  updatedAtFrom: true,
+  updatedAtTo: true,
+  nextRunAtFrom: true,
+  nextRunAtTo: true,
+} as const satisfies Record<keyof JobCursorFilter, true>;
+
 const isRecord = (value: unknown): value is { readonly name?: unknown } =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const isNonEmptyName = (name: unknown): name is string =>
   typeof name === "string" && name.length > 0;
 
-/** An empty name must fail, because without a name the filter matches the jobs of every name. */
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Callers without types can pass any value, and a wrong filter must fail instead of matching every job.
-export const parseJobNameFilter = (filter: unknown): string | undefined => {
+/**
+ * Read the name of a filter and reject every key that it does not support.
+ *
+ * Without this, `deleteJobs({ olderThan })` or an empty name would select the jobs of every name.
+ */
+const parseFilter = (
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Callers without types can pass any value.
+  filter: unknown,
+  keys: Readonly<Record<string, true>>,
+): string | undefined => {
   if (!isRecord(filter)) {
     throw new InvalidJobQueryError("Job filter must be an object");
+  }
+
+  const unknownKey = Object.keys(filter).find((key) => !Object.hasOwn(keys, key));
+
+  if (unknownKey !== undefined) {
+    throw new InvalidJobQueryError(`Unknown job filter "${unknownKey}"`);
   }
 
   const { name } = filter;
@@ -25,6 +56,9 @@ export const parseJobNameFilter = (filter: unknown): string | undefined => {
 
   return name;
 };
+
+export const parseNameFilter = (filter: Pick<JobSelector, "name">): string | undefined =>
+  parseFilter(filter, { name: true });
 
 const statusCondition = (status: JobStatusType | JobStatusType[]) => {
   if (Array.isArray(status)) {
@@ -66,53 +100,42 @@ const dateRange = (limits: readonly DateLimit[]): DateRange => {
 
 const DATE_FIELDS = ["createdAt", "updatedAt", "nextRunAt"] as const;
 
-interface SelectorQuery extends Partial<Record<(typeof DATE_FIELDS)[number], DateRange>> {
-  name?: string;
-  status?: ReturnType<typeof statusCondition>;
-}
-
-const FILTER_KEYS = {
-  name: true,
-  status: true,
-  createdBefore: true,
-  createdAfter: true,
-  createdAtFrom: true,
-  createdAtTo: true,
-  updatedAtFrom: true,
-  updatedAtTo: true,
-  nextRunAtFrom: true,
-  nextRunAtTo: true,
-} as const satisfies Record<keyof (JobSelector & JobCursorFilter), true>;
-
-/**
- * Build the MongoDB filter for a selector or for the filter of a listing.
- *
- * An unknown key must fail, because `deleteJobs({ olderThan })` would otherwise delete every job.
- */
-export const buildSelectorQuery = (filter: JobSelector & JobCursorFilter): Filter<Document> => {
-  const query: SelectorQuery = {};
-  const name = parseJobNameFilter(filter);
-  const unknownKey = Object.keys(filter).find((key) => !Object.hasOwn(FILTER_KEYS, key));
-
-  if (unknownKey !== undefined) {
-    throw new InvalidJobQueryError(`Unknown job filter "${unknownKey}"`);
-  }
+/** The conditions that a selector and the filter of a listing share. */
+const jobConditions = (
+  name: string | undefined,
+  status: JobSelector["status"],
+): Filter<Document> => {
+  const conditions: Filter<Document> = {};
 
   if (name !== undefined) {
-    query.name = name;
+    conditions["name"] = name;
   }
 
-  if (filter.status !== undefined) {
-    query.status = statusCondition(filter.status);
+  if (status !== undefined) {
+    conditions["status"] = statusCondition(status);
   }
+
+  return conditions;
+};
+
+/** Build the MongoDB filter of a bulk action. */
+export const buildSelectorQuery = (selector: JobSelector): Filter<Document> => {
+  const query = jobConditions(parseFilter(selector, SELECTOR_KEYS), selector.status);
 
   // A range without a date matches no job, so `{ createdBefore: undefined }` cannot select them all.
-  if ("createdBefore" in filter || "createdAfter" in filter) {
-    query.createdAt = dateRange([
-      { operator: "$lt", option: "createdBefore", date: filter.createdBefore },
-      { operator: "$gt", option: "createdAfter", date: filter.createdAfter },
+  if ("createdBefore" in selector || "createdAfter" in selector) {
+    query["createdAt"] = dateRange([
+      { operator: "$lt", option: "createdBefore", date: selector.createdBefore },
+      { operator: "$gt", option: "createdAfter", date: selector.createdAfter },
     ]);
   }
+
+  return query;
+};
+
+/** Build the MongoDB filter of a listing. */
+export const buildCursorFilterQuery = (filter: JobCursorFilter): Filter<Document> => {
+  const query = jobConditions(parseFilter(filter, CURSOR_FILTER_KEYS), filter.status);
 
   for (const field of DATE_FIELDS) {
     const range = dateRange([
@@ -121,7 +144,7 @@ export const buildSelectorQuery = (filter: JobSelector & JobCursorFilter): Filte
     ]);
 
     if (Object.keys(range).length > 0) {
-      query[field] = { ...query[field], ...range };
+      query[field] = range;
     }
   }
 

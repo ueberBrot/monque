@@ -233,7 +233,7 @@ export class Monque extends EventEmitter {
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {MonqueError} If `runAt` is not a valid date
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example Run once in an hour
@@ -274,7 +274,7 @@ export class Monque extends EventEmitter {
    * @throws {InvalidJobIdentifierError} If `name` is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example
@@ -301,7 +301,7 @@ export class Monque extends EventEmitter {
    * @throws {InvalidCronError} If the cron expression or the timezone is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example Every day at 9:00 in Berlin
@@ -325,7 +325,7 @@ export class Monque extends EventEmitter {
    *
    * @returns The cancelled job, or null if no job has this ID
    * @throws {JobStateError} If the job is processing, completed or failed
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
   async cancelJob(jobId: string): Promise<PersistedJob | null> {
@@ -337,7 +337,7 @@ export class Monque extends EventEmitter {
    * @returns The pending job, or null if no job has this ID
    * @throws {JobStateError} If the job is not failed or cancelled, or if another pending or
    * processing job has the same unique key
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
   async retryJob(jobId: string): Promise<PersistedJob | null> {
@@ -349,7 +349,7 @@ export class Monque extends EventEmitter {
    * @returns The changed job, or null if no job has this ID
    * @throws {MonqueError} If `runAt` is not a valid date
    * @throws {JobStateError} If the job is not pending
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example Run in an hour
@@ -371,7 +371,7 @@ export class Monque extends EventEmitter {
    * @returns The changed job, or null if no job has this ID
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {JobStateError} If the job is not pending, for example because a worker just claimed it
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
   async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
@@ -381,7 +381,7 @@ export class Monque extends EventEmitter {
    * Delete a job in any status and emit `job:deleted`. A handler that runs the job continues.
    *
    * @returns Whether a job had this ID
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
   async deleteJob(jobId: string): Promise<boolean> {
@@ -393,7 +393,7 @@ export class Monque extends EventEmitter {
    *
    * @returns The number of cancelled jobs. `errors` is always empty
    * @throws {InvalidJobQueryError} If the filter is not valid
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example
@@ -413,7 +413,7 @@ export class Monque extends EventEmitter {
    * @returns The number of retried jobs, and an error for each job whose unique key belongs to
    * another pending or processing job
    * @throws {InvalidJobQueryError} If the filter is not valid
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If a database command fails. Some
    * jobs can already be pending then
    *
@@ -431,7 +431,7 @@ export class Monque extends EventEmitter {
    *
    * @returns The number of deleted jobs. `errors` is always empty
    * @throws {InvalidJobQueryError} If the filter is not valid
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    *
    * @example Delete completed jobs that are older than a week
@@ -451,7 +451,7 @@ export class Monque extends EventEmitter {
    * @template T - Expected type of the payload. Monque does not check it
    * @param id - An ObjectId or its hexadecimal string
    * @returns The job, or null if no job has this ID or the ID is not valid
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    */
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
@@ -464,7 +464,7 @@ export class Monque extends EventEmitter {
    * @template T - Expected type of the payload. Monque does not check it
    * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
    * @throws {InvalidJobQueryError} If the limit or the filter is not valid
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    *
    * @example Read all pending jobs
@@ -494,7 +494,7 @@ export class Monque extends EventEmitter {
    *
    * @throws {InvalidJobQueryError} If the filter is not valid
    * @throws {AggregationTimeoutError} If MongoDB needs more than 30 seconds
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    *
    * @example
@@ -512,7 +512,7 @@ export class Monque extends EventEmitter {
    * @param filter - Limits the result to one job name
    * @throws {InvalidJobQueryError} If the filter is not valid
    * @throws {AggregationTimeoutError} If MongoDB needs more than 30 seconds
-   * @throws {SchedulerStateError} If the scheduler is not initialized
+   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    *
    * @example

@@ -86,10 +86,12 @@ describe("Public query input validation", () => {
   });
 
   it.each(queryOperations)(
-    "rejects operator-valued selectors in $name without changing jobs",
+    "rejects operators and unknown keys in $name without changing jobs",
     async ({ run }) => {
-      const filter = fromAny<JobSelector, { name: { $ne: null } }>({ name: { $ne: null } });
-      await expect(run(monque, filter)).rejects.toThrow(InvalidJobQueryError);
+      const operator = fromAny<JobSelector, unknown>({ name: { $ne: null } });
+      const unknownKey = fromAny<JobSelector, unknown>({ olderThan: undefined });
+      await expect(run(monque, operator)).rejects.toThrow(InvalidJobQueryError);
+      await expect(run(monque, unknownKey)).rejects.toThrow('Unknown job filter "olderThan"');
       const remainingJobs = await listJobs(monque);
       expect(remainingJobs.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
     },

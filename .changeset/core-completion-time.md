@@ -1,5 +1,6 @@
 ---
 "@monque/core": major
+"@monque/tsed": major
 "@monque/management": major
 ---
 

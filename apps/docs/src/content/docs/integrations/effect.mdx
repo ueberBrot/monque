@@ -65,6 +65,15 @@ The service has the methods of [`Monque`](/monque/api/classes/monque/) as Effect
 are not functions, for example `yield* scheduler.start`. You do not call `initialize()`, because the Layer
 does it.
 
+Use `MonqueScheduler["Service"]` as the type of a scheduler that you pass to a function:
+
+```typescript
+import type { MonqueScheduler } from "@monque/effect";
+
+export const sendMail = (scheduler: MonqueScheduler["Service"], to: string) =>
+  scheduler.now("mail", { to });
+```
+
 After `stop`, you can start the scheduler again. After `dispose`, you cannot.
 
 The type of each Effect lists its errors. Handle one of them with `Effect.catchTag`. In this example, a
