@@ -43,7 +43,7 @@ describe("statistics", () => {
     });
   });
 
-  it("averages the time from creation to completion", async () => {
+  it("averages the time from creation to completion, at least 0 if clocks differ", async () => {
     const { monque, collection } = await suite.create();
     const updatedAt = new Date();
 
@@ -52,12 +52,13 @@ describe("statistics", () => {
 
     await collection.insertMany([
       { ...completed(1000), lockedAt: updatedAt },
-      completed(3000),
+      completed(5000),
+      completed(-9000),
       { ...completed(9000), status: FAILED },
     ]);
 
     await expect(monque.getQueueStats()).resolves.toMatchObject({
-      completed: 2,
+      completed: 3,
       avgTimeToCompletionMs: 2000,
     });
   });

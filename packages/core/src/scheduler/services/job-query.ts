@@ -145,12 +145,13 @@ export class JobQueryService {
                 failed: countStatus(JobStatus.FAILED),
                 cancelled: countStatus(JobStatus.CANCELLED),
                 total: { $sum: 1 },
-                // The time in the queue counts too, because a completed job has no `lockedAt`.
+                // The time in the queue counts too, because a completed job has no `lockedAt`. The
+                // dates come from two schedulers, and the clock of the first one can be ahead.
                 avgMs: {
                   $avg: {
                     $cond: [
                       hasStatus(JobStatus.COMPLETED),
-                      { $subtract: ["$updatedAt", "$createdAt"] },
+                      { $max: [0, { $subtract: ["$updatedAt", "$createdAt"] }] },
                       null,
                     ],
                   },
