@@ -19,7 +19,7 @@ import {
   validateJobRunAt,
 } from "@/shared";
 
-import { buildSelectorQuery } from "../job-filter.js";
+import { buildSelectorQuery, EXACT_NAMES } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import { BulkRetry, UNIQUE_KEY_IN_USE } from "./bulk-retry.js";
 import { isUniqueJobConflict } from "./job-indexes.js";
@@ -193,9 +193,11 @@ export class JobManager {
         return { count: 0, errors: [] };
       }
 
-      const { modifiedCount: count } = await this.ctx.collection.updateMany(query, {
-        $set: { status: JobStatus.CANCELLED, updatedAt: this.now() },
-      });
+      const { modifiedCount: count } = await this.ctx.collection.updateMany(
+        query,
+        { $set: { status: JobStatus.CANCELLED, updatedAt: this.now() } },
+        EXACT_NAMES,
+      );
 
       if (count > 0) {
         this.ctx.emit("jobs:cancelled", { count });
@@ -218,7 +220,7 @@ export class JobManager {
     const query = buildSelectorQuery(filter);
 
     return await this.write("delete jobs", async () => {
-      const { deletedCount: count } = await this.ctx.collection.deleteMany(query);
+      const { deletedCount: count } = await this.ctx.collection.deleteMany(query, EXACT_NAMES);
 
       if (count > 0) {
         this.ctx.emit("jobs:deleted", { count });

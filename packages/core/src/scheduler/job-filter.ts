@@ -124,6 +124,9 @@ const jobConditions = (
   return conditions;
 };
 
+/** Options of a bulk action. With the collation of the collection, "mail" could also match "MAIL". */
+export const EXACT_NAMES = { collation: { locale: "simple" } } as const;
+
 /**
  * Build the MongoDB filter of a bulk action.
  *
