@@ -341,7 +341,7 @@ describe(JobIntake, () => {
       },
       {
         operation: "schedule with a name for the interval",
-        store: async () => await intake.schedule("@hourly", "work", { x: 1 }),
+        store: async () => await intake.schedule(" @hourly ", "work", { x: 1 }),
         stored: { nextRunAt: nextHour, repeatInterval: "@hourly" },
       },
     ])("of $operation is the job that the caller gets", async ({ store, stored }) => {

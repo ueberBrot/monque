@@ -30,7 +30,7 @@ export { InvalidJobPriorityError } from "./errors/invalid-job-priority-error.js"
 
 export { calculateBackoffDelay, DEFAULT_MAX_BACKOFF_DELAY } from "./utils/backoff.js";
 
-export { getNextCronDate, validateCronExpression } from "./utils/cron.js";
+export { getNextCronDate, getNextStoredCronDate, validateCronExpression } from "./utils/cron.js";
 
 export { toError } from "./utils/error.js";
 

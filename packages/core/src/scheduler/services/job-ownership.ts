@@ -3,7 +3,7 @@ import type { Collection, Document, Filter, ObjectId, UpdateFilter } from "mongo
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { calculateBackoffDelay, getNextCronDate, NonRetryableError } from "@/shared";
+import { calculateBackoffDelay, getNextStoredCronDate, NonRetryableError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
@@ -164,7 +164,7 @@ export class JobOwnership {
           ? { status: JobStatus.COMPLETED }
           : {
               status: JobStatus.PENDING,
-              nextRunAt: getNextCronDate(repeatInterval, now, job.timezone),
+              nextRunAt: getNextStoredCronDate(repeatInterval, now, job.timezone),
               failCount: 0,
             };
 

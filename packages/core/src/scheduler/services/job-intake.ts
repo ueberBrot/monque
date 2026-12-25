@@ -110,7 +110,7 @@ export class JobIntake {
       const job: NewJob<T> = {
         ...newJob(name, data, options, now),
         nextRunAt: getNextCronDate(cron, now, options.timezone),
-        repeatInterval: cron,
+        repeatInterval: cron.trim(),
       };
 
       if (options.timezone !== undefined) {

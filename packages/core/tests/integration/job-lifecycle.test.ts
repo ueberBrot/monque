@@ -36,6 +36,12 @@ describe("job lifecycle", () => {
       stored: { status: JobStatus.PENDING, failCount: 0 },
     },
     {
+      outcome: "waits for the next run of a schedule that only earlier versions accept",
+      job: { repeatInterval: "0 0 0 1 1 *" },
+      event: null,
+      stored: { status: JobStatus.PENDING, failCount: 0 },
+    },
+    {
       outcome: "waits for a retry, although another library uses the name NonRetryableError",
       job: { failCount: 1 },
       failure: Object.assign(new Error("Handler failed"), { name: "NonRetryableError" }),

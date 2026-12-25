@@ -51,7 +51,8 @@ await monque.enqueue(
 );
 ```
 
-Both return the stored job. You can add jobs before a worker for the name exists.
+Both return the stored job. You can add jobs before a worker for the name exists. If a job needs no payload,
+pass `null`, because MongoDB stores `undefined` as `null` too.
 
 TypeScript checks the payload against the [definition](/monque/core-concepts/workers/#register-a-worker). You can also
 pass the name, for example `now("send-email", data)`. TypeScript then accepts every
