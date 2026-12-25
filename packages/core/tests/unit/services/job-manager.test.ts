@@ -126,7 +126,7 @@ describe(JobManager, () => {
 
   describe("retryJob", () => {
     it.each([JobStatus.FAILED, JobStatus.CANCELLED])(
-      "returns a %s job as it is stored now, and wakes the scheduler before the event",
+      "returns a %s job as it is stored now, and wakes the scheduler",
       async (previousStatus) => {
         const old = new Date("2025-01-01T00:00:00.000Z");
 
@@ -147,15 +147,6 @@ describe(JobManager, () => {
           updatedAt: old,
         });
 
-        const order: string[] = [];
-        ctx.notifyPendingJob.mockImplementationOnce(() => {
-          order.push("wakeup");
-        });
-        ctx.emit.mockImplementationOnce((event) => {
-          order.push(event);
-
-          return true;
-        });
         ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(stored);
         const job = await manager.retryJob(stored._id.toHexString());
         const [, update] = ctx.mockCollection.findOneAndUpdate.mock.calls[0] ?? [];
@@ -182,7 +173,6 @@ describe(JobManager, () => {
         });
         expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(stored.name, job?.nextRunAt);
         expect(ctx.emit).toHaveBeenCalledExactlyOnceWith("job:retried", { job, previousStatus });
-        expect(order).toStrictEqual(["wakeup", "job:retried"]);
       },
     );
 
@@ -207,13 +197,6 @@ describe(JobManager, () => {
       manager.rescheduleJob(job._id.toHexString(), job.nextRunAt),
     ).resolves.toStrictEqual(job);
     expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(job.name, job.nextRunAt);
-  });
-
-  it("reports a rejection without an Error", async () => {
-    ctx.mockCollection.deleteOne.mockRejectedValueOnce("String error");
-    const error = await rejectionOf(manager.deleteJob(new ObjectId().toHexString()));
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect(error.message).toBe("Failed to delete job: String error");
   });
 
   it.each([

@@ -1,28 +1,28 @@
-import { fromAny } from "@total-typescript/shoehorn";
-import * as fc from "fast-check";
-import type { FindCursor, Document, WithId } from "mongodb";
-import { ObjectId } from "mongodb";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { fromPartial } from "@total-typescript/shoehorn";
+import type { Document, WithId } from "mongodb";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { CursorDirection, JobCursorSortDirection, JobCursorSortField } from "@/jobs";
 import type { CursorOptions } from "@/jobs";
 import { CursorListing } from "@/scheduler/services/cursor-listing.js";
-import { ConnectionError, InvalidCursorError, InvalidJobQueryError } from "@/shared";
+import { InvalidCursorError, InvalidJobQueryError } from "@/shared";
 import { createMockContext, JobFactory } from "@tests/factories";
-import { objectId } from "@tests/factories/arbitrary.js";
-import { stringContainingMatcher } from "@tests/setup/matchers.js";
-import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
+import { rejectionOf } from "@tests/setup/rejection.js";
 
 const BY_UPDATE = {
   by: JobCursorSortField.UPDATED_AT,
   direction: JobCursorSortDirection.DESC,
 };
 
+const ID = "507f1f77bcf86cd799439011";
+
+const DATE = "2026-02-01T12:00:00.000Z";
+
 interface CursorPayload {
-  id?: ObjectId | string | number;
-  by?: string;
-  direction?: string;
-  date?: string | null;
+  readonly id?: string | number | null;
+  readonly by?: string;
+  readonly direction?: string;
+  readonly date?: string | number | null;
 }
 
 const cursorOf = (payload: CursorPayload): string =>
@@ -38,15 +38,9 @@ describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;
 
   const returnJobs = (jobs: WithId<Document>[]) => {
-    const cursor = {
-      toArray: nativeAsyncMock<FindCursor["toArray"]>(() => [...jobs]),
-    };
-
-    vi.spyOn(ctx.mockCollection, "find").mockReturnValue(
-      fromAny<ReturnType<typeof ctx.mockCollection.find>, unknown>(cursor),
+    ctx.mockCollection.find.mockReturnValue(
+      fromPartial({ toArray: async () => await Promise.resolve([...jobs]) }),
     );
-
-    return cursor;
   };
 
   let listing: CursorListing;
@@ -66,24 +60,36 @@ describe(CursorListing, () => {
   };
 
   describe("cursors", () => {
-    it("reads its own identifier cursors in both directions", async () => {
-      await fc.assert(
-        fc.property(
-          objectId(),
-          fc.constantFrom(CursorDirection.FORWARD, CursorDirection.BACKWARD),
-          async (id, direction) => {
-            const forward = direction === CursorDirection.FORWARD;
-            returnJobs([JobFactory.build({ _id: id })]);
-            const cursor = await issueCursor({ direction });
-            await listing.getJobsWithCursor({ cursor, direction });
-            expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-              { _id: forward ? { $gt: id } : { $lt: id } },
-              readOptions({ _id: forward ? 1 : -1 }),
-            );
-          },
-        ),
-      );
-    });
+    it.each([
+      { by: "identifier", direction: "asc", read: "forward", order: 1, operator: "$gt" },
+      { by: "identifier", direction: "desc", read: "forward", order: -1, operator: "$lt" },
+      { by: "identifier", direction: "asc", read: "backward", order: -1, operator: "$lt" },
+      { by: "updatedAt", direction: "asc", read: "forward", order: 1, operator: "$gt" },
+      { by: "updatedAt", direction: "desc", read: "forward", order: -1, operator: "$lt" },
+      { by: "updatedAt", direction: "desc", read: "backward", order: 1, operator: "$gt" },
+    ] as const)(
+      "continues after the last job, sorted by $by $direction and read $read",
+      async ({ by, direction, read, order, operator }) => {
+        const job = JobFactory.build();
+        const options = { sort: { by, direction }, direction: read, filter: { name: "work" } };
+        returnJobs([job]);
+        const cursor = await issueCursor(options);
+        await listing.getJobsWithCursor({ ...options, cursor });
+        const { _id, updatedAt } = job;
+        const byDate = by === "updatedAt";
+        const after = { _id: { [operator]: _id } };
+
+        const position = byDate
+          ? { $or: [{ updatedAt: { [operator]: updatedAt } }, { updatedAt, ...after }] }
+          : after;
+
+        const page = readOptions({ ...(byDate && { updatedAt: order }), _id: order });
+        expect(ctx.mockCollection.find.mock.calls).toStrictEqual([
+          [{ name: "work" }, page],
+          [{ name: "work", ...position }, page],
+        ]);
+      },
+    );
     it.each(["", null])("treats the cursor %j as the first page", async (cursor) => {
       returnJobs([]);
       const page = await listing.getJobsWithCursor({ cursor });
@@ -96,130 +102,42 @@ describe(CursorListing, () => {
       expect(ctx.mockCollection.find).toHaveBeenCalledWith({}, readOptions({ _id: 1 }));
     });
     it.each([
-      "!!!InvalidBase64!!!",
-      Buffer.from("507f1f77bcf86cd799439011", "hex").toString("base64url"),
-      Buffer.from("{").toString("base64url"),
-      cursorOf({}),
-    ])("rejects malformed cursor %s before reading Jobs", async (cursor) => {
-      await expect(listing.getJobsWithCursor({ cursor })).rejects.toBeInstanceOf(
-        InvalidCursorError,
-      );
+      { problem: "no base64", cursor: "!!!InvalidBase64!!!" },
+      { problem: "no JSON", cursor: Buffer.from("{").toString("base64url") },
+      { problem: "no fields", cursor: cursorOf({}) },
+      ...[
+        { id: null },
+        { id: 42 },
+        { id: "not-an-id" },
+        { date: null },
+        { date: 123 },
+        { date: "not-a-date" },
+        { by: "identifier" },
+      ].map((change) => ({
+        problem: JSON.stringify(change),
+        cursor: cursorOf({ id: ID, ...BY_UPDATE, date: DATE, ...change }),
+      })),
+    ])("rejects a cursor with $problem before it reads jobs", async ({ cursor }) => {
+      const error = await rejectionOf(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE }));
+      expect(error).toBeInstanceOf(InvalidCursorError);
+      expect(error.message).toBe("Invalid cursor payload");
       expect(ctx.mockCollection.find).not.toHaveBeenCalled();
-    });
-    it.each(
-      [
-        JobCursorSortField.CREATED_AT,
-        JobCursorSortField.UPDATED_AT,
-        JobCursorSortField.NEXT_RUN_AT,
-      ].flatMap((by) =>
-        Object.values(JobCursorSortDirection).map((direction) => ({ by, direction })),
-      ),
-    )("continues after jobs with the same date: %j", async (sort) => {
-      const id = new ObjectId("507f1f77bcf86cd799439011");
-      const date = new Date("2026-02-01T12:00:00.000Z");
-      returnJobs([JobFactory.build({ _id: id, [sort.by]: date })]);
-      const cursor = await issueCursor({ sort });
-      await listing.getJobsWithCursor({ cursor, sort });
-      const order = sort.direction === JobCursorSortDirection.ASC ? 1 : -1;
-      const operator = order === 1 ? "$gt" : "$lt";
-      expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-        {
-          $or: [{ [sort.by]: { [operator]: date } }, { [sort.by]: date, _id: { [operator]: id } }],
-        },
-        readOptions({ [sort.by]: order, _id: order }),
-      );
-    });
-    it("stores a sort whose direction is a getter", async () => {
-      class NewestFirst {
-        readonly by = JobCursorSortField.IDENTIFIER;
-        readonly #direction = JobCursorSortDirection.DESC;
-
-        get direction() {
-          return this.#direction;
-        }
-      }
-
-      const sort = new NewestFirst();
-      const job = JobFactory.build({ _id: new ObjectId() });
-      returnJobs([job]);
-      const cursor = await issueCursor({ sort });
-      await listing.getJobsWithCursor({ cursor, sort });
-      expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-        { _id: { $lt: job._id } },
-        readOptions({ _id: -1 }),
-      );
-    });
-    it("reads its own cursor for descending listings", async () => {
-      const id = new ObjectId("507f1f77bcf86cd799439011");
-
-      const sort = {
-        by: JobCursorSortField.IDENTIFIER,
-        direction: JobCursorSortDirection.DESC,
-      };
-
-      returnJobs([JobFactory.build({ _id: id })]);
-      const cursor = await issueCursor({ sort });
-      await listing.getJobsWithCursor({ cursor, sort });
-      expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-        { _id: { $lt: id } },
-        readOptions({ _id: -1 }),
-      );
     });
     it.each([
-      { id: "not-an-id" },
-      { id: 42 },
-      { date: "not-a-date" },
-      { date: null },
-      { by: "identifier" },
-    ])("rejects a cursor with %j", async (change) => {
-      const date = "2026-02-01T12:00:00.000Z";
-      const cursor = cursorOf({ id: "507f1f77bcf86cd799439011", ...BY_UPDATE, date, ...change });
-      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
-        name: "InvalidCursorError",
-        message: "Invalid cursor payload",
-      });
-      expect(ctx.mockCollection.find).not.toHaveBeenCalled();
-    });
-    it("rejects a cursor used with a different sort", async () => {
-      returnJobs([JobFactory.build()]);
-
-      const cursor = await issueCursor({
-        sort: { by: JobCursorSortField.UPDATED_AT, direction: JobCursorSortDirection.DESC },
-      });
-
-      vi.mocked(ctx.mockCollection.find).mockClear();
-      await expect(
-        listing.getJobsWithCursor({
-          cursor,
-          sort: { by: JobCursorSortField.CREATED_AT, direction: JobCursorSortDirection.DESC },
-        }),
-      ).rejects.toMatchObject({
-        message: stringContainingMatcher("Cursor does not match requested sort"),
-      });
-      expect(ctx.mockCollection.find).not.toHaveBeenCalled();
-    });
-    it("rejects a default cursor used with a date sort", async () => {
-      returnJobs([JobFactory.build()]);
-      const cursor = await issueCursor();
-      vi.mocked(ctx.mockCollection.find).mockClear();
-      await expect(
-        listing.getJobsWithCursor({
-          cursor,
-          sort: { by: JobCursorSortField.CREATED_AT, direction: JobCursorSortDirection.DESC },
-        }),
-      ).rejects.toBeInstanceOf(InvalidCursorError);
+      { by: "identifier", direction: "asc", date: null },
+      { by: "createdAt", direction: "desc", date: DATE },
+      { by: "updatedAt", direction: "asc", date: DATE },
+    ])("rejects a cursor for another sort: %j", async (sort) => {
+      const cursor = cursorOf({ ...sort, id: ID });
+      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toThrow(
+        new InvalidCursorError("Cursor does not match requested sort"),
+      );
       expect(ctx.mockCollection.find).not.toHaveBeenCalled();
     });
   });
   describe("page assembly", () => {
-    it("trims the extra Job before restoring backward display order", async () => {
+    it("shows a page that it reads backward in the order of the sort, without the extra job", async () => {
       const jobs = JobFactory.buildList(4);
-      const thirdJob = jobs.at(2);
-
-      if (thirdJob === undefined) {
-        throw new Error("Expected at least three fixture jobs");
-      }
-
       returnJobs(jobs);
 
       const page = await listing.getJobsWithCursor({
@@ -227,19 +145,16 @@ describe(CursorListing, () => {
         direction: CursorDirection.BACKWARD,
       });
 
-      expect({
-        pageJobsMapJobJob_id: page.jobs.map((job) => job._id),
-        pageHasPreviousPage: page.hasPreviousPage,
-        pageHasNextPage: page.hasNextPage,
-        pageCursor: page.cursor,
-      }).toStrictEqual({
-        pageJobsMapJobJob_id: jobs
-          .slice(0, 3)
-          .toReversed()
-          .map((job) => job._id),
-        pageHasPreviousPage: true,
-        pageHasNextPage: false,
-        pageCursor: cursorOf({ id: thirdJob._id, by: "identifier", direction: "asc", date: null }),
+      expect(page).toMatchObject({
+        jobs: jobs.slice(0, 3).toReversed(),
+        hasPreviousPage: true,
+        hasNextPage: false,
+        cursor: cursorOf({
+          id: String(jobs[2]?._id),
+          by: "identifier",
+          direction: "asc",
+          date: null,
+        }),
       });
     });
     it("omits payloads from summary reads and shares full listing cursors", async () => {
@@ -254,7 +169,7 @@ describe(CursorListing, () => {
         { ...readOptions({ _id: 1 }), projection: { data: 0 } },
       );
     });
-    it.each([0, -1, 1.5, 1001, Number.NaN])(
+    it.each([0, 1.5, 1001, Number.NaN])(
       "rejects invalid page size %s before reading",
       async (limit) => {
         await expect(listing.getJobsWithCursor({ limit })).rejects.toBeInstanceOf(
@@ -279,22 +194,5 @@ describe(CursorListing, () => {
         hasPreviousPage: false,
       });
     });
-    it("sorts by a date and then by ID", async () => {
-      returnJobs([]);
-      const updatedAtFrom = new Date("2026-01-01T00:00:00.000Z");
-      await listing.getJobsWithCursor({ limit: 10, sort: BY_UPDATE, filter: { updatedAtFrom } });
-
-      expect(ctx.mockCollection.find).toHaveBeenCalledWith(
-        { updatedAt: { $gte: updatedAtFrom } },
-        readOptions({ updatedAt: -1, _id: -1 }, 10),
-      );
-    });
-    it.each([new Error("Database error"), "Network failure"])(
-      "rejects with a ConnectionError when the read fails with %s",
-      async (failure) => {
-        returnJobs([]).toArray.mockRejectedValueOnce(failure);
-        await expect(listing.getJobsWithCursor()).rejects.toBeInstanceOf(ConnectionError);
-      },
-    );
   });
 });

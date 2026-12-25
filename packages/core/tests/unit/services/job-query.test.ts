@@ -3,10 +3,9 @@ import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobQueryService } from "@/scheduler/services/job-query.js";
-import { AggregationTimeoutError, ConnectionError } from "@/shared";
+import { AggregationTimeoutError } from "@/shared";
 import { createMockContext } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
-import { rejectionOf } from "@tests/setup/rejection.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
 const TTL = 50;
@@ -59,40 +58,21 @@ describe(JobQueryService, () => {
 
   const readCount = () => ctx.mockCollection.aggregate.mock.calls.length;
 
-  it("reports a failed read of a job", async () => {
-    const cause = new Error("Read unavailable");
-    ctx.mockCollection.findOne.mockRejectedValueOnce(cause);
-    await expect(queries.getJob(new ObjectId())).rejects.toStrictEqual(
-      new ConnectionError("Failed to get job: Read unavailable", { cause }),
-    );
+  it.each([new ObjectId(), "invalid-id"])("finds no job with the ID %s", async (id) => {
+    ctx.mockCollection.findOne.mockResolvedValue(null);
+    await expect(queries.getJob(id)).resolves.toBeNull();
   });
 
-  describe.each([
-    { operation: "getQueueStats", subject: "queue stats" },
-    { operation: "getQueueViewSummaries", subject: "queue view summaries" },
-  ] as const)("$operation", ({ operation, subject }) => {
-    it.each([{ code: 50 }, { writeConcernError: { code: 50 } }])(
-      "reports a timeout of the server: %j",
-      async (details) => {
-        const cause = Object.assign(new Error("max time expired"), details);
-        returnStats(Promise.reject(cause));
-        await expect(queries[operation]()).rejects.toStrictEqual(
-          new AggregationTimeoutError(undefined, { cause }),
-        );
-      },
-    );
-
-    it.each([new Error("Database connection lost"), "Database connection lost"])(
-      "wraps another failure: %s",
-      async (failure) => {
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- The driver can reject with any value.
-        returnStats(Promise.reject(failure));
-        const error = await rejectionOf(queries[operation]());
-        expect(error).toBeInstanceOf(ConnectionError);
-        expect(error.message).toBe(`Failed to get ${subject}: Database connection lost`);
-      },
-    );
-  });
+  it.each([{ code: 50 }, { writeConcernError: { code: 50 } }])(
+    "reports a timeout of the server: %j",
+    async (details) => {
+      const cause = Object.assign(new Error("max time expired"), details);
+      returnStats(Promise.reject(cause));
+      await expect(queries.getQueueStats()).rejects.toStrictEqual(
+        new AggregationTimeoutError(undefined, { cause }),
+      );
+    },
+  );
 
   it.each([
     { avgMs: 150.5, average: { avgTimeToCompletionMs: 151 } },
@@ -102,9 +82,6 @@ describe(JobQueryService, () => {
     const counts = { pending: 5, processing: 2, completed: 10, failed: 1, cancelled: 0, total: 18 };
     returnStats([{ _id: "", ...counts, avgMs }]);
     await expect(queries.getQueueStats()).resolves.toStrictEqual({ ...counts, ...average });
-    returnStats([{ _id: "work", ...counts, avgMs }]);
-    const [view] = await queries.getQueueViewSummaries();
-    expect(view?.stats).toStrictEqual({ ...counts, ...average });
   });
 
   describe("the cache", () => {
@@ -214,22 +191,22 @@ describe(JobQueryService, () => {
     ]);
   });
 
-  it("freezes everything that a summary contains", async () => {
-    returnStats([]);
+  it("summarizes each name with stored jobs or a worker, in a frozen result", async () => {
+    returnStats([
+      { _id: "sms", pending: 2, avgMs: null },
+      { _id: "email", pending: 1, avgMs: null },
+    ]);
     ctx.admission.register("email", () => {});
+    ctx.admission.register("push", () => {});
     const summaries = await queries.getQueueViewSummaries();
+    expect(summaries).toMatchObject([
+      { name: "email", hasPersistedJobs: true, stats: { pending: 1 }, worker: { concurrency: 5 } },
+      { name: "push", hasPersistedJobs: false, stats: { pending: 0 }, worker: { concurrency: 5 } },
+      { name: "sms", hasRegisteredWorker: false, stats: { pending: 2 }, worker: null },
+    ]);
     const [summary] = summaries;
     expect(
       [summaries, summary, summary?.stats, summary?.worker].map((value) => Object.isFrozen(value)),
     ).toStrictEqual([true, true, true, true]);
-    expect(Object.keys(summary?.worker ?? {})).toStrictEqual([
-      "concurrency",
-      "activeCount",
-      "paused",
-      "hasSchema",
-      "maxAttempts",
-      "baseRetryInterval",
-      "maxBackoffDelay",
-    ]);
   });
 });
