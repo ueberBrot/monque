@@ -74,18 +74,27 @@ export const getNextStoredCronDate = (
       ...(timezone !== undefined && { tz: timezone }),
     });
 
-    const runsEveryHour = cron.fields.hour.values.length === HOURS_PER_DAY;
+    let next = cron.next();
+
+    if (cron.fields.hour.values.length === HOURS_PER_DAY) {
+      return next.toDate();
+    }
 
     // The parser can return the second occurrence of a local time that the clock change repeats.
-    for (;;) {
-      const next = cron.next();
-      const shift = runsEveryHour ? 0 : next.getRepeatedTimeShift();
+    let shift = next.getRepeatedTimeShift();
+
+    while (shift > 0) {
       const firstOccurrence = new Date(next.getTime() - shift * MS_PER_MINUTE);
 
       if (firstOccurrence > currentDate) {
         return firstOccurrence;
       }
+
+      next = cron.next();
+      shift = next.getRepeatedTimeShift();
     }
+
+    return next.toDate();
   } catch (error) {
     return handleCronParseError(expression, error);
   }
