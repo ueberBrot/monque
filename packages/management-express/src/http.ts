@@ -41,11 +41,15 @@ export const createRequest = function createRequest(
   const parsedBody: unknown = req.body;
   const disconnected = new AbortController();
 
-  res.once("close", () => {
-    if (!res.writableFinished) {
-      disconnected.abort();
-    }
-  });
+  if (res.closed) {
+    disconnected.abort();
+  } else {
+    res.once("close", () => {
+      if (!res.writableFinished) {
+        disconnected.abort();
+      }
+    });
+  }
 
   const init: RequestInit & { duplex?: "half" } = {
     method: req.method,

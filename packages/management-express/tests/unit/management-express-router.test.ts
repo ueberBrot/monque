@@ -301,6 +301,44 @@ describe("Express Management Adapter", () => {
     }
   });
 
+  it("starts no action if the client disconnects during the authentication", async () => {
+    const authenticated = Promise.withResolvers<undefined>();
+    const controller = new AbortController();
+    const getJob = vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null);
+    const cancelJobs = createBulkAction();
+    const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>();
+    const app = express();
+    app.use(express.json());
+    app.use(async (_req, res, next) => {
+      controller.abort();
+      await once(res, "close");
+      authenticated.resolve(undefined);
+      next();
+    });
+    app.use(
+      createManagementExpressRouter({
+        monque: createManagementMonque({ getJob, cancelJob, cancelJobs }),
+      }),
+    );
+    const { server, port } = await listen(app);
+
+    try {
+      await expect(
+        fetch(`http://127.0.0.1:${port}/api/v1/jobs/actions/selected`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "cancel", ids: ["0".repeat(24)] }),
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow("aborted");
+      await authenticated.promise;
+      await setTimeout(20);
+      expect(getJob).not.toHaveBeenCalled();
+    } finally {
+      await server[Symbol.asyncDispose]();
+    }
+  });
+
   it.each([
     ["/", "/openapi.json"],
     ["/monque", "/monque/openapi.json"],
