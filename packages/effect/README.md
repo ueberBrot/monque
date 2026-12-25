@@ -15,21 +15,22 @@ Use Effect 4.2.1 or a later 4.2.x release. Install the
 ## Usage
 
 ```ts
+import { defineJob } from "@monque/core";
 import { MonqueScheduler } from "@monque/effect";
 import * as Effect from "effect/Effect";
 import { MongoClient } from "mongodb";
 
 const client = new MongoClient("mongodb://localhost:27017");
 
+const mail = defineJob<{ to: string }>("mail");
+
 const scheduler = MonqueScheduler.layer(client.db("app"), {}, (monque) =>
-  monque.register<{ to: string }, never, never>("mail", (job) =>
-    Effect.log(`Sending mail to ${job.data.to}`),
-  ),
+  monque.register(mail, (job) => Effect.log(`Sending mail to ${job.data.to}`)),
 );
 
 const program = Effect.gen(function* () {
   const monque = yield* MonqueScheduler;
-  yield* monque.now("mail", { to: "ada@example.com" });
+  yield* monque.now(mail, { to: "ada@example.com" });
   return yield* Effect.never;
 }).pipe(Effect.provide(scheduler));
 ```

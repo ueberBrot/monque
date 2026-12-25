@@ -16,11 +16,10 @@ export const collectJobMetadata = (
 
   const { namespace, jobs, cronJobs } = jobStore;
 
-  const qualify = <T extends { name: string }>(metadata: T) => ({
-    ...metadata,
-    fullName:
-      namespace === undefined || namespace === "" ? metadata.name : `${namespace}.${metadata.name}`,
-  });
+  const prefix = namespace === undefined || namespace === "" ? "" : `${namespace}.`;
 
-  return [...jobs.map(qualify), ...cronJobs.map(qualify)];
+  return [...jobs, ...cronJobs].map((metadata) => ({
+    ...metadata,
+    fullName: "defined" in metadata ? metadata.name : `${prefix}${metadata.name}`,
+  }));
 };

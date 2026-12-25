@@ -6,10 +6,12 @@ import type {
   BulkOperationResult,
   CursorOptions,
   CursorPage,
-  EnqueueJob,
+  EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
+  JobDefinition,
   JobHandler,
+  JobPayload,
   JobSelector,
   JobSummaryPage,
   JobWriteOptions,
@@ -21,6 +23,7 @@ import type {
 } from "@/jobs";
 import { ConnectionError, SchedulerStateError, toError } from "@/shared";
 
+import { toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
 import { resolveOptions } from "./options.js";
 import { CursorListing } from "./services/cursor-listing.js";
@@ -227,9 +230,9 @@ export class Monque extends EventEmitter {
    * result is the existing one. The key is free again when that job ends.
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job, or the one that holds the unique key
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {MonqueError} If `runAt` is not a valid date
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
@@ -248,8 +251,14 @@ export class Monque extends EventEmitter {
    * await monque.enqueue('sync-user', { userId: '123' }, { uniqueKey: 'sync-user-123' });
    * ```
    */
-  async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.enqueue(name, data, options));
+  async enqueue<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
+    options: EnqueueOptions = {},
+  ): Promise<PersistedJob<T>> {
+    return await this.#run(
+      async ({ intake }) => await intake.enqueue(toDefinition(job).name, data, options),
+    );
   }
   /**
    * Store many jobs with one command. Each job can have its own `runAt`, `priority` and
@@ -258,9 +267,17 @@ export class Monque extends EventEmitter {
    * A write that fails can leave some of the jobs stored, and `ConnectionError.cause` then has the
    * partial result of the driver. Use unique keys if you repeat a batch, or pass a session to write
    * all jobs in a transaction. Inside a transaction the errors of the driver stay as they are.
+   *
+   * @example
+   * ```typescript
+   * await monque.enqueueMany([
+   *   { job: sendEmail, data: { to: 'user@example.com' } },
+   *   { name: 'sync-user', data: { userId: '123' }, priority: 5 },
+   * ]);
+   * ```
    */
-  async enqueueMany(
-    jobs: readonly EnqueueJob[],
+  async enqueueMany<Definitions extends readonly unknown[]>(
+    jobs: EnqueueBatch<Definitions>,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));
@@ -269,9 +286,9 @@ export class Monque extends EventEmitter {
    * Store a job that runs now. This is `enqueue()` without `runAt` and `uniqueKey`.
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job
-   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {InvalidJobIdentifierError} If the name is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
@@ -282,8 +299,14 @@ export class Monque extends EventEmitter {
    * await monque.now('send-email', { to: 'admin@example.com' }, { priority: 10 });
    * ```
    */
-  async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.now(name, data, options));
+  async now<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
+    options: NowOptions = {},
+  ): Promise<PersistedJob<T>> {
+    return await this.#run(
+      async ({ intake }) => await intake.now(toDefinition(job).name, data, options),
+    );
   }
   /**
    * Store a recurring job. After each successful run it becomes pending again, with the next date
@@ -295,9 +318,9 @@ export class Monque extends EventEmitter {
    * @template T - Type of the payload, which can be any value that MongoDB stores
    * @param cron - Five fields (minute, hour, day of month, month, day of week), or an expression
    * such as `@daily`. The dates use `timezone`, or else the timezone of the server
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job, or the one that holds the unique key
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidCronError} If the cron expression or the timezone is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
@@ -314,11 +337,13 @@ export class Monque extends EventEmitter {
    */
   async schedule<T>(
     cron: string,
-    name: string,
-    data: T,
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
     options: ScheduleOptions = {},
   ): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.schedule(cron, name, data, options));
+    return await this.#run(
+      async ({ intake }) => await intake.schedule(cron, toDefinition(job).name, data, options),
+    );
   }
   /**
    * Cancel a pending job and emit `job:cancelled`. A cancelled job stays as it is.
@@ -528,7 +553,8 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   /**
-   * Register the worker that runs the jobs with this name, before or after `start()`.
+   * Register the worker that runs the jobs with this name, before or after `start()`. If you pass a
+   * definition, its schema applies and not the one of the options.
    *
    * If the handler throws, the job runs again after an exponential delay, until it reaches
    * `maxAttempts`. Throw a `NonRetryableError` to fail the job at once.
@@ -539,7 +565,7 @@ export class Monque extends EventEmitter {
    * @param options - Concurrency, retry options and schema of this worker. Omitted values come from
    * the scheduler options
    * @throws {SchedulerStateError} If the scheduler is disposed
-   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {InvalidJobIdentifierError} If the name is not valid
    * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
    *
    * @example
@@ -553,9 +579,14 @@ export class Monque extends EventEmitter {
    * );
    * ```
    */
-  register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
+  register<T>(
+    job: string | JobDefinition<unknown, T>,
+    handler: JobHandler<T>,
+    options: WorkerOptions<T> = {},
+  ): void {
     this.#assertLive();
-    this.#admission.register(name, handler, options);
+    const { name, schema = options.schema } = toDefinition(job);
+    this.#admission.register(name, handler, { ...options, ...(schema && { schema }) });
     this.#initialized?.processing.notifyPendingJob(name);
   }
   /**

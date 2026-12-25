@@ -1,7 +1,9 @@
 import type {
   CursorOptions,
-  EnqueueJob,
+  EnqueueBatch,
   EnqueueOptions,
+  JobDefinition,
+  JobPayload,
   JobSelector,
   JobWriteOptions,
   Monque,
@@ -26,6 +28,9 @@ const control = <A, F extends MonqueError>(
   classify: (error: Error) => F,
 ): Effect.Effect<A, F> => Effect.try(operation).pipe(classifyWith(classify));
 
+/** A worker as an Effect. Each attempt has its own scope. */
+type Worker<T, E, R> = (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>;
+
 /** Wrap a scheduler. Every operation is lazy and lists the errors that it can return. */
 export const makeScheduler = (
   monque: Monque,
@@ -42,14 +47,38 @@ export const makeScheduler = (
     ).pipe(classifyWith(classify), Effect.uninterruptible);
 
   return {
-    enqueue: <T>(name: string, data: T, options?: EnqueueOptions) =>
-      call(async () => await monque.enqueue(name, data, options), failure.enqueue),
-    enqueueMany: (jobs: readonly EnqueueJob[], options?: JobWriteOptions) =>
-      call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),
-    now: <T>(name: string, data: T, options?: NowOptions) =>
-      call(async () => await monque.now(name, data, options), failure.intake),
-    schedule: <T>(cron: string, name: string, data: T, options?: ScheduleOptions) =>
-      call(async () => await monque.schedule(cron, name, data, options), failure.schedule),
+    enqueue: <T>(
+      job: string | JobDefinition<T, unknown>,
+      data: JobPayload<T>,
+      options?: EnqueueOptions,
+    ) => call(async () => await monque.enqueue<T>(job, data, options), failure.enqueue),
+    now: <T>(job: string | JobDefinition<T, unknown>, data: JobPayload<T>, options?: NowOptions) =>
+      call(async () => await monque.now<T>(job, data, options), failure.intake),
+    schedule: <T>(
+      cron: string,
+      job: string | JobDefinition<T, unknown>,
+      data: JobPayload<T>,
+      options?: ScheduleOptions,
+    ) => call(async () => await monque.schedule<T>(cron, job, data, options), failure.schedule),
+    /**
+     * Register an Effect worker. It uses the services of the fiber that registers it, and each
+     * attempt has its own scope. Disposal interrupts it after `shutdownTimeout`.
+     */
+    register: <T, E, R>(
+      job: string | JobDefinition<unknown, T>,
+      worker: Worker<T, E, R>,
+      options?: WorkerOptions<T>,
+    ) =>
+      Effect.contextWith((services: Context.Context<R>) =>
+        control(() => {
+          const handler = toJobHandler(worker, services, telemetry.currentSpan);
+          monque.register(job, handler, options);
+        }, failure.registration),
+      ),
+    enqueueMany: <Definitions extends readonly unknown[]>(
+      jobs: EnqueueBatch<Definitions>,
+      options?: JobWriteOptions,
+    ) => call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),
     cancelJob: (jobId: string) => call(async () => await monque.cancelJob(jobId), failure.state),
     retryJob: (jobId: string) => call(async () => await monque.retryJob(jobId), failure.state),
     rescheduleJob: (jobId: string, runAt: Date) =>
@@ -73,20 +102,6 @@ export const makeScheduler = (
       call(async () => await monque.getQueueStats(filter), failure.stats),
     getQueueViewSummaries: (filter?: Pick<JobSelector, "name">) =>
       call(async () => await monque.getQueueViewSummaries(filter), failure.stats),
-    /**
-     * Register an Effect worker. It uses the services of the fiber that registers it, and each
-     * attempt has its own scope. Disposal interrupts it after `shutdownTimeout`.
-     */
-    register: <T, E, R>(
-      name: string,
-      handler: (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>,
-      options?: WorkerOptions<T>,
-    ) =>
-      Effect.contextWith((services: Context.Context<R>) =>
-        control(() => {
-          monque.register(name, toJobHandler(handler, services, telemetry.currentSpan), options);
-        }, failure.registration),
-      ),
     start: control(() => {
       monque.start();
     }, failure.common),

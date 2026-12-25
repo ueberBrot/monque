@@ -81,7 +81,7 @@ Each job runs in its own Ts.ED context, so a controller can have the scope `requ
 
 ## Add and read jobs
 
-Use the full Job Name:
+Use the full Job Name, or a definition from `defineJob()` that you also pass to `@Job()`:
 
 ```typescript
 import { MonqueService } from "@monque/tsed";

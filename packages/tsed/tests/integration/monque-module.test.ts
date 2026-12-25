@@ -1,5 +1,5 @@
-import { JobStatus, NonRetryableError } from "@monque/core";
-import type { Job } from "@monque/core";
+import { defineJob, JobStatus, NonRetryableError } from "@monque/core";
+import type { Job, JobOf } from "@monque/core";
 import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -12,11 +12,18 @@ import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 
 const handled: { method: string; data: unknown; controller: object }[] = [];
 
+const importUsers = defineJob<number>("users.import");
+
 @JobController("mail")
 class MailJobs {
   @MonqueJob("send")
   send(job: Job) {
     handled.push({ method: "send", data: job.data, controller: this });
+  }
+
+  @MonqueJob(importUsers)
+  importUsers(job: JobOf<typeof importUsers>) {
+    handled.push({ method: "importUsers", data: job.data, controller: this });
   }
 
   @Cron("0 0 1 1 *", { name: "report" })
@@ -74,7 +81,8 @@ describe("MonqueModule", () => {
       await service.now("mail.send", 1);
       await service.now("mail.report", 2);
       await service.now("cleanup", 3);
-      await waitFor(() => handled.length === 3);
+      await service.now(importUsers, 4);
+      await waitFor(() => handled.length === 4);
 
       const mailJobs: unknown = expect.any(MailJobs);
       const plainJobs: unknown = expect.any(PlainJobs);
@@ -84,6 +92,7 @@ describe("MonqueModule", () => {
           { method: "send", data: 1, controller: mailJobs },
           { method: "report", data: 2, controller: mailJobs },
           { method: "cleanup", data: 3, controller: plainJobs },
+          { method: "importUsers", data: 4, controller: mailJobs },
         ]),
       );
     },

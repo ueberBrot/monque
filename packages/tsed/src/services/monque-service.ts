@@ -2,9 +2,11 @@ import type {
   BulkOperationResult,
   CursorOptions,
   CursorPage,
-  EnqueueJob,
+  EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
+  JobDefinition,
+  JobPayload,
   JobSelector,
   JobSummaryPage,
   JobWriteOptions,
@@ -21,8 +23,8 @@ import { Injectable } from "@tsed/di";
 import type { ObjectId } from "mongodb";
 
 /**
- * Adds, reads and changes jobs with the scheduler of the application. Use the full job name, for
- * example `email.send`.
+ * Adds, reads and changes jobs with the scheduler of the application. Use a job definition or the full
+ * job name, for example `email.send`.
  *
  * @example
  * ```typescript
@@ -66,21 +68,29 @@ export class MonqueService {
    * Add a job. With a `uniqueKey` that a pending or processing job already uses, it returns that job
    * unchanged.
    */
-  async enqueue<T>(name: string, data: T, options?: EnqueueOptions): Promise<PersistedJob<T>> {
-    return await this.monque.enqueue(name, data, options);
+  async enqueue<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
+    options?: EnqueueOptions,
+  ): Promise<PersistedJob<T>> {
+    return await this.monque.enqueue<T>(job, data, options);
   }
 
   /** Add several jobs with one write. */
-  async enqueueMany(
-    jobs: readonly EnqueueJob[],
+  async enqueueMany<Definitions extends readonly unknown[]>(
+    jobs: EnqueueBatch<Definitions>,
     options?: JobWriteOptions,
   ): Promise<EnqueueManyResult> {
     return await this.monque.enqueueMany(jobs, options);
   }
 
   /** Add a job that is due now. */
-  async now<T>(name: string, data: T, options?: NowOptions): Promise<PersistedJob<T>> {
-    return await this.monque.now(name, data, options);
+  async now<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
+    options?: NowOptions,
+  ): Promise<PersistedJob<T>> {
+    return await this.monque.now<T>(job, data, options);
   }
 
   /**
@@ -90,11 +100,11 @@ export class MonqueService {
    */
   async schedule<T>(
     cron: string,
-    name: string,
-    data: T,
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
     options?: ScheduleOptions,
   ): Promise<PersistedJob<T>> {
-    return await this.monque.schedule(cron, name, data, options);
+    return await this.monque.schedule<T>(cron, job, data, options);
   }
 
   /** Cancel a pending job. Returns `null` if the job does not exist. */

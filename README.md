@@ -45,19 +45,21 @@ bun add @monque/core mongodb@7
 ```
 
 ```typescript
-import { Monque } from "@monque/core";
+import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("myapp"));
 await monque.initialize();
 
-monque.register<{ message: string }>("log-message", async (job) => {
+const logMessage = defineJob<{ message: string }>("log-message");
+
+monque.register(logMessage, async (job) => {
   console.log(job.data.message);
 });
 monque.start();
 
-await monque.enqueue("log-message", { message: "Hello from Monque" });
+await monque.enqueue(logMessage, { message: "Hello from Monque" });
 
 async function shutdown() {
   await monque.dispose();
@@ -79,6 +81,7 @@ See the guides for [scheduling and transactions](https://ueberBrot.github.io/mon
 - Add many jobs in one call, or add a job in your own MongoDB transaction.
 - Limit how many jobs run at the same time, for each worker and for each process.
 - Retry failed jobs with a growing delay.
+- Define a job once, and TypeScript checks its payload wherever you add or run it.
 - Check the payload with a Standard Schema validator, for example Zod, before the handler runs.
 - Run a job again if its process crashes.
 - Pause and resume the workers of a process.

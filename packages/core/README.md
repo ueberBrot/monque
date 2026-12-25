@@ -18,15 +18,17 @@ Workers can poll a standalone MongoDB server.
 ## Run a worker
 
 ```typescript
-import { Monque } from "@monque/core";
+import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("myapp"));
 await monque.initialize();
 
-monque.register<{ message: string }>(
-  "log-message",
+const logMessage = defineJob<{ message: string }>("log-message");
+
+monque.register(
+  logMessage,
   async (job) => {
     console.log(job.data.message);
   },
@@ -34,10 +36,10 @@ monque.register<{ message: string }>(
 );
 monque.start();
 
-await monque.enqueue("log-message", { message: "Hello from Monque" });
+await monque.enqueue(logMessage, { message: "Hello from Monque" });
 await monque.schedule(
   "0 9 * * *",
-  "log-message",
+  logMessage,
   { message: "Daily reminder" },
   {
     timezone: "UTC",
@@ -54,7 +56,8 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 ```
 
-Register a worker for each job name you submit. `stop()` waits for running handlers up to
+`defineJob()` gives the job a payload type that TypeScript checks wherever you use the definition. A plain
+job name works in the same places. Register a worker for each job name you submit. `stop()` waits for running handlers up to
 `shutdownTimeout` and lets you call `start()` again. Use `dispose()` for final shutdown,
 including instances that only enqueue jobs. It closes admission immediately and releases
 Monque-owned resources. Repeated calls share one Promise; a disposed instance cannot
@@ -82,7 +85,7 @@ disposal finishes.
 | Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                           |
 | Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                                       |
 | Jobs committed with business data | Pass `{ session }` to `enqueue()`, `now()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction |
-| Payload validation                | Pass a Standard Schema compatible `schema` to `register()`                                                   |
+| Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()` or `register()`                                  |
 | Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                         |
 | Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                           |
 | Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                             |

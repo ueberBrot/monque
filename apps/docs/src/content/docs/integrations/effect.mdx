@@ -15,6 +15,7 @@ bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
 Register the Workers in the third argument of `MonqueScheduler.layer`. The scheduler starts after this setup:
 
 ```typescript
+import { defineJob } from "@monque/core";
 import { MonqueScheduler } from "@monque/effect";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -25,9 +26,11 @@ class Mailer extends Context.Service<Mailer, { send: (to: string) => Effect.Effe
   "app/Mailer",
 ) {}
 
+const mail = defineJob<{ to: string }>("mail");
+
 export const mailLayer = (db: Db) =>
   MonqueScheduler.layer(db, { pollInterval: 100 }, (scheduler) =>
-    scheduler.register<{ to: string }, never, Mailer>("mail", (job) =>
+    scheduler.register(mail, (job) =>
       Effect.gen(function* () {
         const mailer = yield* Mailer;
         yield* mailer.send(job.data.to);
@@ -38,7 +41,7 @@ export const mailLayer = (db: Db) =>
 export const runMail = (db: Db, send: (to: string) => Effect.Effect<void>) =>
   Effect.gen(function* () {
     const scheduler = yield* MonqueScheduler;
-    yield* scheduler.now("mail", { to: "ada@example.com" });
+    yield* scheduler.now(mail, { to: "ada@example.com" });
     return yield* Effect.never;
   }).pipe(Effect.provide(mailLayer(db).pipe(Layer.provide(Layer.succeed(Mailer, { send })))));
 ```

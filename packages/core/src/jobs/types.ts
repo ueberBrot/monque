@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ClientSession, ObjectId } from "mongodb";
 
 /**
@@ -116,7 +117,68 @@ export type NowOptions = Pick<EnqueueOptions, "priority" | "session">;
 export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
   name: string;
   data: T;
+  job?: never;
 }
+
+/**
+ * A job name with the types of its payload. Create one with `defineJob()`.
+ *
+ * @template Input - The payload that you enqueue
+ * @template Output - The payload that the handler gets. A schema can change it
+ */
+export interface JobDefinition<Input = unknown, Output = Input> {
+  /** Without it, every function would be a definition, because functions have a name too. */
+  readonly kind: "job";
+  readonly name: string;
+  /** Checks the stored payload before each run. */
+  readonly schema?: StandardSchemaV1<Input, Output>;
+}
+
+/**
+ * The payload of a job that you add. TypeScript takes the type from the definition, or from the value
+ * if you pass a name, because an intersection such as `NonNullable<T>` is its second choice.
+ */
+export type JobPayload<T> = NoInfer<T> | NonNullable<T>;
+
+/**
+ * The job that the handler of a definition gets.
+ *
+ * @example
+ * ```typescript
+ * const handleEmail = async ({ data }: JobOf<typeof sendEmail>) => {
+ *   await emailService.send(data.to);
+ * };
+ * ```
+ */
+export type JobOf<Definition extends JobDefinition> =
+  Definition extends JobDefinition<unknown, infer Output> ? PersistedJob<Output> : never;
+
+/** One job of `enqueueMany()` with a definition instead of a name. */
+export interface EnqueueDefinedJob<Definition = JobDefinition, Input = unknown> extends Omit<
+  EnqueueOptions,
+  "session"
+> {
+  job: Definition;
+  data: Input;
+  name?: never;
+}
+
+/** Combines each definition of a union only with its own payload. */
+type DefinedJobOf<Definition> =
+  Definition extends JobDefinition<infer Input, unknown>
+    ? EnqueueDefinedJob<Definition, Input>
+    : never;
+
+/**
+ * The jobs of one `enqueueMany()`, each with a name or a definition.
+ *
+ * @template Definitions - The definition of each job, in order
+ */
+export type EnqueueBatch<Definitions extends readonly unknown[]> = {
+  readonly [Index in keyof Definitions]:
+    | EnqueueJob
+    | ({ job: Definitions[Index] } & DefinedJobOf<Definitions[Index]>);
+};
 
 /** How many jobs `enqueueMany()` stored, and how many already existed with their unique key. */
 export interface EnqueueManyResult {

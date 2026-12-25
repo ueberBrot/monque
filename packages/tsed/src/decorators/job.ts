@@ -1,10 +1,42 @@
+import type { JobDefinition, JobHandler, WorkerOptions } from "@monque/core";
+
 import { appendJobMetadata } from "./append-job-metadata.js";
 import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./types.js";
+
+const toMetadata = (
+  job: string | JobDefinition,
+  options: JobDecoratorOptions,
+): Omit<JobMetadata, "method"> => {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A job is a name or a definition, and only this tells them apart.
+  if (typeof job === "string") {
+    return { name: job, opts: options };
+  }
+
+  const { name, schema } = job;
+
+  return { name, defined: true, opts: { ...options, ...(schema && { schema }) } };
+};
+
+type MethodOf<Definition> =
+  Definition extends JobDefinition<unknown, infer Output>
+    ? <Method extends JobHandler<Output>>(
+        target: JobDecoratorTarget,
+        propertyKey: string | symbol,
+        descriptor: TypedPropertyDescriptor<Method>,
+      ) => void
+    : MethodDecorator;
+
+type OptionsOf<Definition> =
+  Definition extends JobDefinition<unknown, infer Output>
+    ? WorkerOptions<Output>
+    : JobDecoratorOptions;
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
  *
- * @param name - Job name. If the controller has a namespace, the full name is `<namespace>.<name>`.
+ * @param job - A job name, or a definition from `defineJob()`. The full name is
+ * `<namespace>.<name>` if the controller has a namespace. A definition already has the full name, and
+ * TypeScript checks the payload type of the method
  * @param options - Worker options, for example `concurrency`
  *
  * @example
@@ -18,19 +50,28 @@ import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./typ
  *   }
  * }
  * ```
+ *
+ * @example With a definition
+ * ```typescript
+ * const sendPush = defineJob("notifications.push", { schema: pushSchema });
+ *
+ * @JobController()
+ * export class NotificationJobs {
+ *   @Job(sendPush, { concurrency: 10 })
+ *   async sendPush(job: JobOf<typeof sendPush>) {
+ *     await pushService.send(job.data);
+ *   }
+ * }
+ * ```
  */
-export const Job = function Job(name: string, options?: JobDecoratorOptions): MethodDecorator {
-  return <T>(
-    target: JobDecoratorTarget,
-    propertyKey: string | symbol,
-    _descriptor: TypedPropertyDescriptor<T>,
-  ): void => {
-    const jobMetadata: JobMetadata = {
-      name,
-      method: propertyKey,
-      opts: options ?? {},
-    };
+export function Job<Definition extends string | JobDefinition>(
+  job: Definition,
+  options?: OptionsOf<Definition>,
+): MethodOf<Definition>;
+export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
+  const metadata = toMetadata(job, options);
 
-    appendJobMetadata(target, jobMetadata);
+  return (target: JobDecoratorTarget, method: string | symbol): void => {
+    appendJobMetadata(target, { ...metadata, method });
   };
-};
+}
