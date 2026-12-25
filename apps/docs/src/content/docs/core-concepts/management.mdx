@@ -67,9 +67,11 @@ lists.
 | [`setJobPriority(id, priority)`](/monque/api/classes/monque/#setjobpriority) | pending             | The job gets a new [priority](/monque/core-concepts/scheduling/#job-priority). |
 | [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | The document is gone. A handler that runs is not stopped.                      |
 
-`deleteJob()` returns `true` if the job existed. To keep a job whose status changed in the meantime, pass
-the status that you expect: `deleteJob(id, { status: "failed" })`. The other methods return the changed job, or `null` if it
+`deleteJob()` returns `true` if the job existed. The other methods return the changed job, or `null` if it
 does not exist.
+
+`retryJob()` and `deleteJob()` accept the status that you expect, for example
+`retryJob(id, { status: "failed" })`. If the status changed in the meantime, the job stays as it is.
 
 If the job has another status, they throw a `JobStateError`. `retryJob()` also throws it while another
 pending or processing job uses the same `uniqueKey`. To cancel a job twice is not an error.

@@ -9,6 +9,7 @@ import type {
   JobSelector,
   JobStatusType,
   PersistedJob,
+  RetryJobOptions,
 } from "@/jobs";
 import {
   InvalidJobPriorityError,
@@ -102,7 +103,9 @@ export class JobManager {
       return refuse("cancel", current);
     });
   }
-  async retryJob(jobId: string): Promise<PersistedJob | null> {
+  async retryJob(jobId: string, { status }: RetryJobOptions = {}): Promise<PersistedJob | null> {
+    const allowed = RETRYABLE_STATUSES.filter((from) => status === undefined || from === status);
+
     return await this.changeJob("retry job", jobId, async (_id) => {
       const now = this.now();
       const reset = { status: JobStatus.PENDING, failCount: 0, nextRunAt: now, updatedAt: now };
@@ -112,7 +115,7 @@ export class JobManager {
 
       try {
         previous = await this.ctx.collection.findOneAndUpdate(
-          { _id, status: { $in: RETRYABLE_STATUSES } },
+          { _id, status: { $in: allowed } },
           { $set: reset, $unset: removed },
           { returnDocument: "before" },
         );
