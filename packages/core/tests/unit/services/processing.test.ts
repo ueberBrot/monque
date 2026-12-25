@@ -103,42 +103,57 @@ describe(Processing, () => {
       expect(processing.running).toBe(true);
       expect(ctx.mockCollection.watch).toHaveBeenCalledOnce();
     });
-    it("keeps the heartbeats when a driver callback restarts it during the start", async () => {
+    it.each([
+      { source: "a listener", restart: false },
+      { source: "a listener", restart: true },
+      { source: "the driver at the first read", restart: false },
+      { source: "the driver at the first read", restart: true },
+      { source: "the driver at the first cleanup", restart: false },
+      { source: "the driver at the first cleanup", restart: true },
+    ])("lets $source stop it during the start (restart: $restart)", async ({ source, restart }) => {
       ctx.admission.register("email", () => {});
-      ctx.mockCollection.options.mockImplementationOnce(async () => {
+      ctx.options.jobRetention = { completed: 60_000 };
+      const { deleteMany, options } = ctx.mockCollection;
+      const deleted = { acknowledged: true, deletedCount: 0 };
+      deleteMany.mockResolvedValue(deleted);
+
+      const interrupt = () => {
         void processing.stop();
-        processing.start();
 
-        return await Promise.resolve({});
-      });
-      processing.start();
-      await vi.advanceTimersByTimeAsync(0);
-      ctx.mockCollection.updateMany.mockClear();
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(processing.running).toBe(true);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
-    });
-    it.each([false, true])(
-      "lets a listener stop it during the start (restart: %s)",
-      async (restart) => {
+        if (restart) {
+          processing.start();
+        }
+      };
+
+      if (source === "a listener") {
         ctx.emit.mockImplementationOnce(() => {
-          void processing.stop();
-
-          if (restart) {
-            processing.start();
-          }
+          interrupt();
 
           return true;
         });
-        processing.start();
-        expect(processing.running).toBe(restart);
-        ctx.mockCollection.updateMany.mockClear();
-        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-        expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(restart ? 1 : 0);
-        await processing.stop();
-        expect(vi.getTimerCount()).toBe(0);
-      },
-    );
+      } else if (source === "the driver at the first read") {
+        options.mockImplementationOnce(async () => {
+          interrupt();
+
+          return await Promise.resolve({});
+        });
+      } else {
+        deleteMany.mockImplementationOnce(async () => {
+          interrupt();
+
+          return await Promise.resolve(deleted);
+        });
+      }
+
+      processing.start();
+      expect(processing.running).toBe(restart);
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.mockCollection.updateMany.mockClear();
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(restart ? 1 : 0);
+      await processing.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   describe("stop", () => {
@@ -175,6 +190,7 @@ describe(Processing, () => {
       await vi.advanceTimersByTimeAsync(0);
       const stopped = vi.fn<() => void>();
       const stopping = processing.stop().then(stopped);
+      expect(stream.close).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(ctx.options.shutdownTimeout - 1);
       closing.resolve();
       await vi.advanceTimersByTimeAsync(0);
@@ -220,6 +236,30 @@ describe(Processing, () => {
       });
       later.resolve();
     });
+  });
+
+  it("keeps the new change stream when a driver callback restarts it during a stop", async () => {
+    const streams = [createStream(), createStream()];
+
+    for (const stream of streams) {
+      ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
+    }
+
+    const read = Promise.withResolvers<[]>();
+    ctx.mockCollection.aggregate.mockImplementationOnce((_pipeline, options) => {
+      // The driver ends an aborted read at once.
+      options?.signal?.addEventListener("abort", () => {
+        processing.start();
+        read.resolve([]);
+      });
+
+      return fromPartial({ toArray: async () => await read.promise });
+    });
+    ctx.admission.register("email", () => {});
+    processing.start();
+    await vi.advanceTimersByTimeAsync(0);
+    await processing.stop();
+    expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 0]);
   });
 
   describe("dispose", () => {
