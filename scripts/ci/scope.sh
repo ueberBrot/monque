@@ -5,8 +5,9 @@ runtime=true
 paths=$(mktemp)
 trap 'rm -f "$paths"' EXIT
 
-# Use the actual PR base or push's previous commit. Missing history runs all checks.
-if [[ ${BASE_SHA:-} =~ ^[a-f0-9]{40}$ && ! $BASE_SHA =~ ^0+$ ]] &&
+# A push to main has no base and runs all checks. The previous push may have failed or been
+# canceled. Missing history also runs all checks.
+if [[ ${BASE_SHA:-} =~ ^[a-f0-9]{40}$ ]] &&
   git fetch --no-tags --depth=1 origin "$BASE_SHA" &&
   git diff --name-only --no-renames -z "$BASE_SHA" HEAD -- > "$paths" &&
   [[ -s "$paths" ]]; then
