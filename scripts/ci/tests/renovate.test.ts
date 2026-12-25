@@ -270,6 +270,27 @@ describe("Renovate changesets", () => {
     expect(generated).toBeNull();
   });
 
+  it("ignores changes that reached the target branch after the PR started", () => {
+    const { git, write, commit, generate } = repository();
+
+    const setVersions = (tooling: string, express: string) => {
+      write("package.json", { catalog: { tooling, express } });
+
+      return commit();
+    };
+
+    write("packages/adapter/package.json", {
+      name: "@monque/adapter",
+      dependencies: { express: "catalog:" },
+    });
+    const start = setVersions("1.0.0", "5.0.0");
+    const target = setVersions("1.0.0", "5.1.0");
+    git("checkout", "--quiet", start);
+    const { result, generated } = generate(target, setVersions("2.0.0", "5.0.0"));
+    expect(result.status, result.stderr).toBe(0);
+    expect(generated).toBeNull();
+  });
+
   it("ignores a malformed manifest", () => {
     const { writeText, write, commit, generate } = repository();
     write("packages/core/package.json", { name: "@monque/core" });

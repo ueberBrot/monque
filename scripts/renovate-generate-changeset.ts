@@ -178,18 +178,20 @@ const hasCompatibilityUpdates = (
 const rootManifestPath = "package.json";
 
 const main = async (): Promise<void> => {
-  const baseSha = process.env.BASE_SHA;
+  const targetSha = process.env.BASE_SHA;
   const headSha = process.env.HEAD_SHA;
 
   if (
-    baseSha === undefined ||
+    targetSha === undefined ||
     headSha === undefined ||
-    ![baseSha, headSha].every((sha) => /^[0-9a-f]{40}$/u.test(sha))
+    ![targetSha, headSha].every((sha) => /^[0-9a-f]{40}$/u.test(sha))
   ) {
     throw new Error("BASE_SHA and HEAD_SHA must be full commit SHAs.");
   }
 
-  const changedFiles = git(["diff", "--name-only", "-z", `${baseSha}...${headSha}`])
+  const baseSha = git(["merge-base", targetSha, headSha]);
+
+  const changedFiles = git(["diff", "--name-only", "-z", baseSha, headSha])
     .split("\0")
     .filter(Boolean);
 
