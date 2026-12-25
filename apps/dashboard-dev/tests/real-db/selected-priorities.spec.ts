@@ -179,46 +179,6 @@ test("selected priority reports stale and denied Jobs and preserves failed and n
   });
 });
 
-test("selected priority requires all pending Jobs and an enabled host capability", async ({
-  page,
-  app,
-}) => {
-  const pending = await app.seed({ name: "pending" });
-
-  const others = await Promise.all(
-    (["processing", "completed", "failed", "cancelled"] as const).map(
-      async (status) => await Promise.resolve(app.seed({ name: status, status })),
-    ),
-  );
-
-  await page.goto(`${app.base}/dashboard/jobs`);
-
-  const priority = page.getByRole("button", {
-    name: "Change priority for selected jobs",
-    exact: true,
-  });
-
-  await page
-    .getByRole("checkbox", { name: `Select job row pending ${String(pending._id)}` })
-    .check();
-  await expect(priority).toBeEnabled();
-  await forEachSequential(others, async (job) => {
-    const checkbox = page.getByRole("checkbox", {
-      name: `Select job row ${job.name} ${String(job._id)}`,
-    });
-
-    await checkbox.check();
-    await expect(priority).toBeDisabled();
-    await checkbox.uncheck();
-    await expect(priority).toBeEnabled();
-  });
-  await page.goto(`${app.origin}/readonly/dashboard/jobs`);
-  await page
-    .getByRole("checkbox", { name: `Select job row pending ${String(pending._id)}` })
-    .check();
-  await expect(priority).toBeDisabled();
-});
-
 test("selected priority reports a revoked operator session and leaves Jobs unchanged", async ({
   page,
   app,

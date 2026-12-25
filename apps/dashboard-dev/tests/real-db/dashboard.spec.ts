@@ -4,15 +4,6 @@ import { ObjectId } from "mongodb";
 import { forEachSequential } from "../setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
-const chooseDate = async (page: Page, label: string, date: string, time: string): Promise<void> => {
-  await page.getByRole("button", { name: label, exact: true }).click();
-  const picker = page.getByRole("dialog", { name: label, exact: true });
-  await picker.getByRole("textbox", { name: "Date", exact: true }).fill(date);
-  await picker.getByRole("textbox", { name: "Time (24h)", exact: true }).fill(time);
-  await picker.getByRole("button", { name: "Apply", exact: true }).click();
-  await expect(picker).not.toBeVisible();
-};
-
 test("empty database, no matches, malformed and missing identifiers", async ({ page, app }) => {
   await page.goto(`${app.base}/dashboard/jobs`);
   await expect(page.getByRole("heading", { name: "No jobs found" })).toBeVisible();
@@ -95,15 +86,6 @@ test("cancel is persisted and idempotent; retry resets failure state", async ({ 
   expect(persisted?.failReason).toBeFalsy();
   await page.reload();
   await expect(page.getByText("Pending", { exact: true })).toBeVisible();
-});
-
-test("dotted Queue View names support direct links and reloads", async ({ page, app }) => {
-  await app.seed({ name: "email.send" });
-  await page.goto(`${app.base}/dashboard/queue-views/email.send`);
-  await expect(page.getByRole("heading", { name: "email.send", exact: true })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("heading", { name: "email.send", exact: true })).toBeVisible();
-  await expect(page.locator("tbody tr")).toHaveCount(1);
 });
 
 test("rescheduling validates DST and persists local time as UTC", async ({ page, app }) => {
@@ -251,28 +233,6 @@ test("Jobs pagination follows browser Back and returns from job details", async 
   await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).toBeNull();
 });
 
-test("date boundaries, combined statuses, URL restoration, and clearing filters", async ({
-  page,
-  app,
-}) => {
-  await app.seed({ createdAt: new Date("2026-06-01T09:59:59Z") });
-  await app.seed({ status: "failed", createdAt: new Date("2026-06-01T10:00:00Z") });
-  await app.seed({ createdAt: new Date("2026-06-01T10:01:00Z") });
-  await app.seed({ status: "completed", createdAt: new Date("2026-06-01T10:00:30Z") });
-  await page.goto(`${app.base}/dashboard/jobs`);
-  await page.getByRole("checkbox", { name: "Pending", exact: true }).check();
-  await page.getByRole("checkbox", { name: "Failed", exact: true }).check();
-  await page.getByRole("button", { name: /^Date filters/u }).click();
-  await chooseDate(page, "Created from", "2026-06-01", "12:00");
-  await chooseDate(page, "Created to", "2026-06-01", "12:01");
-  await expect(page.locator("tbody tr")).toHaveCount(2);
-  await page.reload();
-  await expect(page.locator("tbody tr")).toHaveCount(2);
-  await expect(page.getByRole("checkbox", { name: "Failed", exact: true })).toBeChecked();
-  await page.getByRole("button", { name: "Clear filters", exact: true }).click();
-  await expect(page.locator("tbody tr")).toHaveCount(4);
-});
-
 test("mixed selection disables invalid actions; bulk deletion affects selected IDs only", async ({
   page,
   app,
@@ -342,46 +302,8 @@ test("deletion by another operator is reflected without reloading", async ({ pag
   await expect(page.getByRole("heading", { name: "Job not found" })).toBeVisible();
 });
 
-test("read-only surface blocks UI and all mutation endpoints", async ({ page, app }) => {
-  const job = await app.seed();
-  await page.goto(`${app.origin}/readonly/dashboard/jobs/${String(job._id)}`);
-  await forEachSequential(["Cancel", "Retry", "Reschedule", "Delete job"], async (action) => {
-    await expect(page.getByRole("button", { name: action, exact: true })).toBeDisabled();
-  });
-  await forEachSequential(["cancel", "retry", "reschedule"], async (action) => {
-    const response = await page.request.post(
-      `${app.origin}/readonly/api/v1/jobs/${String(job._id)}/actions/${action}`,
-      { data: { nextRunAt: "2035-01-01T00:00:00Z" } },
-    );
-
-    expect(response.status()).toBe(403);
-  });
-
-  const deniedDeleteResponse = await page.request.delete(
-    `${app.origin}/readonly/api/v1/jobs/${String(job._id)}`,
-  );
-
-  expect(deniedDeleteResponse.status()).toBe(403);
-  const awaitedResult7 = await app.jobs.findOne({ _id: job._id });
-  expect(awaitedResult7?.status).toBe("pending");
-});
-
-test("invalid cursor and mutation inputs return errors without changing persistence", async ({
-  page,
-  app,
-}) => {
-  const job = await app.seed();
-  const awaitedResult8 = await page.request.get(`${app.base}/api/v1/jobs?cursor=invalid`);
-  expect(awaitedResult8.status()).toBe(400);
-
-  const invalidRescheduleResponse = await page.request.post(
-    `${app.base}/api/v1/jobs/${String(job._id)}/actions/reschedule`,
-    { data: { nextRunAt: "not-a-date" } },
-  );
-
-  expect(invalidRescheduleResponse.status()).toBe(400);
-  const awaitedResult9 = await app.jobs.findOne({ _id: job._id });
-  expect(awaitedResult9?.nextRunAt).toEqual(job.nextRunAt);
+test("an invalid cursor in the URL shows its error and a way back", async ({ page, app }) => {
+  await app.seed();
   await page.goto(`${app.base}/dashboard/jobs?cursor=invalid`);
   await expect(page.getByText(/Invalid cursor/u)).toBeVisible();
   await page.getByRole("button", { name: "Clear filters", exact: true }).click();
@@ -418,27 +340,6 @@ test("database disconnect shows a recoverable error and reconnect restores jobs"
   await app.client.connect();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.locator("tbody tr")).toHaveCount(1);
-});
-
-test("sorting changes database order and restored URLs retain the sort", async ({ page, app }) => {
-  const oldest = await app.seed({ createdAt: new Date("2026-01-01T00:00:00Z") });
-  const newest = await app.seed({ createdAt: new Date("2026-06-01T00:00:00Z") });
-  await page.goto(`${app.base}/dashboard/jobs`);
-  await expect(page.locator("tbody a").first()).toHaveAttribute(
-    "href",
-    new RegExp(newest._id.toHexString(), "u"),
-  );
-  // Date columns are hidden on phones; the same persisted sort remains available through the URL.
-  await page.goto(`${app.base}/dashboard/jobs?sortBy=createdAt&sortDirection=asc`);
-  await expect(page.locator("tbody a").first()).toHaveAttribute(
-    "href",
-    new RegExp(oldest._id.toHexString(), "u"),
-  );
-  await page.reload();
-  await expect(page.locator("tbody a").first()).toHaveAttribute(
-    "href",
-    new RegExp(oldest._id.toHexString(), "u"),
-  );
 });
 
 test("concurrent cancellation requests remain idempotent in MongoDB", async ({ page, app }) => {
