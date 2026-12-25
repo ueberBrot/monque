@@ -199,9 +199,12 @@ export const createManagementOperations = function createManagementOperations<TC
       (serializers && Object.hasOwn(serializers, job.name) ? serializers[job.name] : undefined) ??
       options.serializePayload;
 
-    dto.payload = await (serializePayload
+    const payload = await (serializePayload
       ? serializePayload({ job, context, payload: job.data })
       : job.data);
+
+    // MongoDB leaves out an undefined payload if the client has `ignoreUndefined`.
+    dto.payload = payload ?? null;
 
     return dto;
   };
