@@ -305,7 +305,7 @@ export class JobProcessor {
     try {
       const sentAt = clock.monotonicNow();
       // Heartbeats renew the claims from this moment on, because their slots are occupied.
-      const { jobs, foundLast } = await ownership.claim(name, claimIdsOf(slots));
+      const { jobs, foundLast } = await ownership.claim(name, claimIdsOf(slots), this.signal);
 
       const claimed = jobs.flatMap((job) => {
         const slot = slots.find(({ claimId }) => claimId === job.claimId);

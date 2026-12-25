@@ -92,9 +92,13 @@ export class JobOwnership {
   }
   /**
    * Claim a due job for each claim ID, those with the highest priority first. The IDs lead back to
-   * the jobs if the response gets lost.
+   * the jobs if the response gets lost. After an abort, a claim sends no further updates.
    */
-  async claim(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+  async claim(
+    name: string,
+    claimIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ClaimedJobs> {
     const [claimId] = claimIds;
 
     return await this.ctx.observe(
@@ -102,7 +106,7 @@ export class JobOwnership {
       async () =>
         await (claimId !== undefined && claimIds.length === 1
           ? this.claimOne(name, claimId)
-          : this.claimMany(name, claimIds)),
+          : this.claimMany(name, claimIds, signal)),
     );
   }
   /** Give back the jobs of these claims. */
@@ -293,7 +297,11 @@ export class JobOwnership {
    * MongoDB can only change many documents in no particular order, so this selects the jobs first.
    * Parallel claims of single jobs compete for the same document and are several times slower.
    */
-  private async claimMany(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+  private async claimMany(
+    name: string,
+    claimIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ClaimedJobs> {
     const filter = this.dueFilter(name);
 
     const found = await this.ctx.collection
@@ -314,7 +322,7 @@ export class JobOwnership {
     const parts = splitBySize(selected);
     const jobs: PersistedJob[] = [];
 
-    for (let index = 0; index < parts.length; index += PARALLEL_PARTS) {
+    for (let index = 0; index < parts.length && !signal.aborted; index += PARALLEL_PARTS) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Waiting here is what limits the updates.
       const results = await Promise.allSettled(
         parts
