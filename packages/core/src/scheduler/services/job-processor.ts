@@ -5,9 +5,10 @@ import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { ConnectionError, PayloadValidationError, toError } from "@/shared";
+import { ConnectionError, isOutage, PayloadValidationError, toError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
+import { waitUnlessAborted } from "../timers.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
@@ -438,17 +439,40 @@ export class JobProcessor {
   }
   /** Run the handler and store that the job is complete. */
   private async complete(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {
-    const { clock, emit, ownership } = this.ctx;
+    const { clock, emit } = this.ctx;
     const { job } = claimed;
     const startedAt = clock.monotonicNow();
     emit("job:start", job);
     await this.runHandler(claimed, worker);
     const duration = clock.monotonicNow() - startedAt;
-    const completed = await ownership.completeOwned(job);
+    const completed = await this.storeCompletion(job);
 
     if (completed) {
       this.notifyNextRun(completed);
       emit("job:complete", { job: completed, duration });
+    }
+  }
+  /**
+   * Store that the handler succeeded. An outage does not make that a failed attempt, so this tries
+   * again for the duration of a lease, unless the scheduler stops. Heartbeats renew the claim.
+   */
+  private async storeCompletion(job: PersistedJob): Promise<PersistedJob | null> {
+    const { clock, options, ownership } = this.ctx;
+    const finishedAt = new Date(clock.now());
+    const giveUpAt = clock.monotonicNow() + options.leaseDuration;
+
+    for (let repeated = false; ; repeated = true) {
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows a failed one.
+        return await ownership.completeOwned(job, finishedAt, repeated);
+      } catch (error) {
+        if (!isOutage(error) || this.signal.aborted || clock.monotonicNow() >= giveUpAt) {
+          throw error;
+        }
+      }
+
+      // oxlint-disable-next-line eslint/no-await-in-loop -- MongoDB needs time to come back.
+      await waitUnlessAborted(clock, options.pollInterval, this.signal);
     }
   }
   private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {

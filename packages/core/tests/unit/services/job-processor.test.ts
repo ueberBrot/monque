@@ -1,5 +1,5 @@
 import { fromPartial } from "@total-typescript/shoehorn";
-import { ReadConcern } from "mongodb";
+import { MongoNetworkError, ReadConcern } from "mongodb";
 import type { Document, Filter } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -9,6 +9,7 @@ import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
@@ -778,6 +779,62 @@ describe(JobProcessor, () => {
         payload: { error: failure, job },
       });
       expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+    });
+
+    describe("during an outage of the database", () => {
+      const outage = fromOtherDriver(new MongoNetworkError("Connection closed"));
+
+      const startJob = async (job: PersistedJob) => {
+        const handler = vi.fn<Handler>();
+        register([job.name], handler);
+        ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job).mockRejectedValue(outage);
+        await poll(job.name);
+        await settle();
+
+        return handler;
+      };
+
+      it("keeps the claim of a job that succeeded, and stores the same result later", async () => {
+        const job = createJob("first");
+        const handler = await startJob(job);
+        await vi.advanceTimersByTimeAsync(3 * ctx.options.pollInterval);
+        expect(ctx.admission.activeClaimIds()).toStrictEqual([job.claimId]);
+        const completed = { ...job, status: JobStatus.COMPLETED };
+        ctx.mockCollection.findOneAndUpdate
+          .mockResolvedValueOnce(completed)
+          .mockResolvedValue(null);
+        await vi.advanceTimersByTimeAsync(ctx.options.pollInterval);
+        expect(handler).toHaveBeenCalledOnce();
+        expect(ctx.emitHistory).toStrictEqual([
+          { event: "job:start", payload: job },
+          { event: "job:complete", payload: { job: completed, duration: 0 } },
+        ]);
+        // The first and the last call are claims.
+        const writes = ctx.mockCollection.findOneAndUpdate.mock.calls.slice(1, -1);
+        expect(new Set(writes.map((write) => JSON.stringify(write))).size).toBe(1);
+        expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+      });
+
+      it("gives the claim up after the duration of a lease", async () => {
+        const job = createJob("first");
+        await startJob(job);
+        await vi.advanceTimersByTimeAsync(ctx.options.leaseDuration - 1);
+        expect(ctx.admission.activeClaimIds()).toStrictEqual([job.claimId]);
+        await vi.advanceTimersByTimeAsync(ctx.options.pollInterval);
+        expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+        expect(ctx.emitHistory).toContainEqual({
+          event: "scheduler:error",
+          payload: { error: outage, job },
+        });
+      });
+
+      it("does not delay a shutdown", async () => {
+        await startJob(createJob("first"));
+        const drain = processor.captureDrain();
+        run.abort();
+        await settle();
+        expect(drain.incompleteJobs()).toStrictEqual([]);
+      });
     });
 
     it.each([

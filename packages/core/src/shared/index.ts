@@ -32,7 +32,7 @@ export { calculateBackoffDelay, DEFAULT_MAX_BACKOFF_DELAY } from "./utils/backof
 
 export { getNextCronDate, getNextStoredCronDate, validateCronExpression } from "./utils/cron.js";
 
-export { isDriverError } from "./utils/driver-error.js";
+export { isDriverError, isOutage } from "./utils/driver-error.js";
 
 export { toError } from "./utils/error.js";
 
