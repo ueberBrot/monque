@@ -22,13 +22,39 @@ const isFetchRequestBody = function isFetchRequestBody(value: unknown): value is
   return typeof value === "string" || Buffer.isBuffer(value) || value instanceof URLSearchParams;
 };
 
-export const createRequest = function createRequest(req: Request): globalThis.Request {
-  const url = new URL(req.url, `${req.protocol}://${req.get("host") ?? "localhost"}`);
+/** As a relative URL, a path that starts with `//` would replace the host. */
+const createUrl = function createUrl(req: Request): URL {
+  const url = new URL(`${req.protocol}://${req.get("host") ?? "localhost"}`);
+  const query = req.url.indexOf("?");
+  url.pathname = req.path;
+  url.search = query === -1 ? "" : req.url.slice(query);
+
+  return url;
+};
+
+/** The signal of the request aborts when the client disconnects before it has the response. */
+export const createRequest = function createRequest(
+  req: Request,
+  res: Response,
+): globalThis.Request {
+  const url = createUrl(req);
   const parsedBody: unknown = req.body;
+  const disconnected = new AbortController();
+
+  if (res.closed) {
+    disconnected.abort();
+  } else {
+    res.once("close", () => {
+      if (!res.writableFinished) {
+        disconnected.abort();
+      }
+    });
+  }
 
   const init: RequestInit & { duplex?: "half" } = {
     method: req.method,
     headers: createHeaders(req, parsedBody !== undefined),
+    signal: disconnected.signal,
   };
 
   if (req.method !== "GET" && req.method !== "HEAD") {

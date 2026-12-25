@@ -3,7 +3,13 @@ import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import type { EmitEvent } from "@/events";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { BulkOperationResult, JobSelector, JobStatusType, PersistedJob } from "@/jobs";
+import type {
+  BulkOperationResult,
+  DeleteJobOptions,
+  JobSelector,
+  JobStatusType,
+  PersistedJob,
+} from "@/jobs";
 import {
   InvalidJobPriorityError,
   JobStateError,
@@ -13,7 +19,7 @@ import {
   validateJobRunAt,
 } from "@/shared";
 
-import { buildSelectorQuery } from "../job-filter.js";
+import { buildSelectorQuery, EXACT_NAMES } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import { BulkRetry, UNIQUE_KEY_IN_USE } from "./bulk-retry.js";
 import { isUniqueJobConflict } from "./job-indexes.js";
@@ -29,6 +35,7 @@ const ACTION_TEXTS: Record<JobAction, string> = {
   retry: "retry",
   reschedule: "reschedule",
   setJobPriority: "change priority of",
+  delete: "delete",
 };
 
 /** Explain why the action did not change the job. Returns null if there is no job. */
@@ -161,15 +168,19 @@ export class JobManager {
       async (_id) => await this.editPendingJob("setJobPriority", _id, { priority }),
     );
   }
-  async deleteJob(jobId: string): Promise<boolean> {
+  async deleteJob(jobId: string, { status }: DeleteJobOptions = {}): Promise<boolean> {
     const deleted = await this.changeJob("delete job", jobId, async (_id) => {
-      const { deletedCount } = await this.ctx.collection.deleteOne({ _id });
+      const { deletedCount } = await this.ctx.collection.deleteOne(
+        status === undefined ? { _id } : { _id, status },
+      );
 
       if (deletedCount > 0) {
         this.ctx.emit("job:deleted", { jobId });
+
+        return true;
       }
 
-      return deletedCount > 0;
+      return status === undefined ? false : refuse("delete", await this.findCurrent(_id));
     });
 
     return deleted === true;
@@ -182,9 +193,11 @@ export class JobManager {
         return { count: 0, errors: [] };
       }
 
-      const { modifiedCount: count } = await this.ctx.collection.updateMany(query, {
-        $set: { status: JobStatus.CANCELLED, updatedAt: this.now() },
-      });
+      const { modifiedCount: count } = await this.ctx.collection.updateMany(
+        query,
+        { $set: { status: JobStatus.CANCELLED, updatedAt: this.now() } },
+        EXACT_NAMES,
+      );
 
       if (count > 0) {
         this.ctx.emit("jobs:cancelled", { count });
@@ -207,7 +220,7 @@ export class JobManager {
     const query = buildSelectorQuery(filter);
 
     return await this.write("delete jobs", async () => {
-      const { deletedCount: count } = await this.ctx.collection.deleteMany(query);
+      const { deletedCount: count } = await this.ctx.collection.deleteMany(query, EXACT_NAMES);
 
       if (count > 0) {
         this.ctx.emit("jobs:deleted", { count });

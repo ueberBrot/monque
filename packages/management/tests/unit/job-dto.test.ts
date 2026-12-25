@@ -11,11 +11,21 @@ import {
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
-const instants = fc.date({
-  min: new Date("0001-01-01T00:00:00Z"),
-  max: new Date("9999-12-31T23:59:59.999Z"),
-  noInvalidDate: true,
-});
+const FIRST_DATE = "0000-01-01T00:00:00.000Z";
+const LAST_DATE = "9999-12-31T23:59:59.999Z";
+
+const instants = fc.oneof(
+  fc.date({ min: new Date(FIRST_DATE), max: new Date(LAST_DATE), noInvalidDate: true }),
+  fc.date({ noInvalidDate: true }),
+);
+
+const toDateString = (date: Date) => {
+  if (date < new Date(FIRST_DATE)) {
+    return FIRST_DATE;
+  }
+
+  return date > new Date(LAST_DATE) ? LAST_DATE : date.toISOString();
+};
 
 const counts = fc.nat();
 
@@ -23,7 +33,10 @@ const persistedJobs: fc.Arbitrary<PersistedJob> = fc
   .record(
     {
       name: fc.string(),
-      data: fc.record({ text: fc.string(), count: fc.integer() }, { noNullPrototype: true }),
+      data: fc.option(
+        fc.record({ text: fc.string(), count: fc.integer() }, { noNullPrototype: true }),
+        { nil: undefined },
+      ),
       status: fc.constantFrom(...JobStatusDtoSchema.options),
       nextRunAt: instants,
       createdAt: instants,
@@ -82,11 +95,11 @@ describe("job DTO", () => {
           ...Object.fromEntries(
             Object.entries(metadata).map(([key, value]) => [
               key,
-              value instanceof Date ? value.toISOString() : value,
+              value instanceof Date ? toDateString(value) : value,
             ]),
           ),
           id: _id.toHexString(),
-          payload: data,
+          payload: data ?? null,
           failureReason: failReason,
         });
 

@@ -280,6 +280,7 @@ The API uses the new names of core, so change your own clients:
   jobs of every name, send a `status` or a date.
 - Counts contain `avgTimeToCompletionMs`.
 - `worker` in a queue view contains `maxAttempts`.
+- `actions` in the capabilities always contains `setJobPriority`, `pause` and `resume`.
 - The health response contains `scheduler.running` instead of `scheduler.healthy`.
 
 The `authorize` hook receives the selector of a bulk request with the new names too.

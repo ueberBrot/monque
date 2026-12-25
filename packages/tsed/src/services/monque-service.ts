@@ -9,6 +9,7 @@ import type {
   JobPayload,
   JobSelector,
   JobSummaryPage,
+  DeleteJobOptions,
   JobWriteOptions,
   Monque,
   NowOptions,
@@ -131,8 +132,8 @@ export class MonqueService {
   }
 
   /** Delete a job. Returns `false` if the job does not exist. */
-  async deleteJob(jobId: string): Promise<boolean> {
-    return await this.monque.deleteJob(jobId);
+  async deleteJob(jobId: string, options?: DeleteJobOptions): Promise<boolean> {
+    return await this.monque.deleteJob(jobId, options);
   }
 
   /** Cancel the pending jobs that match the filter. */

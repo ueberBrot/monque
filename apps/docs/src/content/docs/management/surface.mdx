@@ -91,6 +91,20 @@ const management = createManagementSurface({
 This example returns only the subject of an email and no other payload. A serializer for a job name takes
 precedence. Serializers also get `context`, so the result can depend on the user.
 
+An error message or a unique key can repeat a value of the payload. The payload serializers do not change
+these texts, so add `serializeText` if they must stay hidden:
+
+```typescript
+const management = createManagementSurface({
+  monque,
+  serializePayload: async () => null,
+  serializeText: async ({ field, text }) => (field === "uniqueKey" ? text : null),
+});
+```
+
+`field` is `failureReason` or `uniqueKey`. `null` leaves the text out, so this example shows only the unique
+keys.
+
 ## Browser mutation protection
 
 A page on another website can make a browser send requests to your API. The API therefore rejects requests

@@ -59,7 +59,7 @@ export interface ManagementExpressOpenApiOptions {
 export interface ManagementExpressRouterOptions<
   TContext = unknown,
 > extends ManagementOptions<TContext> {
-  /** Creates the `context` that `authorize` and the payload serializers receive. */
+  /** Creates the `context` that `authorize` and the serializers receive. */
   context?: ManagementExpressContextFactory<TContext>;
   /** Path and server URL of the OpenAPI document. `false` disables the route. */
   openApi?: false | ManagementExpressOpenApiOptions;

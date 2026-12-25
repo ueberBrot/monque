@@ -4,7 +4,7 @@ import {
   InvalidJobQueryError,
   JobStateError,
 } from "@monque/core";
-import type { CursorOptions, PersistedJob } from "@monque/core";
+import type { CursorOptions, CursorPage, PersistedJob } from "@monque/core";
 import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
 
@@ -12,7 +12,6 @@ import { mapConcurrently } from "../concurrency.js";
 import {
   toBulkActionResultDto,
   toJobSummaryDto,
-  toJobSummaryPageDto,
   toQueueStatsDto,
   toQueueViewSummaryListDto,
 } from "../mappers/index.js";
@@ -36,7 +35,12 @@ import type {
 } from "../schemas/index.js";
 import { ACTION_METHODS, createManagementActionPolicy } from "./action-policy.js";
 import { parseJobId, toJobCursorOptions, toJobSelector } from "./request-mapping.js";
-import type { ManagementAction, ManagementAuthorizationInput, ManagementOptions } from "./types.js";
+import type {
+  ManagementAction,
+  ManagementAuthorizationInput,
+  ManagementOptions,
+  ManagementTextSerializationInput,
+} from "./types.js";
 
 const MAX_CONCURRENT_JOB_ACTIONS = 5;
 
@@ -74,6 +78,16 @@ const toProcessingTarget = ({
   ManagementAuthorizationInput,
   "name" | "instanceId"
 > => (name === undefined ? { instanceId } : { name, instanceId });
+
+const serializePage = async <Job>(
+  { jobs: found, cursor, hasNextPage, hasPreviousPage }: Omit<CursorPage, "jobs"> & { jobs: Job[] },
+  serialize: (job: Job) => Promise<JobDto>,
+): Promise<JobCursorPageDto> => ({
+  jobs: await Promise.all(found.map(serialize)),
+  cursor,
+  hasNextPage,
+  hasPreviousPage,
+});
 
 /** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
 export const createManagementOperations = function createManagementOperations<TContext>(
@@ -157,17 +171,40 @@ export const createManagementOperations = function createManagementOperations<TC
     );
   };
 
+  const serializeSummary = async (
+    job: Omit<PersistedJob, "data">,
+    context: TContext,
+  ): Promise<JobDto> => {
+    const { uniqueKey, ...dto } = toJobSummaryDto(job);
+    const { serializeText } = options;
+
+    const serialize = async (
+      field: ManagementTextSerializationInput["field"],
+      text: string | null = null,
+    ) =>
+      serializeText && text !== null ? await serializeText({ field, text, job, context }) : text;
+
+    return {
+      ...dto,
+      failureReason: await serialize("failureReason", dto.failureReason),
+      ...presentValues({ uniqueKey: await serialize("uniqueKey", uniqueKey) }),
+    };
+  };
+
   const serializeJob = async (job: PersistedJob, context: TContext): Promise<JobDto> => {
-    const dto = toJobSummaryDto(job);
+    const dto = await serializeSummary(job, context);
     const serializers = options.serializePayloadByJobName;
 
     const serializePayload =
       (serializers && Object.hasOwn(serializers, job.name) ? serializers[job.name] : undefined) ??
       options.serializePayload;
 
-    dto.payload = await (serializePayload
+    const payload = await (serializePayload
       ? serializePayload({ job, context, payload: job.data })
       : job.data);
+
+    // MongoDB leaves out an undefined payload if the client has `ignoreUndefined`.
+    dto.payload = payload ?? null;
 
     return dto;
   };
@@ -178,23 +215,18 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<JobCursorPageDto> => {
     if (summary) {
-      return toJobSummaryPageDto(
+      return await serializePage(
         await exposeError(
           async () => await options.monque.getJobSummariesWithCursor(cursorOptions),
         ),
+        async (job) => await serializeSummary(job, context),
       );
     }
 
-    const page = await exposeError(
-      async () => await options.monque.getJobsWithCursor(cursorOptions),
+    return await serializePage(
+      await exposeError(async () => await options.monque.getJobsWithCursor(cursorOptions)),
+      async (job) => await serializeJob(job, context),
     );
-
-    return {
-      jobs: await Promise.all(page.jobs.map(async (job) => await serializeJob(job, context))),
-      cursor: page.cursor,
-      hasNextPage: page.hasNextPage,
-      hasPreviousPage: page.hasPreviousPage,
-    };
   };
 
   const jobs = async (input: JobListQueryDto, context: TContext): Promise<JobCursorPageDto> => {
@@ -233,16 +265,16 @@ export const createManagementOperations = function createManagementOperations<TC
     return await serializeJob(job, context);
   };
 
-  /** Find the job and make sure that the caller may change it. Returns its normalized ID. */
+  /** Find the job and make sure that the caller may change it. The returned ID is normalized. */
   const authorizeJobMutation = async (
     action: Exclude<ManagementAction, "read">,
     idInput: string,
     context: TContext,
-  ): Promise<string> => {
-    const { id, job } = await readPersistedJob(idInput);
-    await policy.requireAction(action, context, { job });
+  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+    const found = await readPersistedJob(idInput);
+    await policy.requireAction(action, context, { job: found.job });
 
-    return id;
+    return found;
   };
 
   const findJobMutator = (
@@ -273,7 +305,7 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<PersistedJob> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
-    const id = await authorizeJobMutation(input.action, idInput, context);
+    const { id } = await authorizeJobMutation(input.action, idInput, context);
     const updated = await exposeError(async () => await mutate(id));
 
     if (!updated) {
@@ -292,9 +324,11 @@ export const createManagementOperations = function createManagementOperations<TC
 
   const executeJobDeletion = async (idInput: string, context: TContext): Promise<void> => {
     const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));
-    const id = await authorizeJobMutation("delete", idInput, context);
+    const { id, job } = await authorizeJobMutation("delete", idInput, context);
+    // Core deletes jobs in every status, but the caller may only delete the job as `authorize` saw it.
+    const { status } = job;
 
-    if (!(await exposeError(async () => await remove(id)))) {
+    if (!(await exposeError(async () => await remove(id, { status })))) {
       throw jobNotFound();
     }
   };

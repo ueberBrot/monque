@@ -29,11 +29,13 @@ describe("scheduler of @monque/effect", () => {
                 return { service: yield* Identity, viewer: context };
               }),
           },
+          serializeText: ({ text }) =>
+            Identity.pipe(Effect.map((service) => `${text} for ${service}`)),
         },
       });
 
       const client = host.client("alice");
-      const job = yield* host.scheduler.now("mail", { secret: "hidden" });
+      const job = yield* host.scheduler.enqueue("mail", { secret: "hidden" }, { uniqueKey: "key" });
       const id = job._id.toHexString();
       const params = { id };
       const mail = { name: "mail" };
@@ -56,7 +58,7 @@ describe("scheduler of @monque/effect", () => {
         jobs: { jobs: [{ id, payload }] },
         summaries: { jobs: [{ id, payload: null }] },
         jobStats: { pending: 1 },
-        job: { id, payload },
+        job: { id, payload, uniqueKey: "key for alice" },
       });
 
       const mutations = yield* Effect.promise(async () => ({

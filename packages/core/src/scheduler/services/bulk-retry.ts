@@ -7,6 +7,7 @@ import { JobStatus } from "@/jobs";
 import type { BulkOperationResult } from "@/jobs";
 import { isNonEmptyName } from "@/shared";
 
+import { EXACT_NAMES } from "../job-filter.js";
 import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -63,6 +64,7 @@ export class BulkRetry {
       const { modifiedCount } = await this.ctx.collection.updateMany(
         { ...this.query, uniqueKey: { $exists: false } },
         this.update,
+        EXACT_NAMES,
       );
 
       this.result.count += modifiedCount;
@@ -90,7 +92,7 @@ export class BulkRetry {
   private async retryUniqueJobs(): Promise<void> {
     const jobs = this.ctx.collection.find<{ _id: ObjectId }>(
       { ...this.query, uniqueKey: { $exists: true } },
-      { projection: { _id: 1 }, ...PRIMARY },
+      { projection: { _id: 1 }, ...PRIMARY, ...EXACT_NAMES },
     );
 
     let ids: ObjectId[] = [];

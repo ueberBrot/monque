@@ -123,7 +123,7 @@ describe("single job actions", () => {
       status,
       body,
     );
-    expect(deleteJob).toHaveBeenCalledExactlyOnceWith(id);
+    expect(deleteJob).toHaveBeenCalledExactlyOnceWith(id, { status: target.status });
   });
 
   it("reports a state conflict of the scheduler", async () => {

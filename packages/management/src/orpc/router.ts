@@ -26,6 +26,7 @@ export type ManagementRouter<TContext = unknown> = ContractedRouter<
 const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): boolean =>
   options.authorize !== undefined ||
   options.serializePayload !== undefined ||
+  options.serializeText !== undefined ||
   Object.keys(options.serializePayloadByJobName ?? {}).length > 0;
 
 /**

@@ -8,6 +8,7 @@ import type {
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementSurface,
+  ManagementTextSerializationInput,
 } from "@monque/management";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -133,6 +134,15 @@ const toPromiseOptions = <TContext, R>(
         authorize &&
         (async (input: ManagementAuthorizationInput<TContext>) =>
           await run(() => authorize.call(options, input)))
+      );
+    },
+    get serializeText() {
+      const serializeText = readOption(() => options.serializeText);
+
+      return (
+        serializeText &&
+        (async (input: ManagementTextSerializationInput<TContext>) =>
+          await run(() => serializeText.call(options, input)))
       );
     },
     get serializePayload() {

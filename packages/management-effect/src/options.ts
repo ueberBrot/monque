@@ -6,6 +6,7 @@ import type {
   ManagementMonque,
   ManagementOptions,
   ManagementPayloadSerializationInput,
+  ManagementTextSerializationInput,
 } from "@monque/management";
 import type * as Effect from "effect/Effect";
 import type { HttpServerRequest } from "effect/http";
@@ -41,6 +42,15 @@ interface ManagementHostEffects<TContext, R> {
   serializePayload?: PayloadSerializer<TContext, R> | undefined;
   /** Payload serializers by job name. They take precedence over `serializePayload`. */
   serializePayloadByJobName?: Record<string, PayloadSerializer<TContext, R>> | undefined;
+  /**
+   * Serializer for `failureReason` and `uniqueKey`, also in summaries. These texts can repeat values
+   * of the payload, and the payload serializers do not change them. `null` leaves the text out.
+   */
+  serializeText?:
+    | ((
+        input: ManagementTextSerializationInput<TContext>,
+      ) => Effect.Effect<string | null, unknown, R>)
+    | undefined;
 }
 
 /**
@@ -53,7 +63,7 @@ export interface ManagementEffectOptions<TContext = unknown, R = never, E = neve
     ManagementHostEffects<TContext, R> {
   /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
   basePath?: `/${string}`;
-  /** Creates the `context` that `authorize` and the payload serializers receive. */
+  /** Creates the `context` that `authorize` and the serializers receive. */
   context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, E, R>;
   /**
    * Path of the OpenAPI document below `basePath`, and the server URL that it names. The defaults are

@@ -97,6 +97,7 @@ describe("capabilities", () => {
   it.each<[string, Partial<ManagementOptions<{ role: string }>>]>([
     ["authorize", { authorize: () => true }],
     ["serializePayload", { serializePayload: async () => await Promise.resolve(null) }],
+    ["serializeText", { serializeText: async () => await Promise.resolve(null) }],
     [
       "serializePayloadByJobName",
       { serializePayloadByJobName: { mail: async () => await Promise.resolve(null) } },

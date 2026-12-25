@@ -22,7 +22,7 @@ const calls: SchedulerCall = {
   retryJob: ["retryJob", id.toHexString()],
   rescheduleJob: ["rescheduleJob", id.toHexString(), new Date(0)],
   setJobPriority: ["setJobPriority", id.toHexString(), -5],
-  deleteJob: ["deleteJob", id.toHexString()],
+  deleteJob: ["deleteJob", id.toHexString(), { status: "failed" }],
   cancelJobs: ["cancelJobs", filter],
   retryJobs: ["retryJobs", filter],
   deleteJobs: ["deleteJobs", filter],

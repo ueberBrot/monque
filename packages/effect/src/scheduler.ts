@@ -5,6 +5,7 @@ import type {
   JobDefinition,
   JobPayload,
   JobSelector,
+  DeleteJobOptions,
   JobWriteOptions,
   Monque,
   MonqueError,
@@ -85,7 +86,8 @@ export const makeScheduler = (
       call(async () => await monque.rescheduleJob(jobId, runAt), failure.reschedule),
     setJobPriority: (jobId: string, priority: number) =>
       call(async () => await monque.setJobPriority(jobId, priority), failure.priority),
-    deleteJob: (jobId: string) => call(async () => await monque.deleteJob(jobId), failure.common),
+    deleteJob: (jobId: string, options?: DeleteJobOptions) =>
+      call(async () => await monque.deleteJob(jobId, options), failure.state),
     cancelJobs: (filter: JobSelector) =>
       call(async () => await monque.cancelJobs(filter), failure.query),
     retryJobs: (filter: JobSelector) =>

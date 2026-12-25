@@ -85,6 +85,27 @@ describe("management of many jobs", () => {
     },
   );
 
+  it("changes only jobs with the exact name in a collection with a collation", async () => {
+    const collectionName = uniqueCollectionName("exact_names");
+    const collation = { locale: "en", strength: 2 };
+    const collection = await suite.db.createCollection(collectionName, { collation });
+    const { monque } = await suite.create({ collectionName });
+
+    const jobs = ["MAIL", "mail"].flatMap((name) => [
+      JobFactory.build({ name }),
+      JobFactoryHelpers.failed({ name }),
+      JobFactoryHelpers.failed({ name, uniqueKey: "a" }),
+    ]);
+
+    await collection.insertMany(jobs);
+    const others = jobs.filter(({ name }) => name === "mail");
+
+    await expect(monque.cancelJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 1 });
+    await expect(monque.retryJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 3 });
+    await expect(monque.deleteJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 3 });
+    await expect(collection.find().toArray()).resolves.toStrictEqual(others);
+  });
+
   it("retries more unique jobs than one batch holds", async () => {
     const { monque, collection } = await suite.create();
 

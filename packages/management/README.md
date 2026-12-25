@@ -51,6 +51,7 @@ the identity as `managementContext`. The hooks receive it as `context`.
 | `readOnly`                  | If `true`, every action returns `403`. Reads still work.                                              |
 | `serializePayload`          | Changes the payload of each returned job, for example to remove secrets.                              |
 | `serializePayloadByJobName` | The same for single job names. It takes precedence over `serializePayload`.                           |
+| `serializeText`             | Changes `failureReason` and `uniqueKey` of each returned job. They can repeat payload values.         |
 | `trustedOrigins`            | Other origins from which a browser can send requests.                                                 |
 | `maxBodySize`               | Largest request body in bytes. The default is 65,536.                                                 |
 | `parallelCapabilityChecks`  | If `true`, the capabilities endpoint calls `authorize` for all actions at once.                       |
