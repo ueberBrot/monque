@@ -41,7 +41,7 @@ export const createManagementExpressRouter = function createManagementExpressRou
     const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
     const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
 
-    const result = await handler.handle(createRequest(req), {
+    const result = await handler.handle(createRequest(req, res), {
       prefix: rpc ? "/rpc" : undefined,
       context: context === undefined ? {} : { managementContext: await context({ req, res }) },
     });

@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer, request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout } from "node:timers/promises";
 import type { BulkOperationResult, JobSelector } from "@monque/core";
 import type { ManagementMonque } from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
@@ -222,8 +223,8 @@ describe("Express Management Adapter", () => {
       const received: PromiseWithResolvers<IncomingMessage> = Promise.withResolvers();
       client = httpRequest(
         {
-          host: "127.0.0.1",
           port,
+          host: "127.0.0.1",
           method: "POST",
           path: "/monque/api/v1/jobs/507f1f77bcf86cd799439011/actions/cancel",
           headers: { "content-type": "application/json" },
@@ -249,6 +250,51 @@ describe("Express Management Adapter", () => {
     } finally {
       client?.destroy();
       server.closeAllConnections();
+      await server[Symbol.asyncDispose]();
+    }
+  });
+
+  it("ends a selected-jobs action when the client disconnects", async () => {
+    const ids = Array.from({ length: 20 }, (_, index) => index.toString(16).padStart(24, "0"));
+    const disconnected = Promise.withResolvers<undefined>();
+    const controller = new AbortController();
+
+    const getJob = vi.fn<ManagementMonque["getJob"]>(async () => {
+      controller.abort();
+      await disconnected.promise;
+
+      return null;
+    });
+
+    const cancelJobs = createBulkAction();
+    const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>();
+    const app = express();
+    app.use((_req, res, next) => {
+      res.once("close", () => {
+        disconnected.resolve(undefined);
+      });
+      next();
+    });
+    app.use(
+      createManagementExpressRouter({
+        monque: createManagementMonque({ getJob, cancelJob, cancelJobs }),
+      }),
+    );
+    const { server, port } = await listen(app);
+
+    try {
+      await expect(
+        fetch(`http://127.0.0.1:${port}/api/v1/jobs/actions/selected`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "cancel", ids }),
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow("aborted");
+      await disconnected.promise;
+      await setTimeout(20);
+      expect(getJob).toHaveBeenCalledTimes(5);
+    } finally {
       await server[Symbol.asyncDispose]();
     }
   });

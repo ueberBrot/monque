@@ -32,13 +32,25 @@ const createUrl = function createUrl(req: Request): URL {
   return url;
 };
 
-export const createRequest = function createRequest(req: Request): globalThis.Request {
+/** The signal of the request aborts when the client disconnects before it has the response. */
+export const createRequest = function createRequest(
+  req: Request,
+  res: Response,
+): globalThis.Request {
   const url = createUrl(req);
   const parsedBody: unknown = req.body;
+  const disconnected = new AbortController();
+
+  res.once("close", () => {
+    if (!res.writableFinished) {
+      disconnected.abort();
+    }
+  });
 
   const init: RequestInit & { duplex?: "half" } = {
     method: req.method,
     headers: createHeaders(req, parsedBody !== undefined),
+    signal: disconnected.signal,
   };
 
   if (req.method !== "GET" && req.method !== "HEAD") {
