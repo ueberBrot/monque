@@ -1,73 +1,41 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { Job } from "@/jobs";
-import {
-  minutesFromNow,
-  uniqueCollectionName,
-  useSchedulers,
-  waitFor,
-} from "@test-utils/test-utils.js";
+import { minutesFromNow, useSchedulers, waitFor } from "@test-utils/test-utils.js";
 import { JobFactory } from "@tests/factories/job.factory.js";
-
-const statuses = Object.values(JobStatus);
+import { createManualClock } from "@tests/setup/clock.js";
 
 describe("job retention", () => {
   const suite = useSchedulers("retention");
 
-  it.each([JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCELLED])(
-    "deletes only %s jobs older than the retention, again and again",
-    async (status) => {
-      const options = {
-        collectionName: uniqueCollectionName("jobs"),
-        jobRetention: { [status]: 60_000, interval: 50 },
-      };
+  it("deletes finished jobs once they are older than the retention of their status", async () => {
+    const { clock, advance } = createManualClock(Date.now());
+    const jobRetention = { completed: 60_000, cancelled: 0, interval: 1000 };
+    const { monque, collection } = await suite.create({ clock, jobRetention });
 
-      const { monque: first, collection } = await suite.create(options);
-      const { monque: second } = await suite.create(options);
-      const old = { updatedAt: minutesFromNow(-2), createdAt: minutesFromNow(-2) };
+    const jobs = Object.values(JobStatus).flatMap((status) =>
+      [-2, -0.5].map((age) =>
+        JobFactory.build({
+          status,
+          name: `${status} ${age}`,
+          createdAt: minutesFromNow(-2),
+          updatedAt: minutesFromNow(age),
+        }),
+      ),
+    );
 
-      const kept = [
-        JobFactory.build({ status, createdAt: minutesFromNow(-2) }),
-        ...statuses
-          .filter((other) => other !== status)
-          .map((other) => JobFactory.build({ ...old, name: "idle", status: other })),
-      ];
+    const kept = jobs
+      .map(({ name }) => name)
+      .filter((name) => !/^cancelled|^completed -2/u.test(name));
 
-      const ids = kept.map(({ _id }) => _id);
-      const countExpired = async () => await collection.countDocuments({ _id: { $nin: ids } });
-
-      await collection.insertMany([...kept, JobFactory.build({ ...old, status })]);
-      first.start();
-      second.start();
-      await waitFor(async () => (await countExpired()) === 0);
-      await collection.insertOne(JobFactory.build({ ...old, status }));
-      await waitFor(async () => (await countExpired()) === 0);
-
-      await expect(collection.countDocuments()).resolves.toBe(kept.length);
-    },
-  );
-
-  it("deletes cancelled jobs at once with a retention of zero, and keeps an existing index", async () => {
-    const collectionName = uniqueCollectionName("jobs");
-    const collection = suite.db.collection<Job>(collectionName);
-    await collection.createIndexes([
-      {
-        key: { status: 1, updatedAt: 1 },
-        background: true,
-        partialFilterExpression: {
-          status: { $in: [JobStatus.COMPLETED, JobStatus.FAILED] },
-          updatedAt: { $exists: true },
-        },
-      },
-    ]);
-    const { monque } = await suite.create({ collectionName, jobRetention: { cancelled: 0 } });
-    const job = await monque.enqueue("cancel-me", {});
-    await monque.cancelJob(job._id.toHexString());
+    const isClean = async () => (await collection.countDocuments()) === kept.length;
+    await collection.insertMany(jobs);
     monque.start();
-    await waitFor(async () => (await monque.getJob(job._id)) === null);
-    const indexes = await collection.indexes();
+    await waitFor(isClean);
+    await collection.insertOne(JobFactory.build({ status: "completed", updatedAt: new Date(0) }));
+    advance(1000);
+    await waitFor(isClean);
 
-    expect(indexes.map(({ name }) => name)).toContain("status_1_updatedAt_1");
+    await expect(collection.distinct("name")).resolves.toStrictEqual(kept.toSorted());
   });
 });

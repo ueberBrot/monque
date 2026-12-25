@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
+import type { MonqueEventMap } from "@/events";
 import { defineJob, InvalidJobIdentifierError, PayloadValidationError } from "@/index";
 import type { JobOf } from "@/index";
+import { JobStatus } from "@/jobs";
 import { useSchedulers, waitFor } from "@test-utils/test-utils";
 
 const handleEmail = () => {};
@@ -11,29 +13,27 @@ describe(defineJob, () => {
   const suite = useSchedulers("define-job");
 
   const resize = defineJob("resize", {
-    schema: z.object({ width: z.string().transform(Number) }),
+    schema: z.object({
+      width: z.string().transform(async (width) => await Promise.resolve(Number(width))),
+    }),
   });
 
   const sendEmail = defineJob<{ to: string }>("send-email");
 
   it("runs each job with the output of the schema, however it was added", async () => {
-    const { monque } = await suite.create({ pollInterval: 50 });
+    const { monque, collection } = await suite.create();
     const widths: number[] = [];
     const receivers: string[] = [];
     monque.register(resize, ({ data }) => {
       widths.push(data.width);
     });
-
-    const receive = ({ data }: JobOf<typeof sendEmail>) => {
+    monque.register(sendEmail, ({ data }: JobOf<typeof sendEmail>) => {
       receivers.push(data.to);
-    };
-
-    monque.register(sendEmail, receive);
-    const { data } = await monque.enqueue(resize, { width: "1" });
-    expect(data.width).toHaveLength(1);
+    });
+    await monque.enqueue(resize, { width: "1" });
     await monque.now(resize, { width: "2" });
     await monque.enqueueMany([
-      { job: resize, data: { width: "3" }, priority: 1 },
+      { job: resize, data: { width: "3" } },
       { job: sendEmail, data: { to: "a" } },
       { name: sendEmail.name, data: { to: "b" } },
     ]);
@@ -41,21 +41,53 @@ describe(defineJob, () => {
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
     monque.start();
     await waitFor(() => widths.length === 4 && receivers.length === 2);
-    expect(widths.toSorted((first, second) => first - second)).toStrictEqual([1, 2, 3, 4]);
+
+    expect(widths.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3, 4]);
     expect(receivers.toSorted()).toStrictEqual(["a", "b"]);
+    const stored = await collection.find({ name: resize.name }).sort({ _id: 1 }).toArray();
+    expect(stored.map(({ data }) => data)).toStrictEqual(
+      ["1", "2", "3", "4"].map((width) => ({ width })),
+    );
   });
 
-  it("fails a stored payload that does not match the schema", async () => {
-    const { monque } = await suite.create();
+  it("fails a stored payload that does not match the schema without a run or a retry", async () => {
+    const { monque, collection } = await suite.create();
     const errors: Error[] = [];
     monque.on("job:fail", ({ error }) => {
       errors.push(error);
     });
-    monque.register(resize, () => {}, { concurrency: 1 });
+    let runs = 0;
+    monque.register(resize, () => {
+      runs += 1;
+    });
     await monque.enqueue(resize.name, { width: 5 });
     monque.start();
     await waitFor(() => errors.length === 1);
+
     expect(errors[0]).toBeInstanceOf(PayloadValidationError);
+    expect(errors[0]).toMatchObject({ issues: [{ path: ["width"] }] });
+    expect(runs).toBe(0);
+    await expect(collection.findOne()).resolves.toMatchObject({
+      status: JobStatus.FAILED,
+      failCount: 1,
+    });
+  });
+
+  it("retries a job whose schema throws", async () => {
+    const { monque } = await suite.create();
+    const failed = Promise.withResolvers<MonqueEventMap["job:fail"]>();
+    monque.once("job:fail", failed.resolve);
+    const error = new Error("The lookup of the schema failed");
+
+    const schema = z.string().refine(() => {
+      throw error;
+    });
+
+    monque.register("work", () => {}, { schema });
+    await monque.enqueue("work", "data");
+    monque.start();
+
+    await expect(failed.promise).resolves.toMatchObject({ error, willRetry: true });
   });
 
   it("checks and keeps the name", () => {

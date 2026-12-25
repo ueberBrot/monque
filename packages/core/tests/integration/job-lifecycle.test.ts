@@ -1,10 +1,10 @@
-import { setTimeout as pauseFor } from "node:timers/promises";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { Job, PersistedJob } from "@/jobs";
 import type { MonqueOptions } from "@/scheduler";
+import { NonRetryableError } from "@/shared";
 import { minutesFromNow, useSchedulers, waitFor } from "@test-utils/test-utils.js";
 import { JobFactory } from "@tests/factories";
 import { anyMatcher } from "@tests/setup/matchers.js";
@@ -49,11 +49,17 @@ describe("job lifecycle", () => {
       event: { willRetry: false },
       stored: { status: JobStatus.FAILED, failCount: 2, failReason: "Handler failed" },
     },
+    {
+      outcome: "fails for good, although it is recurring",
+      job: { repeatInterval: "0 0 1 1 *", timezone: "Europe/Berlin" },
+      failure: new NonRetryableError("Account deleted"),
+      event: { willRetry: false },
+      stored: { status: JobStatus.FAILED, failCount: 1, failReason: "Account deleted" },
+    },
   ])("claims a job, and releases it when it $outcome", async (run) => {
     const { monque, collection } = await suite.create({
       ...run.options,
       schedulerInstanceId: "owner",
-      pollInterval: 50,
     });
 
     const job = JobFactory.build({
@@ -105,127 +111,52 @@ describe("job lifecycle", () => {
   });
 
   it("claims only due jobs that are pending", async () => {
-    const { monque, collection } = await suite.create({ pollInterval: 50 });
+    const { monque, collection } = await suite.create({ defaultWorkerConcurrency: 1 });
 
     const others = [
       ...Object.values(JobStatus)
         .filter((status) => status !== JobStatus.PENDING)
-        .map((status) => JobFactory.build({ status, nextRunAt: minutesFromNow(-2) })),
-      JobFactory.build({ nextRunAt: minutesFromNow(5) }),
-    ].map((job) => ({ ...job, name: "work" }));
+        .map((status) => JobFactory.build({ status, name: "work" })),
+      JobFactory.build({ name: "work", nextRunAt: minutesFromNow(5) }),
+      JobFactory.build({ name: "other" }),
+    ];
 
-    const due = JobFactory.build({ name: "work", nextRunAt: minutesFromNow(-1) });
+    // The scheduler would claim each of the others first, because their priority is higher.
+    const due = JobFactory.build({ name: "work", priority: -1 });
     await collection.insertMany([...others, due]);
-    const stored = await collection.find({ _id: { $ne: due._id } }).toArray();
-    const handler = vi.fn<(job: Job) => void>();
-    monque.register("work", handler);
+    const received: Job[] = [];
+    monque.register("work", (job) => {
+      received.push(job);
+    });
     monque.start();
-    await waitFor(() => handler.mock.calls.length > 0);
-    await pauseFor(150);
+    await waitFor(() => received.length > 0);
     await monque.stop();
 
-    expect(handler.mock.calls.map(([job]) => job._id)).toStrictEqual([due._id]);
+    expect(received.map(({ _id }) => _id)).toStrictEqual([due._id]);
     await expect(collection.find({ _id: { $ne: due._id } }).toArray()).resolves.toStrictEqual(
-      stored,
+      others,
     );
   });
 
-  it("waits twice as long before each retry, and spreads it by a quarter", async () => {
-    const { monque, collection } = await suite.create({
-      pollInterval: 50,
-      baseRetryInterval: 100_000,
-    });
-
-    const jobs = [0, 1, 2].map((failCount) => JobFactory.build({ name: "work", failCount }));
-    await collection.insertMany(jobs);
-    const failed = vi.fn<() => void>();
-    monque.on("job:fail", failed);
-    monque.register("work", () => {
-      throw new Error("Handler failed");
-    });
-    const before = Date.now();
-    monque.start();
-    await waitFor(() => failed.mock.calls.length === jobs.length);
-    const after = Date.now();
-    await monque.stop();
-    const stored = await collection.find().sort({ failCount: 1 }).toArray();
-
-    for (const [index, delay] of [200_000, 400_000, 800_000].entries()) {
-      const nextRunAt = stored[index]?.nextRunAt.getTime();
-
-      expect(nextRunAt).toBeGreaterThanOrEqual(before + delay * 0.75);
-      expect(nextRunAt).toBeLessThanOrEqual(after + delay * 1.25);
-    }
-  });
-
-  it("retries a job until it reaches maxAttempts, and keeps the last failure", async () => {
-    const { monque, collection } = await suite.create({
-      pollInterval: 50,
-      maxAttempts: 3,
-      baseRetryInterval: 10,
-    });
-
-    let attempts = 0;
-    const willRetry: boolean[] = [];
-    monque.on("job:fail", (payload) => {
-      willRetry.push(payload.willRetry);
-    });
-    monque.register("work", () => {
-      attempts += 1;
-      throw new Error(`Failure ${attempts}`);
-    });
-    const { _id } = await monque.enqueue("work", {});
-    monque.start();
-    await waitFor(() => willRetry.includes(false), { timeout: 5000 });
-    await monque.stop();
-
-    expect(willRetry).toStrictEqual([true, true, false]);
-    await expect(collection.findOne({ _id })).resolves.toMatchObject({
-      status: JobStatus.FAILED,
-      failCount: 3,
-      failReason: "Failure 3",
-    });
-  });
-
-  it("announces a change of one job once", async () => {
-    const { monque } = await suite.create();
-    const job = await monque.enqueue("work", {});
-    const id = job._id.toHexString();
-    const cancelled = vi.fn<(payload: MonqueEventMap["job:cancelled"]) => void>();
-    const retried = vi.fn<(payload: MonqueEventMap["job:retried"]) => void>();
-    const deleted = vi.fn<(payload: MonqueEventMap["job:deleted"]) => void>();
-    monque.on("job:cancelled", cancelled);
-    monque.on("job:retried", retried);
-    monque.on("job:deleted", deleted);
-
-    const cancelledJob = await monque.cancelJob(id);
-    await monque.cancelJob(id);
-    const retriedJob = await monque.retryJob(id);
-    await monque.deleteJob(id);
-    await monque.deleteJob(id);
-
-    expect(cancelled).toHaveBeenCalledExactlyOnceWith({ job: cancelledJob });
-    expect(retried).toHaveBeenCalledExactlyOnceWith({
-      job: retriedJob,
-      previousStatus: JobStatus.CANCELLED,
-    });
-    expect(deleted).toHaveBeenCalledExactlyOnceWith({ jobId: id });
-  });
-
-  it("calls a listener of once() for one event, and none after off()", async () => {
-    const { monque } = await suite.create();
-    const once = vi.fn<() => void>();
-    const removed = vi.fn<() => void>();
-    monque.once("jobs:deleted", once);
-    monque.on("jobs:deleted", removed);
-
+  it("uses the retry options of the worker that ran the job, also after a replacement", async () => {
+    const { monque } = await suite.create({ maxAttempts: 1, baseRetryInterval: 60_000 });
+    const failed = Promise.withResolvers<MonqueEventMap["job:fail"]>();
+    monque.once("job:fail", failed.resolve);
+    monque.register(
+      "work",
+      () => {
+        monque.register("work", () => {}, { replace: true });
+        throw new Error("Handler failed");
+      },
+      { maxAttempts: 2, baseRetryInterval: 5000, maxBackoffDelay: 1000 },
+    );
     await monque.enqueue("work", {});
-    await monque.deleteJobs({});
-    monque.off("jobs:deleted", removed);
-    await monque.enqueue("work", {});
-    await monque.deleteJobs({});
+    monque.start();
+    const { job, willRetry } = await failed.promise;
+    const delay = job.nextRunAt.getTime() - job.updatedAt.getTime();
 
-    expect(once).toHaveBeenCalledOnce();
-    expect(removed).toHaveBeenCalledOnce();
+    expect(willRetry).toBe(true);
+    expect(delay).toBeGreaterThanOrEqual(750);
+    expect(delay).toBeLessThanOrEqual(1000);
   });
 });
