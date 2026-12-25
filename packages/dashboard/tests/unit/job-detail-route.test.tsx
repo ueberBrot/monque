@@ -1,48 +1,14 @@
 // @vitest-environment jsdom
 import type { JobDto } from "@monque/management/contract";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
-import { createDashboardManagementApi } from "@/management-client";
-import { DashboardProviders } from "@/providers";
 import { createDashboardQueryClient } from "@/query-client";
-import { getRouter } from "@/router";
-import { parseDashboardRuntimeConfig } from "@/runtime-config";
 
 import { createJobDetail } from "../setup/job-detail";
+import { renderDashboardRoute } from "../setup/render-route";
 import { rpcInput, rpcResponse } from "../setup/rpc";
-
-const renderJobDetailRoute = async (options: {
-  readonly fetch: typeof fetch;
-  readonly jobId: string;
-  readonly queryClient?: ReturnType<typeof createDashboardQueryClient>;
-}): Promise<ReturnType<typeof getRouter>> => {
-  Object.defineProperty(window, "scrollTo", {
-    configurable: true,
-    value: vi.fn<typeof Element.prototype.scrollTo>(),
-  });
-  window.history.pushState({}, "", `/jobs/${options.jobId}`);
-
-  const runtimeConfig = parseDashboardRuntimeConfig({
-    apiBaseUrl: "/",
-    basePath: "/",
-    pollingIntervalMs: 10_000,
-  });
-
-  const managementApi = createDashboardManagementApi({
-    apiBaseUrl: runtimeConfig.apiBaseUrl,
-    fetch: options.fetch,
-    origin: window.location.origin,
-  });
-
-  const queryClient = options.queryClient ?? createDashboardQueryClient();
-  const router = getRouter({ managementApi, queryClient, runtimeConfig });
-  await router.load();
-  render(<DashboardProviders queryClient={queryClient} router={router} />);
-
-  return router;
-};
 
 const createOrpcErrorResponse = (code: string, status: number, message: string): Response =>
   rpcResponse({ code, message, data: { error: message }, defined: false }, { status });
@@ -84,8 +50,8 @@ describe("Job detail route", () => {
     const first = createJobDetail({ id: "first-job", name: "first-job" });
     const second = createJobDetail({ id: "second-job", name: "second-job" });
 
-    const router = await renderJobDetailRoute({
-      jobId: first.id,
+    const router = await renderDashboardRoute({
+      path: `/jobs/${first.id}`,
       fetch: async (input, init) => {
         const request = new Request(input, init);
         const data = await rpcInput(request);
@@ -126,9 +92,9 @@ describe("Job detail route", () => {
     const job = createJobDetail();
     const queryClient = createDashboardQueryClient();
     let failReads = false;
-    await renderJobDetailRoute({
+    await renderDashboardRoute({
       queryClient,
-      jobId: job.id,
+      path: `/jobs/${job.id}`,
       fetch: async (input, init) => {
         const request = new Request(input, init);
 
@@ -160,9 +126,9 @@ describe("Job detail route", () => {
       const job = createJobDetail();
       const queryClient = createDashboardQueryClient();
       let failReads = false;
-      await renderJobDetailRoute({
+      await renderDashboardRoute({
         queryClient,
-        jobId: job.id,
+        path: `/jobs/${job.id}`,
         fetch: async (input, init) => {
           const request = new Request(input, init);
 
@@ -189,8 +155,8 @@ describe("Job detail route", () => {
   it("returns to the jobs list after deletion without another read of the deleted job", async () => {
     const job = createJobDetail({ id: "job-delete-me" });
     const requests: string[] = [];
-    await renderJobDetailRoute({
-      jobId: job.id,
+    await renderDashboardRoute({
+      path: `/jobs/${job.id}`,
       fetch: async (input, init) => {
         const request = new Request(input, init);
         const { pathname } = new URL(request.url);

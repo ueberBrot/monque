@@ -58,12 +58,14 @@ const parseJobsRouteSearch = (search: JobsRouteSearchInput): JobsRouteSearch =>
   JobsRouteSearchSchema.parse(search);
 
 const toJobListQueryInput = (search: JobsRouteSearch): JobListQueryDto => {
-  const [status, ...otherStatuses] = search.status;
+  // The router keeps unknown URL parameters in the search, and the API rejects them.
+  const { limit, status, ...query } = parseJobsRouteSearch(search);
+  const [firstStatus, ...otherStatuses] = status;
 
   return {
-    ...search,
-    limit: String(search.limit),
-    status: otherStatuses.length > 0 ? search.status : status,
+    ...query,
+    limit: String(limit),
+    status: otherStatuses.length > 0 ? status : firstStatus,
   };
 };
 
