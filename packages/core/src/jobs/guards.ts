@@ -38,5 +38,4 @@ export const isFailedJob = <T>(job: Job<T>): boolean => job.status === JobStatus
 export const isCancelledJob = <T>(job: Job<T>): boolean => job.status === JobStatus.CANCELLED;
 
 /** Whether a job repeats on a cron expression. */
-export const isRecurringJob = <T>(job: Job<T>): boolean =>
-  job.repeatInterval !== undefined && job.repeatInterval !== null;
+export const isRecurringJob = <T>(job: Job<T>): boolean => (job.repeatInterval ?? "") !== "";
