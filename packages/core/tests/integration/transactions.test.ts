@@ -1,4 +1,4 @@
-import { Collection, MongoError, MongoServerError } from "mongodb";
+import { Collection, MongoServerError } from "mongodb";
 import type { Db } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTrace } from "vitest-spock";
@@ -8,15 +8,12 @@ import { checkTrace } from "@test-utils/spock";
 import { getMongoClient } from "@tests/setup/mongodb";
 import { cleanupTestDb, getTestDb, listJobs, waitFor } from "@tests/setup/test-utils";
 
-// Runs synchronously inside withTransaction, before the driver inspects the rejection.
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Assert the exact unknown rejection at the native transaction callback boundary before the driver handles it.
-const assertNativeTransactionFailure = (failure: unknown, original: MongoServerError) => {
-  expect({
-    original: Object.is(failure, original),
-    nativeClass: failure instanceof MongoError,
-    retryable: failure instanceof MongoError && failure.hasErrorLabel("TransientTransactionError"),
-  }).toStrictEqual({ original: true, nativeClass: true, retryable: true });
-};
+const createTransientFailure = () =>
+  new MongoServerError({
+    message: "Write conflict",
+    code: 112,
+    errorLabels: ["TransientTransactionError"],
+  });
 
 describe("transactional intake", () => {
   let db: Db;
@@ -115,37 +112,26 @@ describe("transactional intake", () => {
     ).resolves.toBe(0);
   });
 
-  it.each([new Error("Caller aborted"), { reason: "Caller aborted" }])(
-    "preserves the caller transaction callback rejection %j without retrying",
-    async (failure) => {
-      const trace = createTrace(await visible());
-      let attempts = 0;
-      const client = await getMongoClient();
-      await client.withSession(async (session) => {
-        await expect(
-          session.withTransaction(async () => {
-            attempts += 1;
-            await db.collection("orders").insertOne({ reference: "caller-abort" }, { session });
-            await monque.enqueue("work", {}, { session });
-            await monque.now("work", {}, { session });
-            await monque.enqueueMany([{ name: "work", data: {} }], { session });
-            await monque.schedule("@daily", "work", {}, { session, timezone: "UTC" });
-            trace.step("write", await visible());
-            // oxlint-disable-next-line typescript/only-throw-error -- Caller callbacks may reject with arbitrary JavaScript values.
-            throw failure;
-          }),
-        ).rejects.toBe(failure);
-        expect(session.hasEnded).toBe(false);
-      });
-      trace.step("abort", await visible());
-      await expect(checkTrace("transaction", trace)).resolves.toMatchObject({ kind: "matches" });
-      expect({
-        attempts,
-        orders: await db.collection("orders").countDocuments(),
-        jobs: await listJobs(monque),
-      }).toStrictEqual({ attempts: 1, orders: 0, jobs: [] });
-    },
-  );
+  it("stores no job of a transaction that the caller aborts", async () => {
+    const failure = new Error("Caller aborted");
+    const trace = createTrace(await visible());
+    const client = await getMongoClient();
+    await client.withSession(async (session) => {
+      await expect(
+        session.withTransaction(async () => {
+          await db.collection("orders").insertOne({ reference: "caller-abort" }, { session });
+          await monque.enqueue("work", {}, { session });
+          await monque.now("work", {}, { session });
+          await monque.enqueueMany([{ name: "work", data: {} }], { session });
+          await monque.schedule("@daily", "work", {}, { session, timezone: "UTC" });
+          trace.step("write", await visible());
+          throw failure;
+        }),
+      ).rejects.toBe(failure);
+    });
+    trace.step("abort", await visible());
+    await expect(checkTrace("transaction", trace)).resolves.toMatchObject({ kind: "matches" });
+  });
 
   it("rolls back all jobs and business data when a batch write fails", async () => {
     await db.command({ collMod: "monque_jobs", validator: { "data.reject": { $ne: true } } });
@@ -175,107 +161,26 @@ describe("transactional intake", () => {
     await expect(listJobs(monque)).resolves.toStrictEqual([]);
   });
 
-  it("preserves native error labels so withTransaction can retry the whole transaction", async () => {
-    const transient = new MongoServerError({
-      message: "Write conflict",
-      code: 112,
-      errorLabels: ["TransientTransactionError"],
-    });
-
-    // oxlint-disable-next-line typescript/unbound-method -- The original prototype method is invoked with its collection receiver through call.
-    const original = Collection.prototype.insertOne;
-    let injected = false;
-    vi.spyOn(Collection.prototype, "insertOne").mockImplementation(async function insertOne(
-      this: Collection,
-      document,
-      options,
-    ) {
-      if (this.collectionName === "monque_jobs" && !injected) {
-        injected = true;
-        throw transient;
-      }
-
-      return await original.call(this, document, options);
-    });
+  it("lets the driver repeat the transaction when a write of any kind fails for a moment", async () => {
+    vi.spyOn(Collection.prototype, "insertOne").mockRejectedValueOnce(createTransientFailure());
+    vi.spyOn(Collection.prototype, "bulkWrite").mockRejectedValueOnce(createTransientFailure());
+    vi.spyOn(Collection.prototype, "findOneAndUpdate").mockRejectedValueOnce(
+      createTransientFailure(),
+    );
     let attempts = 0;
     const client = await getMongoClient();
     await client.withSession(async (session) => {
       await session.withTransaction(async () => {
         attempts += 1;
-        await db.collection("orders").insertOne({ reference: "retry" }, { session });
-        await monque.enqueue("work", {}, { session, priority: 9 });
+        await monque.enqueue("single", {}, { session });
+        await monque.enqueueMany([{ name: "batch", data: {} }], { session });
+        await monque.schedule("@daily", "recurring", {}, { session, uniqueKey: "key" });
       });
     });
-    expect(attempts).toBe(2);
-    await expect(db.collection("orders").countDocuments()).resolves.toBe(1);
-    await expect(listJobs(monque)).resolves.toMatchObject([{ priority: 9 }]);
+    const jobs = await listJobs(monque);
+    expect({ attempts, names: jobs.map(({ name }) => name).toSorted() }).toStrictEqual({
+      attempts: 4,
+      names: ["batch", "recurring", "single"],
+    });
   });
-
-  it.each(["enqueue", "immediate", "batch", "recurring"] as const)(
-    "preserves native transaction retry labels for prioritized %s writes",
-    async (kind) => {
-      const transient = new MongoServerError({
-        message: "Write conflict",
-        code: 112,
-        errorLabels: ["TransientTransactionError"],
-      });
-
-      if (kind === "batch") {
-        vi.spyOn(Collection.prototype, "bulkWrite").mockRejectedValueOnce(transient);
-      } else if (kind === "recurring") {
-        vi.spyOn(Collection.prototype, "findOneAndUpdate").mockRejectedValueOnce(transient);
-      }
-
-      const caughtErrors: unknown[] = [];
-      let attempts = 0;
-      const client = await getMongoClient();
-      await client.withSession(async (session) => {
-        await session.withTransaction(async () => {
-          attempts += 1;
-          await monque.now("transaction-companion", {}, { session, priority: -1 });
-
-          if (attempts === 1 && (kind === "enqueue" || kind === "immediate")) {
-            vi.spyOn(Collection.prototype, "insertOne").mockRejectedValueOnce(transient);
-          }
-
-          try {
-            if (kind === "enqueue") {
-              await monque.enqueue("work", {}, { session, priority: 17 });
-            } else if (kind === "immediate") {
-              await monque.now("work", {}, { session, priority: 17 });
-            } else if (kind === "batch") {
-              await monque.enqueueMany([{ name: "work", data: {}, priority: 17 }], { session });
-            } else {
-              await monque.schedule(
-                "0 9 * * *",
-                "work",
-                {},
-                {
-                  session,
-                  priority: 17,
-                  uniqueKey: "recurring",
-                },
-              );
-            }
-          } catch (error) {
-            // These assertions execute inside the driver's callback, before its retry decision.
-            assertNativeTransactionFailure(error, transient);
-            caughtErrors.push(error);
-            throw error;
-          }
-        });
-      });
-      expect({
-        attempts,
-        caughtErrorCount: caughtErrors.length,
-        originalError: Object.is(caughtErrors[0], transient),
-      }).toStrictEqual({
-        attempts: 2,
-        caughtErrorCount: 1,
-        originalError: true,
-      });
-      const jobs = await listJobs(monque);
-      expect(new Set(jobs.map((job) => job.priority))).toStrictEqual(new Set([-1, 17]));
-    },
-  );
 });

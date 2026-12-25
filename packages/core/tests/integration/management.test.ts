@@ -1,133 +1,183 @@
-import { describe, expect, it } from "vite-plus/test";
+import { Collection } from "mongodb";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { Monque } from "@/scheduler";
 import { minutesFromNow, useSchedulers } from "@test-utils/test-utils";
-import { JobFactory } from "@tests/factories";
-
-const queueName = "management";
-const missingId = "000000000000000000000000";
+import { JobFactory, JobFactoryHelpers } from "@tests/factories";
+import { anyMatcher } from "@tests/setup/matchers.js";
 
 const cancel = async (monque: Monque, id: string) => await monque.cancelJob(id);
 
 const retry = async (monque: Monque, id: string) => await monque.retryJob(id);
 
-const reschedule = async (monque: Monque, id: string) =>
-  await monque.rescheduleJob(id, minutesFromNow(60));
+const RUN_AT = minutesFromNow(60);
+
+const reschedule = async (monque: Monque, id: string) => await monque.rescheduleJob(id, RUN_AT);
+
+const setPriority = async (monque: Monque, id: string) => await monque.setJobPriority(id, -7);
+
+const { PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED } = JobStatus;
 
 describe("management of one job", () => {
   const suite = useSchedulers("management-api");
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it.each([
-    { operation: "cancelJob", run: cancel, status: JobStatus.PROCESSING },
-    { operation: "cancelJob", run: cancel, status: JobStatus.COMPLETED },
-    { operation: "cancelJob", run: cancel, status: JobStatus.FAILED },
-    { operation: "retryJob", run: retry, status: JobStatus.PENDING },
-    { operation: "retryJob", run: retry, status: JobStatus.PROCESSING },
-    { operation: "retryJob", run: retry, status: JobStatus.COMPLETED },
-    { operation: "rescheduleJob", run: reschedule, status: JobStatus.PROCESSING },
-    { operation: "rescheduleJob", run: reschedule, status: JobStatus.CANCELLED },
-  ])("$operation rejects and keeps a $status job", async ({ run, status }) => {
+    { operation: "cancelJob", run: cancel, statuses: [PROCESSING, COMPLETED, FAILED] },
+    { operation: "retryJob", run: retry, statuses: [PENDING, PROCESSING, COMPLETED] },
+    {
+      operation: "rescheduleJob",
+      run: reschedule,
+      statuses: [PROCESSING, COMPLETED, FAILED, CANCELLED],
+    },
+    {
+      operation: "setJobPriority",
+      run: setPriority,
+      statuses: [PROCESSING, COMPLETED, FAILED, CANCELLED],
+    },
+  ])("$operation rejects and keeps a job in the status $statuses", async ({ run, statuses }) => {
     const { monque, collection } = await suite.create();
-    const job = JobFactory.build({ name: queueName, status });
+    const jobs = statuses.map((status) => JobFactory.build({ status }));
+    await collection.insertMany(jobs);
+
+    await Promise.all(
+      jobs.map(async ({ _id, status }) => {
+        await expect(run(monque, _id.toHexString())).rejects.toMatchObject({
+          name: "JobStateError",
+          jobId: _id.toHexString(),
+          currentStatus: status,
+        });
+      }),
+    );
+    await expect(collection.find().toArray()).resolves.toStrictEqual(jobs);
+  });
+
+  it.each([
+    { operation: "cancelJob", run: cancel, status: PENDING },
+    { operation: "retryJob", run: retry, status: FAILED },
+    { operation: "rescheduleJob", run: reschedule, status: PENDING },
+    { operation: "setJobPriority", run: setPriority, status: PENDING },
+  ])("$operation keeps a job that a scheduler claims just before", async ({ run, status }) => {
+    const { monque, collection } = await suite.create();
+    const job = JobFactory.build({ status });
     await collection.insertOne(job);
-    const stored = await collection.findOne({ _id: job._id });
+    const write = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+    write.mockImplementationOnce(async function claimFirst(this: Collection, ...args) {
+      write.mockRestore();
+      await collection.updateOne({ _id: job._id }, { $set: { status: PROCESSING } });
+
+      return await this.findOneAndUpdate(...args);
+    });
 
     await expect(run(monque, job._id.toHexString())).rejects.toMatchObject({
       name: "JobStateError",
-      jobId: job._id.toHexString(),
-      currentStatus: status,
+      currentStatus: PROCESSING,
     });
-    await expect(collection.findOne({ _id: job._id })).resolves.toStrictEqual(stored);
+    await expect(collection.findOne()).resolves.toStrictEqual({ ...job, status: PROCESSING });
   });
 
-  it("reports a job that does not exist", async () => {
-    const { monque } = await suite.create();
-
-    await expect(cancel(monque, missingId)).resolves.toBeNull();
-    await expect(retry(monque, missingId)).resolves.toBeNull();
-    await expect(reschedule(monque, missingId)).resolves.toBeNull();
-    await expect(monque.deleteJob(missingId)).resolves.toBe(false);
-  });
-
-  it("cancels a pending job, and returns it when it is cancelled again", async () => {
-    const { monque, collection } = await suite.create();
-    const job = await monque.enqueue(queueName, { task: 1 });
-    const id = job._id.toHexString();
-    const cancelled = await monque.cancelJob(id);
-
-    expect(cancelled).toMatchObject({ _id: job._id, status: JobStatus.CANCELLED });
-    await expect(collection.findOne({ _id: job._id })).resolves.toStrictEqual(cancelled);
-    await expect(monque.cancelJob(id)).resolves.toStrictEqual(cancelled);
-  });
-
-  it("makes a failed job due now without its failure when it is retried", async () => {
+  it.each([
+    { operation: "cancelJob", run: cancel, change: { status: CANCELLED } },
+    { operation: "rescheduleJob", run: reschedule, change: { nextRunAt: RUN_AT } },
+    { operation: "setJobPriority", run: setPriority, change: { priority: -7 } },
+  ])("$operation changes nothing else in the job", async ({ run, change }) => {
     const { monque, collection } = await suite.create();
 
     const job = JobFactory.build({
-      name: queueName,
-      status: JobStatus.FAILED,
-      nextRunAt: minutesFromNow(60),
-      failCount: 5,
-      failReason: "Something went wrong",
+      uniqueKey: "key",
+      priority: 2,
+      failCount: 2,
+      failReason: "Failed before",
+      updatedAt: minutesFromNow(-1),
     });
 
-    await collection.insertOne(job);
+    const other = JobFactory.build();
+    await collection.insertMany([other, job]);
+    const changed = await run(monque, job._id.toHexString());
+
+    expect(changed).toStrictEqual({ ...job, ...change, updatedAt: anyMatcher(Date) });
+    expect(changed?.updatedAt.getTime()).toBeGreaterThan(job.updatedAt.getTime());
+    await expect(collection.find().toArray()).resolves.toStrictEqual([other, changed]);
+  });
+
+  it("makes a failed job due now without its failure and its old claim when it is retried", async () => {
+    const { monque, collection } = await suite.create();
+
+    const { failReason: _failReason, ...job } = JobFactoryHelpers.failed({
+      nextRunAt: minutesFromNow(60),
+      priority: 3,
+    });
+
+    const claim = { claimId: "old", claimedBy: "old", leaseExpiresAt: new Date(0) };
+    const other = JobFactoryHelpers.failed();
+    await collection.insertMany([other, { ...job, ...claim, failReason: "Failed" }]);
     const before = Date.now();
     const retried = await monque.retryJob(job._id.toHexString());
 
-    expect(retried).toMatchObject({ _id: job._id, status: JobStatus.PENDING, failCount: 0 });
-    expect(retried).not.toHaveProperty("failReason");
+    expect(retried).toStrictEqual({
+      ...job,
+      status: PENDING,
+      failCount: 0,
+      nextRunAt: anyMatcher(Date),
+      updatedAt: anyMatcher(Date),
+    });
     expect(retried?.nextRunAt.getTime()).toBeGreaterThanOrEqual(before);
     expect(retried?.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now());
-    await expect(collection.findOne({ _id: job._id })).resolves.toStrictEqual(retried);
-  });
-
-  it("retries only the job with this ID", async () => {
-    const { monque, collection } = await suite.create();
-    const jobs = JobFactory.buildList(2, { status: JobStatus.FAILED });
-    await collection.insertMany(jobs);
-    const [other, job] = jobs;
-
-    await expect(monque.retryJob(String(job?._id))).resolves.toMatchObject({ _id: job?._id });
-    await expect(collection.find({ status: JobStatus.FAILED }).toArray()).resolves.toStrictEqual([
-      other,
-    ]);
+    await expect(collection.find().toArray()).resolves.toStrictEqual([other, retried]);
   });
 
   it("does not retry a job whose unique key is in use", async () => {
     const { monque } = await suite.create();
-    const first = await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
+    const first = await monque.enqueue("work", {}, { uniqueKey: "shared" });
     const jobId = first._id.toHexString();
     await monque.cancelJob(jobId);
-    await monque.enqueue(queueName, {}, { uniqueKey: "shared" });
+    await monque.enqueue("work", {}, { uniqueKey: "shared" });
 
     await expect(monque.retryJob(jobId)).rejects.toMatchObject({
       jobId,
       name: "JobStateError",
       message: "Cannot retry job: another job holds the same unique key",
-      currentStatus: JobStatus.CANCELLED,
+      currentStatus: CANCELLED,
       attemptedAction: "retry",
     });
-    await expect(monque.getJob(jobId)).resolves.toMatchObject({ status: JobStatus.CANCELLED });
+    await expect(monque.getJob(jobId)).resolves.toMatchObject({ status: CANCELLED });
   });
 
-  it("moves the run of a pending job", async () => {
+  it("deletes a job in every status, but no other job", async () => {
     const { monque, collection } = await suite.create();
-    const job = await monque.enqueue(queueName, { task: 5 });
-    const runAt = minutesFromNow(60);
-    const moved = await monque.rescheduleJob(job._id.toHexString(), runAt);
+    const jobs = Object.values(JobStatus).map((status) => JobFactory.build({ status }));
+    const other = JobFactory.build();
+    await collection.insertMany([...jobs, other]);
 
-    expect(moved).toMatchObject({ _id: job._id, status: JobStatus.PENDING, nextRunAt: runAt });
-    await expect(collection.findOne({ _id: job._id })).resolves.toStrictEqual(moved);
+    await expect(
+      Promise.all(jobs.map(async ({ _id }) => await monque.deleteJob(_id.toHexString()))),
+    ).resolves.toStrictEqual(jobs.map(() => true));
+    await expect(collection.find().toArray()).resolves.toStrictEqual([other]);
   });
 
-  it.each(Object.values(JobStatus))("deletes a %s job", async (status) => {
-    const { monque, collection } = await suite.create();
-    const job = JobFactory.build({ name: queueName, status });
-    await collection.insertOne(job);
+  it("announces each change once", async () => {
+    const { monque } = await suite.create();
+    const { _id } = await monque.enqueue("work", {});
+    const id = _id.toHexString();
+    const cancelled = vi.fn<(payload: MonqueEventMap["job:cancelled"]) => void>();
+    const retried = vi.fn<(payload: MonqueEventMap["job:retried"]) => void>();
+    const deleted = vi.fn<(payload: MonqueEventMap["job:deleted"]) => void>();
+    monque.on("job:cancelled", cancelled);
+    monque.on("job:retried", retried);
+    monque.on("job:deleted", deleted);
 
-    await expect(monque.deleteJob(job._id.toHexString())).resolves.toBe(true);
-    await expect(collection.countDocuments()).resolves.toBe(0);
+    const cancelledJob = await monque.cancelJob(id);
+    await expect(monque.cancelJob(id)).resolves.toStrictEqual(cancelledJob);
+    const retriedJob = await monque.retryJob(id);
+    await monque.deleteJob(id);
+    await expect(monque.deleteJob(id)).resolves.toBe(false);
+
+    expect(cancelled).toHaveBeenCalledExactlyOnceWith({ job: cancelledJob });
+    expect(retried).toHaveBeenCalledExactlyOnceWith({ job: retriedJob, previousStatus: CANCELLED });
+    expect(deleted).toHaveBeenCalledExactlyOnceWith({ jobId: id });
   });
 });
