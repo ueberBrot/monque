@@ -15,6 +15,7 @@ const ignoredFiles = [
   "**/.agents/**",
   "**/.claude/skills/**",
   "**/.opencode/**",
+  ".deepsec/**",
   "**/routeTree.gen.ts",
   "**/playwright-report/**",
   "**/test-results/**",
@@ -254,6 +255,15 @@ export default defineConfig({
       "analyze:dupes": { command: "fallow dupes", cache: false },
       "analyze:health": { command: "fallow health --hotspots --targets", cache: false },
       "analyze:changes": { command: "fallow audit", cache: false },
+      deepsec: {
+        command: ["vp install --frozen-lockfile", "vp exec deepsec"],
+        cwd: ".deepsec",
+        cache: false,
+      },
+      "deepsec:changes": {
+        command: "vp run deepsec process --diff origin/main...HEAD --concurrency 4",
+        cache: false,
+      },
       sandcastle: { command: "bun .sandcastle/main.ts", cache: false },
       reset: {
         command: "rimraf --glob '**/node_modules' '**/dist' '**/.astro' '**/.vitest'",
