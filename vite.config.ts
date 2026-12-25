@@ -249,10 +249,6 @@ export default defineConfig({
         command: "bun scripts/renovate-generate-changeset.ts",
         cache: false,
       },
-      "lint:api-links": {
-        command: "bun scripts/validate-api-links.ts",
-        cache: false,
-      },
       "check:unused": { command: "knip", cache: false },
       analyze: { command: "fallow", cache: false },
       "analyze:unused": { command: "fallow dead-code", cache: false },

@@ -1,12 +1,2 @@
-/**
- * Symbol used to store decorator metadata on class constructors.
- *
- * Used by @JobController, @Job, and @Cron decorators to attach
- * metadata that is later collected by MonqueModule during initialization.
- *
- * @example
- * ```typescript
- * Store.from(Class).set(MONQUE, metadata);
- * ```
- */
+/** Key of the job metadata in the `Store` of a `@JobController` class. */
 export const MONQUE = Symbol.for("monque");

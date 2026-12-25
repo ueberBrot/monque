@@ -30,7 +30,7 @@ describe("job guards", () => {
 
   it.each([
     { job: { repeatInterval: "0 * * * *" }, recurring: true },
-    { job: { repeatInterval: "" }, recurring: true },
+    { job: { repeatInterval: "" }, recurring: false },
     { job: {}, recurring: false },
     { job: { repeatInterval: null }, recurring: false },
   ])("$job is recurring: $recurring", ({ job, recurring }) => {

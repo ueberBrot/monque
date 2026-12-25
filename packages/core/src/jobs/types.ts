@@ -307,7 +307,8 @@ export interface JobCursorSort {
  * ```
  */
 export interface CursorOptions {
-  cursor?: string;
+  /** `cursor` of the page before. Null starts at the first page. */
+  cursor?: string | null;
   /** Jobs per page, from 1 to 1000. Defaults to 50. */
   limit?: number;
   direction?: CursorDirectionType;

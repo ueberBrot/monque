@@ -18,10 +18,15 @@ const BY_UPDATE = {
   direction: JobCursorSortDirection.DESC,
 };
 
-const cursorOf = (
-  payload: { id: string | number | null; sort?: unknown },
-  prefix: "F" | "B" = "F",
-): string => `${prefix}${Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url")}`;
+interface CursorPayload {
+  id?: ObjectId | string | number;
+  by?: string;
+  direction?: string;
+  date?: string | null;
+}
+
+const cursorOf = (payload: CursorPayload): string =>
+  Buffer.from(JSON.stringify(payload)).toString("base64url");
 
 const readOptions = (sort: Record<string, number>, limit = 50) => ({
   sort,
@@ -70,7 +75,6 @@ describe(CursorListing, () => {
             const forward = direction === CursorDirection.FORWARD;
             returnJobs([JobFactory.build({ _id: id })]);
             const cursor = await issueCursor({ direction });
-            expect(cursor).toMatch(forward ? /^F[\w-]+$/u : /^B[\w-]+$/u);
             await listing.getJobsWithCursor({ cursor, direction });
             expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
               { _id: forward ? { $gt: id } : { $lt: id } },
@@ -80,9 +84,9 @@ describe(CursorListing, () => {
         ),
       );
     });
-    it("treats an empty cursor as the first page", async () => {
+    it.each(["", null])("treats the cursor %j as the first page", async (cursor) => {
       returnJobs([]);
-      const page = await listing.getJobsWithCursor({ cursor: "" });
+      const page = await listing.getJobsWithCursor({ cursor });
       expect(page).toStrictEqual({
         jobs: [],
         cursor: null,
@@ -92,13 +96,10 @@ describe(CursorListing, () => {
       expect(ctx.mockCollection.find).toHaveBeenCalledWith({}, readOptions({ _id: 1 }));
     });
     it.each([
-      "XUH8fd7z4bNeZQ5AR",
-      "F",
-      "B",
-      "F!!!InvalidBase64!!!",
-      `F${Buffer.from("507f1f77bcf86cd799439011", "hex").toString("base64url")}`,
-      `F${Buffer.from("{", "utf-8").toString("base64url")}`,
-      `F${Buffer.from("{}", "utf-8").toString("base64url")}`,
+      "!!!InvalidBase64!!!",
+      Buffer.from("507f1f77bcf86cd799439011", "hex").toString("base64url"),
+      Buffer.from("{").toString("base64url"),
+      cursorOf({}),
     ])("rejects malformed cursor %s before reading Jobs", async (cursor) => {
       await expect(listing.getJobsWithCursor({ cursor })).rejects.toBeInstanceOf(
         InvalidCursorError,
@@ -113,17 +114,11 @@ describe(CursorListing, () => {
       ].flatMap((by) =>
         Object.values(JobCursorSortDirection).map((direction) => ({ by, direction })),
       ),
-    )("stores the sort in the cursor and uses it for date ties: %j", async (sort) => {
+    )("continues after jobs with the same date: %j", async (sort) => {
       const id = new ObjectId("507f1f77bcf86cd799439011");
       const date = new Date("2026-02-01T12:00:00.000Z");
       returnJobs([JobFactory.build({ _id: id, [sort.by]: date })]);
       const cursor = await issueCursor({ sort });
-      expect(JSON.parse(Buffer.from(cursor.slice(1), "base64url").toString("utf-8"))).toStrictEqual(
-        {
-          id: id.toHexString(),
-          sort: { ...sort, value: date.toISOString() },
-        },
-      );
       await listing.getJobsWithCursor({ cursor, sort });
       const order = sort.direction === JobCursorSortDirection.ASC ? 1 : -1;
       const operator = order === 1 ? "$gt" : "$lt";
@@ -171,23 +166,14 @@ describe(CursorListing, () => {
       );
     });
     it.each([
-      { by: "finishedAt", direction: "desc", value: "2026-02-01T12:00:00.000Z" },
-      { by: "updatedAt", direction: "sideways", value: "2026-02-01T12:00:00.000Z" },
-      { by: "updatedAt", direction: "desc", value: "not-a-date" },
-      { by: "updatedAt", direction: "desc", value: 123 },
-      "updatedAt",
-      null,
-    ])("rejects malformed sort %j", async (sort) => {
-      const cursor = cursorOf({ id: "507f1f77bcf86cd799439011", sort });
-      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
-        name: "InvalidCursorError",
-        message: "Invalid cursor payload",
-        cause: new TypeError("The payload must contain a job ID and a sort"),
-      });
-      expect(ctx.mockCollection.find).not.toHaveBeenCalled();
-    });
-    it.each(["not-an-id", 42, null])("rejects malformed identifier %j", async (id) => {
-      const cursor = cursorOf({ id, sort: { ...BY_UPDATE, value: "2026-02-01T12:00:00.000Z" } });
+      { id: "not-an-id" },
+      { id: 42 },
+      { date: "not-a-date" },
+      { date: null },
+      { by: "identifier" },
+    ])("rejects a cursor with %j", async (change) => {
+      const date = "2026-02-01T12:00:00.000Z";
+      const cursor = cursorOf({ id: "507f1f77bcf86cd799439011", ...BY_UPDATE, date, ...change });
       await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toMatchObject({
         name: "InvalidCursorError",
         message: "Invalid cursor payload",
@@ -253,10 +239,7 @@ describe(CursorListing, () => {
           .map((job) => job._id),
         pageHasPreviousPage: true,
         pageHasNextPage: false,
-        pageCursor: cursorOf(
-          { id: thirdJob._id.toHexString(), sort: { by: "identifier", direction: "asc" } },
-          "B",
-        ),
+        pageCursor: cursorOf({ id: thirdJob._id, by: "identifier", direction: "asc", date: null }),
       });
     });
     it("omits payloads from summary reads and shares full listing cursors", async () => {

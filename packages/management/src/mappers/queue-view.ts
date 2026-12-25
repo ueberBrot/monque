@@ -1,27 +1,21 @@
 import type { QueueStats, QueueViewSummary } from "@monque/core";
 
+import { presentValues } from "../present-values.js";
 import type {
   QueueStatsDto,
   QueueViewSummaryDto,
   QueueViewSummaryListDto,
 } from "../schemas/index.js";
 
-export const toQueueStatsDto = function toQueueStatsDto(stats: QueueStats): QueueStatsDto {
-  const dto: QueueStatsDto = {
-    pending: stats.pending,
-    processing: stats.processing,
-    completed: stats.completed,
-    failed: stats.failed,
-    cancelled: stats.cancelled,
-    total: stats.total,
-  };
-
-  if (stats.avgTimeToCompletionMs !== undefined) {
-    dto.avgTimeToCompletionMs = stats.avgTimeToCompletionMs;
-  }
-
-  return dto;
-};
+export const toQueueStatsDto = (stats: QueueStats): QueueStatsDto => ({
+  pending: stats.pending,
+  processing: stats.processing,
+  completed: stats.completed,
+  failed: stats.failed,
+  cancelled: stats.cancelled,
+  total: stats.total,
+  ...presentValues({ avgTimeToCompletionMs: stats.avgTimeToCompletionMs }),
+});
 
 const toQueueViewSummaryDto = function toQueueViewSummaryDto(
   queueView: QueueViewSummary,

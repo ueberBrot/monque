@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import { SchedulerMaintenance } from "@/scheduler/services/lifecycle-manager.js";
-import type { MaintenanceRun } from "@/scheduler/services/lifecycle-manager.js";
+import { SchedulerMaintenance } from "@/scheduler/services/scheduler-maintenance.js";
+import type { MaintenanceRun } from "@/scheduler/services/scheduler-maintenance.js";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { createMockContext } from "@tests/factories";
 import { renewals } from "@tests/setup/claims.js";

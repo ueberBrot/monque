@@ -33,7 +33,7 @@ export const listDashboardCapabilityStates = (
   capabilities: CapabilitiesDto,
 ): readonly DashboardCapabilityState[] =>
   CAPABILITY_LABELS.map(([action, label]) => {
-    const available = capabilities.actions[action] === true;
+    const available = capabilities.actions[action];
     const reason = getCapabilityReason(available, capabilities.readOnly && action !== "read");
 
     return { action, available, label, reason };

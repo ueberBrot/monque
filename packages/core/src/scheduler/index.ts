@@ -1,4 +1,4 @@
-export { buildCursorFilterQuery, buildSelectorQuery } from "./helpers.js";
+export { buildCursorFilterQuery, buildSelectorQuery } from "./job-filter.js";
 
 export { defineJob } from "./define-job.js";
 

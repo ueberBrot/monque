@@ -80,7 +80,7 @@ const cases = [
   [unit, 'import "node:timers/promises";', null],
   ["packages/core/src/jobs", 'import "@/scheduler";', "job-types"],
   ["packages/core/src/events", 'import "../scheduler/monque";', "job-types"],
-  ["packages/core/src/shared/utils", 'import "../../scheduler/helpers.js";', "job-types"],
+  ["packages/core/src/shared/utils", 'import "../../scheduler/job-filter.js";', "job-types"],
   ["packages/core/src/jobs", 'import "@/shared";', null],
   [service, 'import { Monque } from "../monque.js";', "scheduler-services"],
   [service, 'import type { Monque } from "../index.js";', "scheduler-services"],

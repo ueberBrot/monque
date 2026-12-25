@@ -21,7 +21,7 @@ const processingControlState = (
 ) => {
   const action = state.paused ? "resume" : "pause";
   const globalPause = name !== undefined && state.globallyPaused;
-  const allowed = capabilities.actions[action] ?? false;
+  const allowed = capabilities.actions[action];
   let reason: string | undefined;
 
   if (capabilities.readOnly) {

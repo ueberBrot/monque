@@ -9,24 +9,15 @@ import type {
   QueueStats,
 } from "@monque/core";
 
+import type { CapabilityActionsDto } from "../schemas/index.js";
+
 /**
  * Names of the actions that `authorize` receives.
  *
  * `read` stands for every read endpoint except the health check. An action on one job and the same
  * action on many jobs have different names, for example `cancel` and `cancelBulk`.
  */
-export type ManagementAction =
-  | "read"
-  | "pause"
-  | "resume"
-  | "cancel"
-  | "cancelBulk"
-  | "retry"
-  | "retryBulk"
-  | "reschedule"
-  | "setJobPriority"
-  | "delete"
-  | "deleteBulk";
+export type ManagementAction = keyof CapabilityActionsDto;
 
 /**
  * The scheduler methods that the Management API uses.

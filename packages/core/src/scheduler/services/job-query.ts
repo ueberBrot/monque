@@ -10,9 +10,9 @@ import type {
   QueueViewSummary,
   QueueViewWorkerSummary,
 } from "@/jobs";
-import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
+import { AggregationTimeoutError, toConnectionError, toError } from "@/shared";
 
-import { parseNameFilter } from "../helpers.js";
+import { parseNameFilter } from "../job-filter.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { QueryCache } from "./query-cache.js";
@@ -79,12 +79,7 @@ export class JobQueryService {
 
       return doc ? documentToPersistedJob<T>(doc) : null;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unknown error during getJob";
-
-      throw new ConnectionError(
-        `Failed to get job: ${message}`,
-        error instanceof Error ? { cause: error } : undefined,
-      );
+      throw toConnectionError("get job", error);
     }
   }
   /** Also keeps reads that still run from filling the cache. */
@@ -181,7 +176,7 @@ export class JobQueryService {
 
       throw isAggregationTimeout(cause)
         ? new AggregationTimeoutError(undefined, { cause })
-        : new ConnectionError(`Failed to get ${subject}: ${cause.message}`, { cause });
+        : toConnectionError(`get ${subject}`, cause);
     }
   }
 }

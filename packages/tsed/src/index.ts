@@ -1,6 +1,6 @@
 export type { MonqueTsedConfig } from "./config";
 
-export { MONQUE, type ProviderType, ProviderTypes } from "./constants";
+export { MONQUE, ProviderTypes } from "./constants";
 
 export type {
   CronDecoratorOptions,

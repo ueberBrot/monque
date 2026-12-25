@@ -104,7 +104,7 @@ your authentication middleware before both. The
 
 - Node.js 22.12 or later.
 - MongoDB Node.js driver `^6.22.0 || ^7.8.0`.
-- MongoDB 4.4 or later. A standalone server works, but Change Streams and transactions need a replica set or
+- MongoDB 6.0 or later. A standalone server works, but Change Streams and transactions need a replica set or
   a sharded cluster.
 
 ## Development

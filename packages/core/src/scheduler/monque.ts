@@ -22,7 +22,7 @@ import type {
   QueueViewSummary,
   ScheduleOptions,
 } from "@/jobs";
-import { ConnectionError, SchedulerStateError, toError } from "@/shared";
+import { SchedulerStateError, toConnectionError } from "@/shared";
 
 import { toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
@@ -152,12 +152,7 @@ export class Monque extends EventEmitter {
         throw error;
       }
 
-      const message =
-        error instanceof Error ? error.message : "Unknown error during initialization";
-
-      throw new ConnectionError(`Failed to initialize Monque: ${message}`, {
-        cause: toError(error),
-      });
+      throw toConnectionError("initialize Monque", error);
     }
   }
   #createServices(collection: Collection): Initialized {

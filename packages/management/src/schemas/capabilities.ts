@@ -9,11 +9,11 @@ export const CapabilityActionsDtoSchema = z
     retry: z.boolean(),
     retryBulk: z.boolean(),
     reschedule: z.boolean(),
-    setJobPriority: z.boolean().optional(),
+    setJobPriority: z.boolean(),
     delete: z.boolean(),
     deleteBulk: z.boolean(),
-    pause: z.boolean().optional(),
-    resume: z.boolean().optional(),
+    pause: z.boolean(),
+    resume: z.boolean(),
   })
   .strict();
 

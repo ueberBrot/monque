@@ -24,29 +24,34 @@ import {
   SelectedJobActionsDtoSchema,
 } from "../schemas/index.js";
 
-const successDescription = "Successful response";
+/** A route with an ID in its path takes `{ params, body }` as input, and every other route a flat object. */
+const route = (
+  method: "GET" | "POST" | "DELETE",
+  path: `/api/v1/${string}`,
+  operationId: string,
+  successDescription = "Successful response",
+) =>
+  oc.meta(
+    openapi({
+      method,
+      path,
+      operationId,
+      successDescription,
+      successStatus: 200,
+      ...(path.includes("{id}") && { inputStructure: "detailed" as const }),
+    }),
+  );
+
+const error = { data: ManagementErrorDtoSchema };
 
 const ManagementMutationErrors = {
-  BAD_REQUEST: {
-    data: ManagementErrorDtoSchema,
-  },
-  FORBIDDEN: {
-    data: ManagementErrorDtoSchema,
-  },
-  CONFLICT: {
-    data: ManagementErrorDtoSchema,
-  },
-  INTERNAL_SERVER_ERROR: {
-    data: ManagementErrorDtoSchema,
-  },
-} as const;
+  BAD_REQUEST: error,
+  FORBIDDEN: error,
+  CONFLICT: error,
+  INTERNAL_SERVER_ERROR: error,
+};
 
-const SingleJobActionErrors = {
-  ...ManagementMutationErrors,
-  NOT_FOUND: {
-    data: ManagementErrorDtoSchema,
-  },
-} as const;
+const SingleJobActionErrors = { ...ManagementMutationErrors, NOT_FOUND: error };
 
 /**
  * oRPC contract of the Management API. Use it to create a typed oRPC client.
@@ -57,233 +62,72 @@ const SingleJobActionErrors = {
  * change it.
  */
 export const managementContract = {
-  processingState: oc
-    .meta(
-      openapi({
-        method: "GET",
-        path: "/api/v1/processing",
-        operationId: "getProcessingState",
-        successStatus: 200,
-      }),
-    )
+  processingState: route("GET", "/api/v1/processing", "getProcessingState")
     .input(ProcessingQueryDtoSchema.optional())
     .errors(ManagementMutationErrors)
     .output(ProcessingStateDtoSchema),
-  pauseProcessing: oc
-    .meta(
-      openapi({
-        method: "POST",
-        path: "/api/v1/processing/actions/pause",
-        operationId: "pauseProcessing",
-        successStatus: 200,
-      }),
-    )
+  pauseProcessing: route("POST", "/api/v1/processing/actions/pause", "pauseProcessing")
     .input(ProcessingActionDtoSchema)
     .errors(ManagementMutationErrors)
     .output(ProcessingStateDtoSchema),
-  resumeProcessing: oc
-    .meta(
-      openapi({
-        method: "POST",
-        path: "/api/v1/processing/actions/resume",
-        operationId: "resumeProcessing",
-        successStatus: 200,
-      }),
-    )
+  resumeProcessing: route("POST", "/api/v1/processing/actions/resume", "resumeProcessing")
     .input(ProcessingActionDtoSchema)
     .errors(ManagementMutationErrors)
     .output(ProcessingStateDtoSchema),
-  selectedJobActions: oc
-    .meta(
-      openapi({
-        method: "POST",
-        path: "/api/v1/jobs/actions/selected",
-        operationId: "selectedJobActions",
-        successStatus: 200,
-        successDescription: "Per-job action outcomes",
-      }),
-    )
+  selectedJobActions: route(
+    "POST",
+    "/api/v1/jobs/actions/selected",
+    "selectedJobActions",
+    "Per-job action outcomes",
+  )
     .input(SelectedJobActionsDtoSchema)
     .errors(ManagementMutationErrors)
     .output(BulkActionResultDtoSchema),
-  health: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/health",
-        operationId: "getSchedulerHealth",
-        successStatus: 200,
-      }),
-    )
-    .output(SchedulerHealthDtoSchema),
-  capabilities: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/capabilities",
-        operationId: "getCapabilities",
-        successStatus: 200,
-      }),
-    )
+  health: route("GET", "/api/v1/health", "getSchedulerHealth").output(SchedulerHealthDtoSchema),
+  capabilities: route("GET", "/api/v1/capabilities", "getCapabilities")
     .input(ProcessingQueryDtoSchema.optional())
     .output(CapabilitiesDtoSchema),
-  queueViews: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/queue-views",
-        operationId: "listQueueViews",
-        successStatus: 200,
-      }),
-    )
+  queueViews: route("GET", "/api/v1/queue-views", "listQueueViews")
     .input(QueueViewQueryDtoSchema.optional())
     .output(QueueViewSummaryListDtoSchema),
-  jobs: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/jobs",
-        operationId: "listJobs",
-        successStatus: 200,
-      }),
-    )
+  jobs: route("GET", "/api/v1/jobs", "listJobs")
     .input(JobListQueryDtoSchema)
     .output(JobCursorPageDtoSchema),
-  jobStats: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/jobs/stats",
-        operationId: "getJobStats",
-        successStatus: 200,
-      }),
-    )
+  jobStats: route("GET", "/api/v1/jobs/stats", "getJobStats")
     .input(JobStatsQueryDtoSchema)
     .output(QueueStatsDtoSchema),
-  job: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "GET",
-        path: "/api/v1/jobs/{id}",
-        operationId: "getJob",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  job: route("GET", "/api/v1/jobs/{id}", "getJob")
     .input(JobDetailInputDtoSchema)
     .output(JobDtoSchema),
-  cancelJob: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/{id}/actions/cancel",
-        operationId: "cancelJob",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  cancelJob: route("POST", "/api/v1/jobs/{id}/actions/cancel", "cancelJob")
     .input(JobDetailInputDtoSchema)
     .errors(SingleJobActionErrors)
     .output(JobDtoSchema),
-  retryJob: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/{id}/actions/retry",
-        operationId: "retryJob",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  retryJob: route("POST", "/api/v1/jobs/{id}/actions/retry", "retryJob")
     .input(JobDetailInputDtoSchema)
     .errors(SingleJobActionErrors)
     .output(JobDtoSchema),
-  rescheduleJob: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/{id}/actions/reschedule",
-        operationId: "rescheduleJob",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  rescheduleJob: route("POST", "/api/v1/jobs/{id}/actions/reschedule", "rescheduleJob")
     .input(RescheduleJobInputDtoSchema)
     .errors(SingleJobActionErrors)
     .output(JobDtoSchema),
-  setJobPriority: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/{id}/actions/priority",
-        operationId: "setJobPriority",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  setJobPriority: route("POST", "/api/v1/jobs/{id}/actions/priority", "setJobPriority")
     .input(SetJobPriorityInputDtoSchema)
     .errors(SingleJobActionErrors)
     .output(JobDtoSchema),
-  deleteJob: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "DELETE",
-        path: "/api/v1/jobs/{id}",
-        operationId: "deleteJob",
-        successStatus: 200,
-        inputStructure: "detailed",
-      }),
-    )
+  deleteJob: route("DELETE", "/api/v1/jobs/{id}", "deleteJob")
     .input(JobDetailInputDtoSchema)
     .errors(SingleJobActionErrors)
     .output(DeleteJobDtoSchema),
-  cancelJobs: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/actions/cancel",
-        operationId: "cancelJobs",
-        successStatus: 200,
-      }),
-    )
+  cancelJobs: route("POST", "/api/v1/jobs/actions/cancel", "cancelJobs")
     .input(JobSelectorDtoSchema)
     .errors(ManagementMutationErrors)
     .output(BulkActionResultDtoSchema),
-  retryJobs: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/actions/retry",
-        operationId: "retryJobs",
-        successStatus: 200,
-      }),
-    )
+  retryJobs: route("POST", "/api/v1/jobs/actions/retry", "retryJobs")
     .input(JobSelectorDtoSchema)
     .errors(ManagementMutationErrors)
     .output(BulkActionResultDtoSchema),
-  deleteJobs: oc
-    .meta(
-      openapi({
-        successDescription,
-        method: "POST",
-        path: "/api/v1/jobs/actions/delete",
-        operationId: "deleteJobs",
-        successStatus: 200,
-      }),
-    )
+  deleteJobs: route("POST", "/api/v1/jobs/actions/delete", "deleteJobs")
     .input(JobSelectorDtoSchema)
     .errors(ManagementMutationErrors)
     .output(BulkActionResultDtoSchema),
