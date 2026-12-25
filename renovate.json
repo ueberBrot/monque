@@ -68,7 +68,7 @@
       ]
     },
     {
-      "description": "Update the Node.js types when the workspace changes Node.js majors",
+      "description": "Keep the Node.js types on the oldest supported Node.js major",
       "matchPackageNames": ["@types/node"],
       "matchUpdateTypes": ["major"],
       "enabled": false
