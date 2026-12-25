@@ -22,7 +22,7 @@ impl Lifecycle {
     }
 
     action stop(self) -> Lifecycle {
-        Self { ..self, running: false, draining: self.draining || (self.running && self.busy) }
+        Self { ..self, running: false, draining: self.busy }
     }
 
     action finish_job(self) -> Lifecycle {

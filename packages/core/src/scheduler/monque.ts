@@ -97,7 +97,7 @@ export class Monque extends EventEmitter {
   #initialization: Promise<void> | null = null;
   #disposed = false;
   #disposal: Promise<void> | null = null;
-  readonly #stops = new Set<Promise<void>>();
+  readonly #stops = new Set<Promise<unknown>>();
   readonly #pendingPromises = new Set<Promise<unknown>>();
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
@@ -651,7 +651,8 @@ export class Monque extends EventEmitter {
     }
 
     const { processing, queries } = this.#initialized;
-    const stopping = processing.stop();
+    // An earlier stop can still wait for its jobs.
+    const stopping = Promise.all([...this.#stops, processing.stop()]);
     queries.clearStatsCache();
 
     this.#stops.add(stopping);
@@ -681,7 +682,7 @@ export class Monque extends EventEmitter {
     const completion: PromiseWithResolvers<void> = Promise.withResolvers();
     this.#disposal = completion.promise;
     // Publish completion before stop listeners can reenter disposal.
-    const drains = Promise.allSettled([...this.#stops, this.stop()]);
+    const drains = Promise.allSettled([this.stop()]);
     void this.#finishDisposal(drains).then(completion.resolve).catch(completion.reject);
 
     return this.#disposal;
