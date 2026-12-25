@@ -40,7 +40,13 @@ import type { NotifyPendingJob } from "./services/pending-notification-router.js
 import { Processing } from "./services/processing.js";
 import { WorkerAdmission } from "./services/worker-admission.js";
 import { systemClock, systemRandom } from "./system-clock.js";
-import type { MonqueClock, MonqueOptions, ProcessingState, WorkerOptions } from "./types.js";
+import type {
+  DefinedWorkerOptions,
+  MonqueClock,
+  MonqueOptions,
+  ProcessingState,
+  WorkerOptions,
+} from "./types.js";
 
 /** Published together after initialization succeeds. */
 interface Initialized {
@@ -553,8 +559,8 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   /**
-   * Register the worker that runs the jobs with this name, before or after `start()`. If you pass a
-   * definition, its schema applies and not the one of the options.
+   * Register the worker that runs the jobs with this name, before or after `start()`. With a job
+   * definition, only the definition can have a schema.
    *
    * If the handler throws, the job runs again after an exponential delay, until it reaches
    * `maxAttempts`. Throw a `NonRetryableError` to fail the job at once.
@@ -579,6 +585,12 @@ export class Monque extends EventEmitter {
    * );
    * ```
    */
+  register<T>(name: string, handler: JobHandler<T>, options?: WorkerOptions<T>): void;
+  register<T>(
+    job: string | JobDefinition<unknown, T>,
+    handler: JobHandler<T>,
+    options?: DefinedWorkerOptions,
+  ): void;
   register<T>(
     job: string | JobDefinition<unknown, T>,
     handler: JobHandler<T>,

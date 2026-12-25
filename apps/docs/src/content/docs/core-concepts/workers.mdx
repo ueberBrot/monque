@@ -72,7 +72,8 @@ monque.register(welcome, async (job) => {
 });
 ```
 
-Without a definition, pass the schema as an option: `register("welcome", handler, { schema })`.
+If you register a job by its name, pass the schema as an option: `register("welcome", handler, { schema })`.
+With a definition, only the definition can have a schema.
 
 Monque checks the payload before each run, not when you add the job. If the schema changes the payload,
 only the handler gets the changed version. The stored job and the events keep the original.
