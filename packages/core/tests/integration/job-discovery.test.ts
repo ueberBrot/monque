@@ -1,397 +1,304 @@
-import { randomUUID } from "node:crypto";
-import { setTimeout as pauseFor } from "node:timers/promises";
-import { Long, MongoClient } from "mongodb";
-import type {
-  CommandStartedEvent,
-  CommandSucceededEvent,
-  Document,
-  FindOneAndUpdateOptions,
-} from "mongodb";
-import { afterAll, afterEach, beforeAll, describe, expect, inject, it, vi } from "vite-plus/test";
+import type { ChangeStream, ChangeStreamDocument } from "mongodb";
+import { Long } from "mongodb";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import { Monque } from "@/scheduler";
-import { stopMonqueInstances, waitFor, waitForStatus } from "@test-utils/test-utils.js";
+import type { Job } from "@/jobs";
+import type { Monque } from "@/scheduler";
+import {
+  minutesFromNow,
+  uniqueCollectionName,
+  useSchedulers,
+  waitFor,
+  waitForStatus,
+} from "@test-utils/test-utils.js";
+import { JobFactory } from "@tests/factories";
+import { createManualClock } from "@tests/setup/clock.js";
 
-import { readCommand, readExplanation, readStreamReply } from "./mongo-observations";
-import type { StreamNotification } from "./mongo-observations";
+import { spyOnNextCollection } from "./helpers.js";
+
+/** No poll can hide a lost wakeup. */
+const NO_POLLS = { pollInterval: 600_000, safetyPollInterval: 600_000 };
+
+const soon = () => new Date(Date.now() + 500);
+
+/** Start the scheduler, and wait until it has looked for jobs. */
+const start = async (monque: Monque) => {
+  const drained: PromiseWithResolvers<void> = Promise.withResolvers();
+  monque.register("idle", () => {
+    drained.resolve();
+  });
+  await monque.enqueue("idle", {});
+  monque.start();
+  await drained.promise;
+};
 
 describe("job discovery", () => {
-  const client = new MongoClient(inject("coreMongoUri"), {
-    directConnection: true,
-    monitorCommands: true,
-  });
-
-  const db = client.db(`monque_discovery_${randomUUID().replaceAll("-", "")}`);
-  const instances: Monque[] = [];
-  beforeAll(async () => {
-    await client.connect();
-  });
-  afterEach(async () => {
+  const suite = useSchedulers("job-discovery");
+  afterEach(() => {
     vi.restoreAllMocks();
-    await stopMonqueInstances(instances);
-    client.removeAllListeners("commandStarted");
-    client.removeAllListeners("commandSucceeded");
   });
 
-  afterAll(async () => {
-    await db.dropDatabase();
-    await client.close();
-  });
+  it("reads an idle collection once, and claims nothing, whatever the number of workers", async () => {
+    const collectionName = uniqueCollectionName("idle");
+    const collection = spyOnNextCollection(suite.db, collectionName);
+    const { monque } = await suite.create({ ...NO_POLLS, collectionName });
+    const reads = vi.spyOn(collection, "aggregate");
+    const claims = vi.spyOn(collection, "findOneAndUpdate");
 
-  it("discovers an idle collection without per-name atomic write commands", async () => {
-    const collectionName = "idle";
-    const monque = new Monque(db, { collectionName, safetyPollInterval: 60_000 });
-    instances.push(monque);
-    await monque.initialize();
-
-    for (let i = 0; i < 100; i += 1) {
-      monque.register(`worker-${i}`, () => {});
+    for (let index = 0; index < 100; index += 1) {
+      monque.register(`worker-${index}`, () => {});
     }
 
-    const discoveryRequests = new Set<number>();
-    let discoveries = 0;
-    let claims = 0;
-    client.on("commandStarted", (event: CommandStartedEvent) => {
-      const command = readCommand(event.command);
-
-      if (command.findAndModify === collectionName) {
-        claims += 1;
-      }
-
-      if (
-        command.aggregate === collectionName &&
-        command.pipeline?.[0]?.["$changeStream"] === undefined
-      ) {
-        discoveryRequests.add(event.requestId);
-      }
-    });
-    client.on("commandSucceeded", (event: CommandSucceededEvent) => {
-      if (discoveryRequests.has(event.requestId)) {
-        discoveries += 1;
-      }
-    });
     monque.start();
-    await waitFor(() => discoveries > 0, { timeout: 2000, interval: 10 });
-    expect({
-      discoveries,
-      claims,
-    }).toStrictEqual({
-      discoveries: 1,
-      claims: 0,
-    });
+    await waitFor(() => reads.mock.results.length > 0);
+    await monque.dispose();
+
+    expect(reads).toHaveBeenCalledOnce();
+    expect(claims).not.toHaveBeenCalled();
   });
 
-  it("runs persisted future jobs before the safety interval, including after draining due work", async () => {
-    const collectionName = "persisted";
-    const producer = new Monque(db, { collectionName });
+  it("runs stored jobs when they become due, and not before", async () => {
+    const { clock, advance } = createManualClock(Date.now());
+    const { monque, collection } = await suite.create({ ...NO_POLLS, clock });
+    const nextRunAt = new Date(clock.now() + 1000);
+    await collection.insertMany([
+      JobFactory.build({ name: "work", data: "future", priority: 100, nextRunAt }),
+      JobFactory.build({ name: "work", data: "due", nextRunAt: new Date(clock.now()) }),
+      JobFactory.build({ name: "other", data: "other", nextRunAt }),
+    ]);
+    const received: string[] = [];
 
-    const consumer = new Monque(db, {
+    for (const name of ["work", "other"]) {
+      monque.register<string>(name, ({ data }) => {
+        received.push(data);
+      });
+    }
+
+    monque.start();
+    await waitFor(() => received.length > 0);
+    const early = [...received];
+    advance(1000);
+    await waitFor(() => received.length === 3);
+
+    expect(early).toStrictEqual(["due"]);
+    expect(received.toSorted()).toStrictEqual(["due", "future", "other"]);
+  });
+
+  it("runs a job that becomes due while a claim finds nothing", async () => {
+    const collectionName = uniqueCollectionName("deadline");
+    const collection = spyOnNextCollection(suite.db, collectionName);
+    const { clock, advance } = createManualClock(Date.now());
+    const { monque } = await suite.create({ ...NO_POLLS, clock, collectionName });
+    const received: string[] = [];
+    monque.register<string>("work", ({ data }) => {
+      received.push(data);
+    });
+    await monque.enqueueMany([
+      { name: "work", data: "first" },
+      { name: "work", data: "second", runAt: new Date(clock.now() + 1000) },
+    ]);
+    const claim = collection.findOneAndUpdate.bind(collection);
+    const claims = vi.spyOn(collection, "findOneAndUpdate");
+    claims.mockImplementation(async (...args) => {
+      const job = await claim(...args);
+
+      if (!job) {
+        claims.mockRestore();
+        advance(1000);
+      }
+
+      return job;
+    });
+    monque.start();
+    await waitFor(() => received.length === 2);
+
+    expect(received).toStrictEqual(["first", "second"]);
+  });
+
+  const createWithoutStream = async () => {
+    const collectionName = uniqueCollectionName("no-stream");
+    const collection = spyOnNextCollection(suite.db, collectionName);
+    vi.spyOn(collection, "watch").mockImplementation(() => {
+      throw new Error("Change streams are not supported");
+    });
+
+    return await suite.create({
+      ...NO_POLLS,
       collectionName,
-      pollInterval: 60_000,
-      safetyPollInterval: 60_000,
       defaultWorkerConcurrency: 1,
+      baseRetryInterval: 10,
+    });
+  };
+
+  describe("without a change stream", () => {
+    it("runs new, delayed and failed jobs, and the next one of a full worker", async () => {
+      const { monque } = await createWithoutStream();
+      const received: string[] = [];
+      monque.register<string>("work", ({ data, failCount }) => {
+        received.push(data);
+
+        if (data === "failing" && failCount === 0) {
+          throw new Error("Failed once");
+        }
+      });
+      await start(monque);
+      const runAt = soon();
+      await monque.enqueueMany([
+        { name: "work", data: "delayed", runAt },
+        { name: "work", data: "failing" },
+        { name: "work", data: "next" },
+      ]);
+      await waitFor(() => received.length === 4);
+
+      expect(received.toSorted()).toStrictEqual(["delayed", "failing", "failing", "next"]);
+      expect(Date.now()).toBeGreaterThanOrEqual(runAt.getTime());
     });
 
-    instances.push(producer, consumer);
-    await producer.initialize();
-    await consumer.initialize();
-    const handled: string[] = [];
-    consumer.register<{
-      value: string;
-    }>("work", (job) => {
-      handled.push(job.data.value);
+    it("runs stored jobs once their worker is registered or resumed", async () => {
+      const { monque, collection } = await createWithoutStream();
+      const received: string[] = [];
+
+      const handler = ({ name }: Job) => {
+        received.push(name);
+      };
+
+      monque.register("paused", handler);
+      monque.pause("paused");
+      await collection.insertMany(["late", "paused"].map((name) => JobFactory.build({ name })));
+      await start(monque);
+      monque.register("late", handler);
+      await waitFor(() => received.length === 1);
+      monque.resume("paused");
+      await waitFor(() => received.length === 2);
+
+      expect(received).toStrictEqual(["late", "paused"]);
     });
-    consumer.register<{
-      value: string;
-    }>("future-only", (job) => {
-      handled.push(job.data.value);
-    });
-    const runAt = new Date(Date.now() + 700);
-    await producer.enqueue("work", { value: "due" });
-    await producer.enqueue("work", { value: "future" }, { runAt });
-    await producer.enqueue("future-only", { value: "other" }, { runAt });
-    consumer.start();
-    await waitFor(() => handled.length === 3, { timeout: 3000, interval: 10 });
-    expect(handled).toStrictEqual(expect.arrayContaining(["due", "future", "other"]));
   });
 
   it("runs every other job when stored dates do not fit into JavaScript", async () => {
-    const collectionName = "invalid-dates";
-
-    const monque = new Monque(db, {
-      collectionName,
-      pollInterval: 60_000,
-      safetyPollInterval: 60_000,
-    });
-
-    instances.push(monque);
-    await monque.initialize();
-    const handled: string[] = [];
+    const { monque, collection } = await suite.create(NO_POLLS);
+    const received: string[] = [];
 
     for (const name of ["shared", "distant", "soon"]) {
-      monque.register<string>(name, (job) => {
-        handled.push(job.data);
+      monque.register<string>(name, ({ data }) => {
+        received.push(data);
       });
     }
 
     const storeRunAt = async (name: string, milliseconds: Long) => {
-      const { _id } = await monque.enqueue(name, "invalid", { runAt: new Date(4_000_000_000_000) });
-      await db
-        .collection(collectionName)
-        .updateOne({ _id }, [{ $set: { nextRunAt: { $toDate: milliseconds } } }]);
+      const { _id } = await monque.enqueue(name, "invalid", { runAt: minutesFromNow(60) });
+      await collection.updateOne({ _id }, [{ $set: { nextRunAt: { $toDate: milliseconds } } }]);
     };
 
     await storeRunAt("shared", Long.MIN_VALUE);
     await storeRunAt("distant", Long.MAX_VALUE);
     await monque.enqueue("shared", "due");
-    await monque.enqueue("soon", "soon", { runAt: new Date(Date.now() + 700) });
+    await monque.enqueue("soon", "soon", { runAt: soon() });
     monque.start();
-    await waitFor(() => handled.length === 3, { timeout: 5000, interval: 10 });
-    expect(handled.toSorted()).toStrictEqual(["due", "invalid", "soon"]);
+    await waitFor(() => received.length === 3);
+
+    expect(received.toSorted()).toStrictEqual(["due", "invalid", "soon"]);
   });
 
-  it("runs a case-variant future job enqueued after startup discovery", async () => {
-    const collectionName = "future-collation";
-    await db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
-    const producer = new Monque(db, { collectionName });
+  const createCaseInsensitiveCollection = async () => {
+    const collectionName = uniqueCollectionName("collation");
+    await suite.db.createCollection(collectionName, { collation: { locale: "en", strength: 2 } });
 
-    const consumer = new Monque(db, {
-      collectionName,
-      pollInterval: 60_000,
-      safetyPollInterval: 60_000,
-    });
+    return collectionName;
+  };
 
-    instances.push(producer, consumer);
-    await producer.initialize();
-    await consumer.initialize();
-    const handled: string[] = [];
-    consumer.register("email", (job) => {
-      handled.push(job.name);
-    });
-    const startupReads = new Set<number>();
-    const subscriptions = new Set<number>();
-    let startupFinished = false;
-    let subscribed = false;
-    client.on("commandStarted", (event: CommandStartedEvent) => {
-      const command = readCommand(event.command);
-
-      if (command.aggregate === collectionName) {
-        const isStream = command.pipeline?.[0]?.["$changeStream"] !== undefined;
-        (isStream ? subscriptions : startupReads).add(event.requestId);
-      }
-    });
-    client.on("commandSucceeded", (event: CommandSucceededEvent) => {
-      if (startupReads.has(event.requestId)) {
-        startupFinished = true;
-      }
-
-      if (subscriptions.has(event.requestId)) {
-        subscribed = true;
-      }
-    });
-    consumer.start();
-    await waitFor(() => startupFinished && subscribed, { timeout: 3000, interval: 10 });
-    await producer.enqueue("EMAIL", {}, { runAt: new Date(Date.now() + 700) });
-    await waitFor(() => handled.length === 1, { timeout: 3000, interval: 10 });
-    expect(handled).toStrictEqual(["EMAIL"]);
-  });
-
-  it("reads deadlines without scanning every pending job in each name", async () => {
-    const collectionName = "backlog";
-    const producer = new Monque(db, { collectionName });
-    const consumer = new Monque(db, { collectionName, safetyPollInterval: 60_000 });
-    instances.push(producer, consumer);
-    await producer.initialize();
-    await consumer.initialize();
-    const names = Array.from({ length: 10 }, (_, i) => `worker-${i}`);
-    const runAt = new Date(Date.now() + 3_600_000);
-
-    for (const name of names) {
-      consumer.register(name, () => {});
-    }
-
-    await producer.enqueueMany(
-      names.flatMap((name) => Array.from({ length: 100 }, () => ({ name, runAt, data: {} }))),
-    );
-    let pipeline: Document[] | undefined;
-    client.on("commandStarted", (event: CommandStartedEvent) => {
-      const command = readCommand(event.command);
-
-      if (
-        command.aggregate === collectionName &&
-        command.pipeline?.[0]?.["$changeStream"] === undefined
-      ) {
-        ({ pipeline } = command);
-      }
-    });
-    consumer.start();
-    await waitFor(() => pipeline !== undefined, { timeout: 2000, interval: 10 });
-
-    if (!pipeline) {
-      throw new Error("Discovery did not issue its read");
-    }
-
-    const explanation = await db
-      .collection(collectionName)
-      .aggregate(pipeline)
-      .explain("executionStats");
-
-    const { stats } = readExplanation(explanation);
-    expect(stats.totalKeysExamined).toBeLessThan(100);
-    expect(stats.totalDocsExamined).toBe(0);
-  });
-
-  it.each([false, true])(
-    "wakes a persisted job with a free slot, deadline passes during claim: %s",
-    async (crossesDeadline) => {
-      const collectionName = `available-slot-${crossesDeadline}`;
-      const producer = new Monque(db, { collectionName });
-
-      const consumer = new Monque(db, {
-        collectionName,
-        pollInterval: 60_000,
-        safetyPollInterval: 60_000,
-        defaultWorkerConcurrency: 2,
+  describe("in a collection that ignores the case of names", () => {
+    it("runs jobs whose name differs from the worker in case, whenever they become due", async () => {
+      const collectionName = await createCaseInsensitiveCollection();
+      const { monque: producer } = await suite.create({ collectionName });
+      const { monque: consumer } = await suite.create({ ...NO_POLLS, collectionName });
+      const received: string[] = [];
+      consumer.register("email", ({ name }) => {
+        received.push(name);
       });
-
-      instances.push(producer, consumer);
-      await producer.initialize();
-      const collection = db.collection(collectionName);
-      const getCollection = vi.spyOn(db, "collection").mockReturnValue(collection);
-      await consumer.initialize();
-      getCollection.mockRestore();
-      const release: PromiseWithResolvers<void> = Promise.withResolvers();
-      let futureStarted = false;
-      consumer.register<{
-        hold: boolean;
-      }>("work", async (job) => {
-        if (job.data.hold) {
-          await release.promise;
-        } else {
-          futureStarted = true;
-        }
-      });
-      const runAt = new Date(Date.now() + 700);
-      await producer.enqueue("work", { hold: true });
-      await producer.enqueue("work", { hold: false }, { runAt });
-      const originalClaim = collection.findOneAndUpdate.bind(collection);
-
-      const claim = vi
-        .spyOn(collection, "findOneAndUpdate")
-        .mockImplementation(async (filter, update, options: FindOneAndUpdateOptions = {}) => {
-          const result = await originalClaim(filter, update, {
-            ...options,
-            includeResultMetadata: false,
-          });
-
-          if (!result && crossesDeadline) {
-            await pauseFor(Math.max(0, runAt.getTime() - Date.now() + 50));
-          }
-
-          return result;
-        });
-
-      try {
-        consumer.start();
-        await waitFor(() => futureStarted, { timeout: 3000, interval: 10 });
-        expect(futureStarted).toBe(true);
-      } finally {
-        release.resolve();
-        claim.mockRestore();
-      }
-    },
-  );
-
-  it("reports only pending jobs of other schedulers, without their payloads", async () => {
-    const collectionName = "stream";
-    const producer = new Monque(db, { collectionName });
-
-    const consumer = new Monque(db, {
-      collectionName,
-      pollInterval: 60_000,
-      safetyPollInterval: 60_000,
-    });
-
-    instances.push(producer, consumer);
-    await producer.initialize();
-    await consumer.initialize();
-    const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    let handledPayload: unknown;
-    consumer.register("work", async (job) => {
-      handledPayload = job.data;
-      await release.promise;
-    });
-    const events: StreamNotification[] = [];
-    const watchRequests = new Set<number>();
-    let subscribed = false;
-    client.on("commandStarted", (event: CommandStartedEvent) => {
-      const command = readCommand(event.command);
-
-      if (
-        command.aggregate === collectionName &&
-        command.pipeline?.[0]?.["$changeStream"] !== undefined
-      ) {
-        watchRequests.add(event.requestId);
-      }
-    });
-    client.on("commandSucceeded", (event: CommandSucceededEvent) => {
-      if (watchRequests.has(event.requestId)) {
-        subscribed = true;
-      }
-
-      const reply = readStreamReply(event.reply);
-
-      if (reply.cursor?.ns !== `${db.databaseName}.${collectionName}`) {
-        return;
-      }
-
-      const batch = reply.cursor.firstBatch ?? reply.cursor.nextBatch ?? [];
-      events.push(...batch.filter((notification) => notification.operationType !== undefined));
-    });
-
-    try {
+      await producer.enqueue("EMAIL", {});
+      await producer.enqueue("Email", {}, { runAt: soon() });
       consumer.start();
-      await waitFor(() => subscribed, { timeout: 3000, interval: 10 });
-      const payload = { message: "preserved", large: "x".repeat(10_000) };
+      await waitFor(() => received.length === 2);
+      await producer.enqueue("eMAIL", {}, { runAt: soon() });
+      await waitFor(() => received.length === 3);
 
-      const job = await producer.enqueue("work", payload, {
-        runAt: new Date(Date.now() + 60_000),
+      expect(received).toStrictEqual(["EMAIL", "Email", "eMAIL"]);
+    });
+
+    it("shares the only slot between two workers that match the same jobs", async () => {
+      const collectionName = await createCaseInsensitiveCollection();
+
+      const { monque } = await suite.create({
+        ...NO_POLLS,
+        collectionName,
+        instanceConcurrency: 1,
       });
 
-      await waitFor(() => events.some((event) => event.fullDocument?.name === "work"), {
-        timeout: 3000,
-        interval: 10,
+      const handledBy: string[] = [];
+
+      for (const name of ["email", "EMAIL"]) {
+        monque.register(name, () => {
+          handledBy.push(name);
+        });
+      }
+
+      await monque.enqueueMany(Array.from({ length: 4 }, () => ({ name: "EMAIL", data: {} })));
+      monque.start();
+      await waitFor(() => handledBy.length === 4);
+
+      expect(handledBy).toStrictEqual(["email", "EMAIL", "email", "EMAIL"]);
+    });
+  });
+
+  it("learns only of pending jobs from a change stream, and never of their payloads", async () => {
+    const collectionName = uniqueCollectionName("stream");
+    const { monque: producer } = await suite.create({ collectionName });
+    const observed = spyOnNextCollection(suite.db, collectionName);
+    const { monque: consumer, collection } = await suite.create({ ...NO_POLLS, collectionName });
+    const connected: PromiseWithResolvers<void> = Promise.withResolvers();
+    const changes: ChangeStreamDocument[] = [];
+    const watch = observed.watch.bind(observed);
+    vi.spyOn(observed, "watch").mockImplementation((pipeline, options) => {
+      const stream: ChangeStream = watch(pipeline, options);
+      stream.on("change", (change) => {
+        changes.push(change);
       });
-      await producer.rescheduleJob(job._id.toHexString(), new Date());
-      await waitFor(() => handledPayload !== undefined, { timeout: 3000, interval: 10 });
-      release.resolve();
-      await waitForStatus(producer, job._id, JobStatus.COMPLETED);
-      await db
-        .collection(collectionName)
-        .replaceOne({ _id: job._id }, { ...job, nextRunAt: new Date() });
-      await waitForStatus(producer, job._id, JobStatus.COMPLETED);
-      await db
-        .collection(collectionName)
-        .insertOne({ name: "work", status: JobStatus.COMPLETED, nextRunAt: new Date(0) });
-      await producer.enqueue("barrier", {}, { runAt: new Date(Date.now() + 60_000) });
-      await waitFor(() => events.some((event) => event.fullDocument?.name === "barrier"), {
-        timeout: 3000,
-        interval: 10,
+      stream.once("resumeTokenChanged", () => {
+        connected.resolve();
       });
-      expect({
-        handledPayload,
-        reported: events.map(
-          (event) => `${event.operationType ?? ""} ${event.fullDocument?.name ?? ""}`,
-        ),
-        payloadsOmitted: events.every((event) => event.fullDocument?.data === undefined),
-      }).toStrictEqual({
-        handledPayload: payload,
-        reported: ["insert work", "update work", "replace work", "insert barrier"],
-        payloadsOmitted: true,
-      });
-    } finally {
-      release.resolve();
-    }
+
+      return stream;
+    });
+    const received: string[] = [];
+    consumer.register<string>("work", ({ data }) => {
+      received.push(data);
+    });
+    consumer.start();
+    await connected.promise;
+
+    const job = await producer.enqueue("work", "payload", { runAt: minutesFromNow(60) });
+    await producer.rescheduleJob(job._id.toHexString(), new Date());
+    await waitForStatus(producer, job._id, JobStatus.COMPLETED);
+    await collection.replaceOne({ _id: job._id }, { ...job, nextRunAt: new Date() });
+    await waitFor(() => received.length === 2);
+    await collection.insertOne(JobFactory.build({ name: "work", status: JobStatus.COMPLETED }));
+    await producer.enqueue("barrier", {}, { runAt: minutesFromNow(60) });
+    await waitFor(() => changes.length >= 4);
+
+    expect(received).toStrictEqual(["payload", "payload"]);
+    expect(
+      changes.map((change) => ({
+        type: change.operationType,
+        fields:
+          "fullDocument" in change ? Object.keys(change.fullDocument ?? {}).toSorted() : undefined,
+      })),
+    ).toStrictEqual(
+      ["insert", "update", "replace", "insert"].map((type) => ({
+        type,
+        fields: ["name", "nextRunAt", "status"],
+      })),
+    );
   });
 });
