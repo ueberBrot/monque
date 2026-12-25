@@ -87,9 +87,40 @@ describe(JobDetailView, () => {
     });
   });
 
-  it("says that an empty payload is empty", () => {
-    render(<JobDetailView job={createJobDetail({ payload: {} })} />);
-    expect(screen.getByText("This job has no payload.")).toBeInstanceOf(HTMLElement);
+  it.each([{ payload: {} }, { payload: [] }, { payload: new Set() }])(
+    "says that the empty payload $payload is empty",
+    ({ payload }) => {
+      render(<JobDetailView job={createJobDetail({ payload })} />);
+      expect(screen.getByText("This job has no payload.")).toBeInstanceOf(HTMLElement);
+    },
+  );
+
+  // The RPC client restores these types.
+  it.each([
+    ["date", new Date("2026-06-03T12:00:00Z"), '"2026-06-03T12:00:00.000Z"'],
+    ["bigint", 9_007_199_254_740_993n, '"9007199254740993"'],
+    ["set", new Set(["a"]), JSON.stringify(["a"], null, 2)],
+    ["map", new Map([["a", 1n]]), JSON.stringify([["a", "1"]], null, 2)],
+  ])("shows and copies a payload that is a %s", async (_type, payload, text) => {
+    const writeText = installClipboardSpy();
+    render(<JobDetailView job={createJobDetail({ payload })} />);
+    expect(document.querySelector("pre")?.textContent).toBe(text);
+    fireEvent.click(screen.getByRole("button", { name: "Copy payload" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(text);
+    });
+  });
+
+  it("copies an object with a bigint, a date and a set", async () => {
+    const writeText = installClipboardSpy();
+    const payload = { id: 1n, at: new Date("2026-06-03T12:00:00Z"), tags: new Set(["a"]) };
+    render(<JobDetailView job={createJobDetail({ payload })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy payload" }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(
+        JSON.stringify({ id: "1", at: "2026-06-03T12:00:00.000Z", tags: ["a"] }, null, 2),
+      );
+    });
   });
 
   it.each([
