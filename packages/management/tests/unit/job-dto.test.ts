@@ -17,6 +17,7 @@ const LAST_DATE = "9999-12-31T23:59:59.999Z";
 const instants = fc.oneof(
   fc.date({ min: new Date(FIRST_DATE), max: new Date(LAST_DATE), noInvalidDate: true }),
   fc.date({ noInvalidDate: true }),
+  fc.constant(new Date(Number.NaN)),
 );
 
 const toDateString = (date: Date) => {
@@ -24,7 +25,7 @@ const toDateString = (date: Date) => {
     return FIRST_DATE;
   }
 
-  return date > new Date(LAST_DATE) ? LAST_DATE : date.toISOString();
+  return date <= new Date(LAST_DATE) ? date.toISOString() : LAST_DATE;
 };
 
 const counts = fc.nat();

@@ -159,11 +159,18 @@ describe("Management HTTP mutation origins", () => {
           fc.webUrl({ withQueryParameters: true, withFragments: true }),
           fc.webUrl().map((url) => new URL(url).origin),
           fc.string(),
-          fc.constantFrom("null", "*", "file://host", "https://user@dashboard.example.com"),
+          fc.constantFrom(
+            "null",
+            "*",
+            "file://host",
+            "https://user@dashboard.example.com",
+            "https://*.example.com",
+          ),
         ),
         (trustedOrigin) => {
           expect(isValidTrustedOrigin(trustedOrigin)).toBe(
-            /^https?:/u.test(trustedOrigin) && URL.parse(trustedOrigin)?.origin === trustedOrigin,
+            /^https?:[^*]*$/u.test(trustedOrigin) &&
+              URL.parse(trustedOrigin)?.origin === trustedOrigin,
           );
         },
       ),

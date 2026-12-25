@@ -121,8 +121,8 @@ const management = createManagementSurface({
 });
 ```
 
-Write the exact origin without a path or a slash at the end. Wildcards do not work. You also have to
-configure CORS and the cookies in your application.
+Write the exact origin without a path, a slash at the end or a wildcard. Any other value throws a
+`TypeError`. You also have to configure CORS and the cookies in your application.
 
 HTTP reads (`GET`) are not checked. RPC sends all requests as `POST`, so there the check also applies to
 reads.

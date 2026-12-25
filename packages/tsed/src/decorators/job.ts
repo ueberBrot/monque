@@ -1,4 +1,4 @@
-import type { JobDefinition, JobHandler, WorkerOptions } from "@monque/core";
+import type { DefinedWorkerOptions, JobDefinition, JobHandler } from "@monque/core";
 
 import { appendJobMetadata } from "./append-job-metadata.js";
 import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./types.js";
@@ -26,10 +26,10 @@ type MethodOf<Definition> =
       ) => void
     : MethodDecorator;
 
-type OptionsOf<Definition> =
-  Definition extends JobDefinition<unknown, infer Output>
-    ? WorkerOptions<Output>
-    : JobDecoratorOptions;
+/** The brackets keep a union of a name and a definition in one piece, which allows no schema. */
+type OptionsOf<Definition> = [Definition] extends [string]
+  ? JobDecoratorOptions
+  : DefinedWorkerOptions;
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
@@ -37,7 +37,8 @@ type OptionsOf<Definition> =
  * @param job - A job name, or a definition from `defineJob()`. The full name is
  * `<namespace>.<name>` if the controller has a namespace. A definition already has the full name, and
  * TypeScript checks the payload type of the method
- * @param options - Worker options, for example `concurrency`
+ * @param options - Worker options, for example `concurrency`. With a definition, only the definition
+ * can have a schema
  *
  * @example
  * ```typescript
