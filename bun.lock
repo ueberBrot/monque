@@ -327,7 +327,7 @@
     },
     "packages/management-express": {
       "name": "@monque/management-express",
-      "version": "0.9.0",
+      "version": "0.9.1",
       "devDependencies": {
         "@monque/core": "workspace:*",
         "@monque/management": "workspace:*",

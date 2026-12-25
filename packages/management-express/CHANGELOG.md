@@ -1,5 +1,11 @@
 # @monque/management-express
 
+## 0.9.1
+
+### Patch Changes
+
+- [#766](https://github.com/ueberBrot/monque/pull/766) [`9035edb`](https://github.com/ueberBrot/monque/commit/9035edbd35a001690fbd3fc01d9c200aab6e1258) - The origin check of the Management API compares with the `Host` header for every request path. Before, a request with a crafted path could pass as same-origin.
+
 ## 0.9.0
 
 ### Minor Changes
