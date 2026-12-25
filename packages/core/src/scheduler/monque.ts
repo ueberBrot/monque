@@ -58,14 +58,16 @@ interface Initialized {
  *
  * @example
  * ```typescript
- * import { Monque } from '@monque/core';
+ * import { defineJob, Monque } from '@monque/core';
  * import { MongoClient } from 'mongodb';
  *
  * const client = await MongoClient.connect('mongodb://localhost:27017');
  * const monque = new Monque(client.db('myapp'));
  * await monque.initialize();
  *
- * monque.register<{ to: string }>('send-email', async (job) => {
+ * const sendEmail = defineJob<{ to: string }>('send-email');
+ *
+ * monque.register(sendEmail, async (job) => {
  *   await emailService.send(job.data.to);
  * });
  *
@@ -74,7 +76,7 @@ interface Initialized {
  * });
  *
  * monque.start();
- * await monque.enqueue('send-email', { to: 'user@example.com' });
+ * await monque.enqueue(sendEmail, { to: 'user@example.com' });
  *
  * process.once('SIGTERM', async () => {
  *   await monque.dispose();

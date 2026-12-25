@@ -21,19 +21,21 @@ import { Card, CardGrid, Tabs, TabItem } from "@astrojs/starlight/components";
 ## Example
 
 ```typescript
-import { Monque } from "@monque/core";
+import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
 
-monque.register<{ message: string }>("print-message", async (job) => {
+const printMessage = defineJob<{ message: string }>("print-message");
+
+monque.register(printMessage, async (job) => {
   console.log(job.data.message);
 });
 
 await monque.initialize();
 monque.start();
-await monque.now("print-message", { message: "Hello from Monque" });
+await monque.now(printMessage, { message: "Hello from Monque" });
 ```
 
 The [Quick start](/monque/getting-started/quick-start/) adds events, recurring jobs and shutdown.
