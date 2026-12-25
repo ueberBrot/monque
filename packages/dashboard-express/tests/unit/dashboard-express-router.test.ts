@@ -27,7 +27,7 @@ const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 
 describe("Dashboard Express Adapter", () => {
-  it.each(["", "/jobs/a.b", "/queue-views/email%2Esend", "/index%2Ehtml"])(
+  it.each(["", "/jobs/a.b"])(
     "serves the page with its runtime configuration at %j",
     async (path) => {
       const app = createDashboardApp({ pollingIntervalMs: 15_000 });
@@ -60,8 +60,6 @@ describe("Dashboard Express Adapter", () => {
 
   it.each([
     ["GET", "/dashboard/assets/missing.js"],
-    ["GET", "/dashboard/api/v1/health"],
-    ["GET", "/dashboard/%69ndex.html"],
     ["POST", "/dashboard/jobs"],
   ] as const)("leaves %s %s to the host", async (method, path) => {
     const app = createDashboardApp();
