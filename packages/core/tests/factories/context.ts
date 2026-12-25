@@ -26,6 +26,7 @@ const createMockCollection = () => ({
     upsertedCount: 0,
     upsertedId: null,
   }),
+  bsonOptions: { ignoreUndefined: false },
   deleteOne: vi.fn<MockFunction<Collection["deleteOne"]>>(),
   deleteMany: vi.fn<MockFunction<Collection["deleteMany"]>>(),
   countDocuments: vi.fn<MockFunction<Collection["countDocuments"]>>(),

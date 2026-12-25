@@ -1,4 +1,4 @@
-import { BSON, MongoBulkWriteError, ObjectId } from "mongodb";
+import { MongoBulkWriteError, ObjectId } from "mongodb";
 import type { BulkWriteResult, ClientSession, Collection, Document, Filter, WithId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
@@ -26,7 +26,7 @@ import {
 } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
-import { boundPayloadSize } from "../payload-size.js";
+import { boundPayloadSize, measurePayload } from "../payload-size.js";
 import type { MonqueClock } from "../types.js";
 import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./job-indexes.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
@@ -168,7 +168,7 @@ export class JobIntake {
         return;
       }
 
-      size = BSON.calculateObjectSize({ data });
+      size = measurePayload(data, this.ctx.collection.bsonOptions);
     } catch (error) {
       const cause = toError(error);
 
