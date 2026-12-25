@@ -306,7 +306,8 @@ With `@monque/management-effect`:
 
 - Other websites can no longer show the Dashboard in a frame. If one of your websites does, add its origin
   to the new option `frameAncestors` of the adapter. See
-  [Show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame).
+  [Show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). The
+  [Docker image](/monque/dashboard/docker/) has no such option. Replace the header in your reverse proxy.
 - If you serve the Dashboard with your own adapter, send the result of
   `getDashboardContentSecurityPolicy()` as the `Content-Security-Policy` header of the HTML.
 - `dashboardEffectLayer` of `@monque/dashboard-effect` is now `createDashboardEffectLayer`.
