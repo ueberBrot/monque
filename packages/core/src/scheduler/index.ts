@@ -1,5 +1,7 @@
 export { buildCursorFilterQuery, buildSelectorQuery } from "./helpers.js";
 
+export { defineJob } from "./define-job.js";
+
 export { Monque } from "./monque.js";
 
 export type {

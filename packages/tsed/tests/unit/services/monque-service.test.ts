@@ -7,7 +7,7 @@ import { MonqueService } from "@/services";
 
 type SchedulerMethod = keyof MonqueService & keyof Monque;
 
-type SchedulerCall = { [M in SchedulerMethod]: [M, ...Parameters<MonqueService[M]>] };
+type SchedulerCall = { [M in SchedulerMethod]: [M, ...unknown[]] };
 
 const id = new ObjectId();
 const page = { limit: 20, filter: { name: "mail" } };

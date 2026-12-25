@@ -146,22 +146,29 @@ aborts if the job runs longer than `shutdownTimeout` when the application stops.
 
 ### Check the payload
 
-Pass a [schema](/monque/core-concepts/workers/#with-payload-validation). Monque checks the payload before
-it calls the method:
+Pass a [job definition](/monque/core-concepts/workers/#with-payload-validation) instead of a name. TypeScript
+then checks the type of the method, and Monque checks the payload before it calls the method:
 
 ```typescript
+import { defineJob } from "@monque/core";
+import type { JobOf } from "@monque/core";
+import { Job, JobController } from "@monque/tsed";
 import { z } from "zod";
 
-const emailSchema = z.object({ email: z.email() });
+export const sendEmail = defineJob("email.send", {
+  schema: z.object({ email: z.email() }),
+});
 
-@JobController("email")
+@JobController()
 export class EmailJobs {
-  @Job("send", { schema: emailSchema })
-  async send(job: MonqueJob<z.output<typeof emailSchema>>) {
+  @Job(sendEmail)
+  async send(job: JobOf<typeof sendEmail>) {
     console.log(job.data.email);
   }
 }
 ```
+
+The name of a definition is the full name. The argument of `@JobController` does not change it.
 
 ### Scope of a job
 
@@ -199,7 +206,7 @@ A job with this key keeps its cron expression and its timezone. If you change th
 
 ## Add and read jobs
 
-Inject `MonqueService` and use the full job name:
+Inject `MonqueService` and use a job definition or the full job name:
 
 ```typescript
 import { MonqueService } from "@monque/tsed";

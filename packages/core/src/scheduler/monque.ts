@@ -6,9 +6,11 @@ import type {
   BulkOperationResult,
   CursorOptions,
   CursorPage,
-  EnqueueJob,
+  EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
+  Job,
+  JobDefinition,
   JobHandler,
   JobSelector,
   JobSummaryPage,
@@ -21,6 +23,7 @@ import type {
 } from "@/jobs";
 import { ConnectionError, SchedulerStateError, toError } from "@/shared";
 
+import { toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
 import { resolveOptions } from "./options.js";
 import { CursorListing } from "./services/cursor-listing.js";
@@ -248,8 +251,21 @@ export class Monque extends EventEmitter {
    * await monque.enqueue('sync-user', { userId: '123' }, { uniqueKey: 'sync-user-123' });
    * ```
    */
-  async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.enqueue(name, data, options));
+  async enqueue<T>(name: string, data: T, options?: EnqueueOptions): Promise<PersistedJob<T>>;
+  /** Store a job of this definition. */
+  async enqueue<Input>(
+    job: JobDefinition<Input, unknown>,
+    data: NoInfer<Input>,
+    options?: EnqueueOptions,
+  ): Promise<PersistedJob<Input>>;
+  async enqueue(
+    job: string | JobDefinition,
+    data: Job["data"],
+    options: EnqueueOptions = {},
+  ): Promise<PersistedJob> {
+    return await this.#run(
+      async ({ intake }) => await intake.enqueue(toDefinition(job).name, data, options),
+    );
   }
   /**
    * Store many jobs with one command. Each job can have its own `runAt`, `priority` and
@@ -258,9 +274,17 @@ export class Monque extends EventEmitter {
    * A write that fails can leave some of the jobs stored, and `ConnectionError.cause` then has the
    * partial result of the driver. Use unique keys if you repeat a batch, or pass a session to write
    * all jobs in a transaction. Inside a transaction the errors of the driver stay as they are.
+   *
+   * @example
+   * ```typescript
+   * await monque.enqueueMany([
+   *   { job: sendEmail, data: { to: 'user@example.com' } },
+   *   { name: 'sync-user', data: { userId: '123' }, priority: 5 },
+   * ]);
+   * ```
    */
-  async enqueueMany(
-    jobs: readonly EnqueueJob[],
+  async enqueueMany<Payloads extends readonly unknown[]>(
+    jobs: EnqueueBatch<Payloads>,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));
@@ -282,8 +306,21 @@ export class Monque extends EventEmitter {
    * await monque.now('send-email', { to: 'admin@example.com' }, { priority: 10 });
    * ```
    */
-  async now<T>(name: string, data: T, options: NowOptions = {}): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.now(name, data, options));
+  async now<T>(name: string, data: T, options?: NowOptions): Promise<PersistedJob<T>>;
+  /** Store a job of this definition that runs now. */
+  async now<Input>(
+    job: JobDefinition<Input, unknown>,
+    data: NoInfer<Input>,
+    options?: NowOptions,
+  ): Promise<PersistedJob<Input>>;
+  async now(
+    job: string | JobDefinition,
+    data: Job["data"],
+    options: NowOptions = {},
+  ): Promise<PersistedJob> {
+    return await this.#run(
+      async ({ intake }) => await intake.now(toDefinition(job).name, data, options),
+    );
   }
   /**
    * Store a recurring job. After each successful run it becomes pending again, with the next date
@@ -316,9 +353,24 @@ export class Monque extends EventEmitter {
     cron: string,
     name: string,
     data: T,
+    options?: ScheduleOptions,
+  ): Promise<PersistedJob<T>>;
+  /** Store a recurring job of this definition. */
+  async schedule<Input>(
+    cron: string,
+    job: JobDefinition<Input, unknown>,
+    data: NoInfer<Input>,
+    options?: ScheduleOptions,
+  ): Promise<PersistedJob<Input>>;
+  async schedule(
+    cron: string,
+    job: string | JobDefinition,
+    data: Job["data"],
     options: ScheduleOptions = {},
-  ): Promise<PersistedJob<T>> {
-    return await this.#run(async ({ intake }) => await intake.schedule(cron, name, data, options));
+  ): Promise<PersistedJob> {
+    return await this.#run(
+      async ({ intake }) => await intake.schedule(cron, toDefinition(job).name, data, options),
+    );
   }
   /**
    * Cancel a pending job and emit `job:cancelled`. A cancelled job stays as it is.
@@ -553,9 +605,17 @@ export class Monque extends EventEmitter {
    * );
    * ```
    */
-  register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
+  register<T>(name: string, handler: JobHandler<T>, options?: WorkerOptions<T>): void;
+  /** Register the worker of this definition. The definition has the schema. */
+  register<Output>(
+    job: JobDefinition<unknown, Output>,
+    handler: JobHandler<NoInfer<Output>>,
+    options?: Omit<WorkerOptions, "schema">,
+  ): void;
+  register(job: string | JobDefinition, handler: JobHandler, options: WorkerOptions = {}): void {
     this.#assertLive();
-    this.#admission.register(name, handler, options);
+    const { name, ...definition } = toDefinition(job);
+    this.#admission.register(name, handler, { ...options, ...definition });
     this.#initialized?.processing.notifyPendingJob(name);
   }
   /**

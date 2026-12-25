@@ -5,6 +5,8 @@ export {
   CursorDirection,
   type CursorOptions,
   type CursorPage,
+  type EnqueueBatch,
+  type EnqueueDefinedJob,
   type EnqueueJob,
   type EnqueueManyResult,
   type EnqueueOptions,
@@ -23,8 +25,10 @@ export {
   type JobCursorSortDirectionType,
   JobCursorSortField,
   type JobCursorSortFieldType,
+  type JobDefinition,
   type JobHandler,
   type JobHandlerContext,
+  type JobOf,
   type JobSelector,
   JobStatus,
   type JobStatusType,
@@ -50,7 +54,7 @@ export type {
   WorkerOptions,
 } from "@/scheduler";
 
-export { Monque } from "@/scheduler";
+export { defineJob, Monque } from "@/scheduler";
 
 export {
   AggregationTimeoutError,

@@ -7,13 +7,15 @@ description: Register a worker, add a job and start the scheduler.
 worker, starts the scheduler and adds one job:
 
 ```typescript
-import { Monque } from "@monque/core";
+import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
 
-monque.register<{ message: string }>("print-message", async (job) => {
+const printMessage = defineJob<{ message: string }>("print-message");
+
+monque.register(printMessage, async (job) => {
   console.log(job.data.message);
 });
 
@@ -30,7 +32,7 @@ monque.on("scheduler:error", ({ error }) => {
 await monque.initialize();
 monque.start();
 
-await monque.now("print-message", { message: "Hello from Monque" });
+await monque.now(printMessage, { message: "Hello from Monque" });
 
 async function shutdown() {
   await monque.dispose();
@@ -40,6 +42,9 @@ async function shutdown() {
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 ```
+
+`defineJob()` connects a job name with the type of its payload, so TypeScript checks it in the handler and
+when you add a job.
 
 `initialize()` creates the indexes. `start()` begins to run jobs. The handler gets the stored
 [job](/monque/api/interfaces/job/), with your payload in `data`.
@@ -52,7 +57,7 @@ also run twice after a crash, so write handlers that are
 
 ```typescript
 await monque.enqueue(
-  "print-message",
+  printMessage,
   { message: "One minute later" },
   { runAt: new Date(Date.now() + 60_000), uniqueKey: "delayed-message" },
 );
@@ -66,7 +71,7 @@ does not add a second one.
 ```typescript
 await monque.schedule(
   "0 * * * *",
-  "print-message",
+  printMessage,
   { message: "Hourly message" },
   { uniqueKey: "hourly-message" },
 );

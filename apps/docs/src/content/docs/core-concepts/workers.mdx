@@ -9,23 +9,38 @@ a free slot.
 ## Register a worker
 
 ```typescript
-interface ResizeImage {
-  url: string;
-  width: number;
-}
+import { defineJob } from "@monque/core";
 
-monque.register<ResizeImage>(
-  "resize-image",
+export const resizeImage = defineJob<{ url: string; width: number }>("resize-image");
+
+monque.register(
+  resizeImage,
   async (job) => {
-    await resizeImage(job.data.url, job.data.width);
+    await resize(job.data.url, job.data.width);
   },
   { concurrency: 2 },
 );
 
 monque.start();
+
+await monque.now(resizeImage, { url: "https://example.com/a.png", width: 200 });
 ```
 
-The type parameter describes `job.data`. It does not check the payload at run time.
+[`defineJob()`](/monque/api/functions/definejob/) connects a job name with the type of its payload. TypeScript then
+checks the payload in the handler and wherever you [add the job](/monque/core-concepts/jobs/#add-a-job). Export
+the definition if other files or services add the job.
+
+A name works too, but then you repeat the type: `monque.register<ResizeImage>("resize-image", handler)`.
+
+If you write the handler on its own, `JobOf` is the type of its job:
+
+```typescript
+import type { JobOf } from "@monque/core";
+
+async function handleResize({ data }: JobOf<typeof resizeImage>) {
+  await resize(data.url, data.width);
+}
+```
 
 You can register workers before and after `start()`. If a worker for the name already exists, `register()`
 throws a `WorkerRegistrationError`.
@@ -42,19 +57,22 @@ throws a `WorkerRegistrationError`.
 ### With payload validation
 
 Pass a schema from a library that supports [Standard Schema](https://standardschema.dev/schema), for
-example Zod. The type of `job.data` then comes from the schema:
+example Zod. The type of the payload then comes from the schema:
 
 ```typescript
+import { defineJob } from "@monque/core";
 import { z } from "zod";
 
-monque.register(
-  "send-email",
-  async (job) => {
-    await sendEmail(job.data.email);
-  },
-  { schema: z.object({ email: z.email() }) },
-);
+const welcome = defineJob("welcome", {
+  schema: z.object({ email: z.email() }),
+});
+
+monque.register(welcome, async (job) => {
+  await sendWelcome(job.data.email);
+});
 ```
+
+Without a definition, pass the schema as an option: `register("welcome", handler, { schema })`.
 
 Monque checks the payload before each run, not when you add the job. If the schema changes the payload,
 only the handler gets the changed version. The stored job and the events keep the original.

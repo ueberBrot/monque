@@ -262,7 +262,11 @@ describe("enqueue", () => {
       };
 
       const before = Date.now();
-      const job = await monque[operation]("work", data);
+
+      const job = await (operation === "now"
+        ? monque.now("work", data)
+        : monque.enqueue("work", data));
+
       const after = Date.now();
 
       const { _id, createdAt, updatedAt, nextRunAt, ...fields } = job;

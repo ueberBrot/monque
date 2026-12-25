@@ -1,17 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
-import { JobStatus, NonRetryableError } from "@monque/core";
+import { defineJob, JobStatus, NonRetryableError } from "@monque/core";
 import type { JobStatusType } from "@monque/core";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
 import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { MongoClient } from "mongodb";
 import type { Db } from "mongodb";
 import { afterAll, beforeAll } from "vite-plus/test";
+import { z } from "zod";
 
 import { MonqueScheduler } from "@/index.js";
 import type { MonqueEvent } from "@/index.js";
@@ -74,6 +76,29 @@ describe("scheduler with MongoDB", () => {
       ]);
       expect(jobs).toStrictEqual([stored]);
     }).pipe(Effect.provide(MonqueScheduler.layer(db, { collectionName: newCollection() }))),
+  );
+
+  it.live("types the payloads of a defined job", () =>
+    Effect.gen(function* definedJob() {
+      const resize = defineJob("resize", {
+        schema: z.object({ width: z.string().transform(Number) }),
+      });
+
+      const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
+      const widths = yield* Queue.unbounded<number>();
+      yield* scheduler.register(resize, ({ data }) => Queue.offer(widths, data.width));
+      yield* scheduler.now(resize, { width: "1" });
+      yield* scheduler.enqueue(resize, { width: "1" });
+      yield* scheduler.enqueueMany([{ job: resize, data: { width: "1" } }]);
+      const { _id } = yield* scheduler.schedule("@yearly", resize, { width: "1" });
+      yield* scheduler.rescheduleJob(_id.toHexString(), new Date());
+      yield* scheduler.start;
+      expect(yield* Queue.takeN(widths, 4)).toStrictEqual([1, 1, 1, 1]);
+
+      // @ts-expect-error -- The schema expects a string.
+      const wrong = scheduler.now(resize, { width: 1 });
+      expect(Effect.isEffect(wrong)).toBe(true);
+    }),
   );
 
   it.effect.each([

@@ -1,3 +1,4 @@
+import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { ClientSession, ObjectId } from "mongodb";
 
 /**
@@ -117,6 +118,48 @@ export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session">
   name: string;
   data: T;
 }
+
+/**
+ * A job name with the types of its payload. Create one with `defineJob()`.
+ *
+ * @template Input - The payload that you enqueue
+ * @template Output - The payload that the handler gets. A schema can change it
+ */
+export interface JobDefinition<Input = unknown, Output = Input> {
+  readonly name: string;
+  /** Checks the stored payload before each run. */
+  readonly schema?: StandardSchemaV1<Input, Output>;
+}
+
+/**
+ * The job that the handler of a definition gets.
+ *
+ * @example
+ * ```typescript
+ * const handleEmail = async ({ data }: JobOf<typeof sendEmail>) => {
+ *   await emailService.send(data.to);
+ * };
+ * ```
+ */
+export type JobOf<Definition extends JobDefinition> =
+  Definition extends JobDefinition<unknown, infer Output> ? PersistedJob<Output> : never;
+
+/** One job of `enqueueMany()` with a definition instead of a name. */
+export interface EnqueueDefinedJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
+  job: JobDefinition<T, unknown>;
+  data: NoInfer<T>;
+}
+
+/**
+ * The jobs of one `enqueueMany()`, each with a name or a definition.
+ *
+ * @template Payloads - The payload type of each job, in order
+ */
+export type EnqueueBatch<Payloads extends readonly unknown[] = readonly unknown[]> = {
+  readonly [Index in keyof Payloads]:
+    | EnqueueJob<Payloads[Index]>
+    | EnqueueDefinedJob<Payloads[Index]>;
+};
 
 /** How many jobs `enqueueMany()` stored, and how many already existed with their unique key. */
 export interface EnqueueManyResult {

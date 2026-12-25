@@ -3,7 +3,7 @@ import type { BulkWriteResult, ClientSession, Collection, Document, Filter, With
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type {
-  EnqueueJob,
+  EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
   Job,
@@ -117,11 +117,13 @@ export class JobIntake {
     });
   }
   async enqueueMany(
-    inputs: readonly EnqueueJob[],
+    inputs: EnqueueBatch,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.ctx.observe("intake.batch", async () => {
-      const jobs = inputs.map((input) => this.createJob(input.name, input.data, input));
+      const jobs = inputs.map((input) =>
+        this.createJob("job" in input ? input.job.name : input.name, input.data, input),
+      );
 
       return jobs.length === 0
         ? { insertedCount: 0, deduplicatedCount: 0 }

@@ -8,6 +8,9 @@ export interface JobMetadata {
   /** Job name without the namespace of the controller. */
   name: string;
 
+  /** True if `name` comes from a job definition. The namespace of the controller does not apply then. */
+  defined?: true;
+
   /** Name of the method. */
   method: string | symbol;
 

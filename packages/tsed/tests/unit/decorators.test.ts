@@ -1,9 +1,13 @@
+import { defineJob } from "@monque/core";
+import type { JobOf } from "@monque/core";
 import { Store } from "@tsed/core";
 import { Provider, ProviderScope } from "@tsed/di";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
 import { MONQUE, ProviderTypes } from "@/constants";
 import { Cron, Job, JobController } from "@/decorators";
+import { collectJobMetadata } from "@/utils";
 
 describe("job decorators", () => {
   it("register a singleton job controller without jobs", () => {
@@ -53,6 +57,31 @@ describe("job decorators", () => {
           opts: { name: "digest", timezone: "UTC" },
         },
       ],
+    });
+  });
+
+  it("take the full name, the schema and the payload type from a definition", () => {
+    const schema = z.object({ width: z.string().transform(Number) });
+    const resize = defineJob("image.resize", { schema });
+
+    @JobController("mail")
+    class ImageJobs {
+      @Job(resize, { concurrency: 2 })
+      resize({ data }: JobOf<typeof resize>) {
+        expect(data.width).toBeTypeOf("number");
+      }
+
+      // @ts-expect-error -- The schema returns a number.
+      @Job(resize)
+      wrong(_job: { data: { width: string } }) {}
+    }
+
+    expect(collectJobMetadata(ImageJobs)[0]).toStrictEqual({
+      name: "image.resize",
+      fullName: "image.resize",
+      defined: true,
+      method: "resize",
+      opts: { schema, concurrency: 2 },
     });
   });
 });
