@@ -261,7 +261,7 @@ export default defineConfig({
         cache: false,
       },
       "deepsec:changes": {
-        command: "vp run deepsec process --diff origin/main --concurrency 4",
+        command: "vp run deepsec process --diff origin/main...HEAD --concurrency 4",
         cache: false,
       },
       sandcastle: { command: "bun .sandcastle/main.ts", cache: false },
