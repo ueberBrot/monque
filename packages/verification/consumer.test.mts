@@ -12,6 +12,8 @@ import rootManifest from "../../package.json" with { type: "json" };
 import { isEffectPackage } from "../../scripts/ci/effect-packages.mts";
 import { packRelease } from "../../scripts/verification/pack-release.mts";
 
+const oldestDriver = "7.9.0";
+
 describe("isolated package consumption", () => {
   it("packed package compatibility matrix", async () => {
     const root = nodePath.resolve(import.meta.dirname, "../..");
@@ -23,12 +25,6 @@ describe("isolated package consumption", () => {
         return !z.object({ private: z.boolean().default(false) }).parse(manifest).private;
       })
       .map((file) => nodePath.basename(nodePath.dirname(file)));
-
-    const driver = process.env.MONQUE_VERIFY_MONGODB;
-    assert.ok(
-      driver === undefined || driver === "6.22.0" || driver === "7.8.0",
-      "Unsupported MongoDB version",
-    );
 
     const effectConsumer = "effect-consumer.test.mts";
     const esmTypes = "consumer-types.mts";
@@ -197,11 +193,6 @@ describe("isolated package consumption", () => {
         ),
       );
 
-      const cases = [
-        { name: "current", mongodb: "7.8.0" },
-        { name: "mongodb-6", mongodb: "6.22.0" },
-      ].filter((scenario) => driver === undefined || scenario.mongodb === driver);
-
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
       container = mongoContainer;
 
@@ -219,7 +210,7 @@ describe("isolated package consumption", () => {
               "@opentelemetry/api": api,
               "@opentelemetry/sdk-metrics": sdk,
               "@types/node": rootManifest.workspaces.catalog["@types/node"],
-              mongodb: driver ?? "7.8.0",
+              mongodb: oldestDriver,
             },
           }),
         );
@@ -270,7 +261,7 @@ describe("isolated package consumption", () => {
         );
       };
 
-      // The current case upgrades this collection.
+      // The consumer app upgrades this collection.
       const writeLegacyJobs = async () => {
         const directory = nodePath.join(scratch, "legacy");
         const filename = "legacy-jobs.mts";
@@ -299,16 +290,9 @@ describe("isolated package consumption", () => {
       await verifyTelemetry("1.9.0", "2.0.0");
       await verifyTelemetry("1.10.0", "3.0.0");
 
-      const results: unknown[] = [];
+      const consumer = nodePath.join(scratch, "consumer");
 
-      const verifyCase = async (index: number): Promise<void> => {
-        const scenario = cases[index];
-
-        if (scenario === undefined) {
-          return;
-        }
-
-        const directory = nodePath.join(scratch, scenario.name);
+      const verifyConsumer = async (directory: string): Promise<void> => {
         await mkdir(directory);
         const dependencies = new Map(Object.entries(tarballs));
         dependencies.set("@orpc/client", rootManifest.workspaces.catalog["@orpc/client"]);
@@ -316,7 +300,7 @@ describe("isolated package consumption", () => {
         dependencies.set("@effect/vitest", rootManifest.workspaces.catalog["@effect/vitest"]);
         dependencies.set("express", "5.2.1");
         dependencies.set("effect", rootManifest.workspaces.catalog.effect);
-        dependencies.set("mongodb", scenario.mongodb);
+        dependencies.set("mongodb", oldestDriver);
         dependencies.set("@types/node", rootManifest.workspaces.catalog["@types/node"]);
         dependencies.set("@types/express", rootManifest.workspaces.catalog["@types/express"]);
         dependencies.set("@opentelemetry/api", "^1.10.0");
@@ -325,11 +309,8 @@ describe("isolated package consumption", () => {
         dependencies.set("@tsed/core", "8.41.2");
         dependencies.set("@tsed/di", "8.41.2");
         dependencies.set("@tsed/platform-http", "8.41.2");
-
-        if (scenario.name === "current") {
-          dependencies.set("@tsed/mongoose", "8.41.2");
-          dependencies.set("mongoose", "9.12.0");
-        }
+        dependencies.set("@tsed/mongoose", "8.41.2");
+        dependencies.set("mongoose", "9.13.0");
 
         await writeFile(
           nodePath.join(directory, "package.json"),
@@ -338,7 +319,7 @@ describe("isolated package consumption", () => {
               private: true,
               type: "module",
               dependencies: Object.fromEntries(dependencies),
-              // Resolve transitive Monque imports to the same packages as the scenario.
+              // Resolve transitive Monque imports to the same packages.
               overrides: Object.fromEntries(
                 dependencies.entries().filter(([name]) => name.startsWith("@monque/")),
               ),
@@ -386,28 +367,24 @@ describe("isolated package consumption", () => {
           ["node_modules/vitest/vitest.mjs", "run", "consumer-app.test.mts"],
           directory,
           {
-            MONQUE_VERIFY_CASE: scenario.name,
             MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
             MONQUE_VERIFY_SCRATCH: scratch,
-            MONQUE_VERIFY_MONGODB: scenario.mongodb,
+            MONQUE_VERIFY_MONGODB: oldestDriver,
           },
         );
-
-        const result: unknown = JSON.parse(
-          await readFile(nodePath.join(directory, "result.json"), "utf-8"),
-        );
-
-        results.push(result);
-        await verifyCase(index + 1);
       };
 
-      await verifyCase(0);
+      await verifyConsumer(consumer);
+
+      const result: unknown = JSON.parse(
+        await readFile(nodePath.join(consumer, "result.json"), "utf-8"),
+      );
 
       const report = {
         checkedAt: new Date().toISOString(),
         orchestrator: { node: process.versions.node },
         packages: versions,
-        results,
+        result,
       };
 
       await writeFile(

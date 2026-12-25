@@ -40,7 +40,7 @@ describe("published packages without Effect in their name", () => {
     ["@monque/core", "workspace:^", false],
   ])("%s at %s needs Effect: %s", (name, range, expected) => {
     const catalogs = {
-      "": { fx: "npm:effect@4.2.1", mongodb: "^7.8.0" },
+      "": { fx: "npm:effect@4.2.1", mongodb: "^7.9.0" },
       runtime: { platform: "npm:@effect/platform@1.0.0" },
     };
 
