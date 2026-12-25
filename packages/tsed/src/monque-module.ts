@@ -5,7 +5,7 @@ import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 import type { MonqueTsedConfig } from "@/config";
 import { ProviderTypes } from "@/constants";
 import { MonqueService } from "@/services";
-import { collectJobMetadata, resolveDatabase } from "@/utils";
+import { assertSameDriver, collectJobMetadata, resolveDatabase } from "@/utils";
 
 import { createControllerHandler } from "./controller-handler.js";
 
@@ -49,6 +49,7 @@ export class MonqueModule implements OnInit, OnDestroy {
 
       this.logger.info("Monque: Connecting to MongoDB...");
       await this.monque.initialize();
+      await assertSameDriver(this.monque);
 
       if (config.disableJobProcessing === true) {
         this.logger.info("Monque: Job processing is disabled for this instance");

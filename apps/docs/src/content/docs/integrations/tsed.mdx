@@ -102,8 +102,11 @@ import { MongooseService } from "@tsed/mongoose";
 export class Server {}
 ```
 
-Without `mongooseConnectionId`, Monque uses the connection `default`. Use a Mongoose version whose MongoDB
-driver is in the range above.
+Without `mongooseConnectionId`, Monque uses the connection `default`.
+
+Mongoose brings its own MongoDB driver. Use a Mongoose version whose driver is in the range above. Your
+`mongodb` package must have the same major version as that driver, or the application does not start. For
+example, Mongoose 9 needs `mongodb@7`. Run `npm ls mongodb` to see both versions.
 
 ### Options
 
