@@ -88,6 +88,26 @@ const mountErrorJson = function mountErrorJson(app: Express): void {
   });
 };
 
+const listen = async (app: Express) => {
+  const server = createServer((req, res) => {
+    app(req, res);
+  });
+
+  const listening = once(server, "listening");
+  server.listen(0, "127.0.0.1");
+  await listening;
+  const address = server.address();
+
+  const isNetworkListener = (value: ReturnType<typeof server.address>): value is AddressInfo =>
+    value !== null && "port" in new Object(value);
+
+  if (!isNetworkListener(address)) {
+    throw new Error("Expected a local HTTP listener");
+  }
+
+  return { server, port: address.port };
+};
+
 describe("Express Management Adapter", () => {
   it.each(["HTTP", "RPC"] as const)(
     "applies host authentication and request context to %s",
@@ -219,25 +239,47 @@ describe("Express Management Adapter", () => {
     },
   );
 
-  it.each(["//evil.example.com", "/\\evil.example.com"])(
-    "does not take the origin of a request from the path %s",
-    async (path) => {
-      const deleteJobs = vi
-        .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
-        .mockResolvedValue({ count: 3, errors: [] });
+  it.each([
+    "/monque//evil.example.com/api/v1/jobs/actions/delete",
+    "/monque/\\evil.example.com/api/v1/jobs/actions/delete",
+    "http://evil.example.com/monque/api/v1/jobs/actions/delete",
+  ])("does not take the origin of a request from the target %s", async (target) => {
+    const deleteJobs = vi
+      .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
+      .mockResolvedValue({ count: 3, errors: [] });
 
-      const app = createManagementApp({ monque: createManagementMonque({ deleteJobs }) });
+    const app = createManagementApp({ monque: createManagementMonque({ deleteJobs }) });
+    const received: PromiseWithResolvers<IncomingMessage> = Promise.withResolvers();
+    const { server, port } = await listen(app);
 
-      const response = await request(app)
-        .post(`/monque${path}/api/v1/jobs/actions/delete`)
-        .set("Host", "ops.example.com")
-        .set("Origin", "http://evil.example.com")
-        .send({});
+    try {
+      // Supertest would normalize the target.
+      const client = httpRequest(
+        {
+          port,
+          host: "127.0.0.1",
+          method: "POST",
+          path: target,
+          headers: {
+            host: "ops.example.com",
+            origin: "http://evil.example.com",
+            "content-type": "application/json",
+          },
+        },
+        received.resolve,
+      );
 
-      expect(response.status).toBe(404);
-      expect(deleteJobs).not.toHaveBeenCalled();
-    },
-  );
+      client.on("error", received.reject);
+      client.end("{}");
+      const response = await received.promise;
+      response.resume();
+      expect([403, 404]).toContain(response.statusCode);
+    } finally {
+      server.close();
+    }
+
+    expect(deleteJobs).not.toHaveBeenCalled();
+  });
 
   it("preserves host route fallthrough for unrelated cross-origin POST requests", async () => {
     const app = createManagementApp({ monque: createManagementMonque() });
@@ -738,21 +780,7 @@ describe("Express Management Adapter", () => {
     const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>().mockResolvedValue(null);
     const app = createManagementApp({ monque: createManagementMonque({ getJob, cancelJob }) });
 
-    const server = createServer((req, res) => {
-      app(req, res);
-    });
-
-    const listening = once(server, "listening");
-    server.listen(0, "127.0.0.1");
-    await listening;
-    const address = server.address();
-
-    const isNetworkListener = (value: ReturnType<typeof server.address>): value is AddressInfo =>
-      value !== null && "port" in new Object(value);
-
-    if (!isNetworkListener(address)) {
-      throw new Error("Expected a local HTTP listener");
-    }
+    const { server, port } = await listen(app);
 
     let client: ReturnType<typeof httpRequest> | undefined;
 
@@ -760,8 +788,8 @@ describe("Express Management Adapter", () => {
       const received: PromiseWithResolvers<IncomingMessage> = Promise.withResolvers();
       client = httpRequest(
         {
+          port,
           host: "127.0.0.1",
-          port: address.port,
           method: "POST",
           path: "/monque/api/v1/jobs/507f1f77bcf86cd799439011/actions/cancel",
           headers: { "content-type": "application/json" },
