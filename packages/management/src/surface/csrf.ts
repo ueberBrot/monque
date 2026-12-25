@@ -2,7 +2,11 @@ const isCanonicalOrigin = function isCanonicalOrigin(origin: string): boolean {
   try {
     const url = new URL(origin);
 
-    return (url.protocol === "https:" || url.protocol === "http:") && url.origin === origin;
+    return (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      url.origin === origin &&
+      !url.hostname.includes("*")
+    );
   } catch {
     return false;
   }
