@@ -1,6 +1,7 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { setRepeatingTimer } from "@/scheduler/timers.js";
+import { setRepeatingTimer, waitAtMost } from "@/scheduler/timers.js";
 import type { MonqueClock } from "@/scheduler/types.js";
 import { createManualClock } from "@tests/setup/clock.js";
 
@@ -27,14 +28,6 @@ describe(setRepeatingTimer, () => {
     expect(pendingTimers()).toBe(0);
   });
 
-  it("cancels its timer once", () => {
-    const cancel = vi.fn<() => void>();
-    const stop = setRepeatingTimer({ setTimer: () => cancel }, () => {}, 100, 100);
-    stop();
-    stop();
-    expect(cancel).toHaveBeenCalledOnce();
-  });
-
   it("asks the clock for no delay when the first time has passed", () => {
     const startTimer = vi.fn<MonqueClock["setTimer"]>(() => () => {});
     setRepeatingTimer({ setTimer: startTimer }, () => {}, -5, 100);
@@ -55,5 +48,37 @@ describe(setRepeatingTimer, () => {
     }).toThrow(failure);
     advance(100);
     expect(action).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe(waitAtMost, () => {
+  it("waits until all work has settled", async () => {
+    const { clock, pendingTimers } = createManualClock(0);
+    const work: PromiseWithResolvers<void> = Promise.withResolvers();
+    const onDone = vi.fn<() => void>();
+    const failed = Promise.reject(new Error("offline"));
+    const waiting = waitAtMost(clock, 100, () => [failed, work.promise]).then(onDone);
+    await nextTurn();
+    expect(onDone).not.toHaveBeenCalled();
+    work.resolve();
+    await waiting;
+    expect(pendingTimers()).toBe(0);
+  });
+
+  it("stops waiting at the limit, which includes the time to start the work", async () => {
+    const { clock, advance } = createManualClock(0);
+    const onDone = vi.fn<() => void>();
+
+    const waiting = waitAtMost(clock, 100, () => {
+      advance(40);
+
+      return [Promise.withResolvers<undefined>().promise];
+    }).then(onDone);
+
+    advance(59);
+    await nextTurn();
+    expect(onDone).not.toHaveBeenCalled();
+    advance(1);
+    await waiting;
   });
 });

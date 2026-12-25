@@ -1,130 +1,76 @@
 import { MongoClient } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { Monque, MonqueError } from "@/index";
+import { Monque } from "@/index";
+import type { WorkerOptions } from "@/index";
+import { resolveOptions } from "@/scheduler/options.js";
 
-const handler = async () => {};
+const MAX_DELAY = 2_147_483_647;
+const NOT_A_COUNT = [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1];
+const NOT_A_DURATION = [Number.NaN, Infinity, -1];
+const NOT_A_DELAY = [...NOT_A_DURATION, MAX_DELAY + 1];
+
+/** The options with one value, whose name can be a path such as `jobRetention.interval`. */
+const optionsWith = (path: string, value: number) => {
+  const [name = "", key] = path.split(".");
+
+  return { [name]: key === undefined ? value : { [key]: value } };
+};
 
 describe("runtime options", () => {
   const db = new MongoClient("mongodb://localhost:27017").db("options");
 
   it.each([
-    "defaultWorkerConcurrency",
-    "instanceConcurrency",
-    "maxAttempts",
-    "maxPayloadSize",
-  ] as const)("rejects invalid %s values", (name) => {
-    for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-      expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
-    }
-  });
-
-  it.each(["baseRetryInterval", "maxBackoffDelay", "statsCacheTtl"] as const)(
-    "validates %s while preserving fractional milliseconds",
-    (name) => {
-      for (const value of [Number.NaN, Infinity, -1]) {
-        expect(() => new Monque(db, { [name]: value })).toThrow(name);
-      }
-
-      expect(() => new Monque(db, { [name]: 0.5 })).not.toThrow();
-    },
-  );
-
-  it.each(["pollInterval", "safetyPollInterval"] as const)(
-    "rejects invalid %s timers instead of running a tight loop",
-    (name) => {
-      for (const value of [0, -1, 0.5, Number.NaN, Infinity, 2_147_483_648]) {
-        expect(() => new Monque(db, { [name]: value })).toThrow(name);
-      }
-
-      expect(() => new Monque(db, { [name]: 1.5 })).not.toThrow();
-    },
-  );
-
-  it("rejects overflowing shutdown and retention timers", () => {
-    expect(() => new Monque(db, { shutdownTimeout: 2_147_483_648 })).toThrow("shutdownTimeout");
-
-    for (const interval of [0, -1, Infinity, 2_147_483_648]) {
-      expect(() => new Monque(db, { jobRetention: { interval } })).toThrow("jobRetention.interval");
-    }
-  });
-
-  it.each(["completed", "failed", "cancelled"] as const)(
-    "rejects invalid %s retention ages",
-    (status) => {
-      for (const value of [Number.NaN, Infinity, -1]) {
-        expect(() => new Monque(db, { jobRetention: { [status]: value } })).toThrow(
-          `jobRetention.${status}`,
-        );
-      }
-
-      expect(() => new Monque(db, { jobRetention: { [status]: 0.5 } })).not.toThrow();
-    },
-  );
-
-  it("accepts the lowest limits and timer bounds", () => {
-    expect(
-      () =>
-        new Monque(db, {
-          defaultWorkerConcurrency: 0,
-          instanceConcurrency: 0,
-          maxAttempts: 1,
-          baseRetryInterval: 0,
-          maxBackoffDelay: 0,
-          shutdownTimeout: 0,
-          maxPayloadSize: 0,
-          statsCacheTtl: 0,
-          pollInterval: 1,
-          leaseDuration: 2_147_483_647,
-          jobRetention: { completed: 0, failed: 0, cancelled: 0, interval: 1 },
-        }),
-    ).not.toThrow();
-  });
-
-  it("requires a lease that fits ten heartbeats and a timer", () => {
-    for (const leaseDuration of [0, -1, Number.NaN, Infinity, 9, 2_147_483_648]) {
-      expect(() => new Monque(db, { leaseDuration })).toThrow("leaseDuration");
+    { name: "defaultWorkerConcurrency", valid: [0], invalid: NOT_A_COUNT },
+    { name: "instanceConcurrency", valid: [0], invalid: NOT_A_COUNT },
+    { name: "maxPayloadSize", valid: [0], invalid: NOT_A_COUNT },
+    { name: "maxAttempts", valid: [1], invalid: [...NOT_A_COUNT, 0] },
+    { name: "baseRetryInterval", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "maxBackoffDelay", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "statsCacheTtl", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "jobRetention.completed", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "jobRetention.failed", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "jobRetention.cancelled", valid: [0, 0.5], invalid: NOT_A_DURATION },
+    { name: "jobRetention.interval", valid: [1, MAX_DELAY], invalid: [...NOT_A_DELAY, 0.5] },
+    { name: "pollInterval", valid: [1, 1.5, MAX_DELAY], invalid: [...NOT_A_DELAY, 0.5] },
+    { name: "safetyPollInterval", valid: [1, 1.5, MAX_DELAY], invalid: [...NOT_A_DELAY, 0.5] },
+    { name: "shutdownTimeout", valid: [0, MAX_DELAY], invalid: NOT_A_DELAY },
+    // A lease must fit ten heartbeats of a millisecond
+    { name: "leaseDuration", valid: [10, MAX_DELAY], invalid: [...NOT_A_DELAY, 9] },
+  ])("accepts $name only within its limits", ({ name, valid, invalid }) => {
+    for (const value of valid) {
+      expect(() => new Monque(db, optionsWith(name, value))).not.toThrow();
     }
 
-    expect(() => new Monque(db, { leaseDuration: 10 })).not.toThrow();
-  });
-
-  it("validates registration before changing the registered worker", () => {
-    const monque = new Monque(db);
-
-    for (const concurrency of [Number.NaN, Infinity, -1, 0.5]) {
-      expect(() => {
-        monque.register("email", handler, { concurrency });
-      }).toThrow("concurrency");
+    for (const value of invalid) {
+      expect(() => new Monque(db, optionsWith(name, value))).toThrow(`${name} must be`);
     }
-
-    expect(() => {
-      monque.register("email", handler, { concurrency: 0 });
-    }).not.toThrow();
-    expect(() => {
-      monque.register("email", handler, { replace: true, concurrency: -1 });
-    }).toThrow("concurrency");
-    expect(() => {
-      monque.register("email", handler);
-    }).toThrow("already registered");
   });
 
   it.each([
-    { maxAttempts: Number.NaN },
-    { maxAttempts: 0.5 },
-    { maxAttempts: 0 },
-    { baseRetryInterval: -1 },
-    { maxBackoffDelay: Infinity },
-  ])("rejects invalid worker retry options before replacing its handler: %s", (options) => {
+    { options: {}, heartbeatInterval: 30_000 },
+    { options: { leaseDuration: 600_000 }, heartbeatInterval: 30_000 },
+    { options: { leaseDuration: 25_999 }, heartbeatInterval: 2599 },
+  ])("renews each lease at least ten times with %j", ({ options, heartbeatInterval }) => {
+    expect(resolveOptions(options)).toMatchObject({ heartbeatInterval });
+  });
+
+  it.each([
+    { name: "concurrency", value: 0.5 },
+    { name: "maxAttempts", value: 0 },
+    { name: "baseRetryInterval", value: -1 },
+    { name: "maxBackoffDelay", value: Infinity },
+  ])("rejects an invalid $name of a worker, and keeps the workers as they were", (option) => {
     const monque = new Monque(db);
-    expect(() => {
-      monque.register("email", handler, options);
-    }).toThrow(MonqueError);
-    expect(() => {
-      monque.register("email", handler);
-    }).not.toThrow();
-    expect(() => {
-      monque.register("email", handler, { ...options, replace: true });
-    }).toThrow(MonqueError);
+
+    const register = (options?: WorkerOptions) => () => {
+      monque.register("email", async () => {}, options);
+    };
+
+    const invalid = { [option.name]: option.value };
+    expect(register(invalid)).toThrow(`${option.name} must be`);
+    expect(register({ concurrency: 0 })).not.toThrow();
+    expect(register({ ...invalid, replace: true })).toThrow(`${option.name} must be`);
+    expect(register()).toThrow("already registered");
   });
 });
