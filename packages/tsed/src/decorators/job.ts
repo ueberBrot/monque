@@ -26,9 +26,10 @@ type MethodOf<Definition> =
       ) => void
     : MethodDecorator;
 
-type OptionsOf<Definition> = Definition extends JobDefinition
-  ? DefinedWorkerOptions
-  : JobDecoratorOptions;
+/** The brackets keep a union of a name and a definition in one piece, which allows no schema. */
+type OptionsOf<Definition> = [Definition] extends [string]
+  ? JobDecoratorOptions
+  : DefinedWorkerOptions;
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
