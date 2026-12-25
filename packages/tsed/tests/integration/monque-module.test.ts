@@ -7,7 +7,16 @@ import {
   NonRetryableError,
 } from "@monque/core";
 import type { Job, JobHandlerContext, JobOf } from "@monque/core";
-import { DIContext, Inject, LOGGER, ProviderScope, Scope } from "@tsed/di";
+import {
+  context,
+  DIContext,
+  Inject,
+  injector,
+  LOGGER,
+  ProviderScope,
+  runInContext,
+  Scope,
+} from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -150,6 +159,30 @@ describe("MonqueModule", () => {
     expect(createdFor.toSorted()).toStrictEqual([first._id.toString(), second._id.toString()]);
     expect(new Set(destroyed).size).toBe(2);
     expect(new Set(destroyed)).toStrictEqual(new Set(handled.map(({ controller }) => controller)));
+  });
+
+  it("runs a job in its own context when a request adds it", async () => {
+    const contexts: DIContext[] = [];
+
+    @JobController("context")
+    class EphemeralContextJobs {
+      @MonqueJob("read")
+      read() {
+        contexts.push(context());
+      }
+    }
+
+    await bootstrapMonque({ connectionStrategy: "db", imports: [EphemeralContextJobs] });
+    const request = new DIContext({ id: "request", injector: injector() });
+
+    const { _id: jobId } = await runInContext(
+      request,
+      async () => await getService().enqueue("context.read", {}),
+    );
+
+    await waitFor(() => contexts.length === 1);
+
+    expect(contexts.map(({ id }) => id)).toStrictEqual([jobId.toString()]);
   });
 
   it("logs the error of a job and keeps that it is not retryable", async () => {

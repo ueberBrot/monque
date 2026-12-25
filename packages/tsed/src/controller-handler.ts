@@ -1,6 +1,6 @@
 import { MonqueError } from "@monque/core";
 import type { JobHandler } from "@monque/core";
-import { DIContext, runInContext } from "@tsed/di";
+import { DIContext, getAsyncStore, runInContext } from "@tsed/di";
 import type { InjectorService, LOGGER, Provider } from "@tsed/di";
 
 interface ControllerMethod {
@@ -22,7 +22,7 @@ export const createControllerHandler =
     $ctx.set("MONQUE_JOB", job);
     $ctx.container.set(DIContext, $ctx);
 
-    await runInContext($ctx, async () => {
+    const runJob = async (): Promise<void> => {
       try {
         const instance: unknown =
           controller ??
@@ -58,5 +58,10 @@ export const createControllerHandler =
       } finally {
         await $ctx.destroy();
       }
+    };
+
+    // A request that adds a job can also start it, and `runInContext` keeps a context that is already active.
+    await getAsyncStore().exit(async () => {
+      await runInContext($ctx, runJob);
     });
   };
