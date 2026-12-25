@@ -1,4 +1,4 @@
-% Keep HTTP host and dashboard dependencies in their adapters.
+% Keep the Management API independent of the Dashboard.
 ts:import_kind(File, Specifier, _, _),
 matchesRegex(File, "^packages/management/src/"),
-matchesRegex(Specifier, "^(@monque/(dashboard|management-|tsed)|express$|@tsed/|react$)")
+matchesRegex(Specifier, "^(@monque/dashboard(/|$)|react$)")

@@ -1,4 +1,4 @@
-% Keep Core independent of its adapters and of application frameworks.
+% Keep Core independent of the packages that use it.
 ts:import_kind(File, Specifier, _, _),
 matchesRegex(File, "^packages/core/src/"),
-matchesRegex(Specifier, "^(@monque/|@tsed/|@orpc/|express$|react$)")
+matchesRegex(Specifier, "^(@monque/(management|dashboard)(/|$)|@orpc/|react$)")

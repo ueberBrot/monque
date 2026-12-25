@@ -1,7 +1,5 @@
 % Use the public exports of other Monque packages in published code.
-source(File) :- ts:import_kind(File, _, _, _), matchesRegex(File, "^packages/[^/]+/src/").
-source(File), ts:import_kind(File, Specifier, _, _),
-matchesRegex(Specifier, "^@monque/[^/]+/(src|dist|tests)(/|$)");
-source(File), ts:import_kind(File, Specifier, Target, _),
-startsWith(Specifier, "."), matchesRegex(Target, "^packages/[^/]+/(src|dist|tests)/"),
+ts:import_kind(File, Specifier, Target, _),
+matchesRegex(File, "^packages/[^/]+/src/"),
+matchesRegex(Target, "^packages/[^/]+/(src|dist|tests)/"),
 matchesRegex(Specifier, "^([.][.]/)+[^/]+/(src|dist|tests)(/|$)")

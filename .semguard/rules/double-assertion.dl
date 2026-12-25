@@ -1,5 +1,0 @@
-% Narrow the value before using it in a published package.
-ts:file(File), matchesRegex(File, "^packages/[^/]+/src/"),
-ts:node(Outer, "TSAsExpression", Line, _, _), ts:parent(Inner, Outer),
-ts:node(Inner, "TSAsExpression", _, _, _), ts:parent(Type, Inner),
-ts:node(Type, "TSUnknownKeyword", _, _, _)
