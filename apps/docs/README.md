@@ -24,9 +24,4 @@ slow.
 - To change the API reference, change the comments of the exported TypeScript declarations.
 - The styles are in `src/styles/`, the images in `src/assets/`.
 
-Before you open a pull request, run these commands from the repository root:
-
-```bash
-vp run @monque/docs#build
-vp run lint:api-links
-```
+Before you open a pull request, build the site. The build fails if a link inside the site is broken.
