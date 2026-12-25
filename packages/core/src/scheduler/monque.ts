@@ -635,8 +635,9 @@ export class Monque extends EventEmitter {
    * `start()` to continue.
    *
    * If jobs still run after the timeout, the scheduler emits `scheduler:error` with a
-   * `ShutdownTimeoutError` that lists them. They keep running, and only `dispose()` aborts them. If
-   * you start the scheduler again before the promise settles, `stop()` does not wait for new jobs.
+   * `ShutdownTimeoutError` that lists them. They keep running and keep their leases, and only
+   * `dispose()` aborts them. If you start the scheduler again before the promise settles, `stop()`
+   * does not wait for new jobs.
    *
    * @example Pause processing during maintenance
    * ```typescript

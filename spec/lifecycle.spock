@@ -1,6 +1,7 @@
 struct Lifecycle {
     running: Bool,
     busy: Bool,
+    renewing: Bool,
     draining: Bool,
     disposed: Bool,
     closed: Bool,
@@ -8,12 +9,12 @@ struct Lifecycle {
 
 impl Lifecycle {
     action init() -> Lifecycle {
-        Lifecycle { running: false, busy: false, draining: false, disposed: false, closed: false }
+        Lifecycle { running: false, busy: false, renewing: false, draining: false, disposed: false, closed: false }
     }
 
     action start(self) -> Lifecycle {
         require !self.disposed;
-        Self { ..self, running: true }
+        Self { ..self, running: true, renewing: true }
     }
 
     action begin_job(self) -> Lifecycle {
@@ -22,16 +23,16 @@ impl Lifecycle {
     }
 
     action stop(self) -> Lifecycle {
-        Self { ..self, running: false, draining: self.busy }
+        Self { ..self, running: false, renewing: self.busy, draining: self.busy }
     }
 
     action finish_job(self) -> Lifecycle {
         require self.busy;
-        Self { ..self, busy: false, draining: false, closed: self.disposed }
+        Self { ..self, busy: false, renewing: self.running, draining: false, closed: self.disposed }
     }
 
     action dispose(self) -> Lifecycle {
-        Self { ..self, running: false, disposed: true, closed: !self.busy }
+        Self { ..self, running: false, renewing: self.busy, disposed: true, closed: !self.busy }
     }
 
     action rejected_start(self) -> Lifecycle {
@@ -58,6 +59,8 @@ impl Lifecycle {
 
     fn terminal(self) -> Bool { self.disposed ==> !self.running }
 
+    fn keeps_claim_of_running_job(self) -> Bool { self.busy ==> self.renewing }
+
     fn waits_for_running_job(self) -> Bool {
         (self.draining ==> self.busy) && (self.closed ==> (self.disposed && !self.busy))
     }
@@ -66,5 +69,5 @@ impl Lifecycle {
 model lifecycle {
     init = Lifecycle::init;
     next = Lifecycle::next;
-    invariants = [Lifecycle::terminal, Lifecycle::waits_for_running_job];
+    invariants = [Lifecycle::terminal, Lifecycle::keeps_claim_of_running_job, Lifecycle::waits_for_running_job];
 }

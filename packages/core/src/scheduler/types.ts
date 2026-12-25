@@ -59,8 +59,15 @@ export interface MonqueClock {
   now: () => number;
   /** Time since any fixed point. It must never go backwards. Intervals and deadlines use it. */
   monotonicNow: () => number;
-  /** Call `callback` once after `ms`, at most 2,147,483,647. Returns a function that cancels it. */
-  setTimer: (callback: () => void, ms: number) => () => void;
+  /**
+   * Call `callback` once after `ms`, at most 2,147,483,647. Returns a function that cancels it. With
+   * `keepAlive: false`, the timer must not keep the process running.
+   */
+  setTimer: (
+    callback: () => void,
+    ms: number,
+    options?: { readonly keepAlive?: boolean },
+  ) => () => void;
 }
 
 /**

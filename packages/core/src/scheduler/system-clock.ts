@@ -4,8 +4,12 @@ import type { MonqueClock } from "./types.js";
 export const systemClock: MonqueClock = {
   now: () => Date.now(),
   monotonicNow: () => performance.now(),
-  setTimer: (callback, ms) => {
+  setTimer: (callback, ms, { keepAlive = true } = {}) => {
     const timer = setTimeout(callback, ms);
+
+    if (!keepAlive) {
+      timer.unref();
+    }
 
     return () => {
       clearTimeout(timer);

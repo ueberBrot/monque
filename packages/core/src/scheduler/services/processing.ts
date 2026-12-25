@@ -125,11 +125,18 @@ export class Processing {
     const drain = this.processor.captureDrain();
     this.notifications.close();
     run.maintenance?.beginDrain();
+
+    // A job that outlasts the timeout still runs, so it must keep its claim.
+    const endMaintenance = async () => {
+      await drain.ended;
+      run.maintenance?.stop();
+    };
+
+    void endMaintenance();
     await waitAtMost(clock, options.shutdownTimeout, () =>
       // A callback above can restart the scheduler. That already replaced the stream.
       this.run ? [drain.ended] : [this.streams.close(), drain.ended],
     );
-    run.maintenance?.stop();
     const incompleteJobs = drain.incompleteJobs();
 
     if (incompleteJobs.length > 0) {
@@ -150,11 +157,15 @@ export class Processing {
   }
   /** After `stop()`: wait for every handler and for every command that was sent. */
   async dispose(): Promise<void> {
+    const endMaintenance = async () => {
+      await this.processor.captureDrain().ended;
+      await this.maintenance.dispose();
+    };
+
     await Promise.allSettled([
       this.streams.dispose(),
       this.notifications.dispose(),
-      this.maintenance.dispose(),
-      this.processor.captureDrain().ended,
+      endMaintenance(),
     ]);
   }
 }

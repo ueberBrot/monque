@@ -89,8 +89,8 @@ Every running job now has a lease that the scheduler renews. This changes four t
 
 - A job can run for hours without a second start, as long as its heartbeats reach MongoDB.
 - The job of a crashed instance runs again after about 5 minutes instead of 30.
-- A handler that outlives `shutdownTimeout` can run again after 5 minutes instead of 30. End it
-  with [`signal`](#job-handlers).
+- A handler that outlives `shutdownTimeout` keeps its lease while the process runs. If the process ends first,
+  the job runs again after about 5 minutes. End the handler with [`signal`](#job-handlers).
 - A crashed instance frees its `schedulerInstanceId` after a fifth of the lease, at most
   60 seconds.
 

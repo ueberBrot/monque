@@ -80,8 +80,8 @@ monque.on("scheduler:error", ({ error }) => {
 
 ## Shutdown
 
-Heartbeats continue while `dispose()` or `stop()` waits for handlers. If the process ends before a handler
-does, another scheduler recovers the job after the lease. See
+Heartbeats continue until every handler ends, also after `shutdownTimeout`. They do not keep the process
+running. If the process ends before a handler does, another scheduler recovers the job after the lease. See
 [Graceful shutdown](/monque/getting-started/quick-start/#handle-graceful-shutdown).
 
 ## Troubleshooting

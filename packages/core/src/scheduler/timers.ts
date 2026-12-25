@@ -3,7 +3,12 @@ import type { MonqueClock } from "./types.js";
 /** Node.js runs a timer with a longer delay after 1 ms. */
 export const MAX_TIMER_DELAY = 2_147_483_647;
 
-/** Run `action` after `delay` and then in every interval. Returns a function that stops it. */
+const IN_BACKGROUND = { keepAlive: false } as const;
+
+/**
+ * Run `action` after `delay` and then in every interval, as long as something else keeps the process
+ * running. Returns a function that stops it.
+ */
 export const setRepeatingTimer = (
   clock: Pick<MonqueClock, "setTimer">,
   action: () => void,
@@ -13,11 +18,11 @@ export const setRepeatingTimer = (
   let cancel: (() => void) | null;
 
   const tick = (): void => {
-    cancel = clock.setTimer(tick, interval);
+    cancel = clock.setTimer(tick, interval, IN_BACKGROUND);
     action();
   };
 
-  cancel = clock.setTimer(tick, Math.max(delay, 0));
+  cancel = clock.setTimer(tick, Math.max(delay, 0), IN_BACKGROUND);
 
   return () => {
     cancel?.();
