@@ -1,21 +1,13 @@
 import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
-import type { JobHandler } from "@monque/core";
-import {
-  Configuration,
-  DIContext,
-  Inject,
-  InjectorService,
-  LOGGER,
-  Module,
-  ProviderScope,
-  runInContext,
-} from "@tsed/di";
+import { Configuration, Inject, InjectorService, LOGGER, Module, ProviderScope } from "@tsed/di";
 import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 
 import type { MonqueTsedConfig } from "@/config";
 import { ProviderTypes } from "@/constants";
 import { MonqueService } from "@/services";
 import { collectJobMetadata, resolveDatabase } from "@/utils";
+
+import { createControllerHandler } from "./controller-handler.js";
 
 @Module({
   imports: [MonqueService],
@@ -126,50 +118,14 @@ export class MonqueModule implements OnInit, OnDestroy {
 
         registeredJobs.add(fullName);
 
-        const handler: JobHandler = async (job, context) => {
-          const $ctx = new DIContext({ injector, id: job._id.toString() });
-
-          $ctx.set("MONQUE_JOB", job);
-          $ctx.container.set(DIContext, $ctx);
-
-          await runInContext($ctx, async () => {
-            try {
-              const controller: unknown = requestScoped
-                ? // oxlint-disable-next-line typescript/no-unsafe-argument -- TsED types Provider.token as any; forward the same registered DI token unchanged.
-                  await injector.invoke<unknown>(provider.token, { locals: $ctx.container })
-                : singleton;
-
-              // Resolving a request-scoped controller can outlast the shutdown timeout.
-              context.signal.throwIfAborted();
-
-              /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get -- The container returns an unknown instance, and the decorator stored the name of its method. */
-              const jobMethod: unknown =
-                typeof controller === "object" && controller !== null
-                  ? Reflect.get(controller, method)
-                  : undefined;
-
-              if (typeof jobMethod !== "function") {
-                throw new MonqueError(
-                  `Monque: Handler "${String(method)}" for job "${fullName}" is not callable`,
-                );
-              }
-              /* oxlint-enable anti-slop/no-runtime-typeof, anti-slop/no-reflect-get */
-
-              await jobMethod.call(controller, job, context);
-            } catch (error) {
-              logger.error({
-                event: "MONQUE_JOB_ERROR",
-                jobName: fullName,
-                jobId: job._id,
-                message: `Error processing job ${fullName}`,
-                error,
-              });
-              throw error;
-            } finally {
-              await $ctx.destroy();
-            }
-          });
-        };
+        const handler = createControllerHandler({
+          injector,
+          logger,
+          fullName,
+          method,
+          provider,
+          controller: requestScoped ? undefined : singleton,
+        });
 
         if ("pattern" in metadata) {
           const { pattern, opts } = metadata;

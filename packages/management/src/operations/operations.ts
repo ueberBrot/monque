@@ -16,6 +16,7 @@ import {
   toQueueStatsDto,
   toQueueViewSummaryListDto,
 } from "../mappers/index.js";
+import { presentValues } from "../present-values.js";
 import type {
   BulkActionResultDto,
   CapabilitiesDto,
@@ -89,17 +90,12 @@ export const createManagementOperations = function createManagementOperations<TC
 
     const state = await exposeError(async () => await getProcessingState(name));
 
-    const result: ProcessingStateDto = {
+    return {
       instanceId: state.instanceId,
       paused: state.paused,
       globallyPaused: state.globallyPaused,
+      ...presentValues({ name: state.name }),
     };
-
-    if (state.name !== undefined) {
-      result.name = state.name;
-    }
-
-    return result;
   };
 
   const processingState = async (

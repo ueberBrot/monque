@@ -2,8 +2,9 @@ import type { Collection, ChangeStreamDocument } from "mongodb";
 
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
+import { toError } from "@/shared";
 
-import { isNonEmptyName } from "../helpers.js";
+import { isNonEmptyName } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import type { PendingNotificationSink } from "./pending-notification-router.js";
 
@@ -223,8 +224,7 @@ export class ChangeStreamHandler {
         void this.track(cursor.close());
       }
 
-      const reason = error instanceof Error ? error.message : "Unknown error";
-      this.ctx.emit("changestream:fallback", { reason });
+      this.ctx.emit("changestream:fallback", { reason: toError(error).message });
     }
   }
   private handleEvent(change: ChangeStreamDocument): void {

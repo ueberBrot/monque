@@ -1,3 +1,3 @@
 export { MONQUE } from "./constants.js";
 
-export { type ProviderType, ProviderTypes } from "./types.js";
+export { ProviderTypes } from "./types.js";

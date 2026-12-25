@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 
 import { mapConcurrently } from "../concurrency.js";
-import type { CapabilitiesDto, CapabilityActionsDto } from "../schemas/index.js";
+import { CapabilityActionsDtoSchema } from "../schemas/index.js";
+import type { CapabilitiesDto } from "../schemas/index.js";
 import type {
   ManagementAction,
   ManagementAuthorizationInput,
@@ -11,33 +12,7 @@ import type {
 
 const unsupportedActionReason = "Unsupported action";
 
-const DEFAULT_CAPABILITY_ACTIONS = {
-  read: false,
-  cancel: false,
-  cancelBulk: false,
-  retry: false,
-  retryBulk: false,
-  reschedule: false,
-  setJobPriority: false,
-  delete: false,
-  deleteBulk: false,
-  pause: false,
-  resume: false,
-} satisfies CapabilityActionsDto & Record<ManagementAction, boolean>;
-
-const MANAGEMENT_ACTIONS = [
-  "read",
-  "cancel",
-  "cancelBulk",
-  "retry",
-  "retryBulk",
-  "reschedule",
-  "setJobPriority",
-  "delete",
-  "deleteBulk",
-  "pause",
-  "resume",
-] as const satisfies readonly ManagementAction[];
+const MANAGEMENT_ACTIONS = CapabilityActionsDtoSchema.keyof().options;
 
 /** Scheduler method that runs each action. */
 export const ACTION_METHODS = {
@@ -146,10 +121,9 @@ export const createManagementActionPolicy = function createManagementActionPolic
     processingTarget: ManagementActionTarget = {},
   ): Promise<CapabilitiesDto> => {
     const readOnly = options.readOnly ?? false;
-    const actions: CapabilityActionsDto = { ...DEFAULT_CAPABILITY_ACTIONS };
     const limit = options.parallelCapabilityChecks === true ? MANAGEMENT_ACTIONS.length : 1;
 
-    await mapConcurrently(MANAGEMENT_ACTIONS, limit, async (action) => {
+    const allowed = await mapConcurrently(MANAGEMENT_ACTIONS, limit, async (action) => {
       const denial = await getActionDenial(
         action,
         context,
@@ -157,10 +131,10 @@ export const createManagementActionPolicy = function createManagementActionPolic
         isManagementActionSupported(options.monque, action),
       );
 
-      actions[action] = denial === undefined;
+      return [action, denial === undefined] as const;
     });
 
-    return { readOnly, actions };
+    return { readOnly, actions: CapabilityActionsDtoSchema.parse(Object.fromEntries(allowed)) };
   };
 
   return { getCapabilities, requireAction, requireSupported, requireMutation };

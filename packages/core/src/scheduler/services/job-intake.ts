@@ -17,6 +17,7 @@ import {
   ConnectionError,
   getNextCronDate,
   PayloadTooLargeError,
+  toConnectionError,
   toError,
   validateJobName,
   validateJobPriority,
@@ -210,8 +211,7 @@ export class JobIntake {
         throw error;
       }
 
-      const cause = toError(error);
-      throw new ConnectionError(`Failed to ${operation} job: ${cause.message}`, { cause });
+      throw toConnectionError(`${operation} job`, error);
     }
   }
   private async insert<T>(
@@ -307,8 +307,7 @@ export class JobIntake {
         }
       }
 
-      const cause = toError(error);
-      throw new ConnectionError(`Failed to enqueue jobs: ${cause.message}`, { cause });
+      throw toConnectionError("enqueue jobs", error);
     } finally {
       // A batch that fails can still store some of its jobs.
       const inserted = Object.keys(result?.upsertedIds ?? {});

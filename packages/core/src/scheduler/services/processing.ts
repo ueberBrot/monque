@@ -9,11 +9,11 @@ import type { MonqueClock } from "../types.js";
 import { ChangeStreamHandler } from "./change-stream-handler.js";
 import type { JobOwnership } from "./job-ownership.js";
 import { JobProcessor } from "./job-processor.js";
-import { SchedulerMaintenance } from "./lifecycle-manager.js";
-import type { MaintenanceRun } from "./lifecycle-manager.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import { PendingNotificationRouter } from "./pending-notification-router.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
+import { SchedulerMaintenance } from "./scheduler-maintenance.js";
+import type { MaintenanceRun } from "./scheduler-maintenance.js";
 import type { WorkerAdmission } from "./worker-admission.js";
 
 interface ProcessingDependencies {

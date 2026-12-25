@@ -213,8 +213,7 @@ describe(JobManager, () => {
     ctx.mockCollection.deleteOne.mockRejectedValueOnce("String error");
     const error = await rejectionOf(manager.deleteJob(new ObjectId().toHexString()));
     expect(error).toBeInstanceOf(ConnectionError);
-    expect(error.message).toBe("Failed to delete job: Unknown error during deleteJob");
-    expect(error).not.toHaveProperty("cause");
+    expect(error.message).toBe("Failed to delete job: String error");
   });
 
   it.each([

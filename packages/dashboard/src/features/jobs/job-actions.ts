@@ -223,7 +223,7 @@ const getJobActionAvailability = (
 
   if (
     capabilities?.actions[definition.capability] !== true ||
-    (bulk && capabilities.actions[definition.bulkCapability] !== true)
+    (bulk && !capabilities.actions[definition.bulkCapability])
   ) {
     return {
       disabled: true,

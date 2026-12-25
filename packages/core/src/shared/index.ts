@@ -39,3 +39,5 @@ export { validateJobName, validateUniqueKey } from "./utils/job-identifiers.js";
 export { validateJobPriority } from "./utils/job-priority.js";
 
 export { validateJobRunAt } from "./utils/job-run-at.js";
+
+export { toConnectionError } from "./utils/to-connection-error.js";

@@ -59,15 +59,12 @@ describe(JobQueryService, () => {
 
   const readCount = () => ctx.mockCollection.aggregate.mock.calls.length;
 
-  it.each([
-    { failure: new Error("Read unavailable"), message: "Read unavailable" },
-    { failure: "Read unavailable", message: "Unknown error during getJob" },
-  ])("reports a failed read of a job: $failure", async ({ failure, message }) => {
-    ctx.mockCollection.findOne.mockRejectedValueOnce(failure);
-    const error = await rejectionOf(queries.getJob(new ObjectId()));
-    expect(error).toBeInstanceOf(ConnectionError);
-    expect(error.message).toBe(`Failed to get job: ${message}`);
-    expect(error.cause).toBe(failure instanceof Error ? failure : undefined);
+  it("reports a failed read of a job", async () => {
+    const cause = new Error("Read unavailable");
+    ctx.mockCollection.findOne.mockRejectedValueOnce(cause);
+    await expect(queries.getJob(new ObjectId())).rejects.toStrictEqual(
+      new ConnectionError("Failed to get job: Read unavailable", { cause }),
+    );
   });
 
   describe.each([
