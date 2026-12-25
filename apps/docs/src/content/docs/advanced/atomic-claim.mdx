@@ -5,8 +5,8 @@ description: Run schedulers in several processes with one MongoDB collection.
 
 You can run a scheduler in several processes and give them the same database and collection. Before a
 scheduler runs a job, it claims the job with an atomic update. If two schedulers try to claim the same
-job, only one of them gets it. If more than 10 slots are free and many jobs wait, one update claims up to 100
-jobs for these slots.
+job, only one of them gets it. If more than 10 slots are free and many jobs wait, the scheduler
+claims up to 100 jobs at once. It splits claims of more than 4 MB into several updates.
 
 ```mermaid
 sequenceDiagram

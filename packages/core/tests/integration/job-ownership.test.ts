@@ -135,15 +135,13 @@ describe(JobOwnership, () => {
         foundLast: true,
       },
     );
-    await expect(ownership.findClaimed(["claim-3", "claim-4"])).resolves.toMatchObject([
-      { priority: 3 },
-    ]);
+    await expect(ownership.findOwned(["claim-3", "claim-4"])).resolves.toStrictEqual(["claim-3"]);
   });
 
-  it("claims large jobs in parts, and ends no part after an error", async () => {
+  it("claims large jobs in at most five parts at once, and ends no part after an error", async () => {
     const collection = db.collection(uniqueCollectionName("ownership"));
 
-    const jobs = [5, 3, 1, 1].map((megabytes, index) =>
+    const jobs = [5, 3, 1, 1, 5, 5, 5].map((megabytes, index) =>
       JobFactoryHelpers.pending({
         name: "work",
         nextRunAt: new Date(index),
@@ -152,14 +150,15 @@ describe(JobOwnership, () => {
     );
 
     await collection.insertMany(jobs);
+    const claimIds = ["1", "2", "3", "4", "5", "6", "7", "8"];
     const ownership = makeOwnership(collection, { now: () => 10 });
     const updateMany = vi.spyOn(collection, "updateMany");
     updateMany.mockRejectedValueOnce(new Error("offline"));
-    await expect(ownership.claim("work", ["1", "2", "3", "4", "5"])).rejects.toThrow("offline");
-    expect(updateMany).toHaveBeenCalledTimes(3);
-    await expect(collection.countDocuments({ status: JobStatus.PROCESSING })).resolves.toBe(3);
-    await ownership.releaseClaims(["1", "2", "3", "4", "5"]);
-    const claimed = await ownership.claim("work", ["1", "2", "3", "4", "5"]);
+    await expect(ownership.claim("work", claimIds)).rejects.toThrow("offline");
+    expect(updateMany).toHaveBeenCalledTimes(5);
+    await expect(collection.countDocuments({ status: JobStatus.PROCESSING })).resolves.toBe(5);
+    await ownership.releaseClaims(claimIds);
+    const claimed = await ownership.claim("work", claimIds);
     expect({ ...claimed, jobs: claimed.jobs.map(({ _id }) => _id) }).toStrictEqual({
       jobs: jobs.map(({ _id }) => _id),
       foundLast: true,

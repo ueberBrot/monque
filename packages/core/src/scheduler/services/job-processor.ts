@@ -382,12 +382,7 @@ export class JobProcessor {
       );
     }
 
-    let owned: readonly (string | undefined)[] = claimIds;
-
-    if (renewed < claimIds.length) {
-      const jobs = await ownership.findClaimed(claimIds);
-      owned = jobs.map(({ claimId }) => claimId);
-    }
+    const owned = renewed < claimIds.length ? await ownership.findOwned(claimIds) : claimIds;
 
     return claimed.flatMap(({ job, slot }) =>
       owned.includes(slot.claimId) ? [{ job, slot, ownedAt }] : [],
@@ -491,7 +486,7 @@ export class JobProcessor {
       this.runningHandlers.delete(controller);
     }
   }
-  /** Validate the payload. After a shutdown, a validator can fail only because its services are gone. */
+  /** Validate the payload. After a shutdown, a validator can fail because its services are gone. */
   private async validate(
     job: PersistedJob,
     schema: StandardSchemaV1,

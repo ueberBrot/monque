@@ -36,6 +36,9 @@ const STORED_RESULT = { returnDocument: "after", projection: { data: 0 } } as co
 /** Claims of more bytes than this run in parallel parts, because MongoDB rewrites whole documents. */
 const CLAIM_PART_SIZE = 4 * 1024 * 1024;
 
+/** Heartbeats and results need connections of the pool too. */
+const PARALLEL_PARTS = 5;
+
 /** A due job and the claim ID that it gets. */
 interface Selection {
   readonly _id: ObjectId;
@@ -125,13 +128,16 @@ export class JobOwnership {
       }
     });
   }
-  /** The jobs that these claims still own, in the order in which they run. */
-  async findClaimed(claimIds: readonly string[]): Promise<PersistedJob[]> {
+  /** The claims that still own their jobs. */
+  async findOwned(claimIds: readonly string[]): Promise<string[]> {
     const documents = await this.ctx.collection
-      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .find<{ claimId: string }>(this.claimFilter(claimIds), {
+        ...PRIMARY_READ,
+        projection: { _id: 0, claimId: 1 },
+      })
       .toArray();
 
-    return documents.map((document) => documentToPersistedJob(document));
+    return documents.map(({ claimId }) => claimId);
   }
   /** Complete an owned job, or schedule the next run of a recurring one. */
   async completeOwned(job: PersistedJob): Promise<PersistedJob | null> {
@@ -305,21 +311,28 @@ export class JobOwnership {
       return job ? [{ ...job, claimId }] : [];
     });
 
-    const parts = await Promise.allSettled(
-      splitBySize(selected).map(async (part) => await this.claimSelected(filter, part)),
-    );
+    const parts = splitBySize(selected);
+    const jobs: PersistedJob[] = [];
 
-    // The caller releases all claims after an error, so no part can still run then.
-    const failed = parts.find((part) => part.status === "rejected");
+    for (let index = 0; index < parts.length; index += PARALLEL_PARTS) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Waiting here is what limits the updates.
+      const results = await Promise.allSettled(
+        parts
+          .slice(index, index + PARALLEL_PARTS)
+          .map(async (part) => await this.claimSelected(filter, part)),
+      );
 
-    if (failed) {
-      throw failed.reason;
+      // The caller releases all claims after an error, so no part can still run then.
+      for (const result of results) {
+        if (result.status === "rejected") {
+          throw result.reason;
+        }
+
+        jobs.push(...result.value);
+      }
     }
 
-    return {
-      jobs: parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
-      foundLast: found.length < claimIds.length,
-    };
+    return { jobs, foundLast: found.length < claimIds.length };
   }
   /** Claim these jobs, without those that another scheduler took in the meantime. */
   private async claimSelected(
@@ -335,7 +348,15 @@ export class JobOwnership {
       this.claimUpdate({ $arrayElemAt: [{ $literal: claimIds }, position] }),
     );
 
-    return modifiedCount > 0 ? await this.findClaimed(claimIds) : [];
+    if (modifiedCount === 0) {
+      return [];
+    }
+
+    const documents = await this.ctx.collection
+      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .toArray();
+
+    return documents.map((document) => documentToPersistedJob(document));
   }
   private dueFilter(name: string): Filter<Document> {
     return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };
