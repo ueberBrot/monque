@@ -1,7 +1,7 @@
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { MongoClient } from "mongodb";
 import type { Db } from "mongodb";
-import { MongoClient as MongoClient6 } from "mongodb-6";
+import { MongoClient as MongoClient8 } from "mongodb-8";
 import { createConnection } from "mongoose";
 import type { Connection } from "mongoose";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -53,7 +53,7 @@ describe("database token", () => {
   });
 
   it("does not start with a database of another major version of the driver", async () => {
-    const otherClient = await MongoClient6.connect(getMongoUrl(), { directConnection: true });
+    const otherClient = await MongoClient8.connect(getMongoUrl(), { directConnection: true });
     const dbToken = Symbol("DATABASE");
 
     const bootstrap = PlatformTest.bootstrap(Server, {

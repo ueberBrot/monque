@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { cpus, platform, release, totalmem } from "node:os";
 import { MongoClient } from "mongodb";
+import driverManifest from "mongodb/package.json" with { type: "json" };
 import { z } from "zod";
 
 import { benchmarkOptionsSchema, runBenchmark } from "./workload.mts";
@@ -52,7 +53,7 @@ try {
           logicalCpus: cpus().length,
           memoryBytes: totalmem(),
           mongodb: build,
-          driver: "7.8.0",
+          driver: driverManifest.version,
           connection: "caller-supplied; URI omitted",
           commandMonitoring: true,
         },
