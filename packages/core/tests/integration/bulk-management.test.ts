@@ -103,6 +103,15 @@ describe("management of many jobs", () => {
     );
   });
 
+  it("retries the selected jobs when the caller changes the selector meanwhile", async () => {
+    const { monque, collection } = await suite.create();
+    await collection.insertOne(JobFactoryHelpers.failed({ name: queueName }));
+    const selector = { name: queueName };
+    const retried = monque.retryJobs(selector);
+    selector.name = "";
+    await expect(retried).resolves.toStrictEqual({ count: 1, errors: [] });
+  });
+
   it("announces the jobs that it retried before a unique index of the application rejects one", async () => {
     const { monque, collection } = await suite.create();
     await collection.createIndexes([

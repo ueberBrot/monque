@@ -4,9 +4,9 @@ import type { Collection, Document, Filter, ObjectId } from "mongodb";
 import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
-import type { BulkOperationResult, JobSelector } from "@/jobs";
+import type { BulkOperationResult } from "@/jobs";
 
-import { buildSelectorQuery, isNonEmptyName } from "../job-filter.js";
+import { isNonEmptyName } from "../job-filter.js";
 import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -30,7 +30,8 @@ interface BulkRetryDependencies {
 /** One call of `retryJobs()`. */
 export class BulkRetry {
   private readonly ctx: BulkRetryDependencies;
-  private readonly filter: JobSelector;
+  /** The job name of the selector. */
+  private readonly name: string | undefined;
   /** Matches the jobs that can be retried. */
   private readonly query: Filter<Document>;
   private readonly now: Date;
@@ -38,10 +39,10 @@ export class BulkRetry {
   private readonly result: BulkOperationResult = { count: 0, errors: [] };
   constructor(
     ctx: BulkRetryDependencies,
-    { filter, query, now }: { filter: JobSelector; query: Filter<Document>; now: Date },
+    { name, query, now }: { name: string | undefined; query: Filter<Document>; now: Date },
   ) {
     this.ctx = ctx;
-    this.filter = filter;
+    this.name = name;
     this.query = query;
     this.now = now;
     this.update = [
@@ -157,12 +158,12 @@ export class BulkRetry {
     }
   }
   private wakeUpForFilter(): void {
-    this.ctx.notifyPendingJob(this.filter.name, this.now);
+    this.ctx.notifyPendingJob(this.name, this.now);
   }
   /** The jobs are already retried, so a failed read is reported as an event. */
   private async wakeUpForEachJob(): Promise<void> {
     const jobs = this.ctx.collection.find<{ name?: unknown; nextRunAt?: unknown }>(
-      { ...buildSelectorQuery(this.filter), status: JobStatus.PENDING, updatedAt: this.now },
+      { ...this.query, status: JobStatus.PENDING, updatedAt: this.now },
       { projection: { name: 1, nextRunAt: 1 }, ...PRIMARY },
     );
 

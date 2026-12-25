@@ -195,10 +195,11 @@ export class JobManager {
   }
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
     const query = restrictStatus(filter, RETRYABLE_STATUSES);
+    const { name } = filter;
 
     return await this.write("retry jobs", async () =>
       query
-        ? await new BulkRetry(this.ctx, { filter, query, now: this.now() }).run()
+        ? await new BulkRetry(this.ctx, { name, query, now: this.now() }).run()
         : { count: 0, errors: [] },
     );
   }
