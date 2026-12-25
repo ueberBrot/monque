@@ -24,11 +24,9 @@ All Monque packages have the same version now. Upgrade them together, for exampl
 bun add @monque/core@next mongodb@7
 ```
 
-The `next` tag holds the prereleases of 2.0. Stored jobs keep their format.
-
-Monque needs version 7.9 or a later 7.x version of the MongoDB driver. It no longer supports version 6,
-which has a [security problem](https://github.com/advisories/GHSA-qmhq-mh7j-xr7c) with `mongodb+srv://`
-addresses and no fix for it. If you use Mongoose, upgrade it to 9.13 or later.
+The `next` tag holds the prereleases of 2.0. Monque works with version 7 of the MongoDB driver from
+7.8, and with version 6 from 6.22. To stay on version 6, leave out `mongodb@7`. Stored jobs keep
+their format.
 
 You can upgrade one process after the other, if all of them run at least core 1.18. With an older
 core, a job can run a second time or wait behind all other jobs.

@@ -113,6 +113,9 @@ describe("isolated package consumption", () => {
     const verificationUserHeader = "x-verification-user";
     const priorityAction = "setJobPriority";
 
+    const scenario = process.env.MONQUE_VERIFY_CASE;
+    const upgrade = scenario === "current";
+
     assert.ok(
       process.env.MONQUE_VERIFY_URI !== undefined && process.env.MONQUE_VERIFY_URI.length > 0,
       "Missing MongoDB URI",
@@ -125,7 +128,7 @@ describe("isolated package consumption", () => {
     );
 
     const client = new MongoClient(process.env.MONQUE_VERIFY_URI, { directConnection: true });
-    const db = client.db("upgrade");
+    const db = client.db(upgrade ? "upgrade" : "driver_6");
     const jobs = db.collection<VerificationJob>("monque_jobs");
     const snapshotPath = nodePath.join(process.env.MONQUE_VERIFY_SCRATCH, "legacy.json");
     const checks = [];
@@ -151,74 +154,82 @@ describe("isolated package consumption", () => {
 
     try {
       await client.connect();
-      const parsed: unknown = BSON.EJSON.parse(await readFile(snapshotPath, "utf-8"));
-      assert.ok(
-        isRecord(parsed) && "jobs" in parsed && "indexes" in parsed,
-        "Invalid legacy snapshot",
-      );
-      assert.ok(Array.isArray(parsed.jobs), "Invalid legacy Jobs");
-      assert.ok(Array.isArray(parsed.indexes), "Invalid legacy indexes");
-      const snapshotJobs: unknown[] = parsed.jobs;
-      const snapshotIndexes: unknown[] = parsed.indexes;
-      assert.ok(snapshotJobs.every(isVerificationJob), "Invalid legacy Jobs");
-      assert.ok(snapshotIndexes.every(isIndex), "Invalid legacy indexes");
+      let snapshot: { jobs: VerificationJob[]; indexes: IndexDescriptionInfo[] } | undefined;
 
-      monque = new Monque(db);
-      await monque.initialize();
-
-      await Promise.all(
-        snapshotJobs.map(async (before) => {
-          const after = await jobs.findOne({ _id: before._id });
-          assert.deepEqual(after, before, "Upgrade changed a Job");
-        }),
-      );
-      const indexes = await jobs.indexes();
-
-      for (const before of snapshotIndexes) {
-        assert.deepEqual(
-          indexes.find((index) => index.name === before.name),
-          before,
-          `Upgrade changed index ${before.name}`,
+      if (upgrade) {
+        const parsed: unknown = BSON.EJSON.parse(await readFile(snapshotPath, "utf-8"));
+        assert.ok(
+          isRecord(parsed) && "jobs" in parsed && "indexes" in parsed,
+          "Invalid legacy snapshot",
         );
+        assert.ok(Array.isArray(parsed.jobs), "Invalid legacy Jobs");
+        assert.ok(Array.isArray(parsed.indexes), "Invalid legacy indexes");
+        const snapshotJobs: unknown[] = parsed.jobs;
+        const snapshotIndexes: unknown[] = parsed.indexes;
+        assert.ok(snapshotJobs.every(isVerificationJob), "Invalid legacy Jobs");
+        assert.ok(snapshotIndexes.every(isIndex), "Invalid legacy indexes");
+        snapshot = { jobs: snapshotJobs, indexes: snapshotIndexes };
       }
 
-      assert.ok(
-        indexes.some(
-          (index) =>
-            JSON.stringify(index.key) ===
-            JSON.stringify({ name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 }),
-        ),
-      );
-      const beforeRestart = await jobs.find().toArray();
-      await monque.stop();
       monque = new Monque(db);
       await monque.initialize();
-      assert.deepEqual(
-        await jobs.find().toArray(),
-        beforeRestart,
-        "Repeated initialization changed Jobs",
-      );
-      checks.push("Upgrade and repeated initialization preserve Jobs and existing indexes");
 
-      const managed = new Monque(db, {
-        collectionName: "managed_jobs",
-        skipIndexCreation: true,
-      });
+      if (upgrade) {
+        assert.ok(snapshot !== undefined);
+        await Promise.all(
+          snapshot.jobs.map(async (before) => {
+            const after = await jobs.findOne({ _id: before._id });
+            assert.deepEqual(after, before, "Upgrade changed a Job");
+          }),
+        );
+        const indexes = await jobs.indexes();
 
-      await db
-        .collection("managed_jobs")
-        .createIndexes([{ key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 } }]);
-      const managedIndexes = await db.collection("managed_jobs").indexes();
+        for (const before of snapshot.indexes) {
+          assert.deepEqual(
+            indexes.find((index) => index.name === before.name),
+            before,
+            `Upgrade changed index ${before.name}`,
+          );
+        }
 
-      try {
-        await managed.initialize();
-        assert.deepEqual(await db.collection("managed_jobs").indexes(), managedIndexes);
-        checks.push("Managed indexes stay unchanged");
-      } finally {
-        await managed.stop();
+        assert.ok(
+          indexes.some(
+            (index) =>
+              JSON.stringify(index.key) ===
+              JSON.stringify({ name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 }),
+          ),
+        );
+        const beforeRestart = await jobs.find().toArray();
+        await monque.stop();
+        monque = new Monque(db);
+        await monque.initialize();
+        assert.deepEqual(
+          await jobs.find().toArray(),
+          beforeRestart,
+          "Repeated initialization changed Jobs",
+        );
+        checks.push("Upgrade and repeated initialization preserve Jobs and existing indexes");
+
+        const managed = new Monque(db, {
+          collectionName: "managed_jobs",
+          skipIndexCreation: true,
+        });
+
+        await db
+          .collection("managed_jobs")
+          .createIndexes([{ key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 } }]);
+        const managedIndexes = await db.collection("managed_jobs").indexes();
+
+        try {
+          await managed.initialize();
+          assert.deepEqual(await db.collection("managed_jobs").indexes(), managedIndexes);
+          checks.push("Managed indexes stay unchanged");
+        } finally {
+          await managed.stop();
+        }
       }
 
-      const job = await monque.enqueue("consumer-smoke", { source: "consumer" }, { priority: 7 });
+      const job = await monque.enqueue("consumer-smoke", { source: scenario }, { priority: 7 });
       const app = express();
       app.disable("x-powered-by");
       app.use("/ops", (req, res, next) => {
@@ -374,40 +385,42 @@ describe("isolated package consumption", () => {
         "Installed Ts.ED module bootstraps through DI and forwards priority intake and changes",
       );
 
-      await PlatformTest.reset();
-      const mongooseModuleName = "@tsed/mongoose";
-      const mongooseEntry: unknown = await import(mongooseModuleName);
-      assert.ok(isMongooseEntry(mongooseEntry));
-      const { MongooseModule, MongooseService } = mongooseEntry;
-      const mongooseRequire = createRequire(require.resolve("mongoose"));
-      const mongooseDriver: unknown = mongooseRequire("mongodb");
-      assert.ok(isDriverEntry(mongooseDriver));
-      assert.strictEqual(
-        mongooseDriver.MongoClient,
-        MongoClient,
-        "Mongoose must share the consumer driver",
-      );
-      Configuration({
-        mongoose: [
-          {
-            id: "default",
-            url: `${process.env.MONQUE_VERIFY_URI}/mongoose_consumer`,
-            connectionOptions: { directConnection: true },
-          },
-        ],
-        monque: { dbToken: MongooseService, disableJobProcessing: true },
-      })(ConsumerServer);
-      await PlatformTest.bootstrap(ConsumerServer, {
-        imports: [MongooseModule, MonqueModule],
-      })();
+      if (upgrade) {
+        await PlatformTest.reset();
+        const mongooseModuleName = "@tsed/mongoose";
+        const mongooseEntry: unknown = await import(mongooseModuleName);
+        assert.ok(isMongooseEntry(mongooseEntry));
+        const { MongooseModule, MongooseService } = mongooseEntry;
+        const mongooseRequire = createRequire(require.resolve("mongoose"));
+        const mongooseDriver: unknown = mongooseRequire("mongodb");
+        assert.ok(isDriverEntry(mongooseDriver));
+        assert.strictEqual(
+          mongooseDriver.MongoClient,
+          MongoClient,
+          "Mongoose must share the consumer driver",
+        );
+        Configuration({
+          mongoose: [
+            {
+              id: "default",
+              url: `${process.env.MONQUE_VERIFY_URI}/mongoose_consumer`,
+              connectionOptions: { directConnection: true },
+            },
+          ],
+          monque: { dbToken: MongooseService, disableJobProcessing: true },
+        })(ConsumerServer);
+        await PlatformTest.bootstrap(ConsumerServer, {
+          imports: [MongooseModule, MonqueModule],
+        })();
 
-      const mongooseService = PlatformTest.get<MongooseRegistry>(MongooseService);
+        const mongooseService = PlatformTest.get<MongooseRegistry>(MongooseService);
 
-      const connection = mongooseService.get("default");
-      assert.ok(connection !== undefined && connection.db !== undefined);
-      const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
-      await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
-      checks.push("Ts.ED and Mongoose share the driver, BSON, sessions and native bulk errors");
+        const connection = mongooseService.get("default");
+        assert.ok(connection !== undefined && connection.db !== undefined);
+        const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
+        await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
+        checks.push("Ts.ED/Mongoose 9.12 shares driver 7.8, BSON, sessions and native bulk errors");
+      }
 
       const versions: Record<string, string> = {};
       await Promise.all(
@@ -424,7 +437,7 @@ describe("isolated package consumption", () => {
       );
       await writeFile(
         "result.json",
-        `${JSON.stringify({ versions, checks, mongodb: driverManifest.version, runtime: { node: process.version } }, null, 2)}\n`,
+        `${JSON.stringify({ scenario, versions, checks, mongodb: driverManifest.version, runtime: { node: process.version } }, null, 2)}\n`,
       );
     } finally {
       const serverToClose = server;

@@ -157,7 +157,7 @@ jobs:
         with:
           name: build-artifacts
           path: packages
-      - name: Test packed packages with the oldest MongoDB driver and OpenTelemetry SDKs 2 and 3
+      - name: Test packed packages with MongoDB drivers 6 and 7 and OpenTelemetry SDKs 2 and 3
         run: vp run verify:consumer
 
   dashboard-e2e:

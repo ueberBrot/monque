@@ -11,7 +11,7 @@ bun add @monque/core mongodb@7
 ```
 
 Core requires Node.js 22.12 or later and MongoDB 6.0 or later.
-Install `mongodb` in the `^7.9.0` range.
+Install `mongodb` in the `^6.22.0` or `^7.8.0` range.
 Change Streams and transactions require a replica set or sharded cluster.
 Workers can poll a standalone MongoDB server.
 

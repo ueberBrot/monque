@@ -12,7 +12,7 @@ bun add @monque/management-express @monque/management @monque/core express mongo
 ```
 
 Install the [same version](../management/README.md#compatibility) of every Monque package. Use `express` in
-the `^5.2.1` range and `mongodb` in the `^7.9.0` range.
+the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
 
 ## Mount the API
 

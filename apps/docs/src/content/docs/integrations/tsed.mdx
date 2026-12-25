@@ -43,11 +43,11 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 Install the same version of `@monque/tsed` and `@monque/core`. These packages must fit too:
 
-| Package                    | Version   |
-| -------------------------- | --------- |
-| `@tsed/core`, `@tsed/di`   | `^8.41.2` |
-| `mongodb`                  | `^7.9.0`  |
-| `@tsed/mongoose`, optional | `^8.41.2` |
+| Package                    | Version               |
+| -------------------------- | --------------------- |
+| `@tsed/core`, `@tsed/di`   | `^8.41.2`             |
+| `mongodb`                  | `^6.22.0` or `^7.8.0` |
+| `@tsed/mongoose`, optional | `^8.41.2`             |
 
 ## Configure the database
 
@@ -106,7 +106,7 @@ Without `mongooseConnectionId`, Monque uses the connection `default`.
 
 Mongoose brings its own MongoDB driver. Use a Mongoose version whose driver is in the range above. Your
 `mongodb` package must have the same major version as that driver, or the application does not start. For
-example, Mongoose 9.13 needs `mongodb@7`. Run `npm ls mongodb` to see both versions.
+example, Mongoose 9 needs `mongodb@7`. Run `npm ls mongodb` to see both versions.
 
 ### Options
 

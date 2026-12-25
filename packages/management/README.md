@@ -152,5 +152,5 @@ those that your scheduler does not support.
 
 All `@monque/*` packages have one version. Upgrade them together.
 
-Use the MongoDB driver in the `^7.9.0` range. The Effect packages need Effect 4.2.1 or a later
+Use the MongoDB driver in the `^6.22.0` or `^7.8.0` range. The Effect packages need Effect 4.2.1 or a later
 4.2.x release.
