@@ -6,6 +6,7 @@ import { ProcessingControls } from "@/components/processing-controls";
 import { QueryFreshness } from "@/components/query-freshness";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { resolveDashboardReadState } from "@/management-errors";
 
 import {
   QueueViewDetailHeader,
@@ -56,15 +57,24 @@ const QueueViewDetailRoute = () => {
     return <QueueViewDetailLoadingState />;
   }
 
-  if (queueViewsQuery.isError || jobsQuery.isError) {
-    return (
-      <QueueViewsErrorState
-        heading={`${name} failed to load`}
-        error={queueViewsQuery.error ?? jobsQuery.error}
-        fetching={queueViewsQuery.isFetching || jobsQuery.isFetching}
-        onRetry={refetchQueueViewDetail}
-      />
-    );
+  const readState = resolveDashboardReadState({
+    errors: [queueViewsQuery.error, jobsQuery.error],
+    hasData: queueViewsQuery.data !== undefined && jobsQuery.data !== undefined,
+    resource: "queue-views",
+    failureTitle: `${name} failed to load`,
+    refreshFailureTitle: `${name} could not be refreshed`,
+  });
+
+  const errorPanel = readState.error ? (
+    <QueueViewsErrorState
+      state={readState.error}
+      fetching={queueViewsQuery.isFetching || jobsQuery.isFetching}
+      onRetry={refetchQueueViewDetail}
+    />
+  ) : null;
+
+  if (!readState.showContent || !queueViewsQuery.data || !jobsQuery.data) {
+    return errorPanel;
   }
 
   const queueView = queueViewsQuery.data.queueViews.find((candidate) => candidate.name === name);
@@ -80,6 +90,7 @@ const QueueViewDetailRoute = () => {
 
   return (
     <div className="grid gap-4">
+      {errorPanel}
       <QueueViewDetailHeader name={name} queueView={queueView} stats={stats} />
       {queueView?.hasRegisteredWorker === true ? (
         <ProcessingControls

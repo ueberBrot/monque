@@ -28,7 +28,7 @@ import { JobStatusBadge } from "@/features/jobs/job-status-badge";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
 import { cn } from "@/lib/utils";
-import { resolveDashboardApiErrorState } from "@/management-errors";
+import type { resolveDashboardApiErrorState } from "@/management-errors";
 
 const payloadValidationLabels = new Map<boolean | undefined, string | undefined>([
   [true, "Enabled"],
@@ -134,24 +134,18 @@ const QueueViewsEmptyState = (): ReactElement => (
 );
 
 const QueueViewsErrorState = ({
-  error,
-  heading,
+  state,
   onRetry,
   fetching,
 }: {
-  readonly error: unknown;
-  readonly heading: string;
+  readonly state: ReturnType<typeof resolveDashboardApiErrorState>;
   readonly onRetry: () => void;
   readonly fetching: boolean;
-}): ReactElement => {
-  const state = resolveDashboardApiErrorState(error, "queue-views", heading);
-
-  return (
-    <DashboardState {...state}>
-      <RetryButton onRetry={onRetry} fetching={fetching} />
-    </DashboardState>
-  );
-};
+}): ReactElement => (
+  <DashboardState {...state}>
+    <RetryButton onRetry={onRetry} fetching={fetching} />
+  </DashboardState>
+);
 
 const getWorkerSummary = (view: QueueViewSummaryDto): string => {
   if (!view.hasRegisteredWorker) {

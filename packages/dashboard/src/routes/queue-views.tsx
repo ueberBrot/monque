@@ -3,6 +3,7 @@ import { createFileRoute, getRouteApi, Outlet, useMatchRoute } from "@tanstack/r
 
 import { QueryFreshness, RefreshButton } from "@/components/query-freshness";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { resolveDashboardReadState } from "@/management-errors";
 
 import {
   QueueViewsEmptyState,
@@ -26,43 +27,57 @@ const QueueViewsListRoute = () => {
     return <QueueViewsLoadingState />;
   }
 
-  if (queueViewsQuery.isError) {
-    return (
-      <QueueViewsErrorState
-        heading="Queue Views failed to load"
-        error={queueViewsQuery.error}
-        fetching={queueViewsQuery.isFetching}
-        onRetry={() => {
-          void queueViewsQuery.refetch();
-        }}
+  const readState = resolveDashboardReadState({
+    errors: [queueViewsQuery.error],
+    hasData: queueViewsQuery.data !== undefined,
+    resource: "queue-views",
+    refreshFailureTitle: "Queue Views could not be refreshed",
+  });
+
+  const errorPanel = readState.error ? (
+    <QueueViewsErrorState
+      state={readState.error}
+      fetching={queueViewsQuery.isFetching}
+      onRetry={() => {
+        void queueViewsQuery.refetch();
+      }}
+    />
+  ) : null;
+
+  if (!readState.showContent || !queueViewsQuery.data) {
+    return errorPanel;
+  }
+
+  const content =
+    queueViewsQuery.data.queueViews.length === 0 ? (
+      <QueueViewsEmptyState />
+    ) : (
+      <QueueViewsOverview
+        queueViews={queueViewsQuery.data.queueViews}
+        refresh={
+          <div className="flex flex-wrap items-center gap-3">
+            <QueryFreshness
+              updatedAt={queueViewsQuery.dataUpdatedAt}
+              fetching={queueViewsQuery.isFetching}
+              paused={queueViewsQuery.fetchStatus === "paused"}
+              pollingIntervalMs={runtimeConfig.pollingIntervalMs}
+            />
+            <RefreshButton
+              onRefresh={() => {
+                void queueViewsQuery.refetch();
+              }}
+              fetching={queueViewsQuery.isFetching}
+            />
+          </div>
+        }
       />
     );
-  }
-
-  if (queueViewsQuery.data.queueViews.length === 0) {
-    return <QueueViewsEmptyState />;
-  }
 
   return (
-    <QueueViewsOverview
-      queueViews={queueViewsQuery.data.queueViews}
-      refresh={
-        <div className="flex flex-wrap items-center gap-3">
-          <QueryFreshness
-            updatedAt={queueViewsQuery.dataUpdatedAt}
-            fetching={queueViewsQuery.isFetching}
-            paused={queueViewsQuery.fetchStatus === "paused"}
-            pollingIntervalMs={runtimeConfig.pollingIntervalMs}
-          />
-          <RefreshButton
-            onRefresh={() => {
-              void queueViewsQuery.refetch();
-            }}
-            fetching={queueViewsQuery.isFetching}
-          />
-        </div>
-      }
-    />
+    <div className="grid min-w-0 gap-6">
+      {errorPanel}
+      {content}
+    </div>
   );
 };
 

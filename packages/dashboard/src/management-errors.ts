@@ -90,4 +90,36 @@ const resolveDashboardApiErrorState = (
   };
 };
 
-export { readManagementError, resolveDashboardApiErrorState };
+/** A page keeps its loaded data when a refresh fails, unless the host denies access. */
+const resolveDashboardReadState = ({
+  errors,
+  hasData,
+  resource,
+  failureTitle,
+  refreshFailureTitle,
+}: {
+  readonly errors: readonly unknown[];
+  readonly hasData: boolean;
+  readonly resource: DashboardErrorResource;
+  readonly failureTitle?: string;
+  readonly refreshFailureTitle: string;
+}) => {
+  const readErrors = errors.flatMap((failure) =>
+    failure === null
+      ? []
+      : [
+          resolveDashboardApiErrorState(
+            failure,
+            resource,
+            hasData ? refreshFailureTitle : failureTitle,
+          ),
+        ],
+  );
+
+  // A transient failure must not mask revoked access from the other query.
+  const error = readErrors.find((state) => state.code !== "error") ?? readErrors[0];
+
+  return { error, showContent: hasData && (!error || error.code === "error") };
+};
+
+export { readManagementError, resolveDashboardApiErrorState, resolveDashboardReadState };
