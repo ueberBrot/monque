@@ -1,7 +1,7 @@
-import { MongoServerError } from "mongodb";
-import type { IndexDescription, WriteError } from "mongodb";
+import type { IndexDescription, MongoServerError, WriteError } from "mongodb";
 
 import { JobStatus } from "@/jobs";
+import { isDriverError } from "@/shared";
 
 import type { MonqueOptions } from "../types.js";
 
@@ -70,7 +70,7 @@ const isUniqueJobIndexPattern = (value: unknown): value is { name: 1; uniqueKey:
 };
 
 export const isUniqueJobConflict = (error: unknown): error is MongoServerError =>
-  error instanceof MongoServerError && isUniqueJobIndexPattern(error["keyPattern"]);
+  isDriverError(error, "MongoServerError") && isUniqueJobIndexPattern(error["keyPattern"]);
 
 export const isUniqueJobBulkConflict = (error: WriteError): boolean => {
   const pattern: unknown = error.errInfo?.["keyPattern"];

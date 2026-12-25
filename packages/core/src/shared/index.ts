@@ -32,6 +32,8 @@ export { calculateBackoffDelay, DEFAULT_MAX_BACKOFF_DELAY } from "./utils/backof
 
 export { getNextCronDate, getNextStoredCronDate, validateCronExpression } from "./utils/cron.js";
 
+export { isDriverError } from "./utils/driver-error.js";
+
 export { toError } from "./utils/error.js";
 
 export { isNonEmptyName, validateJobName, validateUniqueKey } from "./utils/job-identifiers.js";

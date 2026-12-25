@@ -6,6 +6,7 @@ import { JobStatus } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 
 const RETRY = { maxAttempts: 3, baseRetryInterval: 1000 };
 
@@ -17,7 +18,7 @@ describe(JobOwnership, () => {
     ctx.mockCollection.updateMany.mockRejectedValueOnce(new Error("Failover"));
     await ownership.releaseClaims(["claim-1"]);
     expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
-    const failure = new MongoServerSelectionError("No server", fromPartial({}));
+    const failure = fromOtherDriver(new MongoServerSelectionError("No server", fromPartial({})));
     ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
     await expect(ownership.releaseClaims(["claim-1"])).rejects.toBe(failure);
     expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);

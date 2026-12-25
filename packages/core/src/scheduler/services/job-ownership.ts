@@ -1,9 +1,13 @@
-import { MongoServerSelectionError } from "mongodb";
 import type { Collection, Document, Filter, ObjectId, UpdateFilter } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { calculateBackoffDelay, getNextStoredCronDate, NonRetryableError } from "@/shared";
+import {
+  calculateBackoffDelay,
+  getNextStoredCronDate,
+  isDriverError,
+  NonRetryableError,
+} from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
@@ -76,7 +80,7 @@ const repeatOnce = async <T>(write: () => Promise<T>): Promise<T> => {
     return await write();
   } catch (error) {
     // The driver already waited for a server.
-    if (error instanceof MongoServerSelectionError) {
+    if (isDriverError(error, "MongoServerSelectionError")) {
       throw error;
     }
 
