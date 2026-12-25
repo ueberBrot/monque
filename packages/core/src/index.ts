@@ -46,6 +46,7 @@ export {
 } from "@/jobs";
 
 export type {
+  DefinedWorkerOptions,
   MonqueClock,
   MonqueInstrumentation,
   MonqueObservation,
