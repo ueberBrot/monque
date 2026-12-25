@@ -88,25 +88,31 @@ describe(buildSelectorQuery, () => {
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
   });
 
-  it.each<{ key: string; selector: unknown }>([
-    { key: "constructor", selector: { constructor: "work" } },
-    { key: "olderThan", selector: Object.create({ __proto__: null, olderThan: 1 }) },
-  ])("rejects the built-in or inherited key $key", ({ key, selector }) => {
-    expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
-      `Unknown job filter "${key}"`,
-    );
+  it("rejects a built-in key", () => {
+    const selector = fromAny<JobSelector, unknown>({ constructor: "work" });
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "constructor"');
   });
 
-  it("rejects an instance of a class, whose getters are not visible as keys", () => {
+  it("rejects objects that can hide a key in their prototype", () => {
     class OldJobs {
-      readonly name = "work";
+      readonly limit = new Date(0);
 
       get olderThan() {
-        return this.name;
+        return this.limit;
       }
     }
 
-    const selector = fromAny<JobSelector, unknown>(new OldJobs());
-    expect(() => buildSelectorQuery(selector)).toThrow("Job filter must be a plain object");
+    const prototype: unknown = Object.create(null, { olderThan: { value: new Date(0) } });
+
+    for (const selector of [new OldJobs(), Object.create(fromAny(prototype))]) {
+      expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
+        "Job filter must be a plain object",
+      );
+    }
+  });
+
+  it("accepts an object without a prototype", () => {
+    const selector = fromAny<JobSelector, unknown>({ __proto__: null, name: "work" });
+    expect(buildSelectorQuery(selector)).toStrictEqual({ name: "work" });
   });
 });
