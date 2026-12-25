@@ -59,10 +59,10 @@
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
     "@total-typescript/ts-reset": "catalog:",
-    "@tsed/core": "^8.53.1",
+    "@tsed/core": "^8.53.5",
     "@tsed/di": "catalog:",
-    "@tsed/hooks": "^8.53.1",
-    "@tsed/mongoose": "^8.53.1",
+    "@tsed/hooks": "^8.53.5",
+    "@tsed/mongoose": "^8.53.5",
     "@tsed/platform-http": "catalog:",
     "@types/node": "catalog:",
     "cookie": "^2.0.2",
@@ -88,6 +88,6 @@
     }
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.24.0"
   }
 }

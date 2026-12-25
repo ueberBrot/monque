@@ -24,7 +24,7 @@ All Monque packages have the same version now. Upgrade them together, for exampl
 bun add @monque/core@next mongodb@7
 ```
 
-The `next` tag holds the prereleases of 2.0. Monque works with version 7 of the MongoDB driver from
+The `next` tag holds the prereleases of 2.0. You need Node.js 22.24 or later. Monque works with version 7 of the MongoDB driver from
 7.8, and with version 6 from 6.22. To stay on version 6, leave out `mongodb@7`. Stored jobs keep
 their format.
 
@@ -217,7 +217,7 @@ A custom `instrumentation` is an object with a `start` method and no Effect type
 Install `@monque/effect` and Effect 4.2.1 or a later 4.2 release. Effect 4.1 is no longer supported.
 
 ```sh
-bun add @monque/effect@next @monque/core@next effect@4.2.1 mongodb@7
+bun add @monque/effect@next @monque/core@next effect@~4.2.1 mongodb@7
 ```
 
 ```ts

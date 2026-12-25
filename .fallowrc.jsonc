@@ -84,7 +84,7 @@
   "overrides": [
     {
       "files": ["**/tests/**"],
-      "rules": { "unused-exports": "off", "unused-types": "off", "unused-class-members": "off" },
+      "rules": { "unused-export": "off", "unused-type": "off", "unused-class-member": "off" },
     },
     {
       // Public facades are called by installed consumers as well as workspace code.
@@ -92,10 +92,10 @@
         "packages/core/src/scheduler/monque.ts",
         "packages/tsed/src/services/monque-service.ts",
       ],
-      "rules": { "unused-class-members": "off" },
+      "rules": { "unused-class-member": "off" },
     },
   ],
-  "duplicates": {
+  "duplication": {
     "ignore": [
       "**/tests/**",
       "**/*.config.*",

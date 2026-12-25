@@ -102,7 +102,7 @@ your authentication middleware before both. The
 
 ## Requirements
 
-- Node.js 22.12 or later.
+- Node.js 22.24 or later.
 - MongoDB Node.js driver `^6.22.0 || ^7.8.0`.
 - MongoDB 6.0 or later. A standalone server works, but Change Streams and transactions need a replica set or
   a sharded cluster.
@@ -140,7 +140,8 @@ If the install reports an unsupported `@oxlint-tsgolint` version, move the root
 Run `vp run deps:check` to list available updates. Run `vp run deps:update` to
 choose updates in Taze and refresh `bun.lock`.
 
-- Keep `@types/node` on the same major version as [.node-version](./.node-version).
+- Keep `@types/node` on version 22, the oldest Node.js version that Monque supports. The type check then
+  reports each API that Node.js 22 does not have.
 - Keep all oRPC packages on the same beta.
 - Update `playwright` and `@playwright/test` together. CI installs the matching Chromium build.
 - Raise a minimum version only when a package needs a newer API or a fix.

@@ -8,7 +8,7 @@ The Dashboard needs the Management API. Mount it with [@monque/management-effect
 ## Installation
 
 ```sh
-bun add @monque/dashboard-effect effect@4.2.1
+bun add @monque/dashboard-effect effect@~4.2.1
 ```
 
 Use Effect 4.2.1 or a later 4.2.x release. See [compatibility](../management/README.md#compatibility).
