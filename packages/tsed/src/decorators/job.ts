@@ -1,4 +1,4 @@
-import type { JobDefinition, JobHandler } from "@monque/core";
+import type { JobDefinition, JobHandler, WorkerOptions } from "@monque/core";
 
 import { appendJobMetadata } from "./append-job-metadata.js";
 import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./types.js";
@@ -25,6 +25,11 @@ type MethodOf<Definition> =
         descriptor: TypedPropertyDescriptor<Method>,
       ) => void
     : MethodDecorator;
+
+type OptionsOf<Definition> =
+  Definition extends JobDefinition<unknown, infer Output>
+    ? WorkerOptions<Output>
+    : JobDecoratorOptions;
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
@@ -61,7 +66,7 @@ type MethodOf<Definition> =
  */
 export function Job<Definition extends string | JobDefinition>(
   job: Definition,
-  options?: JobDecoratorOptions,
+  options?: OptionsOf<Definition>,
 ): MethodOf<Definition>;
 export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
   const metadata = toMetadata(job, options);

@@ -74,6 +74,10 @@ describe("job decorators", () => {
       // @ts-expect-error -- The schema returns a number.
       @Job(resize)
       wrong(_job: { data: { width: string } }) {}
+
+      // @ts-expect-error -- The schema returns a number.
+      @Job(defineJob<string>("text"), { schema: z.string().transform(Number) })
+      text(_job: { data: string }) {}
     }
 
     expect(collectJobMetadata(ImageJobs)[0]).toStrictEqual({
