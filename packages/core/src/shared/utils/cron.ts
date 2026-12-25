@@ -2,6 +2,9 @@ import { CronExpressionParser } from "cron-parser";
 
 import { InvalidCronError } from "../errors/invalid-cron-error.js";
 
+const HOURS_PER_DAY = 24;
+const MS_PER_MINUTE = 60_000;
+
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- JavaScript can throw any value.
 const handleCronParseError = (expression: string, error: unknown): never => {
   const errorMessage = error instanceof Error ? error.message : "Unknown parsing error";
@@ -66,12 +69,32 @@ export const getNextStoredCronDate = (
   }
 
   try {
-    return CronExpressionParser.parse(expression, {
+    const cron = CronExpressionParser.parse(expression, {
       currentDate,
       ...(timezone !== undefined && { tz: timezone }),
-    })
-      .next()
-      .toDate();
+    });
+
+    let next = cron.next();
+
+    if (cron.fields.hour.values.length === HOURS_PER_DAY) {
+      return next.toDate();
+    }
+
+    // The parser can return the second occurrence of a local time that the clock change repeats.
+    let shift = next.getRepeatedTimeShift();
+
+    while (shift > 0) {
+      const firstOccurrence = new Date(next.getTime() - shift * MS_PER_MINUTE);
+
+      if (firstOccurrence > currentDate) {
+        return firstOccurrence;
+      }
+
+      next = cron.next();
+      shift = next.getRepeatedTimeShift();
+    }
+
+    return next.toDate();
   } catch (error) {
     return handleCronParseError(expression, error);
   }
