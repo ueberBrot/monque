@@ -7,17 +7,14 @@ import type {
   QueueViewSummaryListDto,
 } from "../schemas/index.js";
 
-export const toQueueStatsDto = ({
-  avgTimeToCompletionMs,
-  ...counts
-}: QueueStats): QueueStatsDto => ({
-  pending: counts.pending,
-  processing: counts.processing,
-  completed: counts.completed,
-  failed: counts.failed,
-  cancelled: counts.cancelled,
-  total: counts.total,
-  ...presentValues({ avgTimeToCompletionMs }),
+export const toQueueStatsDto = (stats: QueueStats): QueueStatsDto => ({
+  pending: stats.pending,
+  processing: stats.processing,
+  completed: stats.completed,
+  failed: stats.failed,
+  cancelled: stats.cancelled,
+  total: stats.total,
+  ...presentValues({ avgTimeToCompletionMs: stats.avgTimeToCompletionMs }),
 });
 
 const toQueueViewSummaryDto = function toQueueViewSummaryDto(
