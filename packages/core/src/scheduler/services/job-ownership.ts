@@ -1,5 +1,5 @@
 import { MongoServerSelectionError } from "mongodb";
-import type { Collection, Document, Filter, ObjectId } from "mongodb";
+import type { Collection, Document, Filter, ObjectId, UpdateFilter } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
@@ -64,6 +64,23 @@ const splitBySize = (selected: readonly Selection[]): Selection[][] => {
   return parts;
 };
 
+/**
+ * Repeat a write that failed. The driver does this only for writes of one document, and not if no
+ * connection of the pool was free. A write needs the claim ID, so it cannot apply twice.
+ */
+const repeatOnce = async <T>(write: () => Promise<T>): Promise<T> => {
+  try {
+    return await write();
+  } catch (error) {
+    // The driver already waited for a server.
+    if (error instanceof MongoServerSelectionError) {
+      throw error;
+    }
+
+    return await write();
+  }
+};
+
 interface ClaimedJobs {
   readonly jobs: PersistedJob[];
   /** Whether no other job was due. */
@@ -82,8 +99,8 @@ export interface JobOwnershipDependencies {
 }
 
 /**
- * Claims jobs for this scheduler instance and stores their results. It repeats only a failed release,
- * and it leaves events and wakeups to its callers.
+ * Claims jobs for this scheduler instance and stores their results. It leaves events and wakeups to
+ * its callers.
  */
 export class JobOwnership {
   private readonly ctx: JobOwnershipDependencies;
@@ -111,25 +128,14 @@ export class JobOwnership {
   }
   /** Give back the jobs of these claims. */
   async releaseClaims(claimIds: readonly string[]): Promise<void> {
-    const release = async () => {
+    const release = async () =>
       await this.ctx.collection.updateMany(this.claimFilter(claimIds), {
         $set: { status: JobStatus.PENDING, updatedAt: this.now() },
         $unset: CLAIM_CLEANUP_FIELDS,
       });
-    };
 
     await this.ctx.observe("claim.release", async () => {
-      try {
-        await release();
-      } catch (error) {
-        // The driver already waited for a server.
-        if (error instanceof MongoServerSelectionError) {
-          throw error;
-        }
-
-        // After a failover, the driver repeats only writes of one document.
-        await release();
-      }
+      await repeatOnce(release);
     });
   }
   /** The claims that still own their jobs. */
@@ -159,16 +165,10 @@ export class JobOwnership {
               failCount: 0,
             };
 
-      const result = await this.ctx.collection.findOneAndUpdate(
-        this.ownedJobFilter(job),
-        {
-          $set: { ...completion, updatedAt: now },
-          $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
-        },
-        STORED_RESULT,
-      );
-
-      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
+      return await this.storeResult(job, {
+        $set: { ...completion, updatedAt: now },
+        $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
+      });
     });
   }
   /** Fail an owned job, either with a later retry or for good. */
@@ -198,16 +198,10 @@ export class JobOwnership {
             ),
           };
 
-      const result = await this.ctx.collection.findOneAndUpdate(
-        this.ownedJobFilter(job),
-        {
-          $set: { ...next, failCount, failReason: error.message, updatedAt: now },
-          $unset: CLAIM_CLEANUP_FIELDS,
-        },
-        STORED_RESULT,
-      );
-
-      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
+      return await this.storeResult(job, {
+        $set: { ...next, failCount, failReason: error.message, updatedAt: now },
+        $unset: CLAIM_CLEANUP_FIELDS,
+      });
     });
   }
   /** Renew the leases of the claims that this scheduler instance still owns, and count them. */
@@ -283,6 +277,18 @@ export class JobOwnership {
     });
 
     return activeJob ? String(activeJob["name"]) : null;
+  }
+  /** Returns null if the job no longer has its claim. */
+  private async storeResult(
+    job: PersistedJob,
+    update: UpdateFilter<Document>,
+  ): Promise<PersistedJob | null> {
+    const result = await repeatOnce(
+      async () =>
+        await this.ctx.collection.findOneAndUpdate(this.ownedJobFilter(job), update, STORED_RESULT),
+    );
+
+    return result ? { ...documentToPersistedJob(result), data: job.data } : null;
   }
   private async claimOne(name: string, claimId: string): Promise<ClaimedJobs> {
     const document = await this.ctx.collection.findOneAndUpdate(
