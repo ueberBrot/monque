@@ -103,6 +103,38 @@ Job fails at once. To call a function that returns a Promise, use `Effect.promis
 `NonRetryableError` becomes an `UnknownError` and the Job is retried. Both pass an `AbortSignal` to your
 function. Use it to end the work when the scheduler shuts down.
 
+## Transactions
+
+`withTransaction` runs an Effect in a MongoDB transaction. Pass the session to each operation:
+
+```typescript
+import { MonqueScheduler, withTransaction } from "@monque/effect";
+import * as Effect from "effect/Effect";
+import type { MongoClient } from "mongodb";
+
+export const placeOrder = (client: MongoClient, order: { total: number }) =>
+  withTransaction(client, (session) =>
+    Effect.gen(function* () {
+      const scheduler = yield* MonqueScheduler;
+      const orders = client.db("shop").collection("orders");
+      const { insertedId } = yield* Effect.tryPromise(() =>
+        orders.insertOne({ ...order }, { session }),
+      );
+      yield* scheduler.enqueue("send-receipt", { orderId: insertedId }, { session });
+    }),
+  );
+```
+
+If the Effect fails or is interrupted, the transaction aborts. An interruption cannot undo a commit that has
+started. A `withTransaction` inside another one is a transaction of its own, so it stays if the outer one
+aborts.
+
+After a temporary error, for example a write
+conflict, the MongoDB driver runs the Effect again. For this, an error of your own must have the error of the
+driver as its `cause`. Do not use `session.withTransaction()` of the driver: it does not recognize the typed
+errors of the scheduler and does not repeat the transaction. The
+[other rules for transactions](/monque/core-concepts/jobs/#enqueue-in-a-transaction) apply too.
+
 ## Events
 
 `scheduler.events` is a stream of all [scheduler events](/monque/api/interfaces/monqueeventmap/).

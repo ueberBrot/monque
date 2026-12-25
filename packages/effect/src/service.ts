@@ -20,6 +20,8 @@ import { toMonqueClock } from "./time.js";
  */
 export type MonqueSchedulerOptions = Omit<MonqueOptions, "clock" | "random" | "instrumentation">;
 
+const liveClock = Context.get(Context.empty(), Clock.Clock);
+
 const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   db: Db,
   options: MonqueSchedulerOptions = {},
@@ -36,7 +38,8 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
       monque: new Monque(db, {
         ...settings,
         shutdownTimeout: timeout,
-        clock: toMonqueClock(clock),
+        // The timers of the live clock keep the process running. Those of the scheduler do not.
+        ...(clock !== liveClock && { clock: toMonqueClock(clock) }),
         random: () => random.nextDoubleUnsafe(),
         instrumentation: telemetry.instrumentation,
       }),

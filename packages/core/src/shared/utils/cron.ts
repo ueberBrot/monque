@@ -1,5 +1,4 @@
 import { CronExpressionParser } from "cron-parser";
-import type { CronExpressionOptions } from "cron-parser";
 
 import { InvalidCronError } from "../errors/invalid-cron-error.js";
 
@@ -15,12 +14,83 @@ const handleCronParseError = (expression: string, error: unknown): never => {
   );
 };
 
-const parseCronExpression = (expression: string, options?: CronExpressionOptions) => {
-  if (expression.trim().length === 0) {
-    throw new Error("Cron expression must not be empty");
+/**
+ * The parser accepts more than five fields and less, and it replaces `H` with another random value
+ * each time.
+ */
+const assertSupported = (expression: string): void => {
+  const trimmed = expression.trim();
+
+  if (trimmed.startsWith("@") && trimmed !== "@secondly") {
+    return;
   }
 
-  return CronExpressionParser.parse(expression, options);
+  if (trimmed.split(/\s+/u).length !== 5) {
+    throw new Error("The expression must have five fields");
+  }
+
+  // `THU` is the only name with this letter.
+  if (/(?<!T)H/iu.test(trimmed)) {
+    throw new Error("`H` is not supported");
+  }
+};
+
+const validateTimezone = (expression: string, timezone: string): void => {
+  try {
+    if (timezone.startsWith("+") || timezone.startsWith("-")) {
+      throw new RangeError("Fixed offsets are not IANA timezone identifiers");
+    }
+
+    // Intl rejects host-relative aliases such as Luxon's "local" and "system".
+    Intl.DateTimeFormat("en", { timeZone: timezone });
+  } catch (error) {
+    throw new InvalidCronError(
+      expression,
+      `Invalid timezone "${timezone}". Expected an IANA timezone such as "Europe/Berlin" or "UTC".`,
+      { cause: error },
+    );
+  }
+};
+
+/**
+ * Calculate the next date of a stored job. Earlier versions stored expressions that
+ * `getNextCronDate()` rejects, and these jobs must continue.
+ */
+export const getNextStoredCronDate = (
+  expression: string,
+  currentDate: Date,
+  timezone?: string,
+): Date => {
+  if (timezone !== undefined) {
+    validateTimezone(expression, timezone);
+  }
+
+  try {
+    return CronExpressionParser.parse(expression, {
+      currentDate,
+      ...(timezone !== undefined && { tz: timezone }),
+    })
+      .next()
+      .toDate();
+  } catch (error) {
+    return handleCronParseError(expression, error);
+  }
+};
+
+/**
+ * Reject a cron expression that `schedule()` cannot use.
+ *
+ * @param expression - Five fields (minute, hour, day of month, month, day of week), or an expression
+ * such as `@daily`
+ * @throws {InvalidCronError} If the expression is not valid
+ */
+export const validateCronExpression = (expression: string): void => {
+  try {
+    assertSupported(expression);
+    CronExpressionParser.parse(expression);
+  } catch (error) {
+    handleCronParseError(expression, error);
+  }
 };
 
 /**
@@ -39,52 +109,10 @@ const parseCronExpression = (expression: string, options?: CronExpressionOptions
  */
 export const getNextCronDate = (
   expression: string,
-  currentDate?: Date,
+  currentDate: Date = new Date(),
   timezone?: string,
 ): Date => {
-  if (timezone !== undefined) {
-    try {
-      if (timezone.startsWith("+") || timezone.startsWith("-")) {
-        throw new RangeError("Fixed offsets are not IANA timezone identifiers");
-      }
+  validateCronExpression(expression);
 
-      // Intl rejects host-relative aliases such as Luxon's "local" and "system".
-      Intl.DateTimeFormat("en", { timeZone: timezone });
-    } catch (error) {
-      throw new InvalidCronError(
-        expression,
-        `Invalid timezone "${timezone}". Expected an IANA timezone such as "Europe/Berlin" or "UTC".`,
-        { cause: error },
-      );
-    }
-  }
-
-  try {
-    const options: CronExpressionOptions = { currentDate: currentDate ?? new Date() };
-
-    if (timezone !== undefined) {
-      options.tz = timezone;
-    }
-
-    const interval = parseCronExpression(expression, options);
-
-    return interval.next().toDate();
-  } catch (error) {
-    return handleCronParseError(expression, error);
-  }
-};
-
-/**
- * Reject a cron expression that `schedule()` cannot use.
- *
- * @param expression - Five fields (minute, hour, day of month, month, day of week), or an expression
- * such as `@daily`
- * @throws {InvalidCronError} If the expression is not valid
- */
-export const validateCronExpression = (expression: string): void => {
-  try {
-    parseCronExpression(expression);
-  } catch (error) {
-    handleCronParseError(expression, error);
-  }
+  return getNextStoredCronDate(expression, currentDate, timezone);
 };

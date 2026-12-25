@@ -51,7 +51,8 @@ await monque.enqueue(
 );
 ```
 
-Both return the stored job. You can add jobs before a worker for the name exists.
+Both return the stored job. You can add jobs before a worker for the name exists. If a job needs no payload,
+pass `null`, because MongoDB stores `undefined` as `null` too.
 
 TypeScript checks the payload against the [definition](/monque/core-concepts/workers/#register-a-worker). You can also
 pass the name, for example `now("send-email", data)`. TypeScript then accepts every
@@ -108,7 +109,8 @@ Workers see the job after the commit. If the transaction aborts, the job does no
 - Start the transaction yourself. A session alone does not start one.
 - Await each operation before the next one.
 - Let errors leave the callback. `withTransaction()` can then repeat it. Monque passes MongoDB errors on
-  unchanged, so the driver recognizes them.
+  unchanged, so the driver recognizes them. In Effect applications, use
+  [`withTransaction`](/monque/integrations/effect/#transactions).
 - Do not call other systems in the callback, because it can run more than once.
 - Do not use the returned job outside the callback before the commit.
 

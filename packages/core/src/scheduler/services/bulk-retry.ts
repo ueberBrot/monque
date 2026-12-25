@@ -1,11 +1,10 @@
-import { MongoBulkWriteError } from "mongodb";
 import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
 import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { BulkOperationResult } from "@/jobs";
-import { isNonEmptyName } from "@/shared";
+import { isDriverError, isNonEmptyName } from "@/shared";
 
 import { EXACT_NAMES } from "../job-filter.js";
 import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
@@ -119,7 +118,7 @@ export class BulkRetry {
 
       this.result.count += modifiedCount;
     } catch (error) {
-      if (!(error instanceof MongoBulkWriteError)) {
+      if (!isDriverError(error, "MongoBulkWriteError")) {
         throw error;
       }
 

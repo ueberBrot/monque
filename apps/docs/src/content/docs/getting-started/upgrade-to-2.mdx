@@ -143,6 +143,13 @@ await handler(job);
 await handler({ ...job, _id: new ObjectId() }, { signal: new AbortController().signal });
 ```
 
+## Cron expressions
+
+An expression must have exactly five fields or be a name such as `@daily`. See
+[Cron expressions](/monque/core-concepts/scheduling/#cron-expressions). 1.x also accepted fewer
+fields, a sixth field for seconds, and `H`. Now these throw an `InvalidCronError`. Jobs that are already stored
+with such an expression continue to run.
+
 ## Listeners
 
 A listener that throws no longer makes the method that emitted the event reject. The other

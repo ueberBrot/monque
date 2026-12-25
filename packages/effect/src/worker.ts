@@ -3,6 +3,7 @@ import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 
@@ -12,11 +13,17 @@ export const toJobHandler = <T, E, R>(
   services: Context.Context<R>,
   currentSpan: () => Tracer.AnySpan | undefined,
 ): JobHandler<T> => {
+  // The scheduler of `Effect.runSync` blocks the event loop until a fiber waits.
+  const base =
+    Context.get(services, Scheduler.Scheduler).executionMode === "sync"
+      ? Context.omit(Scheduler.Scheduler)(services)
+      : services;
+
   // Replaces the span that was active when the worker was registered.
   const servicesOfAttempt = () => {
     const span = currentSpan();
 
-    return span ? Context.add(services, Tracer.ParentSpan, span) : services;
+    return span ? Context.add(base, Tracer.ParentSpan, span) : base;
   };
 
   return async (job, { signal }) => {

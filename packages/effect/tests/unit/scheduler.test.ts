@@ -16,6 +16,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -299,6 +300,83 @@ describe("workers", () => {
       expect(outcomes).toStrictEqual(["Success"]);
     }),
   );
+
+  it("does not keep the process running for the heartbeats of a worker after stop", async () => {
+    const heartbeatInterval = 12_345;
+    const heartbeats: NodeJS.Timeout[] = [];
+    const startTimer = globalThis.setTimeout;
+
+    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
+      const timer = startTimer(callback, delay);
+
+      if (delay === heartbeatInterval) {
+        heartbeats.push(timer);
+      }
+
+      return timer;
+    });
+
+    const started = Promise.withResolvers<undefined>();
+    const claims = claimOnce(processingJob("mail"));
+
+    const runtime = ManagedRuntime.make(
+      MonqueScheduler.layer(fakeDb({ findOneAndUpdate: claims }), {
+        skipIndexCreation: true,
+        defaultWorkerConcurrency: 1,
+        shutdownTimeout: 0,
+        leaseDuration: 10 * heartbeatInterval,
+      }),
+    );
+
+    const scheduler = await runtime.runPromise(MonqueScheduler);
+    runtime.runSync(
+      scheduler.register("mail", () =>
+        Effect.sync(() => {
+          started.resolve(undefined);
+        }).pipe(Effect.andThen(Effect.never)),
+      ),
+    );
+    runtime.runSync(scheduler.start);
+    await started.promise;
+    await runtime.runPromise(scheduler.stop);
+
+    timers.mockRestore();
+    expect(heartbeats.map((timer) => timer.hasRef())).toStrictEqual([false]);
+    await runtime.dispose();
+  });
+
+  it("lets timers run between the steps of a worker that a synchronous Effect registered", async () => {
+    const observed = Promise.withResolvers<boolean>();
+
+    const runtime = ManagedRuntime.make(
+      MonqueScheduler.layer(fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }), {
+        skipIndexCreation: true,
+        defaultWorkerConcurrency: 1,
+      }),
+    );
+
+    const scheduler = await runtime.runPromise(MonqueScheduler);
+    runtime.runSync(
+      scheduler.register(
+        "mail",
+        Effect.fnUntraced(function* yieldToTimers() {
+          let ran = false;
+          setImmediate(() => {
+            ran = true;
+          });
+
+          for (let step = 0; step < 10; step += 1) {
+            yield* Effect.yieldNow;
+          }
+
+          observed.resolve(ran);
+        }),
+      ),
+    );
+    runtime.runSync(scheduler.start);
+    await expect(observed.promise).resolves.toBe(true);
+    await runtime.dispose();
+  });
 
   it.effect("uses application services, the test clock and one scope per attempt", () =>
     Effect.gen(function* workerResources() {

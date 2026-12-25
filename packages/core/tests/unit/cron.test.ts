@@ -15,6 +15,7 @@ describe("cron", () => {
     { expression: "30 9 * * 1", timezone: "UTC", next: "2025-01-06T09:30:00.000Z" },
     { expression: "30 9 * * 1", timezone: "Asia/Tokyo", next: "2025-01-06T00:30:00.000Z" },
     { expression: "@daily", timezone: "UTC", next: "2025-01-02T00:00:00.000Z" },
+    { expression: " 0  9 * MAR THU ", timezone: "UTC", next: "2025-03-06T09:00:00.000Z" },
   ])("runs $expression in $timezone at $next", ({ expression, timezone, next }) => {
     expect(getNextCronDate(expression, NOW, timezone)).toStrictEqual(new Date(next));
     expect(() => {
@@ -30,7 +31,18 @@ describe("cron", () => {
     expect(next.getTime() - before).toBeLessThanOrEqual(25 * 60 * 60 * 1000);
   });
 
-  it.each(["", " ", "60 * * * *"])("rejects the expression %j and names it", (expression) => {
+  it.each([
+    "",
+    " ",
+    "60 * * * *",
+    "9 * * 1",
+    "* * * * * *",
+    "@secondly",
+    "H H * * *",
+    "H(0-7) 0 * * *",
+    "0,H(3-10) * * * *",
+    "0H * * * *",
+  ])("rejects the expression %j and names it", (expression) => {
     const rejection = objectContainingMatcher({
       expression,
       name: "InvalidCronError",

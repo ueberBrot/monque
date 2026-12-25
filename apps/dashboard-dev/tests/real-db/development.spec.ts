@@ -67,13 +67,18 @@ test("development MongoDB mode starts its scheduler and processes live demo jobs
       timeout: 20_000,
     })
     .toBeGreaterThan(1);
-  const recurring = await jobs.findOne({ name: "demo-batch", repeatInterval: { $exists: true } });
+
+  const recurring = await jobs.findOne({
+    name: "demo-schedule",
+    repeatInterval: { $exists: true },
+  });
+
   expect(recurring?.["nextRunAt"]).toBeInstanceOf(Date);
   await app.development.close();
   await openHealth();
   expect(
     await jobs.countDocuments({
-      name: "demo-batch",
+      name: "demo-schedule",
       repeatInterval: { $exists: true },
       status: { $in: ["pending", "processing"] },
     }),

@@ -1,5 +1,13 @@
-import { MongoBulkWriteError, ObjectId } from "mongodb";
-import type { BulkWriteResult, ClientSession, Collection, Document, Filter, WithId } from "mongodb";
+import { ObjectId } from "mongodb";
+import type {
+  BulkWriteResult,
+  ClientSession,
+  Collection,
+  Document,
+  Filter,
+  MongoBulkWriteError,
+  WithId,
+} from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type {
@@ -23,6 +31,7 @@ import {
   validateJobPriority,
   validateJobRunAt,
   validateUniqueKey,
+  isDriverError,
 } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
@@ -110,7 +119,7 @@ export class JobIntake {
       const job: NewJob<T> = {
         ...newJob(name, data, options, now),
         nextRunAt: getNextCronDate(cron, now, options.timezone),
-        repeatInterval: cron,
+        repeatInterval: cron.trim(),
       };
 
       if (options.timezone !== undefined) {
@@ -299,7 +308,7 @@ export class JobIntake {
         throw error;
       }
 
-      if (error instanceof MongoBulkWriteError) {
+      if (isDriverError(error, "MongoBulkWriteError")) {
         ({ result } = error);
         const reconciled = await this.reconcileConflicts(error, jobs, session);
 

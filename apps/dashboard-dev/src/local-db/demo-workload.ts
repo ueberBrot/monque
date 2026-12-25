@@ -1,7 +1,10 @@
 import { setTimeout } from "node:timers/promises";
 import type { Monque } from "@monque/core";
 
+const demoScheduleJobName = "demo-schedule";
 const demoBatchJobName = "demo-batch";
+const BATCH_INTERVAL = 15_000;
+const BATCHES_PER_MINUTE = 4;
 const demoSource = "dashboard-demo";
 
 const startDemoWorkload = async (monque: Monque): Promise<void> => {
@@ -22,6 +25,20 @@ const startDemoWorkload = async (monque: Monque): Promise<void> => {
     await setTimeout(2000);
     throw new Error("Demo failure: the destination is unavailable.");
   });
+  monque.register(demoScheduleJobName, async () => {
+    const currentBatch = Math.floor(Date.now() / BATCH_INTERVAL);
+    await Promise.all(
+      Array.from({ length: BATCHES_PER_MINUTE }, async (_, index) => {
+        const runAt = new Date((currentBatch + index) * BATCH_INTERVAL);
+
+        return await monque.enqueue(
+          demoBatchJobName,
+          { source: demoSource },
+          { runAt, uniqueKey: runAt.toISOString() },
+        );
+      }),
+    );
+  });
   monque.register(demoBatchJobName, async (job) => {
     const batch = `${String(job._id)}:${job.nextRunAt.toISOString()}`;
     await Promise.all(
@@ -31,16 +48,18 @@ const startDemoWorkload = async (monque: Monque): Promise<void> => {
       ),
     );
   });
+  // Batches that an earlier run planned would all start at once.
+  await monque.deleteJobs({ name: demoBatchJobName });
   await monque.schedule(
-    "*/15 * * * * *",
-    demoBatchJobName,
+    "* * * * *",
+    demoScheduleJobName,
     { source: demoSource },
     {
       uniqueKey: "dashboard-demo-recurring",
     },
   );
   await monque.enqueue(
-    demoBatchJobName,
+    demoScheduleJobName,
     { source: demoSource },
     {
       uniqueKey: "dashboard-demo-startup",

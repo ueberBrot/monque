@@ -18,6 +18,7 @@ import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
 interface BulkResultFixture {
@@ -44,28 +45,32 @@ const { BulkWriteResult: NativeBulkWriteResult, WriteError } = fromAny<
 >(nativeBulk);
 
 const uniqueConflict = () =>
-  new MongoServerError({
-    message: "Concurrent upsert lost",
-    code: 11_000,
-    keyPattern: { name: 1, uniqueKey: 1 },
-  });
+  fromOtherDriver(
+    new MongoServerError({
+      message: "Concurrent upsert lost",
+      code: 11_000,
+      keyPattern: { name: 1, uniqueKey: 1 },
+    }),
+  );
 
 const conflictingJobs = [{ name: "work", uniqueKey: "shared", data: {} }];
 
 /** The driver's error for a batch in which the first job lost a race for its unique key. */
 const bulkFailure = (writeConcernFailed = false) =>
-  new MongoBulkWriteError(
-    { message: "Concurrent upsert lost", code: 11_000 },
-    fromPartial<BulkWriteResult>({
-      upsertedCount: 0,
-      matchedCount: 0,
-      upsertedIds: {},
-      getWriteErrors: () => [
-        { index: 0, code: 11_000, errInfo: { keyPattern: { name: 1, uniqueKey: 1 } } },
-      ],
-      getWriteConcernError: () =>
-        writeConcernFailed ? fromPartial<WriteConcernError>({ code: 64 }) : undefined,
-    }),
+  fromOtherDriver(
+    new MongoBulkWriteError(
+      { message: "Concurrent upsert lost", code: 11_000 },
+      fromPartial<BulkWriteResult>({
+        upsertedCount: 0,
+        matchedCount: 0,
+        upsertedIds: {},
+        getWriteErrors: () => [
+          { index: 0, code: 11_000, errInfo: { keyPattern: { name: 1, uniqueKey: 1 } } },
+        ],
+        getWriteConcernError: () =>
+          writeConcernFailed ? fromPartial<WriteConcernError>({ code: 64 }) : undefined,
+      }),
+    ),
   );
 
 /** The error of a batch whose first job failed with this message, and whose second one was stored. */
@@ -341,7 +346,7 @@ describe(JobIntake, () => {
       },
       {
         operation: "schedule with a name for the interval",
-        store: async () => await intake.schedule("@hourly", "work", { x: 1 }),
+        store: async () => await intake.schedule(" @hourly ", "work", { x: 1 }),
         stored: { nextRunAt: nextHour, repeatInterval: "@hourly" },
       },
     ])("of $operation is the job that the caller gets", async ({ store, stored }) => {
