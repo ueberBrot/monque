@@ -2,9 +2,8 @@ import type { Collection, ChangeStreamDocument } from "mongodb";
 
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
-import { toError } from "@/shared";
+import { isNonEmptyName, toError } from "@/shared";
 
-import { isNonEmptyName } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import type { PendingNotificationSink } from "./pending-notification-router.js";
 

@@ -1,4 +1,4 @@
-import type { Collection, Document, Filter, WithId } from "mongodb";
+import type { Collection, Document, WithId } from "mongodb";
 
 import {
   documentToPersistedJob,
@@ -10,8 +10,7 @@ import type { CursorOptions, CursorPage, JobCursorSort, JobSummaryPage } from "@
 import { InvalidJobQueryError, toConnectionError } from "@/shared";
 
 import { buildCursorFilterQuery } from "../job-filter.js";
-import { decodeCursor, encodeCursor } from "./job-cursor.js";
-import type { CursorPosition } from "./job-cursor.js";
+import { encodeCursor, seek } from "./job-cursor.js";
 
 const MAX_PAGE_SIZE = 1000;
 
@@ -20,41 +19,23 @@ const DEFAULT_SORT: JobCursorSort = {
   direction: JobCursorSortDirection.ASC,
 };
 
-/** The jobs after a position. The ID decides between jobs with the same date. */
-const afterPosition = (
-  { by }: JobCursorSort,
-  { id, date }: CursorPosition,
-  operator: "$gt" | "$lt",
-): Filter<Document> =>
-  date === null
-    ? { _id: { [operator]: id } }
-    : { $or: [{ [by]: { [operator]: date } }, { [by]: date, _id: { [operator]: id } }] };
-
 const prepareRead = (options: CursorOptions) => {
-  const { limit = 50, filter = {}, sort = DEFAULT_SORT, cursor = "" } = options;
+  const { limit = 50, filter = {}, sort = DEFAULT_SORT, cursor = null } = options;
   const isForward = (options.direction ?? CursorDirection.FORWARD) === CursorDirection.FORWARD;
 
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
     throw new InvalidJobQueryError(`limit must be an integer between 1 and ${MAX_PAGE_SIZE}`);
   }
 
-  const start = cursor === "" ? null : decodeCursor(cursor, sort);
-  const ascending = (sort.direction === JobCursorSortDirection.ASC) === isForward;
-  const order = ascending ? 1 : -1;
+  const { after, mongoSort } = seek(cursor === "" ? null : cursor, sort, isForward);
 
   return {
     limit,
     sort,
     isForward,
-    hasStart: start !== null,
-    query: {
-      ...buildCursorFilterQuery(filter),
-      ...(start && afterPosition(sort, start, ascending ? "$gt" : "$lt")),
-    },
-    mongoSort: {
-      ...(sort.by !== JobCursorSortField.IDENTIFIER && { [sort.by]: order }),
-      _id: order,
-    },
+    mongoSort,
+    hasStart: after !== null,
+    query: { ...buildCursorFilterQuery(filter), ...after },
   } as const;
 };
 

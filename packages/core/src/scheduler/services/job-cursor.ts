@@ -1,11 +1,12 @@
 import { ObjectId } from "mongodb";
+import type { Document, Filter } from "mongodb";
 
-import { JobCursorSortField } from "@/jobs";
+import { JobCursorSortDirection, JobCursorSortField } from "@/jobs";
 import type { JobCursorSort, PersistedJob } from "@/jobs";
 import { InvalidCursorError } from "@/shared";
 
 /** The place of a job in a sorted listing. */
-export interface CursorPosition {
+interface CursorPosition {
   readonly id: ObjectId;
   /** Of the sorted field. Null in a listing sorted by ID. */
   readonly date: Date | null;
@@ -59,8 +60,7 @@ export const encodeCursor = (
   return Buffer.from(JSON.stringify({ id: job._id, by, direction, date })).toString("base64url");
 };
 
-/** @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort */
-export const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPosition => {
+const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPosition => {
   const { id, by, direction, date } = parsePayload(cursor);
 
   if (by !== sort.by || direction !== sort.direction) {
@@ -68,4 +68,34 @@ export const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPositio
   }
 
   return { id: new ObjectId(id), date: date === null ? null : new Date(date) };
+};
+
+/**
+ * The condition and the sort of the query that reads on from a cursor. The ID decides between jobs with
+ * the same date.
+ *
+ * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
+ */
+export const seek = (cursor: string | null, sort: JobCursorSort, isForward: boolean) => {
+  const { by } = sort;
+  const ascending = (sort.direction === JobCursorSortDirection.ASC) === isForward;
+  const [order, operator] = ascending ? ([1, "$gt"] as const) : ([-1, "$lt"] as const);
+
+  const mongoSort = {
+    ...(by !== JobCursorSortField.IDENTIFIER && { [by]: order }),
+    _id: order,
+  };
+
+  if (cursor === null) {
+    return { mongoSort, after: null };
+  }
+
+  const { id, date } = decodeCursor(cursor, sort);
+
+  const after: Filter<Document> =
+    date === null
+      ? { _id: { [operator]: id } }
+      : { $or: [{ [by]: { [operator]: date } }, { [by]: date, _id: { [operator]: id } }] };
+
+  return { mongoSort, after };
 };

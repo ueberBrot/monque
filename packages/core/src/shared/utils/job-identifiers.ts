@@ -3,6 +3,10 @@ import { InvalidJobIdentifierError } from "../errors/invalid-job-identifier-erro
 const MAX_JOB_NAME_LENGTH = 255;
 const JOB_NAME_PATTERN = /^[^\s\p{Cc}]+$/u;
 
+/** Whether a stored value can be a job name. */
+export const isNonEmptyName = (name: unknown): name is string =>
+  typeof name === "string" && name.length > 0;
+
 /**
  * Validate a public job name before it is registered or scheduled.
  *

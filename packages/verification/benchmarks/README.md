@@ -10,7 +10,7 @@ vp run --filter @monque/core --filter @monque/management build
 | --------------------------------------- | ---------------------------------------------------------------- | --------------- |
 | `vp run @monque/verification#benchmark` | Throughput, start latency, commands per job, Management requests | A local MongoDB |
 | `vp run benchmark:cpu`                  | CPU time and commands per job                                    | Node.js, Docker |
-| `vp run benchmark:footprint`            | Install size, import time, heap and bundle size                  | Node.js         |
+| `vp run benchmark:footprint`            | Install size, import time, heap and bundle size                  | Node.js, Bun    |
 
 Compare two builds on the same computer, one after the other. Other programs change the results, so repeat
 the runs.
@@ -50,7 +50,7 @@ To change the workload, pass a JSON file. These are the defaults:
   open Dashboard to the Management API, without a browser and without a network.
 - A command is one `commandStarted` event of the MongoDB driver, also for idle polls and change streams.
 
-`vp run test:benchmark` tests the benchmark itself.
+`vp run test:benchmark` tests the benchmark itself. It needs a local MongoDB too.
 
 ## CPU time
 

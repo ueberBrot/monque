@@ -2,7 +2,7 @@ import type { Document, Filter } from "mongodb";
 
 import { isValidJobStatus } from "@/jobs";
 import type { JobCursorFilter, JobSelector, JobStatusType } from "@/jobs";
-import { InvalidJobQueryError } from "@/shared";
+import { InvalidJobQueryError, isNonEmptyName } from "@/shared";
 
 const SELECTOR_KEYS = {
   name: true,
@@ -32,9 +32,6 @@ const isPlainObject = (value: unknown): value is { readonly name?: unknown } => 
 
   return prototype === null || prototype === Object.prototype;
 };
-
-export const isNonEmptyName = (name: unknown): name is string =>
-  typeof name === "string" && name.length > 0;
 
 /**
  * Read the name of a filter and reject every key that it does not support.

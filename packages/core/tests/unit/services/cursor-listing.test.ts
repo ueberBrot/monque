@@ -84,9 +84,9 @@ describe(CursorListing, () => {
         ),
       );
     });
-    it("treats an empty cursor as the first page", async () => {
+    it.each(["", null])("treats the cursor %j as the first page", async (cursor) => {
       returnJobs([]);
-      const page = await listing.getJobsWithCursor({ cursor: "" });
+      const page = await listing.getJobsWithCursor({ cursor });
       expect(page).toStrictEqual({
         jobs: [],
         cursor: null,

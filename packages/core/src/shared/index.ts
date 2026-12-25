@@ -34,7 +34,7 @@ export { getNextCronDate, validateCronExpression } from "./utils/cron.js";
 
 export { toError } from "./utils/error.js";
 
-export { validateJobName, validateUniqueKey } from "./utils/job-identifiers.js";
+export { isNonEmptyName, validateJobName, validateUniqueKey } from "./utils/job-identifiers.js";
 
 export { validateJobPriority } from "./utils/job-priority.js";
 

@@ -34,7 +34,7 @@ const query = {
 
 const firstPage = await monque.getJobsWithCursor(query);
 
-if (firstPage.hasNextPage && firstPage.cursor) {
+if (firstPage.hasNextPage) {
   const nextPage = await monque.getJobsWithCursor({ ...query, cursor: firstPage.cursor });
   console.log(nextPage.jobs);
 }

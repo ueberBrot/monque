@@ -5,8 +5,8 @@ import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { BulkOperationResult } from "@/jobs";
+import { isNonEmptyName } from "@/shared";
 
-import { isNonEmptyName } from "../job-filter.js";
 import { DUPLICATE_KEY, isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
