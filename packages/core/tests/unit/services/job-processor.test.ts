@@ -639,35 +639,66 @@ describe(JobProcessor, () => {
       },
     );
 
-    it("gives back a job if it cannot renew its late claim before the handler", async () => {
-      const handler = vi.fn<Handler>();
-      const validation = createReply<{ value: unknown }>();
-      const error = new Error("Connection closed");
-      const job = createJob("late");
-      ctx.admission.register(job.name, handler, {
-        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
-      });
-      claimsOne(job);
-      ctx.mockCollection.updateMany.mockRejectedValueOnce(error);
-      await poll(job.name);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      validation.resolve({ value: job.data });
-      await settle();
-      expect(handler).not.toHaveBeenCalled();
-      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
-        objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
-        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
-      );
-      expect(ctx.emitHistory).toStrictEqual([
-        { event: "job:start", payload: job },
-        { event: "job:error", payload: { error, job } },
-      ]);
-      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
-        job.name,
-        new Date(Date.now() + ctx.options.pollInterval),
-      );
-      expect(ctx.admission.freeSlots(job.name)).toBeGreaterThan(0);
-    });
+    it.each([false, true])(
+      "uses no attempt if it cannot renew a late claim before the handler (listener throws: %s)",
+      async (listenerThrows) => {
+        const handler = vi.fn<Handler>();
+        const validation = createReply<{ value: unknown }>();
+        const failure = new Error("Connection closed");
+        const job = createJob("late");
+        const interrupted: string[] = [];
+        ctx.admission.register(job.name, handler, {
+          schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
+        });
+        claimsOne(job);
+        ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
+        ctx.emit.mockImplementation((event) => {
+          if (listenerThrows && event === "job:error") {
+            ctx.emit.mockReset();
+
+            throw new Error("Listener failed");
+          }
+
+          return true;
+        });
+        processor = new JobProcessor({
+          ...ctx,
+          observe: async (operation, perform) => {
+            try {
+              return await perform();
+            } catch (error) {
+              if (error instanceof Error && error.name === "AbortError") {
+                interrupted.push(operation);
+              }
+
+              throw error;
+            }
+          },
+        });
+        await poll(job.name);
+        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+        validation.resolve({ value: job.data });
+        await settle();
+        expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+          objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
+          objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+        );
+        expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalledWith(
+          objectContainingMatcher({ status: JobStatus.PROCESSING }),
+          anyMatcher(Object),
+          anyMatcher(Object),
+        );
+        expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
+          job.name,
+          new Date(Date.now() + ctx.options.pollInterval),
+        );
+        expect({
+          interrupted,
+          runs: handler.mock.calls.length,
+          claims: ctx.admission.activeClaimIds(),
+        }).toStrictEqual({ interrupted: ["worker", "execution"], runs: 0, claims: [] });
+      },
+    );
 
     it.each([
       { outcome: "retry", status: JobStatus.PENDING, thrown: new Error("Fail"), willRetry: true },

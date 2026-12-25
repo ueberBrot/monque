@@ -10,6 +10,7 @@ import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
+import { LostClaimError } from "./lost-claim-error.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
 import type { Slot, WorkerAdmission, WorkerRegistration } from "./worker-admission.js";
@@ -420,7 +421,9 @@ export class JobProcessor {
           await this.complete(claimed, worker);
         });
       } catch (error) {
-        await this.fail(job, worker, toError(error));
+        await (error instanceof LostClaimError
+          ? this.giveBack(claimed, error)
+          : this.fail(job, worker, toError(error)));
       }
     } catch (error) {
       emit("job:error", { error: toError(error), job });
@@ -437,11 +440,7 @@ export class JobProcessor {
     const { job } = claimed;
     const startedAt = clock.monotonicNow();
     emit("job:start", job);
-
-    if (!(await this.runHandler(claimed, worker))) {
-      return;
-    }
-
+    await this.runHandler(claimed, worker);
     const duration = clock.monotonicNow() - startedAt;
     const completed = await ownership.completeOwned(job);
 
@@ -450,8 +449,7 @@ export class JobProcessor {
       emit("job:complete", { job: completed, duration });
     }
   }
-  /** Returns false if the handler did not run, because the job is no longer claimed. */
-  private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<boolean> {
+  private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {
     const { observe } = this.ctx;
     const { job } = claimed;
     const { schema } = worker;
@@ -463,10 +461,10 @@ export class JobProcessor {
         ? await observe("validation", async () => await validatePayload(job, schema))
         : job;
 
-      return await observe("worker", async () => {
+      await observe("worker", async () => {
         // The handlers of other jobs and instrumentation can run between the claim and this one.
-        if (this.isLate(claimed) && !(await this.keepClaim(claimed))) {
-          return false;
+        if (this.isLate(claimed)) {
+          await this.keepClaim(claimed);
         }
 
         // The validation can outlast the shutdown timeout.
@@ -478,27 +476,33 @@ export class JobProcessor {
           // A handler that finished must not abort, also if its result is not stored yet.
           this.runningHandlers.delete(controller);
         }
-
-        return true;
       });
     } finally {
       this.runningHandlers.delete(controller);
     }
   }
-  /** Renew the late claim of a job. If that fails, give the job back, because it has not run yet. */
-  private async keepClaim(claimed: ClaimedJob): Promise<boolean> {
-    const { job } = claimed;
+  /** Renew the late claim of a job, or throw a `LostClaimError`. */
+  private async keepClaim(claimed: ClaimedJob): Promise<void> {
+    const { name } = claimed.job;
+    let owned: ClaimedJob[];
 
     try {
-      const owned = await this.confirm(job.name, [claimed]);
-
-      return owned.length > 0;
+      owned = await this.confirm(name, [claimed]);
     } catch (error) {
+      throw new LostClaimError(`Could not renew the claim of a "${name}" job`, { cause: error });
+    }
+
+    if (owned.length === 0) {
+      throw new LostClaimError(`Another scheduler recovered a "${name}" job`);
+    }
+  }
+  /** Give back a job whose claim could not be renewed. This uses no attempt. */
+  private async giveBack(claimed: ClaimedJob, { cause }: LostClaimError): Promise<void> {
+    if (cause !== undefined) {
+      const { job } = claimed;
       await this.release([claimed]);
       this.tryAgainLater(job.name);
-      this.ctx.emit("job:error", { error: toError(error), job });
-
-      return false;
+      this.ctx.emit("job:error", { error: toError(cause), job });
     }
   }
   private async fail(job: PersistedJob, worker: WorkerRegistration, error: Error): Promise<void> {
