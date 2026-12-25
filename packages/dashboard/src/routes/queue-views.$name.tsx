@@ -17,9 +17,10 @@ import {
 
 const DEFAULT_QUEUE_VIEW_JOBS_LIMIT = 50;
 
-const QueueViewDetailSearchSchema = z.strictObject({
-  cursor: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
+/** Search parameters of a Queue View. An invalid value falls back to its default. */
+const QueueViewDetailSearchSchema = z.object({
+  cursor: z.string().optional().catch(undefined),
+  limit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 });
 
 const routeApi = getRouteApi("/queue-views/$name");

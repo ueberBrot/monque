@@ -69,6 +69,18 @@ const refreshWithFailures = async (path: string, failures: Record<string, number
 };
 
 describe("Queue View routes", () => {
+  it("ignores unknown and invalid parameters in the address", async () => {
+    await renderDashboardRoute({
+      path: `/queue-views/${job.name}?utm_source=mail&limit=many`,
+      fetch: async (input, init) =>
+        await Promise.resolve(
+          rpcResponse(answers.get(new URL(new Request(input, init).url).pathname)),
+        ),
+    });
+
+    await expect(screen.findByRole("link", { name: job.id })).resolves.toBeInstanceOf(HTMLElement);
+  });
+
   it("keeps the list when a refresh fails", async () => {
     const alert = await refreshWithFailures("/queue-views", { "/rpc/queueViews": 500 });
 
