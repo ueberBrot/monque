@@ -1,6 +1,6 @@
 {
   "name": "@monque/management-express",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Express adapter for the Monque management surface",
   "keywords": [
     "express",
