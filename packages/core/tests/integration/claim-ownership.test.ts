@@ -34,11 +34,11 @@ describe("claim ownership", () => {
       const options = {
         collectionName: uniqueCollectionName("claim"),
         schedulerInstanceId: "reused-instance",
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         pollInterval: 20,
         safetyPollInterval: 20,
         shutdownTimeout: 1,
-        maxRetries: 1,
+        maxAttempts: 1,
       };
 
       const original = new Monque(suite.db, options);
@@ -122,7 +122,7 @@ describe("claim ownership", () => {
 
   it("retains both executions when the same scheduler reclaims a recovered job", async () => {
     const { monque, collection } = await suite.create({
-      workerConcurrency: 2,
+      defaultWorkerConcurrency: 2,
       leaseDuration: 5000,
       pollInterval: 20,
       safetyPollInterval: 20,
@@ -173,7 +173,7 @@ describe("claim ownership", () => {
     const options = {
       collectionName: uniqueCollectionName("heartbeat-claim"),
       schedulerInstanceId: "reused-instance",
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
       pollInterval: 20,
       safetyPollInterval: 20,
     };

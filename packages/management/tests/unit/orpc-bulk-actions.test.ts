@@ -315,8 +315,10 @@ describe("bulk job actions", () => {
 
   it.each([
     [],
+    {},
+    { name: undefined },
     { status: [] },
-    { olderThan: "February 1, 2026 10:30:00" },
+    { createdBefore: "February 1, 2026 10:30:00" },
     { olderThen: "2026-02-01T10:30:00.000Z" },
   ])("rejects the selector %j before the mutation", async (selector) => {
     const cancelJobs = vi.fn<NonNullable<ManagementMonque["cancelJobs"]>>();
@@ -342,7 +344,9 @@ describe("bulk job actions", () => {
       }),
     });
 
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/cancel", {});
+    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/cancel", {
+      name: "mail",
+    });
 
     await expectJsonResponse(response, status, { error });
   });

@@ -1,8 +1,8 @@
 import type { Collection } from "mongodb";
 
+import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
-import { toError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
 import { setRepeatingTimer } from "../timers.js";
@@ -182,7 +182,7 @@ export class SchedulerMaintenance {
     try {
       await operation();
     } catch (error) {
-      this.ctx.emit("job:error", { error: toError(error) });
+      reportError(this.ctx.emit, error);
     }
   }
 }

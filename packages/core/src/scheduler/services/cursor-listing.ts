@@ -17,7 +17,7 @@ import type {
 } from "@/jobs";
 import { ConnectionError, InvalidCursorError, InvalidJobQueryError } from "@/shared";
 
-import { buildSelectorQuery } from "../helpers.js";
+import { buildCursorFilterQuery } from "../helpers.js";
 
 const MAX_PAGE_SIZE = 1000;
 
@@ -190,7 +190,7 @@ const prepareCursorQuery = (options: CursorOptions) => {
   }
 
   const anchor = decodeCursorAnchor(options.cursor, sort);
-  const query = buildSelectorQuery(filter);
+  const query = buildCursorFilterQuery(filter);
   const traversalDirection = getTraversalDirection(sort, direction);
 
   const mongoSort: Record<string, MongoSortDirection> =

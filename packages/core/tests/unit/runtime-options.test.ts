@@ -8,16 +8,18 @@ const handler = async () => {};
 describe("runtime options", () => {
   const db = new MongoClient("mongodb://localhost:27017").db("options");
 
-  it.each(["workerConcurrency", "instanceConcurrency", "maxRetries", "maxPayloadSize"] as const)(
-    "rejects invalid %s values",
-    (name) => {
-      for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
-        expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
-      }
-    },
-  );
+  it.each([
+    "defaultWorkerConcurrency",
+    "instanceConcurrency",
+    "maxAttempts",
+    "maxPayloadSize",
+  ] as const)("rejects invalid %s values", (name) => {
+    for (const value of [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => new Monque(db, { [name]: value })).toThrow(MonqueError);
+    }
+  });
 
-  it.each(["baseRetryInterval", "maxBackoffDelay", "statsCacheTtlMs"] as const)(
+  it.each(["baseRetryInterval", "maxBackoffDelay", "statsCacheTtl"] as const)(
     "validates %s while preserving fractional milliseconds",
     (name) => {
       for (const value of [Number.NaN, Infinity, -1]) {
@@ -60,18 +62,18 @@ describe("runtime options", () => {
     },
   );
 
-  it("preserves zero limits and timer bounds", () => {
+  it("accepts the lowest limits and timer bounds", () => {
     expect(
       () =>
         new Monque(db, {
-          workerConcurrency: 0,
+          defaultWorkerConcurrency: 0,
           instanceConcurrency: 0,
-          maxRetries: 0,
+          maxAttempts: 1,
           baseRetryInterval: 0,
           maxBackoffDelay: 0,
           shutdownTimeout: 0,
           maxPayloadSize: 0,
-          statsCacheTtlMs: 0,
+          statsCacheTtl: 0,
           pollInterval: 1,
           leaseDuration: 2_147_483_647,
           jobRetention: { completed: 0, failed: 0, cancelled: 0, interval: 1 },
@@ -108,8 +110,9 @@ describe("runtime options", () => {
   });
 
   it.each([
-    { maxRetries: Number.NaN },
-    { maxRetries: 0.5 },
+    { maxAttempts: Number.NaN },
+    { maxAttempts: 0.5 },
+    { maxAttempts: 0 },
     { baseRetryInterval: -1 },
     { maxBackoffDelay: Infinity },
   ])("rejects invalid worker retry options before replacing its handler: %s", (options) => {

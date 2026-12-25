@@ -21,17 +21,17 @@ describe("Promise workers", () => {
     {
       description: "non-retryable error",
       error: new NonRetryableError("Account deleted"),
-      maxRetries: 10,
+      maxAttempts: 10,
     },
-    { description: "custom error", error: new DeliveryError("Delivery rejected"), maxRetries: 1 },
+    { description: "custom error", error: new DeliveryError("Delivery rejected"), maxAttempts: 1 },
   ])(
     "preserves the original $description in terminal failure events",
-    async ({ error, maxRetries }) => {
+    async ({ error, maxAttempts }) => {
       const { monque } = await suite.create({
         collectionName: uniqueCollectionName("failure-identity"),
         pollInterval: 20,
         safetyPollInterval: 20,
-        maxRetries,
+        maxAttempts,
       });
 
       const failures: MonqueEventMap["job:fail"][] = [];
@@ -69,8 +69,8 @@ describe("Promise workers", () => {
       pollInterval: 20,
       safetyPollInterval: 20,
       shutdownTimeout: 100,
-      workerConcurrency: 1,
-      statsCacheTtlMs: 0,
+      defaultWorkerConcurrency: 1,
+      statsCacheTtl: 0,
     });
 
     const releaseFirst: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -81,7 +81,7 @@ describe("Promise workers", () => {
     let active = 0;
     let peakActive = 0;
     let firstFinished = false;
-    monque.on("job:error", ({ error }) => {
+    monque.on("scheduler:error", ({ error }) => {
       if (error instanceof ShutdownTimeoutError) {
         shutdownErrors.push(error);
       }

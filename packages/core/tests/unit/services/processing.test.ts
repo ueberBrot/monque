@@ -4,7 +4,7 @@ import type { ChangeStream } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { Processing } from "@/scheduler/services/processing.js";
-import { ConnectionError, ShutdownTimeoutError } from "@/shared";
+import { SchedulerStateError, ShutdownTimeoutError } from "@/shared";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { renewals, sentClaimIds } from "@tests/setup/claims.js";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
@@ -64,7 +64,7 @@ describe(Processing, () => {
         return await Promise.resolve(JobFactoryHelpers.processing({ name: "email" }));
       });
 
-      const error = new ConnectionError(
+      const error = new SchedulerStateError(
         'Another active Monque instance is using schedulerInstanceId "test-instance-id". ' +
           'Found processing job "email" with recent heartbeat. ' +
           "Use a unique schedulerInstanceId or wait for the other instance to stop.",
@@ -168,7 +168,9 @@ describe(Processing, () => {
       release();
       await stopping;
       expect(vi.getTimerCount()).toBe(0);
-      expect(ctx.emitHistory).not.toContainEqual(objectContainingMatcher({ event: "job:error" }));
+      expect(ctx.emitHistory).not.toContainEqual(
+        objectContainingMatcher({ event: "scheduler:error" }),
+      );
     });
     it("uses one time budget for the stream and the running jobs", async () => {
       const closing: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -188,7 +190,7 @@ describe(Processing, () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(stopped).toHaveBeenCalledOnce();
       expect(ctx.emitHistory.at(-1)).toStrictEqual({
-        event: "job:error",
+        event: "scheduler:error",
         payload: {
           error: new ShutdownTimeoutError(
             `Shutdown timed out after ${ctx.options.shutdownTimeout}ms with 1 incomplete jobs`,

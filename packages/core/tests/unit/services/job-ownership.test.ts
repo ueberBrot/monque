@@ -16,7 +16,7 @@ const ownedJobFilter = (job: PersistedJob) => ({
   claimId: null,
 });
 
-const RETRY = { maxRetries: 3, baseRetryInterval: 100 };
+const RETRY = { maxAttempts: 3, baseRetryInterval: 100 };
 
 describe(JobOwnership, () => {
   let ctx: ReturnType<typeof createMockContext>;

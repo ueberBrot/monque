@@ -60,7 +60,7 @@ describe("priority query costs", () => {
       const consumer = new Monque(db, {
         collectionName,
         skipIndexCreation: managedLegacyIndex,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         instanceConcurrency: 1,
         safetyPollInterval: 60_000,
       });

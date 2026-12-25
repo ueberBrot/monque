@@ -39,9 +39,9 @@ const createApp = async () => {
 
   const monque = new Monque(db, {
     collectionName: "jobs",
-    statsCacheTtlMs: 0,
+    statsCacheTtl: 0,
     pollInterval: 50,
-    maxRetries: 2,
+    maxAttempts: 2,
     baseRetryInterval: 500,
   });
 

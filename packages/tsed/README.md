@@ -29,7 +29,7 @@ import { MongooseService } from "@tsed/mongoose";
   monque: {
     dbToken: MongooseService,
     mongooseConnectionId: "default",
-    workerConcurrency: 5,
+    defaultWorkerConcurrency: 5,
   },
 })
 export class Server {}
@@ -55,7 +55,7 @@ import { Cron, Job, JobController } from "@monque/tsed";
 
 @JobController("logs")
 export class LogJobs {
-  @Job("message", { concurrency: 2, maxRetries: 3 })
+  @Job("message", { concurrency: 2, maxAttempts: 3 })
   async writeMessage(job: MonqueJob<{ message: string }>, { signal }: JobHandlerContext) {
     await fetch("https://logs.example.com", { method: "POST", body: job.data.message, signal });
   }

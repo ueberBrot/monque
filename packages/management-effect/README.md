@@ -17,12 +17,12 @@ Use Effect 4.2.1 or a later 4.2.x release. Install the
 `scheduler` comes from [@monque/effect](../effect). `CurrentIdentity` is a service of your application:
 
 ```ts
-import { createManagementEffectRoutes } from "@monque/management-effect";
+import { createManagementEffectLayer } from "@monque/management-effect";
 import * as Effect from "effect/Effect";
 
-const routes = createManagementEffectRoutes({
+const routes = createManagementEffectLayer({
   monque: scheduler,
-  prefix: "/internal/management",
+  basePath: "/internal/management",
   context: () => CurrentIdentity,
   authorize: ({ context, action }) =>
     Effect.succeed(context.role === "operator" || action === "read"),
@@ -35,7 +35,7 @@ Bun. The [Effect host example](../../examples/effect-host) shows a complete appl
 
 The API does not authenticate requests. Protect the whole mount path, including the OpenAPI document.
 
-The routes are `<prefix>/api/v1`, `<prefix>/rpc` and `<prefix>/openapi.json`. Without `prefix`, they start
+The routes are `<basePath>/api/v1`, `<basePath>/rpc` and `<basePath>/openapi.json`. Without `basePath`, they start
 at the root. To move the OpenAPI document, use
 `openApi: { path: "/docs/openapi.json", serverUrl: "https://ops.example/management" }`.
 `openApi: false` removes it.

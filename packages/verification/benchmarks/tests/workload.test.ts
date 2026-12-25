@@ -20,7 +20,7 @@ describe("benchmark", () => {
         warmup: 1,
         repetitions: 2,
         instances: 2,
-        workerConcurrency: 2,
+        defaultWorkerConcurrency: 2,
         instanceConcurrency: 2,
         payloadBytes: 32,
         pollIntervalMs: 20,

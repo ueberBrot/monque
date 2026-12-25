@@ -34,7 +34,7 @@ export const createManagementMonque = function createManagementMonque(
       : {};
 
   return {
-    isHealthy: () => true,
+    isRunning: () => true,
     getQueueViewSummaries: vi
       .fn<NonNullable<ManagementMonque["getQueueViewSummaries"]>>()
       .mockResolvedValue([]),

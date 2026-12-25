@@ -212,7 +212,7 @@ describe("instrumentation", () => {
       scheduler.on("job:fail", () => {
         settled.resolve();
       });
-      scheduler.on("job:error", () => {
+      scheduler.on("scheduler:error", () => {
         settled.resolve();
       });
       scheduler.start();

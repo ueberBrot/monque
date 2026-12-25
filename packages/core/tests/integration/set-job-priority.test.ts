@@ -92,7 +92,7 @@ describe("Changing a pending Job priority", () => {
   it("uses edited priorities for selection and rejects edits after claim", async () => {
     const collectionName = uniqueCollectionName("priority-race");
     const producer = new Monque(suite.db, { collectionName });
-    const consumer = new Monque(suite.db, { collectionName, workerConcurrency: 1 });
+    const consumer = new Monque(suite.db, { collectionName, defaultWorkerConcurrency: 1 });
     suite.track(producer, consumer);
     await producer.initialize();
     await consumer.initialize();
@@ -139,7 +139,7 @@ describe("Changing a pending Job priority", () => {
   it("retains an explicit edit through failure, manual retry, reschedule and recurring runs", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("priority-lifecycle"),
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
     });
 
     const recurring = await monque.schedule("0 * * * *", "recurring", {});

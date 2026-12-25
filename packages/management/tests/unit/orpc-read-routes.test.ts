@@ -1,4 +1,4 @@
-import { InvalidCursorError } from "@monque/core";
+import { InvalidJobQueryError } from "@monque/core";
 import type {
   CursorOptions,
   CursorPage,
@@ -10,7 +10,6 @@ import { ObjectId } from "mongodb";
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
@@ -205,23 +204,27 @@ describe("read routes", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it("reports a cursor that the scheduler rejects", async () => {
-    const surface = createManagementSurface({
-      monque: createManagementMonque({
-        getJobsWithCursor: vi
-          .fn<ManagementMonque["getJobsWithCursor"]>()
-          .mockRejectedValue(new InvalidCursorError("Invalid cursor")),
-      }),
-    });
+  it.each(["/jobs", "/jobs?view=summary", "/jobs/stats", "/queue-views"])(
+    "tells the client why the scheduler rejects %s",
+    async (path) => {
+      const reject = vi
+        .fn<() => Promise<never>>()
+        .mockRejectedValue(new InvalidJobQueryError("Rejected"));
 
-    await expectJsonResponse(
-      await handleManagementGet(surface, "/api/v1/jobs?cursor=broken"),
-      400,
-      {
-        error: "Invalid cursor",
-      },
-    );
-  });
+      const surface = createManagementSurface({
+        monque: createManagementMonque({
+          getJobsWithCursor: reject,
+          getJobSummariesWithCursor: reject,
+          getQueueStats: reject,
+          getQueueViewSummaries: reject,
+        }),
+      });
+
+      await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`), 400, {
+        error: "Rejected",
+      });
+    },
+  );
 
   it("lists Queue Views through the public scheduler summary API", async () => {
     const scopes: ({ name?: string } | undefined)[] = [];
@@ -238,14 +241,14 @@ describe("read routes", () => {
           failed: 4,
           cancelled: 5,
           total: 15,
-          avgProcessingDurationMs: 123,
+          avgTimeToCompletionMs: 123,
         },
         worker: {
           concurrency: 10,
           activeCount: 2,
           paused: true,
           hasSchema: true,
-          maxRetries: 0,
+          maxAttempts: 1,
           baseRetryInterval: 0.5,
           maxBackoffDelay: 100,
         },
@@ -292,14 +295,14 @@ describe("read routes", () => {
             failed: 4,
             cancelled: 5,
             total: 15,
-            avgProcessingDurationMs: 123,
+            avgTimeToCompletionMs: 123,
           },
           worker: {
             concurrency: 10,
             activeCount: 2,
             paused: true,
             hasSchema: true,
-            maxRetries: 0,
+            maxAttempts: 1,
             baseRetryInterval: 0.5,
             maxBackoffDelay: 100,
           },
@@ -350,7 +353,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     } satisfies QueueStats;
 
     const surface = createManagementSurface({
@@ -373,7 +376,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     });
     await expectJsonResponse(globalResponse, 200, {
       pending: 4,
@@ -382,7 +385,7 @@ describe("read routes", () => {
       failed: 2,
       cancelled: 1,
       total: 30,
-      avgProcessingDurationMs: 456,
+      avgTimeToCompletionMs: 456,
     });
     expect(calls).toStrictEqual([{ name: "send-email" }, undefined]);
   });

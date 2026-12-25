@@ -4,17 +4,29 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { JobSelector } from "@/jobs";
-import { buildSelectorQuery } from "@/scheduler";
+import { buildCursorFilterQuery, buildSelectorQuery } from "@/scheduler";
 
-const limits = [
-  { option: "olderThan", field: "createdAt", operator: "$lt" },
-  { option: "newerThan", field: "createdAt", operator: "$gt" },
-  { option: "createdAtFrom", field: "createdAt", operator: "$gte" },
-  { option: "createdAtTo", field: "createdAt", operator: "$lte" },
-  { option: "updatedAtFrom", field: "updatedAt", operator: "$gte" },
-  { option: "updatedAtTo", field: "updatedAt", operator: "$lte" },
-  { option: "nextRunAtFrom", field: "nextRunAt", operator: "$gte" },
-  { option: "nextRunAtTo", field: "nextRunAt", operator: "$lte" },
+const builders = [
+  {
+    name: "selector",
+    build: buildSelectorQuery,
+    limits: [
+      { option: "createdBefore", field: "createdAt", operator: "$lt" },
+      { option: "createdAfter", field: "createdAt", operator: "$gt" },
+    ],
+  },
+  {
+    name: "cursor filter",
+    build: buildCursorFilterQuery,
+    limits: [
+      { option: "createdAtFrom", field: "createdAt", operator: "$gte" },
+      { option: "createdAtTo", field: "createdAt", operator: "$lte" },
+      { option: "updatedAtFrom", field: "updatedAt", operator: "$gte" },
+      { option: "updatedAtTo", field: "updatedAt", operator: "$lte" },
+      { option: "nextRunAtFrom", field: "nextRunAt", operator: "$gte" },
+      { option: "nextRunAtTo", field: "nextRunAt", operator: "$lte" },
+    ],
+  },
 ] as const;
 
 const statuses = Object.values(JobStatus);
@@ -27,16 +39,16 @@ const anyJob = fc.record(
   { requiredKeys: [] },
 );
 
-const anyLimits = fc.uniqueArray(
-  fc.record({ limit: fc.constantFrom(...limits), date: fc.date({ noInvalidDate: true }) }),
-  { selector: ({ limit }) => limit.option },
-);
+describe.each(builders)("query of a $name", ({ build, limits }) => {
+  const anyLimits = fc.uniqueArray(
+    fc.record({ limit: fc.constantFrom(...limits), date: fc.date({ noInvalidDate: true }) }),
+    { selector: ({ limit }) => limit.option },
+  );
 
-describe(buildSelectorQuery, () => {
-  it("keeps every condition of a filter with a name, statuses and dates", async () => {
+  it("keeps every condition", async () => {
     await fc.assert(
       fc.property(anyJob, anyLimits, (job, chosen) => {
-        const query = buildSelectorQuery({
+        const query = build({
           ...job,
           ...Object.fromEntries(chosen.map(({ limit, date }) => [limit.option, date])),
         });
@@ -57,9 +69,50 @@ describe(buildSelectorQuery, () => {
     );
   });
 
-  it("selects every job without a filter, but none if a limit has no date", () => {
-    expect(buildSelectorQuery({})).toStrictEqual({});
-    const filter = fromAny<JobSelector, unknown>({ olderThan: undefined });
-    expect(buildSelectorQuery(filter)).toStrictEqual({ createdAt: {} });
+  it("selects every job without a filter", () => {
+    expect(build({})).toStrictEqual({});
+  });
+});
+
+describe(buildSelectorQuery, () => {
+  it.each(["name", "status", "createdBefore", "createdAfter"])(
+    "rejects %s without a value instead of selecting every job",
+    (key) => {
+      const selector = fromAny<JobSelector, unknown>({ [key]: undefined });
+      expect(() => buildSelectorQuery(selector)).toThrow(`Job filter "${key}" has no value`);
+    },
+  );
+
+  it("rejects the date limits of a listing instead of selecting every job", () => {
+    const selector = fromAny<JobSelector, unknown>({ createdAtFrom: undefined });
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
+  });
+
+  it("rejects a built-in key", () => {
+    const selector = fromAny<JobSelector, unknown>({ constructor: "work" });
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "constructor"');
+  });
+
+  it("rejects objects that can hide a key in their prototype", () => {
+    class OldJobs {
+      readonly limit = new Date(0);
+
+      get olderThan() {
+        return this.limit;
+      }
+    }
+
+    const prototype: unknown = Object.create(null, { olderThan: { value: new Date(0) } });
+
+    for (const selector of [new OldJobs(), Object.create(fromAny(prototype))]) {
+      expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
+        "Job filter must be a plain object",
+      );
+    }
+  });
+
+  it("accepts an object without a prototype", () => {
+    const selector = fromAny<JobSelector, unknown>({ __proto__: null, name: "work" });
+    expect(buildSelectorQuery(selector)).toStrictEqual({ name: "work" });
   });
 });

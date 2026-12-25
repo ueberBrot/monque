@@ -3,7 +3,7 @@
 import { HttpRouter } from "effect/http";
 
 import { createManagementEffectHandler } from "./handler.js";
-import { normalizePrefix } from "./options.js";
+import { normalizeBasePath } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
 
 /**
@@ -11,13 +11,13 @@ import type { ManagementEffectOptions } from "./options.js";
  *
  * The routes do not authenticate requests. Add your authentication middleware to them.
  */
-export const createManagementEffectRoutes = function createManagementEffectRoutes<
+export const createManagementEffectLayer = function createManagementEffectLayer<
   TContext = unknown,
   R = never,
   E = never,
 >(options: ManagementEffectOptions<TContext, R, E>) {
-  const prefix = normalizePrefix(options.prefix);
+  const basePath = normalizeBasePath(options.basePath);
   const handler = createManagementEffectHandler(options);
 
-  return HttpRouter.use((router) => router.add("*", `${prefix ?? ""}/*` as const, handler));
+  return HttpRouter.use((router) => router.add("*", `${basePath ?? ""}/*` as const, handler));
 };

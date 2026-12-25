@@ -67,7 +67,7 @@ describe("getQueueStats", () => {
 
     await expect(monque.getQueueStats()).resolves.toMatchObject({
       completed: 2,
-      avgProcessingDurationMs: 2000,
+      avgTimeToCompletionMs: 2000,
     });
   });
 });

@@ -127,7 +127,7 @@ if handlers block the event loop for minutes, or if crashed jobs must run again 
 
 ```typescript
 const monque = new Monque(db, {
-  workerConcurrency: 5,
+  defaultWorkerConcurrency: 5,
   instanceConcurrency: 20,
 });
 ```
@@ -165,7 +165,7 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
     console.error("Job failed", job.name, job._id, error);
   }
 });
-monque.on("job:error", ({ error }) => {
+monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error", error);
 });
 monque.on("stale:recovered", ({ count }) => {

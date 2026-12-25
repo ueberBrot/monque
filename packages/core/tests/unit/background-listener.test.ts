@@ -95,7 +95,7 @@ describe("background listener rejection delivery", () => {
         leaseDuration: 50,
         pollInterval: 100_000,
         safetyPollInterval: 100_000,
-        workerConcurrency: 1,
+        defaultWorkerConcurrency: 1,
         schedulerInstanceId: "instance",
         jobRetention: retention,
       });
@@ -106,7 +106,7 @@ describe("background listener rejection delivery", () => {
         rejections.push(error);
       };
 
-      const onJobError = vi.fn<(event: MonqueEventMap["job:error"]) => void>(() => {
+      const onSchedulerError = vi.fn<(event: MonqueEventMap["scheduler:error"]) => void>(() => {
         throw listenerError;
       });
 
@@ -115,7 +115,7 @@ describe("background listener rejection delivery", () => {
         await release.promise;
       });
 
-      monque.on("job:error", onJobError);
+      monque.on("scheduler:error", onSchedulerError);
       monque.register("work", worker);
       process.on("unhandledRejection", onUnhandledRejection);
 
@@ -144,16 +144,16 @@ describe("background listener rejection delivery", () => {
         }
       }
 
-      expect(onJobError.mock.calls[0]?.[0].error).toBe(sourceError);
+      expect(onSchedulerError.mock.calls[0]?.[0].error).toBe(sourceError);
       expect(sourceError.hasErrorLabel("RetryableWriteError")).toBe(true);
       expect({
         rejectionsLength: rejections.length,
         rejections0: Object.is(rejections[0], listenerError),
-        onJobErrorMockCallsLength: onJobError.mock.calls.length,
+        onSchedulerErrorMockCallsLength: onSchedulerError.mock.calls.length,
       }).toStrictEqual({
         rejectionsLength: 1,
         rejections0: true,
-        onJobErrorMockCallsLength: 1,
+        onSchedulerErrorMockCallsLength: 1,
       });
     },
   );

@@ -69,7 +69,7 @@ const client = new MongoClient("mongodb://localhost:27017");
       await client.connect();
       return client.db("my-app");
     },
-    workerConcurrency: 5,
+    defaultWorkerConcurrency: 5,
   },
 })
 export class Server {}
@@ -124,7 +124,7 @@ interface WebhookPayload {
 
 @JobController("webhook")
 export class WebhookJobs {
-  @Job("send", { concurrency: 5, maxRetries: 5 })
+  @Job("send", { concurrency: 5, maxAttempts: 5 })
   async send(job: MonqueJob<WebhookPayload>, { signal }: JobHandlerContext) {
     const { url, event } = job.data;
     const response = await fetch(url, { method: "POST", body: event, signal });
@@ -238,7 +238,7 @@ export class ApiServer {}
 ```
 
 This application registers no workers, adds no `@Cron` jobs and runs nothing. `MonqueService` works, but
-`isHealthy()` returns `false`. Run the workers in another application without this option.
+`isRunning()` returns `false`. Run the workers in another application without this option.
 
 ## Dashboard and Management API
 

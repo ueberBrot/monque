@@ -215,7 +215,7 @@ describe("scheduler maintenance", () => {
       });
       run = manager.start();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.emitHistory).toContainEqual({ event: "job:error", payload: { error } });
+      expect(ctx.emitHistory).toContainEqual({ event: "scheduler:error", payload: { error } });
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(writes);
     });
@@ -309,7 +309,7 @@ describe("scheduler maintenance", () => {
       try {
         run = manager.start();
         await vi.advanceTimersByTimeAsync(0);
-        expect(ctx.emitHistory).toStrictEqual([{ event: "job:error", payload: { error } }]);
+        expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
         await vi.advanceTimersByTimeAsync(5000);
         expect(deletion).toHaveBeenCalledTimes(2);
         run.stop();

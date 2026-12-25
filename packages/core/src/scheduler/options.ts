@@ -23,9 +23,9 @@ export interface ResolvedMonqueOptions
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
 
-export const validateIntegerOption = (name: string, value: number | undefined): void => {
-  if (value !== undefined && !(Number.isSafeInteger(value) && value >= 0)) {
-    throw new MonqueError(`${name} must be a non-negative safe integer`);
+export const validateIntegerOption = (name: string, value: number | undefined, min = 0): void => {
+  if (value !== undefined && !(Number.isSafeInteger(value) && value >= min)) {
+    throw new MonqueError(`${name} must be a safe integer of at least ${min}`);
   }
 };
 
@@ -47,7 +47,7 @@ const validateNumberOption = (
 };
 
 export const validateRetryOptions = (options: RetryOptions): void => {
-  validateIntegerOption("maxRetries", options.maxRetries);
+  validateIntegerOption("maxAttempts", options.maxAttempts, 1);
   validateNumberOption("baseRetryInterval", options.baseRetryInterval);
   validateNumberOption("maxBackoffDelay", options.maxBackoffDelay);
 };
@@ -68,11 +68,11 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
     schedulerInstanceId: options.schedulerInstanceId ?? randomUUID(),
     pollInterval: options.pollInterval ?? 1000,
     safetyPollInterval: options.safetyPollInterval ?? 30_000,
-    maxRetries: options.maxRetries ?? 10,
+    maxAttempts: options.maxAttempts ?? 10,
     baseRetryInterval: options.baseRetryInterval ?? 1000,
     shutdownTimeout: options.shutdownTimeout ?? 30_000,
-    workerConcurrency: options.workerConcurrency ?? 5,
-    statsCacheTtlMs: options.statsCacheTtlMs ?? 5000,
+    defaultWorkerConcurrency: options.defaultWorkerConcurrency ?? 5,
+    statsCacheTtl: options.statsCacheTtl ?? 5000,
     skipIndexCreation: options.skipIndexCreation ?? false,
     maxBackoffDelay: options.maxBackoffDelay,
     instanceConcurrency: options.instanceConcurrency,
@@ -87,12 +87,12 @@ export const resolveOptions = (input: MonqueOptions): ResolvedMonqueOptions => {
   validateNumberOption("pollInterval", options.pollInterval, POSITIVE_DELAY);
   validateNumberOption("safetyPollInterval", options.safetyPollInterval, POSITIVE_DELAY);
   validateNumberOption("shutdownTimeout", options.shutdownTimeout, NON_NEGATIVE_DELAY);
-  validateIntegerOption("workerConcurrency", options.workerConcurrency);
+  validateIntegerOption("defaultWorkerConcurrency", options.defaultWorkerConcurrency);
   validateIntegerOption("instanceConcurrency", options.instanceConcurrency);
   validateRetryOptions(options);
   validateIntegerOption("maxPayloadSize", options.maxPayloadSize);
   validateNumberOption("leaseDuration", options.leaseDuration, LEASE_DURATION);
-  validateNumberOption("statsCacheTtlMs", options.statsCacheTtlMs);
+  validateNumberOption("statsCacheTtl", options.statsCacheTtl);
   validateNumberOption("jobRetention.completed", options.jobRetention?.completed);
   validateNumberOption("jobRetention.failed", options.jobRetention?.failed);
   validateNumberOption("jobRetention.cancelled", options.jobRetention?.cancelled);

@@ -12,14 +12,14 @@ import type {
 } from "@/jobs";
 import { AggregationTimeoutError, ConnectionError, toError } from "@/shared";
 
-import { parseJobNameFilter } from "../helpers.js";
+import { parseNameFilter } from "../helpers.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { QueryCache } from "./query-cache.js";
 
 export interface JobQueryDependencies {
   readonly collection: Collection;
-  readonly options: Pick<ResolvedMonqueOptions, "statsCacheTtlMs">;
+  readonly options: Pick<ResolvedMonqueOptions, "statsCacheTtl">;
   readonly clock: Pick<MonqueClock, "monotonicNow">;
   /** The local workers by job name, or only the one with this name. */
   readonly workerSummaries: (name?: string) => ReadonlyMap<string, QueueViewWorkerSummary>;
@@ -65,8 +65,8 @@ export class JobQueryService {
   private readonly queueViews: QueryCache<StatsByGroup>;
   private readonly ctx: JobQueryDependencies;
   constructor(ctx: JobQueryDependencies) {
-    this.queueStats = new QueryCache(ctx.clock, ctx.options.statsCacheTtlMs);
-    this.queueViews = new QueryCache(ctx.clock, ctx.options.statsCacheTtlMs);
+    this.queueStats = new QueryCache(ctx.clock, ctx.options.statsCacheTtl);
+    this.queueViews = new QueryCache(ctx.clock, ctx.options.statsCacheTtl);
     this.ctx = ctx;
   }
   async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
@@ -93,7 +93,7 @@ export class JobQueryService {
     this.queueViews.clear();
   }
   async getQueueStats(filter: Pick<JobSelector, "name"> = {}): Promise<QueueStats> {
-    const name = parseJobNameFilter(filter);
+    const name = parseNameFilter(filter);
 
     const stats = await this.queueStats.get(
       name ?? ALL_JOBS,
@@ -106,7 +106,7 @@ export class JobQueryService {
   async getQueueViewSummaries(
     filter: Pick<JobSelector, "name"> = {},
   ): Promise<readonly QueueViewSummary[]> {
-    const nameFilter = parseJobNameFilter(filter);
+    const nameFilter = parseNameFilter(filter);
 
     const stats = await this.queueViews.get(
       nameFilter ?? ALL_JOBS,
@@ -173,7 +173,7 @@ export class JobQueryService {
           // MongoDB can store dates that are NaN in JavaScript.
           avgMs === null || Number.isNaN(avgMs)
             ? counts
-            : { ...counts, avgProcessingDurationMs: Math.round(avgMs) },
+            : { ...counts, avgTimeToCompletionMs: Math.round(avgMs) },
         ]),
       );
     } catch (error) {

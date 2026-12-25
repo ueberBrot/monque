@@ -15,7 +15,7 @@ export const benchmarkOptionsSchema = z.strictObject({
   warmup: z.number().int().nonnegative().default(1),
   repetitions: positiveInteger.default(3),
   instances: positiveInteger.default(1),
-  workerConcurrency: positiveInteger.default(10),
+  defaultWorkerConcurrency: positiveInteger.default(10),
   instanceConcurrency: positiveInteger.default(10),
   payloadBytes: z.number().int().nonnegative().default(256),
   pollIntervalMs: positiveInteger.default(100),
@@ -75,7 +75,7 @@ const measureProcessing = async (db: Db, instances: Monque[], options: Options, 
   for (const monque of instances) {
     monque.register("benchmark-work", handler);
     monque.on("job:complete", onComplete);
-    monque.on("job:error", onError);
+    monque.on("scheduler:error", onError);
     monque.on("job:fail", onError);
     monque.start();
   }
@@ -230,7 +230,7 @@ export const runBenchmark = async (
       const monque = new Monque(db, {
         collectionName: "jobs",
         schedulerInstanceId: `benchmark-${index}`,
-        workerConcurrency: options.workerConcurrency,
+        defaultWorkerConcurrency: options.defaultWorkerConcurrency,
         instanceConcurrency: options.instanceConcurrency,
         pollInterval: options.pollIntervalMs,
         safetyPollInterval: options.pollIntervalMs,

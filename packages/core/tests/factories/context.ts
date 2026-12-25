@@ -39,10 +39,10 @@ const DEFAULT_TEST_OPTIONS: ResolvedMonqueOptions = {
   collectionName: "test_jobs",
   pollInterval: 1000,
   safetyPollInterval: 30_000,
-  maxRetries: 3,
+  maxAttempts: 3,
   baseRetryInterval: 100,
   shutdownTimeout: 5000,
-  workerConcurrency: 5,
+  defaultWorkerConcurrency: 5,
   schedulerInstanceId: "test-instance-id",
   leaseDuration: 10_000,
   heartbeatInterval: 1000,
@@ -51,7 +51,7 @@ const DEFAULT_TEST_OPTIONS: ResolvedMonqueOptions = {
   instanceConcurrency: undefined,
   skipIndexCreation: false,
   maxPayloadSize: undefined,
-  statsCacheTtlMs: 5000,
+  statsCacheTtl: 5000,
 };
 
 interface FixtureDependencies {

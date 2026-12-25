@@ -7,7 +7,7 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 
 import { ManagementTransportError } from "./errors.js";
-import { normalizePrefix } from "./options.js";
+import { normalizeBasePath } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
 import { createEffectSurface } from "./surface.js";
 
@@ -22,7 +22,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
   R = never,
   E = never,
 >(options: ManagementEffectOptions<TContext, R, E>) {
-  const prefix = normalizePrefix(options.prefix);
+  const basePath = normalizeBasePath(options.basePath);
   const surface = createEffectSurface(options);
 
   const discovery =
@@ -39,11 +39,11 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const effectiveUrl = url.value;
     const { pathname } = effectiveUrl;
 
-    if (prefix !== undefined && pathname !== prefix && !pathname.startsWith(`${prefix}/`)) {
+    if (basePath !== undefined && pathname !== basePath && !pathname.startsWith(`${basePath}/`)) {
       return HttpServerResponse.empty({ status: 404 });
     }
 
-    if (discovery !== undefined && pathname === `${prefix ?? ""}${discovery}`) {
+    if (discovery !== undefined && pathname === `${basePath ?? ""}${discovery}`) {
       if (request.method !== "GET" && request.method !== "HEAD") {
         return HttpServerResponse.empty({ status: 405 });
       }
@@ -57,7 +57,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
       return HttpServerResponse.jsonUnsafe({
         ...document,
-        servers: [{ url: serverUrl ?? prefix ?? "/" }],
+        servers: [{ url: serverUrl ?? basePath ?? "/" }],
       });
     }
 
@@ -66,7 +66,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const managementContext =
       options.context === undefined ? undefined : yield* options.context(request);
 
-    const rpcPrefix = `${prefix ?? ""}/rpc` as const;
+    const rpcPrefix = `${basePath ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
 
     // `toWeb` can return the original request, without the changes of the host middleware.
@@ -84,7 +84,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
     const response = yield* rpc
       ? surface.handle("rpcHandler", web, { prefix: rpcPrefix, context: transportContext })
-      : surface.handle("openApiHandler", web, { prefix, context: transportContext });
+      : surface.handle("openApiHandler", web, { prefix: basePath, context: transportContext });
 
     return response
       ? HttpServerResponse.fromWeb(response)

@@ -33,7 +33,7 @@ const calls: SchedulerCall = {
   getQueueViewSummaries: ["getQueueViewSummaries", { name: "mail" }],
   isPaused: ["isPaused", "mail"],
   getProcessingState: ["getProcessingState", "mail"],
-  isHealthy: ["isHealthy"],
+  isRunning: ["isRunning"],
   pause: ["pause", "mail"],
   resume: ["resume", "mail"],
 };

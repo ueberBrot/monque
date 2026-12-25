@@ -43,7 +43,7 @@ describe("job lifecycle", () => {
     },
     {
       outcome: "fails",
-      options: { maxRetries: 2 },
+      options: { maxAttempts: 2 },
       job: { failCount: 1 },
       failure: new Error("Handler failed"),
       event: { willRetry: false },
@@ -158,10 +158,10 @@ describe("job lifecycle", () => {
     }
   });
 
-  it("retries a job until it reaches maxRetries, and keeps the last failure", async () => {
+  it("retries a job until it reaches maxAttempts, and keeps the last failure", async () => {
     const { monque, collection } = await suite.create({
       pollInterval: 50,
-      maxRetries: 3,
+      maxAttempts: 3,
       baseRetryInterval: 10,
     });
 

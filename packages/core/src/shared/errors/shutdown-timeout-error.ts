@@ -4,11 +4,11 @@ import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
- * Payload of `job:error` when jobs still run after `shutdownTimeout`. `incompleteJobs` lists them.
+ * Payload of `scheduler:error` when jobs still run after `shutdownTimeout`. `incompleteJobs` lists them.
  *
  * @example
  * ```typescript
- * monque.on('job:error', ({ error }) => {
+ * monque.on('scheduler:error', ({ error }) => {
  *   if (error instanceof ShutdownTimeoutError) {
  *     console.error('Incomplete jobs:', error.incompleteJobs.length);
  *   }

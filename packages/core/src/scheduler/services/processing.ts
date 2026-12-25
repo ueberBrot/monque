@@ -1,7 +1,7 @@
 import type { Collection } from "mongodb";
 
 import type { EmitEvent } from "@/events";
-import { ConnectionError, ShutdownTimeoutError } from "@/shared";
+import { SchedulerStateError, ShutdownTimeoutError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
 import { waitAtMost } from "../timers.js";
@@ -88,7 +88,7 @@ export class Processing {
     const activeName = await ownership.findActiveInstanceJob();
 
     if (activeName !== null) {
-      throw new ConnectionError(
+      throw new SchedulerStateError(
         `Another active Monque instance is using schedulerInstanceId "${options.schedulerInstanceId}". ` +
           `Found processing job "${activeName}" with recent heartbeat. ` +
           `Use a unique schedulerInstanceId or wait for the other instance to stop.`,
@@ -133,7 +133,7 @@ export class Processing {
     const incompleteJobs = drain.incompleteJobs();
 
     if (incompleteJobs.length > 0) {
-      emit("job:error", {
+      emit("scheduler:error", {
         error: new ShutdownTimeoutError(
           `Shutdown timed out after ${options.shutdownTimeout}ms with ${incompleteJobs.length} incomplete jobs`,
           incompleteJobs,

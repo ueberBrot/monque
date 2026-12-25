@@ -41,23 +41,47 @@ your code for each name in the first column.
 
 | 1.x                  | 2.0                                                                |
 | -------------------- | ------------------------------------------------------------------ |
-| `defaultConcurrency` | `workerConcurrency`                                                |
+| `workerConcurrency`  | `defaultWorkerConcurrency`                                         |
+| `defaultConcurrency` | `defaultWorkerConcurrency`                                         |
 | `maxConcurrency`     | `instanceConcurrency`                                              |
 | `lockTimeout`        | `leaseDuration`, 5 minutes by default                              |
 | `heartbeatInterval`  | Remove it. A tenth of `leaseDuration`, but at most 30 seconds.     |
 | `recoverStaleJobs`   | Remove it. Every instance recovers the jobs of a crashed instance. |
+| `maxRetries`         | `maxAttempts`, from 1. Replace `0` with `1`.                       |
+| `statsCacheTtlMs`    | `statsCacheTtl`                                                    |
 
 ```ts
 // 1.x
 new Monque(db, { defaultConcurrency: 10, lockTimeout: 600_000, heartbeatInterval: 10_000 });
 
 // 2.0
-new Monque(db, { workerConcurrency: 10, leaseDuration: 600_000 });
+new Monque(db, { defaultWorkerConcurrency: 10, leaseDuration: 600_000 });
 ```
+
+`maxRetries` always counted the first attempt too, so keep your value. Rename it in the options of
+`register()` and `@Job` as well.
 
 `leaseDuration` accepts 10 to 2,147,483,647 milliseconds, which is about 24 days. The constructor
 throws an error for other values. If you had a long `lockTimeout` only because of long jobs, use the
 default. A lease no longer limits how long a job can run.
+
+## Renamed members of core
+
+| 1.x                                                                             | 2.0                                |
+| ------------------------------------------------------------------------------- | ---------------------------------- |
+| `monque.isHealthy()`                                                            | `monque.isRunning()`               |
+| Event `job:error`                                                               | `scheduler:error`                  |
+| `olderThan` and `newerThan` in `cancelJobs()`, `retryJobs()` and `deleteJobs()` | `createdBefore` and `createdAfter` |
+| `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`            |
+| `worker.maxRetries` from `getQueueViewSummaries()`                              | `worker.maxAttempts`               |
+
+All methods with a filter throw an `InvalidJobQueryError` for an unknown key, so an old name cannot select
+every job. `cancelJobs()`, `retryJobs()` and `deleteJobs()` also throw it for a key without a value, such as
+`{ name: undefined }`. TypeScript reports the other old names.
+
+A scheduler that is not initialized or is disposed now throws a `SchedulerStateError`. It was a
+`ConnectionError`. The same applies to `initialize()`, if an
+active scheduler has the same `schedulerInstanceId`.
 
 ## Leases
 
@@ -186,16 +210,17 @@ import { MonqueEffect } from "@monque/core/effect";
 MonqueEffect.layer(db, options, (monque) => monque.effects.register("mail", sendMail));
 
 // 2.0
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 
-MonqueEffect.layer(db, options, (scheduler) => scheduler.register("mail", sendMail));
+MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sendMail));
 ```
 
-- Replace `Monque.scoped(db, options)` with `MonqueEffect.make(db, options)`.
+- Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`. The type of the options
+  is now `MonqueSchedulerOptions` instead of `MonqueEffectOptions`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
 - Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `now()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
-  `dispose` and `isHealthy` also lose their parentheses: `yield* scheduler.start`.
+  `dispose` and `isRunning` also lose their parentheses: `yield* scheduler.start`.
 - Return an Effect from each Worker instead of a Promise. Use `Effect.promise`, not
   `Effect.tryPromise(() => ...)`. The second one replaces the error, so Monque retries a job that
   failed with a `NonRetryableError`:
@@ -235,11 +260,28 @@ import { managementContract } from "@monque/management/contract";
 If you pass your own scheduler object instead of a `Monque` instance:
 
 - Implement `getJobSummariesWithCursor()`. The jobs list uses it.
-- Await `isHealthy()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
+- Rename `isHealthy()` to `isRunning()`.
+- Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
+- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views. `maxAttempts` is at
+  least 1.
+- Await `isRunning()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
   type `ManagementMonque`. They can return a promise now.
+
+The API uses the new names of core, so change your own clients:
+
+- Bulk requests take `createdBefore` and `createdAfter`. An empty selector is now an error. To change the
+  jobs of every name, send a `status` or a date.
+- Counts contain `avgTimeToCompletionMs`.
+- `worker` in a queue view contains `maxAttempts`.
+- The health response contains `scheduler.running` instead of `scheduler.healthy`.
+
+The `authorize` hook receives the selector of a bulk request with the new names too.
 
 With `@monque/management-effect`:
 
+- Replace `createManagementEffectRoutes` with `createManagementEffectLayer`.
+- Rename the `prefix` option to `basePath`. An old `prefix` is ignored, and the API is then at the root,
+  where a rule for the old path does not protect it.
 - Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
 - Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`.
   `ManagementEffectOptions` replaces `NativeManagementOptions` of `@monque/management`. The functions
@@ -247,7 +289,7 @@ With `@monque/management-effect`:
 - Install `effect` in your application. It is a peer dependency now.
 - Give a custom facade its services when you create it. Its Effects can no longer use the services of
   a request. The hooks can.
-- `createManagementEffectHandler` and `createManagementEffectRoutes` keep the error type of your
+- `createManagementEffectHandler` and `createManagementEffectLayer` keep the error type of your
   `context` Effect. It was `unknown` in 1.x. If your `context` can fail and you write the type
   arguments of these functions or of `ManagementEffectOptions` yourself, pass the error type as the
   third one.
@@ -266,7 +308,10 @@ With `@monque/management-effect`:
 
 ## Ts.ED
 
-- The changes to [scheduler options](#scheduler-options) also apply to the `monque` configuration.
+- The changes to [scheduler options](#scheduler-options) also apply to the `monque` configuration, and the
+  [renamed members](#renamed-members-of-core) to `MonqueService`.
+- If the database of your configuration cannot be resolved, `MonqueModule` throws a `MonqueError`. It was a
+  `ConnectionError`.
 - Replace `MonqueService.getJobs()` with `getJobsWithCursor()`. See [Read jobs](#read-jobs).
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second

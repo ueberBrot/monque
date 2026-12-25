@@ -55,7 +55,7 @@ const createQueueStats = (jobs: readonly JobDto[]): QueueStatsDto => {
   return {
     ...counts,
     total: jobs.length,
-    avgProcessingDurationMs: counts.processing > 0 ? 42_000 : undefined,
+    avgTimeToCompletionMs: counts.processing > 0 ? 42_000 : undefined,
   };
 };
 
@@ -88,7 +88,7 @@ const buildQueueViews = (
               activeCount: queueJobs.filter((job) => job.status === "processing").length,
               paused: false,
               hasSchema: index === 0,
-              maxRetries: 3,
+              maxAttempts: 3,
               baseRetryInterval: 1000,
               maxBackoffDelay: 60_000,
             }

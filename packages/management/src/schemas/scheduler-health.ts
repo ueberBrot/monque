@@ -6,7 +6,7 @@ export const SchedulerHealthDtoSchema = z
     status: z.enum(["ok", "unavailable"]),
     scheduler: z
       .object({
-        healthy: z.boolean(),
+        running: z.boolean(),
       })
       .strict(),
   })

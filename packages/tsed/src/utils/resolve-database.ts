@@ -1,4 +1,4 @@
-import { ConnectionError, MonqueError } from "@monque/core";
+import { MonqueError } from "@monque/core";
 import { nameOf } from "@tsed/core";
 import type { InjectorService } from "@tsed/di";
 import type { Db } from "mongodb";
@@ -23,7 +23,7 @@ const findMongooseConnection = (
   const connection = service.get(connectionId);
 
   if (!connection) {
-    throw new ConnectionError(
+    throw new MonqueError(
       `MongooseService resolved from token "${describeToken(config.dbToken)}" returned no connection for ID "${connectionId}". ` +
         "Ensure the connection ID is correct and the connection is established.",
     );
@@ -60,7 +60,7 @@ export const resolveDatabase = async function resolveDatabase(
   const resolved: unknown = injector.get(config.dbToken);
 
   if (resolved === undefined || resolved === null) {
-    throw new ConnectionError(
+    throw new MonqueError(
       `Could not resolve database from token: ${describeToken(config.dbToken)}. ` +
         "Make sure the provider is registered in the DI container.",
     );
@@ -76,7 +76,7 @@ export const resolveDatabase = async function resolveDatabase(
   }
 
   if (!isDatabase(db)) {
-    throw new ConnectionError(
+    throw new MonqueError(
       `Resolved value from token "${describeToken(config.dbToken)}" does not appear to be a valid MongoDB Db instance.`,
     );
   }

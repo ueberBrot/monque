@@ -13,14 +13,14 @@ describe("worker retry options", () => {
   it("applies independent failure limits while other workers inherit defaults", async () => {
     const { monque } = await suite.create({
       collectionName: uniqueCollectionName("retry-options"),
-      maxRetries: 1,
+      maxAttempts: 1,
       baseRetryInterval: 0,
       pollInterval: 20,
       safetyPollInterval: 20,
     });
 
     const fail = vi.fn<() => Promise<void>>().mockRejectedValue(new Error("Unavailable"));
-    const customOptions = { maxRetries: 2, concurrency: 1 };
+    const customOptions = { maxAttempts: 2, concurrency: 1 };
     monque.register("custom", fail, customOptions);
     monque.register("default", fail);
     const custom = await monque.enqueue("custom", {});
@@ -89,7 +89,7 @@ describe("worker retry options", () => {
         await release.promise;
         throw new Error("Original failure");
       },
-      { maxRetries: 1 },
+      { maxAttempts: 1 },
     );
     const job = await monque.enqueue("work", {});
     monque.start();
@@ -103,7 +103,7 @@ describe("worker retry options", () => {
         },
         {
           replace: true,
-          maxRetries: 5,
+          maxAttempts: 5,
         },
       );
       release.resolve();

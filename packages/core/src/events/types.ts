@@ -24,7 +24,7 @@ export interface MonqueEventMap {
    * Something other than an attempt failed, for example a poll, a heartbeat or the write of a
    * result. A `ShutdownTimeoutError` also arrives here.
    */
-  "job:error": {
+  "scheduler:error": {
     error: Error;
     job?: Job;
   };

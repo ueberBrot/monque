@@ -1,8 +1,8 @@
 import type { Collection } from "mongodb";
 
+import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
-import { toError } from "@/shared";
 
 import type { MonqueClock } from "../types.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -50,7 +50,7 @@ export class JobDiscovery {
         return new Set();
       }
 
-      this.ctx.emit("job:error", { error: toError(error) });
+      reportError(this.ctx.emit, error);
 
       return names;
     }
@@ -73,7 +73,7 @@ export class JobDiscovery {
       }
     } catch (error) {
       if (!signal.aborted) {
-        this.ctx.emit("job:error", { error: toError(error) });
+        reportError(this.ctx.emit, error);
       }
     }
   }
@@ -89,7 +89,7 @@ export class JobDiscovery {
       if (!signal.aborted) {
         // Later polls use this answer, also if a listener throws.
         this.exactNames = Promise.resolve(false);
-        this.ctx.emit("job:error", { error: toError(error) });
+        reportError(this.ctx.emit, error);
 
         return false;
       }

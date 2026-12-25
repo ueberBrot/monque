@@ -21,7 +21,7 @@ describe("Health route", () => {
     );
 
     const labels = [
-      "Scheduler healthy",
+      "Scheduler running",
       "Management API reachable",
       "9 of 9 available",
       "Cancel job",

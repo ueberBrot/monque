@@ -48,13 +48,13 @@ test("queue overview and detail counts match mixed persisted states and live mut
 test("health follows scheduler start/stop and shows actual permissions", async ({ page, app }) => {
   await app.seedScenario("mutations");
   await page.goto(`${app.base}/dashboard/health`);
-  await expect(page.getByRole("heading", { name: "Scheduler unavailable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();
   await expect(page.getByText("9 of 9 available")).toBeVisible();
   await expect(page.getByText("Change job priority", { exact: true })).toBeVisible();
   app.monque.start();
-  await expect(page.getByRole("heading", { name: "Scheduler healthy" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler running" })).toBeVisible();
   await app.monque.stop();
-  await expect(page.getByRole("heading", { name: "Scheduler unavailable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();
   await page.goto(`${app.origin}/readonly/dashboard/health`);
   await expect(page.getByRole("heading", { name: "Read-only access" })).toBeVisible();
   await expect(page.getByText("1 of 9 available")).toBeVisible();

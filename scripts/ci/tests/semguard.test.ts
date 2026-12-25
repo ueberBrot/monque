@@ -39,7 +39,11 @@ const cases = [
   [unit, 'import "@effect/vitest";', "effect-packages"],
   [management, 'import type { Effect } from "effect/Effect";', "effect-packages"],
   ["packages/tsed/src", 'import "@orpc/effect";', "effect-packages"],
-  ["packages/tsed/src", 'import type { MonqueEffect } from "@monque/effect";', "effect-packages"],
+  [
+    "packages/tsed/src",
+    'import type { MonqueScheduler } from "@monque/effect";',
+    "effect-packages",
+  ],
   [management, 'import "@monque/effect";', "effect-packages"],
   [effect, 'import "effect/Tracer";', null],
   ["packages/dashboard-effect/tests", 'import "@effect/vitest";', null],

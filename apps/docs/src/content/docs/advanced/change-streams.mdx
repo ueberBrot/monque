@@ -60,7 +60,7 @@ monque.on("changestream:closed", () => {
 After an error, the scheduler connects again up to three times, after 1, 2 and 4 seconds. If that fails, it
 emits `changestream:fallback` and only polls until the next `start()`.
 
-`isHealthy()` returns `true` if the scheduler runs. It does not check the stream or the database.
+`isRunning()` returns `true` if the scheduler runs. It does not check the stream or the database.
 
 ## Troubleshooting
 

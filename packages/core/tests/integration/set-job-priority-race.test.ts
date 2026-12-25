@@ -50,7 +50,7 @@ describe("priority edits racing with another Scheduler Instance", () => {
 
     const claimer = new Monque(claimerClient.db(db.databaseName), {
       collectionName,
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
       leaseDuration: 600_000,
     });
 

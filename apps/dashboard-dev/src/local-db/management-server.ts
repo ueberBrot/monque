@@ -103,11 +103,11 @@ const createLocalDbRuntime = async (options: {
 
   const monque = new Monque(db, {
     collectionName: COLLECTION_NAME,
-    workerConcurrency: 2,
-    statsCacheTtlMs: 0,
+    defaultWorkerConcurrency: 2,
+    statsCacheTtl: 0,
     pollInterval: 250,
     safetyPollInterval: 1000,
-    maxRetries: 2,
+    maxAttempts: 2,
     baseRetryInterval: 1000,
   });
 

@@ -1,3 +1,4 @@
+import { InvalidJobQueryError } from "@monque/core";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { vi, describe, expect, it } from "vite-plus/test";
 
@@ -120,6 +121,22 @@ describe("failures of host code", () => {
     } finally {
       gate.resolve();
     }
+  });
+
+  it("does not blame the client for an error of a serializer", async () => {
+    const page = { jobs: [createManagementJob()], cursor: null, hasNextPage: false };
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque({
+        getJobsWithCursor: async () => await Promise.resolve({ ...page, hasPreviousPage: false }),
+      }),
+      serializePayload: () => {
+        throw new InvalidJobQueryError("Serializer failed");
+      },
+    });
+
+    const response = await handleManagementGet(surface, "/api/v1/jobs");
+    expect(response.status).toBe(500);
   });
 
   it("starts every page serializer and rejects without waiting for pending serializers", async () => {

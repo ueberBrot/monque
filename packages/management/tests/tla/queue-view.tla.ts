@@ -6,7 +6,7 @@ interface Counts {
   completed: 0 | 1;
   failed: 0 | 1;
   cancelled: 0 | 1;
-  avgProcessingDurationMs?: 0 | 1;
+  avgTimeToCompletionMs?: 0 | 1;
 }
 
 let preserved = true;
@@ -32,7 +32,7 @@ export const project = (counts: Counts, registered: boolean, paused: boolean) =>
     "completed",
     "failed",
     "cancelled",
-    "avgProcessingDurationMs",
+    "avgTimeToCompletionMs",
     "total",
   ] as const;
 

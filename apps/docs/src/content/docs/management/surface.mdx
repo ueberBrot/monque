@@ -254,14 +254,15 @@ If one job fails, the changes to the others stay. Check `errors` also if the sta
 {
   "name": "send-email",
   "status": ["failed", "cancelled"],
-  "olderThan": "2026-09-01T00:00:00.000Z"
+  "createdBefore": "2026-09-01T00:00:00.000Z"
 }
 ```
 
-A selector has `name`, `status`, `olderThan` and `newerThan`. The dates compare the creation date.
+A selector has `name`, `status`, `createdBefore` and `createdAfter`.
 
-An empty selector `{}` matches every job. The API calls `authorize` once with the selector and not for each
-job.
+The API rejects an empty selector `{}` with status 400, because JSON leaves out a filter without a value.
+To change the jobs of every name, send a `status` or a date. The API calls `authorize` once with the
+selector and not for each job.
 
 ## Pause and resume processing
 

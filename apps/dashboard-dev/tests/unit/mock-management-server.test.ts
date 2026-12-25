@@ -50,7 +50,7 @@ describe("mock Management API", () => {
     const job = await findJob(client);
 
     await expect(client.deleteJob({ params: { id: job.id } })).rejects.toMatchObject({ code });
-    await expect(client.deleteJobs({})).rejects.toMatchObject({ code });
+    await expect(client.deleteJobs({ name: job.name })).rejects.toMatchObject({ code });
     await expect(client.job({ params: { id: job.id } })).resolves.toStrictEqual(job);
   });
 

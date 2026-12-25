@@ -105,7 +105,7 @@ describe("Management integration", () => {
 
           expect(yield* call(async () => await client.health(), "/health")).toMatchObject({
             status: "unavailable",
-            scheduler: { healthy: false },
+            scheduler: { running: false },
           });
           expect(
             yield* call(async () => await client.capabilities(), "/capabilities"),

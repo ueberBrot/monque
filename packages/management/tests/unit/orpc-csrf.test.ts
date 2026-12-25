@@ -163,14 +163,14 @@ describe("Management HTTP mutation origins", () => {
       new Request("https://ops.example.com/api/v1/jobs/actions/delete", {
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
-        body: "{}",
+        body: '{"name":"mail"}',
       }),
       { context: {} },
     );
 
     expect(result.response?.status).toBe(200);
     await expect(result.response?.json()).resolves.toStrictEqual({ count: 3, errors: [] });
-    expect(deleteJobs).toHaveBeenCalledWith({});
+    expect(deleteJobs).toHaveBeenCalledWith({ name: "mail" });
   });
 
   it("allows read routes from untrusted origins", async () => {
@@ -244,7 +244,7 @@ describe("Management HTTP mutation origins", () => {
               new Request(`${own}/api/v1/jobs/actions/delete`, {
                 method: "POST",
                 headers: { origin, "content-type": "application/json" },
-                body: "{}",
+                body: '{"name":"mail"}',
               }),
               { context: {} },
             );

@@ -29,7 +29,7 @@ MONQUE_BENCH_URI='mongodb://127.0.0.1:27017/?directConnection=true' \
   "warmup": 1,
   "repetitions": 3,
   "instances": 1,
-  "workerConcurrency": 10,
+  "defaultWorkerConcurrency": 10,
   "instanceConcurrency": 10,
   "payloadBytes": 256,
   "pollIntervalMs": 100,

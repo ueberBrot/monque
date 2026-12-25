@@ -165,13 +165,13 @@ export class JobOwnership {
   async failOwned(
     job: PersistedJob,
     error: Error,
-    { maxRetries, baseRetryInterval, maxBackoffDelay }: WorkerRegistration["retryOptions"],
+    { maxAttempts, baseRetryInterval, maxBackoffDelay }: WorkerRegistration["retryOptions"],
   ): Promise<PersistedJob | null> {
     return await this.ctx.observe("result.fail", async () => {
       const now = this.now();
       const failCount = job.failCount + 1;
 
-      const terminal = error instanceof NonRetryableError || failCount >= maxRetries;
+      const terminal = error instanceof NonRetryableError || failCount >= maxAttempts;
 
       const next = terminal
         ? { status: JobStatus.FAILED }

@@ -257,11 +257,11 @@ describe(JobManager, () => {
 
   describe("retryJobs", () => {
     it("keeps the name and the dates of the filter for the write and for the wakeups", async () => {
-      const olderThan = new Date("2026-02-01T00:00:00.000Z");
-      const newerThan = new Date("2026-01-01T00:00:00.000Z");
-      const scope = { name: "mail", createdAt: { $lt: olderThan, $gt: newerThan } };
+      const createdBefore = new Date("2026-02-01T00:00:00.000Z");
+      const createdAfter = new Date("2026-01-01T00:00:00.000Z");
+      const scope = { name: "mail", createdAt: { $lt: createdBefore, $gt: createdAfter } };
       retryMany(3, async function* none() {});
-      const filter = { olderThan, newerThan, name: "mail", status: JobStatus.FAILED };
+      const filter = { createdBefore, createdAfter, name: "mail", status: JobStatus.FAILED };
       await expect(manager.retryJobs(filter)).resolves.toStrictEqual({ count: 3, errors: [] });
       const primary = { readPreference: "primary" };
       expect(ctx.mockCollection.updateMany.mock.calls[0]?.slice(0, 2)).toMatchObject([
@@ -317,7 +317,7 @@ describe(JobManager, () => {
       });
       expect(ctx.emitHistory).toStrictEqual([
         { event: "jobs:retried", payload: { count: 1 } },
-        { event: "job:error", payload: { error } },
+        { event: "scheduler:error", payload: { error } },
       ]);
       expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("mail", anyMatcher(Date));
     });

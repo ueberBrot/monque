@@ -90,7 +90,7 @@ describe("job discovery", () => {
       collectionName,
       pollInterval: 60_000,
       safetyPollInterval: 60_000,
-      workerConcurrency: 1,
+      defaultWorkerConcurrency: 1,
     });
 
     instances.push(producer, consumer);
@@ -252,7 +252,7 @@ describe("job discovery", () => {
         collectionName,
         pollInterval: 60_000,
         safetyPollInterval: 60_000,
-        workerConcurrency: 2,
+        defaultWorkerConcurrency: 2,
       });
 
       instances.push(producer, consumer);

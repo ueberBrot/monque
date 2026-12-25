@@ -10,7 +10,7 @@ import {
 describe("oRPC Management health route", () => {
   it("serves scheduler health through the OpenAPI handler", async () => {
     const surface = createManagementSurface({
-      monque: createManagementMonque({ isHealthy: () => false }),
+      monque: createManagementMonque({ isRunning: () => false }),
     });
 
     const response = await handleManagementGet(surface, "/api/v1/health");
@@ -18,14 +18,14 @@ describe("oRPC Management health route", () => {
     await expectJsonResponse(response, 200, {
       status: "unavailable",
       scheduler: {
-        healthy: false,
+        running: false,
       },
     });
   });
 
   it("serves scheduler health without read authorization", async () => {
     const surface = createManagementSurface({
-      monque: createManagementMonque({ isHealthy: () => true }),
+      monque: createManagementMonque({ isRunning: () => true }),
       authorize: () => false,
     });
 
@@ -34,7 +34,7 @@ describe("oRPC Management health route", () => {
     await expectJsonResponse(response, 200, {
       status: "ok",
       scheduler: {
-        healthy: true,
+        running: true,
       },
     });
   });

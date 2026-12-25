@@ -4,6 +4,7 @@ import {
   InvalidCronError,
   Monque,
   NonRetryableError,
+  SchedulerStateError,
   ShutdownTimeoutError,
 } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
@@ -22,14 +23,14 @@ import { ObjectId } from "mongodb";
 import type { ClientSession, Collection, Db } from "mongodb";
 import { vi } from "vite-plus/test";
 
-import { MonqueEffect } from "@/index.js";
-import type { MonqueEvent, MonqueScheduler } from "@/index.js";
+import { MonqueScheduler } from "@/index.js";
+import type { MonqueEvent } from "@/index.js";
 import { toMonqueClock } from "@/time.js";
 import { claimOnce, fakeCollection, fakeDb, processingJob } from "@tests/setup/fake-db.js";
 
 const jobId = "000000000000000000000001";
 
-const observe = (scheduler: MonqueScheduler, onEvent: (event: MonqueEvent) => void) =>
+const observe = (scheduler: MonqueScheduler["Service"], onEvent: (event: MonqueEvent) => void) =>
   scheduler.events.pipe(
     Stream.runForEach((event) =>
       Effect.sync(() => {
@@ -39,7 +40,7 @@ const observe = (scheduler: MonqueScheduler, onEvent: (event: MonqueEvent) => vo
     Effect.forkScoped({ startImmediately: true }),
   );
 
-const startFailure = (scheduler: MonqueScheduler) =>
+const startFailure = (scheduler: MonqueScheduler["Service"]) =>
   Effect.flip(scheduler.start).pipe(Effect.map(({ message }) => message));
 
 const yieldPoints = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -81,35 +82,35 @@ describe("lifecycle", () => {
   it.effect("reads while its scope is open and refuses work after", () =>
     Effect.gen(function* producerScope() {
       const scheduler = yield* Effect.gen(function* readJob() {
-        const service = yield* MonqueEffect;
+        const service = yield* MonqueScheduler;
         expect(yield* service.getJob(jobId)).toBeNull();
 
         return service;
-      }).pipe(Effect.provide(MonqueEffect.layer(fakeDb(), { skipIndexCreation: true })));
+      }).pipe(Effect.provide(MonqueScheduler.layer(fakeDb(), { skipIndexCreation: true })));
 
-      expect(yield* Effect.flip(scheduler.now("mail", {}))).toBeInstanceOf(ConnectionError);
+      expect(yield* Effect.flip(scheduler.now("mail", {}))).toBeInstanceOf(SchedulerStateError);
     }),
   );
 
   it.effect("runs setup before processing starts", () =>
     Effect.gen(function* orderedSetup() {
-      const instances: MonqueScheduler[] = [];
+      const instances: MonqueScheduler["Service"][] = [];
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb(),
         { skipIndexCreation: true },
         Effect.fnUntraced(function* setup(scheduler) {
           instances.push(scheduler);
-          expect(yield* scheduler.isHealthy).toBe(false);
+          expect(yield* scheduler.isRunning).toBe(false);
           yield* scheduler.register("mail", () => Effect.void);
         }),
       );
 
-      const scheduler = yield* MonqueEffect.pipe(
+      const scheduler = yield* MonqueScheduler.pipe(
         Effect.tap(
           Effect.fnUntraced(function* inspectStartedService(service) {
             expect(service).toBe(instances[0]);
-            expect(yield* service.isHealthy).toBe(true);
+            expect(yield* service.isRunning).toBe(true);
           }),
         ),
         Effect.provide(layer),
@@ -124,9 +125,9 @@ describe("lifecycle", () => {
       const SetupFailure = Data.TaggedError("SetupFailure");
       const failure = new SetupFailure(undefined);
       const actions: string[] = [];
-      const acquired = yield* Deferred.make<MonqueScheduler>();
+      const acquired = yield* Deferred.make<MonqueScheduler["Service"]>();
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb(),
         { skipIndexCreation: true },
         Effect.fnUntraced(function* setup(scheduler) {
@@ -140,7 +141,7 @@ describe("lifecycle", () => {
         }),
       );
 
-      expect(yield* MonqueEffect.pipe(Effect.provide(layer), Effect.flip)).toBe(failure);
+      expect(yield* MonqueScheduler.pipe(Effect.provide(layer), Effect.flip)).toBe(failure);
       expect(actions).toStrictEqual(["acquire", "release"]);
       expect(yield* startFailure(yield* Deferred.await(acquired))).toContain("disposed");
     }),
@@ -148,13 +149,13 @@ describe("lifecycle", () => {
 
   it.effect("disposes the scheduler when setup is interrupted", () =>
     Effect.gen(function* interruptedSetup() {
-      const acquired = yield* Deferred.make<MonqueScheduler>();
+      const acquired = yield* Deferred.make<MonqueScheduler["Service"]>();
 
-      const layer = MonqueEffect.layer(fakeDb(), { skipIndexCreation: true }, (scheduler) =>
+      const layer = MonqueScheduler.layer(fakeDb(), { skipIndexCreation: true }, (scheduler) =>
         Deferred.succeed(acquired, scheduler).pipe(Effect.andThen(Effect.never)),
       );
 
-      const fiber = yield* MonqueEffect.pipe(Effect.provide(layer), Effect.forkChild);
+      const fiber = yield* MonqueScheduler.pipe(Effect.provide(layer), Effect.forkChild);
       const scheduler = yield* Deferred.await(acquired);
       yield* Fiber.interrupt(fiber);
       expect(yield* startFailure(scheduler)).toContain("disposed");
@@ -166,9 +167,9 @@ describe("lifecycle", () => {
       const started = yield* Deferred.make<undefined>();
       const actions: string[] = [];
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1, shutdownTimeout: 0 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1, shutdownTimeout: 0 },
         Effect.fnUntraced(function* setup(scheduler) {
           yield* Effect.addFinalizer(() => Effect.sync(() => actions.push("setup released")));
           yield* scheduler.register("mail", () =>
@@ -180,7 +181,7 @@ describe("lifecycle", () => {
         }),
       );
 
-      yield* MonqueEffect.pipe(Effect.andThen(Deferred.await(started)), Effect.provide(layer));
+      yield* MonqueScheduler.pipe(Effect.andThen(Deferred.await(started)), Effect.provide(layer));
       expect(actions).toStrictEqual(["worker released", "setup released"]);
     }),
   );
@@ -198,12 +199,12 @@ describe("lifecycle", () => {
           }),
       });
 
-      const layer = MonqueEffect.layer(db, { skipIndexCreation: true });
-      const failure = yield* MonqueEffect.pipe(Effect.provide(layer), Effect.flip);
+      const layer = MonqueScheduler.layer(db, { skipIndexCreation: true });
+      const failure = yield* MonqueScheduler.pipe(Effect.provide(layer), Effect.flip);
       expect(failure).toBeInstanceOf(ConnectionError);
       expect(failure.cause).toBe(problem);
 
-      const job = yield* MonqueEffect.use((scheduler) => scheduler.getJob(jobId)).pipe(
+      const job = yield* MonqueScheduler.use((scheduler) => scheduler.getJob(jobId)).pipe(
         Effect.provide(layer),
       );
 
@@ -219,13 +220,16 @@ describe("workers", () => {
       const timeouts: ShutdownTimeoutError[] = [];
       let finalized = false;
 
-      const scheduler = yield* MonqueEffect.make(
+      const scheduler = yield* MonqueScheduler.make(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1, shutdownTimeout: 1000 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1, shutdownTimeout: 1000 },
       );
 
       yield* observe(scheduler, (event) => {
-        if (event._tag === "job:error" && event.payload.error instanceof ShutdownTimeoutError) {
+        if (
+          event._tag === "scheduler:error" &&
+          event.payload.error instanceof ShutdownTimeoutError
+        ) {
           timeouts.push(event.payload.error);
         }
       });
@@ -263,9 +267,9 @@ describe("workers", () => {
       const release = yield* Deferred.make<undefined>();
       const outcomes: string[] = [];
 
-      const scheduler = yield* MonqueEffect.make(
+      const scheduler = yield* MonqueScheduler.make(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1, shutdownTimeout: 1000 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1, shutdownTimeout: 1000 },
       );
 
       yield* scheduler.register("mail", () =>
@@ -292,9 +296,9 @@ describe("workers", () => {
       const actions: string[] = [];
       const record = (action: string) => Effect.sync(() => actions.push(action));
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1 },
         Effect.fnUntraced(function* setup(scheduler) {
           yield* observe(scheduler, (event) => {
             if (event._tag === "job:complete") {
@@ -350,9 +354,9 @@ describe("workers", () => {
     Effect.gen(function* workerFailure() {
       const failed = yield* Deferred.make<Error>();
 
-      const scheduler = yield* MonqueEffect.make(
+      const scheduler = yield* MonqueScheduler.make(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1 },
       );
 
       yield* observe(scheduler, (event) => {
@@ -373,7 +377,7 @@ describe("events", () => {
   it.effect("does not warn about a memory leak when many readers run", () =>
     Effect.gen(function* manyReaders() {
       const warnings = vi.spyOn(process, "emitWarning").mockReturnValue(undefined);
-      const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+      const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
       yield* Effect.replicateEffect(
         observe(scheduler, () => {}),
         30,
@@ -387,12 +391,12 @@ describe("events", () => {
       const started = yield* Deferred.make<undefined>();
       const seen: string[] = [];
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
-        { skipIndexCreation: true, workerConcurrency: 1, shutdownTimeout: 1000 },
+        { skipIndexCreation: true, defaultWorkerConcurrency: 1, shutdownTimeout: 1000 },
         Effect.fnUntraced(function* setup(scheduler) {
           yield* scheduler.events.pipe(
-            Stream.filter(({ _tag }) => _tag.startsWith("job:")),
+            Stream.filter(({ _tag }) => !_tag.startsWith("changestream:")),
             Stream.runForEach((event) =>
               Effect.sleep(100).pipe(Effect.andThen(Effect.sync(() => seen.push(event._tag)))),
             ),
@@ -411,7 +415,7 @@ describe("events", () => {
       yield* TestClock.adjust(1000);
       yield* TestClock.adjust(1000);
       yield* Fiber.join(closing);
-      expect(seen).toStrictEqual(["job:start", "job:error", "job:fail"]);
+      expect(seen).toStrictEqual(["job:start", "scheduler:error", "job:fail"]);
     }),
   );
 
@@ -419,7 +423,7 @@ describe("events", () => {
     Effect.gen(function* blockedReader() {
       const reading = yield* Deferred.make<undefined>();
 
-      const layer = MonqueEffect.layer(
+      const layer = MonqueScheduler.layer(
         fakeDb({ findOneAndUpdate: claimOnce(processingJob("mail")) }),
         { skipIndexCreation: true, shutdownTimeout: 1000 },
         Effect.fnUntraced(function* setup(scheduler) {
@@ -451,7 +455,7 @@ describe("events", () => {
     (target) =>
       Effect.gen(function* interruptedDisposal() {
         const disposals = vi.spyOn(Monque.prototype, "dispose");
-        const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+        const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
         yield* interruptAt(scheduler.dispose, target);
 
         const reader = yield* scheduler.events.pipe(
@@ -468,7 +472,7 @@ describe("events", () => {
     Effect.gen(function* readEvents() {
       const job = processingJob("mail");
 
-      const scheduler = yield* MonqueEffect.make(
+      const scheduler = yield* MonqueScheduler.make(
         fakeDb({
           findOne: vi.fn<Collection["findOne"]>().mockResolvedValue(null),
           findOneAndUpdate: vi
@@ -496,7 +500,7 @@ describe("events", () => {
 describe("operations", () => {
   it.effect("returns an invalid schedule as a tagged error", () =>
     Effect.gen(function* recoverSchedule() {
-      const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+      const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
 
       const expression = yield* scheduler.schedule("bad cron", "mail", {}).pipe(
         Effect.catchTag("InvalidCronError", (error) => {
@@ -516,7 +520,7 @@ describe("operations", () => {
       const problem = new Error("write failed");
       const insertOne = vi.fn<Collection["insertOne"]>().mockRejectedValue(problem);
 
-      const scheduler = yield* MonqueEffect.make(fakeDb({ insertOne }), {
+      const scheduler = yield* MonqueScheduler.make(fakeDb({ insertOne }), {
         skipIndexCreation: true,
       });
 
@@ -533,7 +537,7 @@ describe("operations", () => {
       const release = Promise.withResolvers<undefined>();
       const actions: string[] = [];
 
-      const scheduler = yield* MonqueEffect.make(
+      const scheduler = yield* MonqueScheduler.make(
         fakeDb({
           insertOne: async () => {
             started.resolve(undefined);
@@ -572,7 +576,7 @@ describe("operations", () => {
 
   it.effect.each(yieldPoints)("disposes after a read is interrupted at yield point %i", (target) =>
     Effect.gen(function* interruptedRead() {
-      const scheduler = yield* MonqueEffect.make(fakeDb(), { skipIndexCreation: true });
+      const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
       expect(yield* interruptAt(scheduler.getJob(jobId), target)).toBeGreaterThan(0);
       yield* scheduler.dispose;
       expect(yield* startFailure(scheduler)).toContain("disposed");

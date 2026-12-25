@@ -16,7 +16,7 @@ import type { ManagementExpressRouterOptions } from "@/index";
 
 const createManagementMonque = (overrides: Partial<ManagementMonque> = {}) =>
   fromPartial<ManagementMonque>({
-    isHealthy: () => true,
+    isRunning: () => true,
     getJobsWithCursor: async () =>
       await Promise.resolve({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
     ...overrides,
@@ -138,7 +138,7 @@ describe("Express Management Adapter", () => {
       .post("/monque/api/v1/jobs/actions/delete")
       .set("Host", "ops.example.com")
       .set("Origin", origin)
-      .send({})
+      .send({ name: "mail" })
       .expect(status);
 
     expect(deleteJobs).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
@@ -157,12 +157,12 @@ describe("Express Management Adapter", () => {
   });
 
   it("serves management routes only under the mount path", async () => {
-    const app = createManagementApp({ monque: createManagementMonque({ isHealthy: () => false }) });
+    const app = createManagementApp({ monque: createManagementMonque({ isRunning: () => false }) });
 
     const mounted = await request(app).get("/monque/api/v1/health");
     const outside = await request(app).get("/api/v1/health");
 
-    expect(mounted.body).toStrictEqual({ status: "unavailable", scheduler: { healthy: false } });
+    expect(mounted.body).toStrictEqual({ status: "unavailable", scheduler: { running: false } });
     expect(mounted.headers["content-type"]).toContain("json");
     expect(outside.status).toBe(404);
   });
@@ -183,10 +183,10 @@ describe("Express Management Adapter", () => {
       createManagementExpressRouter({ monque: createManagementMonque({ cancelJobs }) }),
     );
 
-    const cancel = (body: { name: string; olderThan?: string }) =>
+    const cancel = (body: { name: string; createdBefore?: string }) =>
       request(app).post("/monque/api/v1/jobs/actions/cancel").send(body);
 
-    await cancel({ name: "send-email", olderThan: "2026-02-01T10:30:00.000Z" }).expect(200, {
+    await cancel({ name: "send-email", createdBefore: "2026-02-01T10:30:00.000Z" }).expect(200, {
       count: 2,
       errors: [],
     });
@@ -194,7 +194,7 @@ describe("Express Management Adapter", () => {
 
     expect(cancelJobs).toHaveBeenCalledExactlyOnceWith({
       name: "send-email",
-      olderThan: new Date("2026-02-01T10:30:00.000Z"),
+      createdBefore: new Date("2026-02-01T10:30:00.000Z"),
     });
   });
 

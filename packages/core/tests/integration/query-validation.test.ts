@@ -86,10 +86,12 @@ describe("Public query input validation", () => {
   });
 
   it.each(queryOperations)(
-    "rejects operator-valued selectors in $name without changing jobs",
+    "rejects operators and unknown keys in $name without changing jobs",
     async ({ run }) => {
-      const filter = fromAny<JobSelector, { name: { $ne: null } }>({ name: { $ne: null } });
-      await expect(run(monque, filter)).rejects.toThrow(InvalidJobQueryError);
+      const operator = fromAny<JobSelector, unknown>({ name: { $ne: null } });
+      const unknownKey = fromAny<JobSelector, unknown>({ olderThan: undefined });
+      await expect(run(monque, operator)).rejects.toThrow(InvalidJobQueryError);
+      await expect(run(monque, unknownKey)).rejects.toThrow('Unknown job filter "olderThan"');
       const remainingJobs = await listJobs(monque);
       expect(remainingJobs.map((job) => job.status)).toStrictEqual(["pending", "pending"]);
     },
@@ -101,9 +103,9 @@ describe("Public query input validation", () => {
     { status: null },
     { status: "" },
     { status: ["pending", null] },
-    { olderThan: null },
-    { olderThan: { $gt: "" } },
-    { newerThan: new Date(Number.NaN) },
+    { createdBefore: null },
+    { createdBefore: { $gt: "" } },
+    { createdAfter: new Date(Number.NaN) },
   ])("rejects invalid status or date selectors %j without changing jobs", async (input) => {
     // Deliberately cross the TypeScript boundary, as a JavaScript/JSON caller can.
     const filter = fromAny<JobSelector, unknown>(input);
@@ -120,7 +122,7 @@ describe("Public query input validation", () => {
       listJobs(monque, { name: "alpha", status: ["pending", "failed"] }),
     ).resolves.toHaveLength(1);
     await expect(
-      monque.cancelJobs({ name: "alpha", olderThan: new Date(Date.now() + 1000) }),
+      monque.cancelJobs({ name: "alpha", createdBefore: new Date(Date.now() + 1000) }),
     ).resolves.toStrictEqual({ count: 1, errors: [] });
     await expect(listJobs(monque, { name: "beta", status: "pending" })).resolves.toHaveLength(1);
   });

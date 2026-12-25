@@ -66,7 +66,7 @@ bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api @opentelemetry/sdk-trace
 
 ```ts
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
-import { MonqueEffect } from "@monque/effect";
+import { MonqueScheduler } from "@monque/effect";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
@@ -80,7 +80,8 @@ const telemetry = NodeSdk.layer(() => ({
   metricReader: new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter() }),
 }));
 
-export const monqueLayer = (db: Db) => MonqueEffect.layer(db).pipe(Layer.provideMerge(telemetry));
+export const monqueLayer = (db: Db) =>
+  MonqueScheduler.layer(db).pipe(Layer.provideMerge(telemetry));
 ```
 
 A call such as `scheduler.enqueue` is a child of the span around it. Spans inside a worker are
