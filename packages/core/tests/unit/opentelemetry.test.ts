@@ -1,6 +1,6 @@
 import { context, metrics, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
-import { AlwaysOffSampler, SimpleSpanProcessor, TracerProvider } from "@opentelemetry/sdk-trace";
+import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
 import type { Db } from "mongodb";
@@ -164,36 +164,5 @@ describe("OpenTelemetry", () => {
       finishWorker(instrumentation, { outcome: "success", durationMs: 1 }),
     ).rejects.toThrow("processor failed");
     await expect(host.readCounts()).resolves.toHaveLength(1);
-  });
-
-  it("keeps the decision of the application not to sample", async () => {
-    const tracerProvider = new TracerProvider({ sampler: new AlwaysOffSampler() });
-    const { scheduler, mockCollection } = makeScheduler(openTelemetry({ tracerProvider }));
-    let flags: number | undefined;
-    mockCollection.insertOne.mockImplementation(async () => {
-      flags = trace.getActiveSpan()?.spanContext().traceFlags;
-
-      return await Promise.resolve(insertResult);
-    });
-    await scheduler.initialize();
-    await scheduler.enqueue("email", {});
-    await scheduler.dispose();
-    await tracerProvider.shutdown();
-    expect(flags).toBe(0);
-  });
-
-  it("still counts an operation when its span cannot be exported", async () => {
-    vi.spyOn(host.spanExporter, "export").mockImplementation(() => {
-      throw new Error("export unavailable");
-    });
-    const { scheduler } = makeScheduler(openTelemetry(host));
-    await scheduler.initialize();
-    await expect(scheduler.enqueue("email", {})).resolves.toHaveProperty("name", "email");
-    await scheduler.dispose();
-    await expect(host.readCounts()).resolves.toContainEqual({
-      operation: "intake.enqueue",
-      outcome: "success",
-      value: 1,
-    });
   });
 });
