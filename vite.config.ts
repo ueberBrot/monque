@@ -252,7 +252,8 @@ export default defineConfig({
       "check:unused": { command: "knip", cache: false },
       analyze: { command: "fallow", cache: false },
       "analyze:unused": { command: "fallow dead-code", cache: false },
-      "analyze:dupes": { command: "fallow dupes", cache: false },
+      "analyze:architecture": { command: "fallow architecture", cache: false },
+      "analyze:dupes": { command: "fallow duplication", cache: false },
       "analyze:health": { command: "fallow health --hotspots --targets", cache: false },
       "analyze:changes": { command: "fallow audit", cache: false },
       deepsec: {

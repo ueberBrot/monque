@@ -5,12 +5,12 @@
   "type": "module",
   "dependencies": {
     "@astrojs/markdown-remark": "^7.4.0",
-    "@astrojs/starlight": "^0.43.3",
+    "@astrojs/starlight": "^0.43.4",
     "@fontsource/quicksand": "^5.3.1",
-    "astro": "^7.5.2",
+    "astro": "^7.5.3",
     "astro-mermaid": "^2.2.2",
-    "mermaid": "^12.4.1",
-    "satteri": "^0.11.7",
+    "mermaid": "^13.0.0",
+    "satteri": "^0.12.0",
     "sharp": "^0.35.6",
     "starlight-links-validator": "^0.27.2",
     "starlight-llms-txt": "^0.12.0",
@@ -36,6 +36,6 @@
     "zod": "catalog:"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.24.0"
   }
 }

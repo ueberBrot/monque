@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@effect/platform-bun": "4.2.1",
+    "@effect/platform-bun": "4.2.2",
     "@monque/core": "workspace:*",
     "@monque/dashboard-effect": "workspace:*",
     "@monque/effect": "workspace:*",
