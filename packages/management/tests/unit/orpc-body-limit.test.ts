@@ -171,6 +171,8 @@ describe("Management request body limits", () => {
   );
 
   it("accepts an approved small mutation at the configured byte limit", async () => {
+    const body = '{"name":"mail"}';
+
     const deleteJobs = vi
       .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
       .mockResolvedValue({ count: 1, errors: [] });
@@ -179,7 +181,7 @@ describe("Management request body limits", () => {
 
     const surface = createManagementSurface({
       monque: createManagementMonque({ deleteJobs }),
-      maxBodySize: 2,
+      maxBodySize: Buffer.byteLength(body),
       trustedOrigins: ["https://ops.example"],
       authorize,
     });
@@ -188,13 +190,13 @@ describe("Management request body limits", () => {
       new Request("https://management.example/api/v1/jobs/actions/delete", {
         method: "POST",
         headers: { "content-type": "application/json", origin: "https://ops.example" },
-        body: "{}",
+        body,
       }),
       { context: { managementContext: {} } },
     );
 
     expect(result.response?.status).toBe(200);
-    expect(deleteJobs).toHaveBeenCalledWith({});
+    expect(deleteJobs).toHaveBeenCalledWith({ name: "mail" });
     expect(authorize).toHaveBeenCalledOnce();
   });
 

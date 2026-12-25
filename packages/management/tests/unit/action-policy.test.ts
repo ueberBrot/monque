@@ -55,21 +55,21 @@ const routes: readonly ActionRoute[] = [
     action: "cancelBulk",
     method: "cancelJobs",
     path: "/jobs/actions/cancel",
-    body: {},
+    body: { name: "mail" },
   },
   {
     route: "bulk retry",
     action: "retryBulk",
     method: "retryJobs",
     path: "/jobs/actions/retry",
-    body: {},
+    body: { name: "mail" },
   },
   {
     route: "bulk delete",
     action: "deleteBulk",
     method: "deleteJobs",
     path: "/jobs/actions/delete",
-    body: {},
+    body: { name: "mail" },
   },
   {
     route: "selected cancel",
@@ -207,7 +207,7 @@ describe("action policy", () => {
 
   it.each([
     [`/jobs/${id}/actions/cancel`, undefined, "Management surface is read-only"],
-    ["/jobs/actions/cancel", {}, "Management surface is read-only"],
+    ["/jobs/actions/cancel", { name: "mail" }, "Management surface is read-only"],
     [selected, { action: "cancel", ids }, "Unsupported action"],
     ["/processing/actions/pause", { instanceId }, "Unsupported action"],
   ])(

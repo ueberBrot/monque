@@ -119,15 +119,17 @@ describe("request mapping", () => {
 
     await fc.assert(
       fc.property(
-        fc.record(
-          {
-            name: names,
-            status: fc.oneof(fc.constantFrom(...JobStatusDtoSchema.options), statuses),
-            createdBefore: instants,
-            createdAfter: instants,
-          },
-          { requiredKeys: [], noNullPrototype: true },
-        ),
+        fc
+          .record(
+            {
+              name: names,
+              status: fc.oneof(fc.constantFrom(...JobStatusDtoSchema.options), statuses),
+              createdBefore: instants,
+              createdAfter: instants,
+            },
+            { requiredKeys: [], noNullPrototype: true },
+          )
+          .filter((selector) => Object.keys(selector).length > 0),
         async (selector) => {
           received.length = 0;
 

@@ -5,17 +5,18 @@ import { JobDetailParamsDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "./jo
 /**
  * Bulk job selector accepted by management mutation endpoints.
  *
- * Date filters are ISO 8601 strings and are converted to `Date` before calling Monque.
+ * Date filters are ISO 8601 strings and are converted to `Date` before calling Monque. JSON leaves out
+ * a filter without a value, so an empty selector is an error and does not match every job.
  */
 export const JobSelectorDtoSchema = z
-  .object({
-    name: z.string().min(1).optional(),
-    status: z.union([JobStatusDtoSchema, z.array(JobStatusDtoSchema).min(1)]).optional(),
-    createdBefore: z.iso.datetime().optional(),
-    createdAfter: z.iso.datetime().optional(),
+  .strictObject({
+    name: z.string().min(1).exactOptional(),
+    status: z.union([JobStatusDtoSchema, z.array(JobStatusDtoSchema).min(1)]).exactOptional(),
+    createdBefore: z.iso.datetime().exactOptional(),
+    createdAfter: z.iso.datetime().exactOptional(),
   })
-  .strict()
-  .meta({ id: "JobSelector" });
+  .refine((selector) => Object.keys(selector).length > 0, "Set at least one filter")
+  .meta({ id: "JobSelector", minProperties: 1 });
 
 /** Bulk job selector accepted by management mutation endpoints. */
 export type JobSelectorDto = z.infer<typeof JobSelectorDtoSchema>;

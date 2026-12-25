@@ -138,7 +138,7 @@ describe("Express Management Adapter", () => {
       .post("/monque/api/v1/jobs/actions/delete")
       .set("Host", "ops.example.com")
       .set("Origin", origin)
-      .send({})
+      .send({ name: "mail" })
       .expect(status);
 
     expect(deleteJobs).toHaveBeenCalledTimes(status === 200 ? 1 : 0);

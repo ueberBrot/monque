@@ -215,7 +215,8 @@ import { MonqueScheduler } from "@monque/effect";
 MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sendMail));
 ```
 
-- Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`.
+- Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`. The type of the options
+  is now `MonqueSchedulerOptions` instead of `MonqueEffectOptions`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
 - Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `now()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
@@ -267,7 +268,8 @@ If you pass your own scheduler object instead of a `Monque` instance:
 
 The API uses the new names of core, so change your own clients:
 
-- Bulk requests take `createdBefore` and `createdAfter`.
+- Bulk requests take `createdBefore` and `createdAfter`. An empty selector is now an error. To change the
+  jobs of every name, send a `status` or a date.
 - Counts contain `avgTimeToCompletionMs`.
 - `worker` in a queue view contains `maxAttempts`.
 - The health response contains `scheduler.running` instead of `scheduler.healthy`.

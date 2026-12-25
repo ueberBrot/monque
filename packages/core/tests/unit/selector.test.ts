@@ -88,7 +88,16 @@ describe(buildSelectorQuery, () => {
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
   });
 
-  it("rejects a class with a getter that no selector has", () => {
+  it.each<{ key: string; selector: unknown }>([
+    { key: "constructor", selector: { constructor: "work" } },
+    { key: "olderThan", selector: Object.create({ __proto__: null, olderThan: 1 }) },
+  ])("rejects the built-in or inherited key $key", ({ key, selector }) => {
+    expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
+      `Unknown job filter "${key}"`,
+    );
+  });
+
+  it("rejects an instance of a class, whose getters are not visible as keys", () => {
     class OldJobs {
       readonly name = "work";
 
@@ -98,6 +107,6 @@ describe(buildSelectorQuery, () => {
     }
 
     const selector = fromAny<JobSelector, unknown>(new OldJobs());
-    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "olderThan"');
+    expect(() => buildSelectorQuery(selector)).toThrow("Job filter must be a plain object");
   });
 });

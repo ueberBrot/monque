@@ -22,25 +22,25 @@ const CURSOR_FILTER_KEYS = {
   nextRunAtTo: true,
 } as const satisfies Record<keyof JobCursorFilter, true>;
 
-const isRecord = (value: unknown): value is { readonly name?: unknown } =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
+/** Tell whether a value is an object literal, also one from another realm or without a prototype. */
+const isPlainObject = (value: unknown): value is { readonly name?: unknown } => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+
+  const prototype = Reflect.getPrototypeOf(value);
+
+  return prototype === null || Reflect.getPrototypeOf(prototype) === null;
+};
 
 export const isNonEmptyName = (name: unknown): name is string =>
   typeof name === "string" && name.length > 0;
 
-/** Every key of a filter, also the getters of its class, which `Object.keys()` leaves out. */
-const readKeys = (filter: { readonly name?: unknown }): PropertyKey[] => {
-  const keys = Reflect.ownKeys(filter);
-  let prototype = Reflect.getPrototypeOf(filter);
-
-  // Only `Object.prototype` has no prototype.
-  while (prototype && Reflect.getPrototypeOf(prototype)) {
-    keys.push(...Reflect.ownKeys(prototype));
-    prototype = Reflect.getPrototypeOf(prototype);
-  }
-
-  return keys.filter((key) => key !== "constructor");
-};
+/** The own keys of a filter and the enumerable keys that it inherits. */
+const readKeys = (filter: { readonly name?: unknown }): PropertyKey[] => [
+  ...Reflect.ownKeys(filter),
+  ...Object.keys(Reflect.getPrototypeOf(filter) ?? {}),
+];
 
 /**
  * Read the name of a filter and reject every key that it does not support.
@@ -52,8 +52,8 @@ const parseFilter = (
   filter: unknown,
   keys: Readonly<Record<string, true>>,
 ): string | undefined => {
-  if (!isRecord(filter)) {
-    throw new InvalidJobQueryError("Job filter must be an object");
+  if (!isPlainObject(filter)) {
+    throw new InvalidJobQueryError("Job filter must be a plain object");
   }
 
   const unknownKey = readKeys(filter).find((key) => !Object.hasOwn(keys, key));
