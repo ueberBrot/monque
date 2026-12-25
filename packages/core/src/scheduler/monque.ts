@@ -730,13 +730,24 @@ export class Monque extends EventEmitter {
     return this.#initialized?.processing.running === true;
   }
   /**
-   * If a listener throws, `scheduler:error` reports it. The operation or the job that emits the event
-   * does not fail. If nobody listens to `scheduler:error`, or this listener throws too, the error
-   * becomes an uncaught exception.
+   * If a listener throws or its promise rejects, `scheduler:error` reports the error. The other
+   * listeners still run, and the operation or the job that emits the event does not fail. If nobody
+   * listens to `scheduler:error`, or this listener fails too, the error becomes an uncaught exception.
    */
   override emit<K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]): boolean {
+    const listeners = this.rawListeners(event);
+
+    for (const listener of listeners) {
+      void this.#deliver(event, async () => {
+        await listener.call(this, payload);
+      });
+    }
+
+    return listeners.length > 0;
+  }
+  async #deliver(event: keyof MonqueEventMap, callListener: () => Promise<void>): Promise<void> {
     try {
-      return super.emit(event, payload);
+      await callListener();
     } catch (error) {
       if (event !== "scheduler:error" && this.listenerCount("scheduler:error") > 0) {
         reportError(this.emit.bind(this), error);
@@ -745,8 +756,6 @@ export class Monque extends EventEmitter {
           throw error;
         });
       }
-
-      return true;
     }
   }
   override on<K extends keyof MonqueEventMap>(

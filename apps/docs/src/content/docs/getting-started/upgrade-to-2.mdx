@@ -142,8 +142,9 @@ await handler({ ...job, _id: new ObjectId() }, { signal: new AbortController().s
 
 ## Listeners
 
-A listener that throws no longer makes the method that emitted the event reject. A `scheduler:error`
-event reports the error. Without a listener for `scheduler:error`, the error becomes an uncaught
+A listener that throws no longer makes the method that emitted the event reject. The other
+listeners still run, and a `scheduler:error` event reports the error, also if the promise of an async
+listener rejects. Without a listener for `scheduler:error`, the error becomes an uncaught
 exception, so add one.
 
 ## Read jobs

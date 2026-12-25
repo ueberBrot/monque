@@ -8,7 +8,7 @@ import type { MonqueEventMap } from "@/index";
 
 const event = { reason: "No replica set" };
 
-describe("a listener that throws", () => {
+describe("a listener that fails", () => {
   const error = new Error("Listener failed");
   const uncaught = vi.fn<NodeJS.UncaughtExceptionListener>();
   let monque: Monque;
@@ -33,15 +33,35 @@ describe("a listener that throws", () => {
     }
   });
 
-  it("is reported by scheduler:error, and does not reach the emitter", async () => {
-    const onError = vi.fn<(payload: MonqueEventMap["scheduler:error"]) => void>();
-    monque.on("changestream:fallback", fail);
-    monque.on("scheduler:error", onError);
-    expect(monque.emit("changestream:fallback", event)).toBe(true);
-    expect(onError).toHaveBeenCalledExactlyOnceWith({ error });
-    await yieldImmediate();
-    expect(uncaught).not.toHaveBeenCalled();
-  });
+  it.each([
+    { name: "throws", listener: fail },
+    {
+      name: "rejects",
+      listener: async () => {
+        await yieldImmediate();
+        fail();
+      },
+    },
+  ])(
+    "is reported by scheduler:error if it $name, and stops no other listener",
+    async ({ listener }) => {
+      const onError = vi.fn<(payload: MonqueEventMap["scheduler:error"]) => void>();
+      const next = vi.fn<(payload: typeof event) => void>();
+      // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- Applications pass async listeners too.
+      monque.once("changestream:fallback", listener);
+      monque.on("changestream:fallback", next);
+      monque.on("scheduler:error", onError);
+      expect(monque.emit("changestream:fallback", event)).toBe(true);
+      expect(next).toHaveBeenCalledExactlyOnceWith(event);
+      await vi.waitFor(() => {
+        expect(onError).toHaveBeenCalledExactlyOnceWith({ error });
+      });
+      monque.emit("changestream:fallback", event);
+      await yieldImmediate();
+      expect(onError).toHaveBeenCalledOnce();
+      expect(uncaught).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     { name: "without a listener for scheduler:error", events: ["changestream:fallback"] },
