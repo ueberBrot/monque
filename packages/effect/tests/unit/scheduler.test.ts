@@ -301,6 +301,50 @@ describe("workers", () => {
     }),
   );
 
+  it("does not keep the process running for the heartbeats of a worker after stop", async () => {
+    const heartbeatInterval = 12_345;
+    const heartbeats: NodeJS.Timeout[] = [];
+    const startTimer = globalThis.setTimeout;
+
+    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
+      const timer = startTimer(callback, delay);
+
+      if (delay === heartbeatInterval) {
+        heartbeats.push(timer);
+      }
+
+      return timer;
+    });
+
+    const started = Promise.withResolvers<undefined>();
+    const claims = claimOnce(processingJob("mail"));
+
+    const runtime = ManagedRuntime.make(
+      MonqueScheduler.layer(fakeDb({ findOneAndUpdate: claims }), {
+        skipIndexCreation: true,
+        defaultWorkerConcurrency: 1,
+        shutdownTimeout: 0,
+        leaseDuration: 10 * heartbeatInterval,
+      }),
+    );
+
+    const scheduler = await runtime.runPromise(MonqueScheduler);
+    runtime.runSync(
+      scheduler.register("mail", () =>
+        Effect.sync(() => {
+          started.resolve(undefined);
+        }).pipe(Effect.andThen(Effect.never)),
+      ),
+    );
+    runtime.runSync(scheduler.start);
+    await started.promise;
+    await runtime.runPromise(scheduler.stop);
+
+    timers.mockRestore();
+    expect(heartbeats.map((timer) => timer.hasRef())).toStrictEqual([false]);
+    await runtime.dispose();
+  });
+
   it("lets timers run between the steps of a worker that a synchronous Effect registered", async () => {
     const observed = Promise.withResolvers<boolean>();
 
