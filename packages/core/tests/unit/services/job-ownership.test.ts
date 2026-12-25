@@ -7,6 +7,8 @@ import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 
+const RETRY = { maxAttempts: 3, baseRetryInterval: 1000 };
+
 // The integration tests check claims and results against MongoDB.
 describe(JobOwnership, () => {
   it("repeats a failed release, unless the driver found no server", async () => {
@@ -20,6 +22,21 @@ describe(JobOwnership, () => {
     await expect(ownership.releaseClaims(["claim-1"])).rejects.toBe(failure);
     expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);
   });
+
+  it("repeats the write of a result once", async () => {
+    const ctx = createMockContext();
+    const ownership = new JobOwnership(ctx);
+    const job = JobFactoryHelpers.processing();
+    const { findOneAndUpdate } = ctx.mockCollection;
+    findOneAndUpdate.mockRejectedValueOnce(new Error("No connection")).mockResolvedValueOnce(job);
+    await expect(ownership.completeOwned(job)).resolves.toStrictEqual(job);
+    expect(findOneAndUpdate.mock.calls[1]).toStrictEqual(findOneAndUpdate.mock.calls[0]);
+    const failure = new Error("Still no connection");
+    findOneAndUpdate.mockRejectedValue(failure);
+    await expect(ownership.failOwned(job, new Error("Failed"), RETRY)).rejects.toBe(failure);
+    expect(findOneAndUpdate).toHaveBeenCalledTimes(4);
+  });
+
   it("schedules the next run in the timezone of the job", async () => {
     const { clock } = createManualClock(Date.parse("2026-01-15T12:00:00.000Z"));
     const ctx = createMockContext();

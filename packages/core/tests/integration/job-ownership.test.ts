@@ -173,13 +173,27 @@ describe(JobOwnership, () => {
     });
   });
 
-  it("claims no part of many jobs after an abort", async () => {
-    const { collection, read } = await insertDueJob();
-    const ownership = makeOwnership(collection, { now: () => 1 });
-    const claimed = await ownership.claim("work", ["1", "2"], AbortSignal.abort());
+  it("claims no further parts of many jobs after an abort", async () => {
+    const collection = db.collection(uniqueCollectionName("ownership"));
+    const claimIds = ["1", "2", "3", "4", "5", "6"];
+    const data = "x".repeat(5 * 1024 * 1024);
 
-    expect(claimed.jobs).toStrictEqual([]);
-    await expect(read()).resolves.toMatchObject({ status: JobStatus.PENDING });
+    await collection.insertMany(
+      claimIds.map(() => JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), data })),
+    );
+
+    const controller = new AbortController();
+    const updateMany = collection.updateMany.bind(collection);
+    vi.spyOn(collection, "updateMany").mockImplementationOnce(async (...args) => {
+      controller.abort();
+
+      return await updateMany(...args);
+    });
+    const ownership = makeOwnership(collection, { now: () => 1 });
+    const { jobs } = await ownership.claim("work", claimIds, controller.signal);
+
+    expect(jobs).toHaveLength(5);
+    await expect(collection.countDocuments({ status: JobStatus.PENDING })).resolves.toBe(1);
   });
 
   it("does not shorten a lease when an earlier renewal finishes last", async () => {

@@ -522,7 +522,7 @@ describe(JobProcessor, () => {
 
     it("starts only those jobs of a late claim that no other scheduler recovered", async () => {
       const handler = vi.fn<Handler>();
-      register(["work"], handler, 3);
+      register(["work"], handler, 4);
       const kept = createJob("kept");
       const claimed = [kept, createJob("recovered")];
       const selected = claimed.map(({ _id }) => ({ _id, size: 100 }));
