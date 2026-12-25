@@ -1,4 +1,5 @@
 import { fromAny } from "@total-typescript/shoehorn";
+import { MongoNetworkError } from "mongodb";
 import type { Collection, Db } from "mongodb";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -96,8 +97,41 @@ describe(JobOwnership, () => {
   it.each([null, ""])("completes a job with %j as its repeat interval", async (repeatInterval) => {
     const { collection, read } = await insertDueJob(fromAny({ repeatInterval }));
     const ownership = makeOwnership(collection, { now: () => 0 });
-    await ownership.completeOwned(await claimJob(ownership, "claim-1"));
+    await ownership.completeOwned(await claimJob(ownership, "claim-1"), new Date(0));
     await expect(read()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+  });
+
+  it.each(["completed", "failed"] as const)(
+    "returns a %s job whose result is stored, also if the response got lost",
+    async (status) => {
+      const { collection, read } = await insertDueJob();
+      const ownership = makeOwnership(collection, { now: () => 5000 });
+      const job = await claimJob(ownership, "claim-1");
+      const findOneAndUpdate = collection.findOneAndUpdate.bind(collection);
+      vi.spyOn(collection, "findOneAndUpdate").mockImplementationOnce(async (...args) => {
+        await findOneAndUpdate(...args);
+        throw new MongoNetworkError("Connection lost");
+      });
+
+      const result = await (status === "completed"
+        ? ownership.completeOwned(job, new Date(5000))
+        : ownership.failOwned(job, new Error("broken"), { ...RETRY, maxAttempts: 1 }));
+
+      expect(result).toMatchObject({ status, updatedAt: new Date(5000) });
+      expect(result).toStrictEqual(await read());
+    },
+  );
+
+  it("tells its own stored result from that of another scheduler", async () => {
+    const { collection, read } = await insertDueJob();
+    const ownership = makeOwnership(collection, { now: () => 5000 });
+    const job = await claimJob(ownership, "claim-1");
+    await ownership.completeOwned(job, new Date(5000));
+    await expect(ownership.completeOwned(job, new Date(5000))).resolves.toBeNull();
+    await expect(ownership.completeOwned(job, new Date(6000), true)).resolves.toBeNull();
+    await expect(ownership.completeOwned(job, new Date(5000), true)).resolves.toStrictEqual(
+      await read(),
+    );
   });
 
   it("claims many jobs in their order, without those that another scheduler takes meanwhile", async () => {
@@ -261,7 +295,7 @@ describe(JobOwnership, () => {
     });
     advance(2250);
     const nextClaim = await claimJob(ownership, "claim-2");
-    const completed = await ownership.completeOwned(nextClaim);
+    const completed = await ownership.completeOwned(nextClaim, new Date(clock.now()));
     expect(completed).toMatchObject({
       status: JobStatus.PENDING,
       priority: 7,
