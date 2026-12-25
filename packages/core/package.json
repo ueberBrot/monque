@@ -70,7 +70,7 @@
   },
   "dependencies": {
     "@standard-schema/spec": "^1.1.0",
-    "cron-parser": "^5.10.2"
+    "cron-parser": "^5.12.0"
   },
   "devDependencies": {
     "@opentelemetry/api": "catalog:",
@@ -87,7 +87,7 @@
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:",
-    "vitest-spock": "0.18.0",
+    "vitest-spock": "0.20.0",
     "zod": "catalog:"
   },
   "peerDependencies": {
@@ -100,6 +100,6 @@
     }
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.24.0"
   }
 }

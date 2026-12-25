@@ -68,15 +68,15 @@
     "@tanstack/react-devtools": "^0.10.17",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-form-devtools": "^0.2.35",
-    "@tanstack/react-hotkeys": "^1.0.1",
+    "@tanstack/react-hotkeys": "^1.1.0",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-query-devtools": "^5.108.9",
     "@tanstack/react-router": "catalog:",
-    "@tanstack/react-router-devtools": "^1.167.5",
+    "@tanstack/react-router-devtools": "^1.167.7",
     "@tanstack/react-store": "^0.11.4",
-    "@tanstack/react-table": "^9.3.3",
+    "@tanstack/react-table": "^9.3.8",
     "@tanstack/react-table-devtools": "^9.3.3",
-    "@tanstack/router-plugin": "^1.170.1",
+    "@tanstack/router-plugin": "^1.170.3",
     "@testing-library/dom": "catalog:",
     "@testing-library/react": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
@@ -91,7 +91,7 @@
     "date-fns": "^4.4.0",
     "fast-check": "catalog:",
     "jsdom": "catalog:",
-    "lucide-react": "^1.94.0",
+    "lucide-react": "^1.96.0",
     "oxc-transform-react": "catalog:",
     "publint": "catalog:",
     "react": "catalog:",
@@ -105,6 +105,6 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": ">=22.12.0"
+    "node": ">=22.24.0"
   }
 }

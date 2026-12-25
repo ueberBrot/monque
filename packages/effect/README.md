@@ -6,7 +6,7 @@ and typed errors.
 ## Installation
 
 ```sh
-bun add @monque/effect @monque/core effect@4.2.1 mongodb@7
+bun add @monque/effect @monque/core effect@~4.2.1 mongodb@7
 ```
 
 Use Effect 4.2.1 or a later 4.2.x release. Install the

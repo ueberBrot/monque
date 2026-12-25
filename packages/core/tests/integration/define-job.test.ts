@@ -139,5 +139,7 @@ describe(defineJob, () => {
       // @ts-expect-error -- There is no `cc`.
       expect(data.cc).toBeUndefined();
     });
+    // @ts-expect-error -- The definition owns the schema.
+    monque.register(defineJob<string>("count"), () => {}, { schema: z.string() });
   });
 });

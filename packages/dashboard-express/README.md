@@ -11,7 +11,7 @@ built files, so you do not need a frontend build or React.
 bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb@7
 ```
 
-You need Node.js 22.12 or later and Express in the `^5.2.1` range.
+You need Node.js 22.24 or later and Express in the `^5.2.1` range.
 
 ## Usage
 

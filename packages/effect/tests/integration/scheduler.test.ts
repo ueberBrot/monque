@@ -201,6 +201,10 @@ describe("scheduler with MongoDB", () => {
       // @ts-expect-error -- The schema expects a string.
       const wrong = scheduler.now(resize, { width: 1 });
       expect(Effect.isEffect(wrong)).toBe(true);
+      const text = defineJob<string>("text");
+      // @ts-expect-error -- The definition owns the schema.
+      const twice = scheduler.register(text, () => Effect.void, { schema: z.string() });
+      expect(Effect.isEffect(twice)).toBe(true);
     }),
   );
 

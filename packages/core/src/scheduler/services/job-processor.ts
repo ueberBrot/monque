@@ -5,9 +5,10 @@ import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
-import { ConnectionError, PayloadValidationError, toError } from "@/shared";
+import { ConnectionError, isOutage, PayloadValidationError, toError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
+import { waitUnlessAborted } from "../timers.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
@@ -58,6 +59,9 @@ export interface ExecutionDrain {
   readonly ended: Promise<void>;
   readonly incompleteJobs: () => PersistedJob[];
 }
+
+/** How long the scheduler waits before it tries again to store a result, in milliseconds. */
+const OUTAGE_RETRY_INTERVAL = 1000;
 
 const validatePayload = async (
   job: PersistedJob,
@@ -438,17 +442,47 @@ export class JobProcessor {
   }
   /** Run the handler and store that the job is complete. */
   private async complete(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {
-    const { clock, emit, ownership } = this.ctx;
+    const { clock, emit } = this.ctx;
     const { job } = claimed;
     const startedAt = clock.monotonicNow();
     emit("job:start", job);
     await this.runHandler(claimed, worker);
     const duration = clock.monotonicNow() - startedAt;
-    const completed = await ownership.completeOwned(job);
+    const completed = await this.storeCompletion(job);
 
     if (completed) {
       this.notifyNextRun(completed);
       emit("job:complete", { job: completed, duration });
+    }
+  }
+  /**
+   * Store that the handler succeeded. During an outage, this tries again for the duration of a
+   * lease, unless the scheduler stops. An outage never makes this a failed attempt. If the result
+   * cannot be stored, the job runs again after its lease.
+   */
+  private async storeCompletion(job: PersistedJob): Promise<PersistedJob | null> {
+    const { clock, emit, options, ownership } = this.ctx;
+    const finishedAt = new Date(clock.now());
+    const giveUpAt = clock.monotonicNow() + options.leaseDuration;
+
+    for (let repeated = false; ; repeated = true) {
+      try {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows a failed one.
+        return await ownership.completeOwned(job, finishedAt, repeated);
+      } catch (error) {
+        if (!isOutage(error)) {
+          throw error;
+        }
+
+        if (this.signal.aborted || clock.monotonicNow() >= giveUpAt) {
+          reportError(emit, error, job);
+
+          return null;
+        }
+      }
+
+      // oxlint-disable-next-line eslint/no-await-in-loop -- MongoDB needs time to come back.
+      await waitUnlessAborted(clock, OUTAGE_RETRY_INTERVAL, this.signal);
     }
   }
   private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {

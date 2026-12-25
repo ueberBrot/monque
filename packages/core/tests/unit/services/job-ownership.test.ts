@@ -5,7 +5,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { JobStatus } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
-import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 
 const RETRY = { maxAttempts: 3, baseRetryInterval: 1000 };
@@ -30,7 +29,7 @@ describe(JobOwnership, () => {
     const job = JobFactoryHelpers.processing();
     const { findOneAndUpdate } = ctx.mockCollection;
     findOneAndUpdate.mockRejectedValueOnce(new Error("No connection")).mockResolvedValueOnce(job);
-    await expect(ownership.completeOwned(job)).resolves.toStrictEqual(job);
+    await expect(ownership.completeOwned(job, new Date(0))).resolves.toStrictEqual(job);
     expect(findOneAndUpdate.mock.calls[1]).toStrictEqual(findOneAndUpdate.mock.calls[0]);
     const failure = new Error("Still no connection");
     findOneAndUpdate.mockRejectedValue(failure);
@@ -49,15 +48,15 @@ describe(JobOwnership, () => {
   });
 
   it("schedules the next run in the timezone of the job", async () => {
-    const { clock } = createManualClock(Date.parse("2026-01-15T12:00:00.000Z"));
     const ctx = createMockContext();
-    const ownership = new JobOwnership({ ...ctx, clock });
+    const ownership = new JobOwnership(ctx);
     ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
     await ownership.completeOwned(
       JobFactoryHelpers.processing({
         repeatInterval: "0 9 * * *",
         timezone: "America/New_York",
       }),
+      new Date("2026-01-15T12:00:00.000Z"),
     );
     expect(ctx.mockCollection.findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({
       $set: { status: JobStatus.PENDING, nextRunAt: new Date("2026-01-15T14:00:00.000Z") },

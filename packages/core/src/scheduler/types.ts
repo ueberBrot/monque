@@ -228,6 +228,9 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
   replace?: boolean;
 }
 
+/** Options of `register()` for a job definition. Only the definition can have a schema. */
+export type DefinedWorkerOptions = Omit<WorkerOptions, "schema"> & { schema?: never };
+
 /** The ID and the pause state of a scheduler, or of one worker on it. */
 export interface ProcessingState {
   readonly instanceId: string;

@@ -131,6 +131,7 @@ use the same timezone on all servers.
 
 Daylight saving time changes some dates. For `30 2 * * *` in Berlin, the time 2:30 does not exist on one
 day in spring, so the job runs at 3:30. In autumn 2:30 exists twice, and the job runs at the first one.
+Only a job that runs in all 24 hours, such as `*/30 * * * *`, also runs in the second of these hours.
 
 ## List and stop recurring jobs
 
