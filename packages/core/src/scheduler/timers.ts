@@ -30,6 +30,29 @@ export const setRepeatingTimer = (
   };
 };
 
+/** Wait for `ms`, or until the signal aborts. This does not keep the process running. */
+export const waitUnlessAborted = async (
+  clock: Pick<MonqueClock, "setTimer">,
+  ms: number,
+  signal: AbortSignal,
+): Promise<void> => {
+  const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
+
+  const end = (): void => {
+    resolve();
+  };
+
+  const cancel = clock.setTimer(end, signal.aborted ? 0 : ms, IN_BACKGROUND);
+  signal.addEventListener("abort", end, { once: true });
+
+  try {
+    await promise;
+  } finally {
+    cancel();
+    signal.removeEventListener("abort", end);
+  }
+};
+
 /** Wait at most `ms` for work to settle. This includes the time that `start` itself takes. */
 export const waitAtMost = async (
   clock: Pick<MonqueClock, "setTimer">,

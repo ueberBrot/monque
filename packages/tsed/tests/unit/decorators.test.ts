@@ -75,8 +75,8 @@ describe("job decorators", () => {
       @Job(resize)
       wrong(_job: { data: { width: string } }) {}
 
-      // @ts-expect-error -- The schema returns a number.
-      @Job(defineJob<string>("text"), { schema: z.string().transform(Number) })
+      // @ts-expect-error -- The definition owns the schema.
+      @Job(defineJob<string>("text"), { schema: z.string() })
       text(_job: { data: string }) {}
     }
 

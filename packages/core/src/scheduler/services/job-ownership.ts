@@ -1,4 +1,4 @@
-import type { Collection, Document, Filter, ObjectId, UpdateFilter } from "mongodb";
+import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
@@ -156,10 +156,16 @@ export class JobOwnership {
 
     return documents.map(({ claimId }) => claimId);
   }
-  /** Complete an owned job, or schedule the next run of a recurring one. */
-  async completeOwned(job: PersistedJob): Promise<PersistedJob | null> {
+  /**
+   * Complete an owned job, or schedule the next run of a recurring one. After an error, call this
+   * again with the same date and `repeated`, because the first write can have arrived.
+   */
+  async completeOwned(
+    job: PersistedJob,
+    finishedAt: Date,
+    repeated = false,
+  ): Promise<PersistedJob | null> {
     return await this.ctx.observe("result.complete", async () => {
-      const now = this.now();
       // A stored job can also hold null here.
       const repeatInterval = job.repeatInterval ?? "";
 
@@ -168,14 +174,18 @@ export class JobOwnership {
           ? { status: JobStatus.COMPLETED }
           : {
               status: JobStatus.PENDING,
-              nextRunAt: getNextStoredCronDate(repeatInterval, now, job.timezone),
+              nextRunAt: getNextStoredCronDate(repeatInterval, finishedAt, job.timezone),
               failCount: 0,
             };
 
-      return await this.storeResult(job, {
-        $set: { ...completion, updatedAt: now },
-        $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
-      });
+      return await this.storeResult(
+        job,
+        {
+          $set: { ...completion, updatedAt: finishedAt },
+          $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
+        },
+        repeated,
+      );
     });
   }
   /** Fail an owned job, either with a later retry or for good. */
@@ -294,12 +304,32 @@ export class JobOwnership {
   /** Returns null if the job no longer has its claim. */
   private async storeResult(
     job: PersistedJob,
-    update: UpdateFilter<Document>,
+    update: { readonly $set: Document; readonly $unset: Document },
+    repeated = false,
   ): Promise<PersistedJob | null> {
-    const result = await repeatOnce(
-      async () =>
-        await this.ctx.collection.findOneAndUpdate(this.ownedJobFilter(job), update, STORED_RESULT),
-    );
+    const { collection } = this.ctx;
+    let canBeStored = repeated;
+
+    const result = await repeatOnce(async () => {
+      const isRepeat = canBeStored;
+      canBeStored = true;
+
+      const updated = await collection.findOneAndUpdate(
+        this.ownedJobFilter(job),
+        update,
+        STORED_RESULT,
+      );
+
+      if (updated || !isRepeat) {
+        return updated;
+      }
+
+      // The write before this one can have arrived although its response did not.
+      return await collection.findOne(
+        { ...update.$set, _id: job._id, claimId: { $exists: false } },
+        { ...PRIMARY_READ, projection: STORED_RESULT.projection },
+      );
+    });
 
     return result ? { ...documentToPersistedJob(result), data: job.data } : null;
   }
