@@ -63,7 +63,7 @@ export interface ManagementEffectOptions<TContext = unknown, R = never, E = neve
     ManagementHostEffects<TContext, R> {
   /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
   basePath?: `/${string}`;
-  /** Creates the `context` that `authorize` and the payload serializers receive. */
+  /** Creates the `context` that `authorize` and the serializers receive. */
   context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, E, R>;
   /**
    * Path of the OpenAPI document below `basePath`, and the server URL that it names. The defaults are

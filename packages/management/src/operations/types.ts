@@ -23,7 +23,8 @@ export type ManagementAction = keyof CapabilityActionsDto;
  * The scheduler methods that the Management API uses.
  *
  * Pass a `Monque` instance, or a facade with the methods that you want to expose. If an action method
- * is missing, its endpoints return `403 Unsupported action`.
+ * is missing, its endpoints return `403 Unsupported action`. A facade must pass all arguments on. For
+ * example, `deleteJob` gets the status that the job must still have.
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
