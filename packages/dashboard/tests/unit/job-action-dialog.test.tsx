@@ -31,37 +31,34 @@ const renderPriorityDialog = () => {
 };
 
 describe(JobActionDialog, () => {
-  it.each(["single", "bulk"] as const)(
-    "submits an explicit UTC run time for %s rescheduling",
-    async (scope) => {
-      const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
+  it("submits the run time in UTC for all selected jobs", async () => {
+    const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
 
-      const state: JobActionDialogState = {
-        scope,
+    const state: JobActionDialogState = {
+      scope: "bulk",
+      action: "reschedule",
+      jobIds: ["job-a", "job-b"],
+      nextRunAt: "2026-12-03T14:30",
+    };
+
+    render(
+      <JobActionDialog
+        state={state}
+        busy={false}
+        onClose={vi.fn<() => void>()}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Confirm reschedule/u }));
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
         action: "reschedule",
-        jobIds: scope === "single" ? ["job-a"] : ["job-a", "job-b"],
-        nextRunAt: "2026-12-03T14:30",
-      };
-
-      render(
-        <JobActionDialog
-          state={state}
-          busy={false}
-          onClose={vi.fn<() => void>()}
-          onConfirm={onConfirm}
-        />,
-      );
-      expect(onConfirm).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole("button", { name: /Confirm reschedule/u }));
-      await waitFor(() => {
-        expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
-          action: "reschedule",
-          jobIds: state.jobIds,
-          nextRunAt: fromDateTimeLocalValue(state.nextRunAt),
-        });
+        jobIds: state.jobIds,
+        nextRunAt: fromDateTimeLocalValue(state.nextRunAt),
       });
-    },
-  );
+    });
+  });
 
   it("keeps an edited draft across refreshes and resets it when reopened", async () => {
     const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();

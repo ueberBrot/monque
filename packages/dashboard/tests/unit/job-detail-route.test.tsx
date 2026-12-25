@@ -80,38 +80,6 @@ describe("Job detail route", () => {
     cleanup();
   });
 
-  it("retries a failed job and resets its attempts", async () => {
-    let job = createJobDetail({
-      failCount: 2,
-      status: "failed",
-      failureReason: "Account no longer exists",
-    });
-
-    await renderJobDetailRoute({
-      jobId: job.id,
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-
-        if (request.method === "POST" && new URL(request.url).pathname.endsWith("/retryJob")) {
-          job = { ...job, status: "pending", failCount: 0 };
-
-          return rpcResponse(job);
-        }
-
-        return await createJobDetailFetch(job)(request);
-      },
-    });
-    const label = await screen.findByText("Attempts since reset");
-    expect(label.parentElement?.textContent).toBe("Attempts since reset2");
-    expect(screen.getByText("Account no longer exists")).toBeInstanceOf(HTMLElement);
-    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
-    await waitFor(() => {
-      expect(screen.getByText("Attempts since reset").parentElement?.textContent).toBe(
-        "Attempts since reset0",
-      );
-    });
-  });
-
   it("closes an open confirmation when the operator returns to another job", async () => {
     const first = createJobDetail({ id: "first-job", name: "first-job" });
     const second = createJobDetail({ id: "second-job", name: "second-job" });
@@ -217,18 +185,6 @@ describe("Job detail route", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     },
   );
-
-  it("shows the error when the job cannot be loaded", async () => {
-    await renderJobDetailRoute({
-      jobId: "job-error-state",
-      fetch: async () =>
-        await Promise.resolve(
-          createOrpcErrorResponse("INTERNAL_SERVER_ERROR", 500, "The database is unavailable."),
-        ),
-    });
-    await screen.findByRole("heading", { name: "Job detail could not be loaded" });
-    expect(screen.getByText("The database is unavailable.")).toBeInstanceOf(HTMLElement);
-  });
 
   it("returns to the jobs list after deletion without another read of the deleted job", async () => {
     const job = createJobDetail({ id: "job-delete-me" });

@@ -210,7 +210,6 @@ export default defineConfig({
     tasks: {
       "check:tla": {
         command: "bash scripts/ci/check-tla.sh",
-        dependsOn: ["@monque/management#build"],
         cache: false,
       },
       "test:unit:incremental": {
