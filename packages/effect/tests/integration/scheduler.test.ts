@@ -5,16 +5,19 @@ import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
 import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Queue from "effect/Queue";
 import * as Random from "effect/Random";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
-import { MongoClient } from "mongodb";
-import type { Db } from "mongodb";
-import { afterAll, beforeAll } from "vite-plus/test";
+import { MongoClient, MongoNetworkError } from "mongodb";
+import type { ClientSession, Db, ObjectId } from "mongodb";
+import { afterAll, beforeAll, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { MonqueScheduler } from "@/index.js";
+import { MonqueScheduler, withTransaction } from "@/index.js";
+
+type Wrap = (cause: Error) => Error | { readonly _tag: "OrderFailure"; readonly cause: Error };
 
 class MailFailure extends Data.TaggedError("MailFailure") {}
 
@@ -59,6 +62,124 @@ describe("scheduler with MongoDB", () => {
       expect(jobs).toStrictEqual([stored]);
     }).pipe(Effect.provide(MonqueScheduler.layer(db, { collectionName: newCollection() }))),
   );
+
+  describe("a transaction", () => {
+    it.live.each<{ label: string; wrap: Wrap }>([
+      { label: "", wrap: (cause) => cause },
+      {
+        label: " that is the cause of another failure",
+        wrap: (cause) => ({ _tag: "OrderFailure", cause }),
+      },
+    ])("runs again after a write conflict$label", ({ wrap }) =>
+      Effect.gen(function* conflict() {
+        const collectionName = newCollection();
+        const scheduler = yield* MonqueScheduler.make(db, { collectionName });
+        const options = { uniqueKey: "shared" };
+        let attempts = 0;
+        let competitor: ObjectId | undefined;
+
+        const job = yield* withTransaction(
+          client,
+          Effect.fnUntraced(function* compete(session) {
+            attempts += 1;
+            // The first read sets the snapshot of the transaction.
+            yield* Effect.promise(
+              async () => await db.collection(collectionName).findOne({}, { session }),
+            );
+            competitor ??= (yield* scheduler.enqueue("mail", {}, options))._id;
+
+            return yield* scheduler
+              .enqueue("mail", {}, { ...options, session })
+              .pipe(Effect.mapError(wrap));
+          }),
+        );
+
+        expect({ attempts, id: job._id }).toStrictEqual({ attempts: 2, id: competitor });
+      }),
+    );
+
+    it.live("runs again after a network error", () =>
+      Effect.gen(function* networkFailure() {
+        const networkError = new MongoNetworkError("Disconnected", { cause: new Error("Reset") });
+        networkError.addErrorLabel("TransientTransactionError");
+        let attempts = 0;
+
+        yield* withTransaction(client, () => {
+          attempts += 1;
+
+          return attempts === 1 ? Effect.fail(networkError) : Effect.void;
+        });
+
+        expect(attempts).toBe(2);
+      }),
+    );
+
+    it.live("does not run again after an interruption between two attempts", () =>
+      Effect.gen(function* interruptedRetry() {
+        const networkError = new MongoNetworkError("Disconnected");
+        networkError.addErrorLabel("TransientTransactionError");
+        const aborted = yield* Deferred.make<undefined>();
+        const interrupted = Promise.withResolvers<undefined>();
+        let attempts = 0;
+
+        const transaction = yield* withTransaction(client, (session) => {
+          attempts += 1;
+          const abort = session.abortTransaction.bind(session);
+
+          vi.spyOn(session, "abortTransaction").mockImplementation(async (options) => {
+            await abort(options);
+            Deferred.doneUnsafe(aborted, Effect.undefined);
+            await interrupted.promise;
+          });
+
+          return Effect.fail(networkError);
+        }).pipe(Effect.forkChild);
+
+        yield* Deferred.await(aborted);
+
+        const interruption = yield* Fiber.interrupt(transaction).pipe(
+          Effect.forkChild({ startImmediately: true }),
+        );
+
+        interrupted.resolve(undefined);
+        yield* Fiber.join(interruption);
+        expect(attempts).toBe(1);
+      }),
+    );
+
+    it.live("removes its jobs and keeps the error if the Effect fails", () =>
+      Effect.gen(function* rollback() {
+        const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
+
+        const failure = yield* withTransaction(client, (session) =>
+          scheduler
+            .enqueue("mail", {}, { session })
+            .pipe(Effect.andThen(Effect.fail(new MailFailure()))),
+        ).pipe(Effect.flip);
+
+        expect(failure).toBeInstanceOf(MailFailure);
+        expect((yield* scheduler.getJobsWithCursor()).jobs).toStrictEqual([]);
+      }),
+    );
+
+    it.live("aborts before its interruption ends", () =>
+      Effect.gen(function* interruption() {
+        const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
+        const stored = yield* Deferred.make<ClientSession>();
+
+        const transaction = yield* withTransaction(client, (session) =>
+          scheduler
+            .enqueue("mail", {}, { session })
+            .pipe(Effect.andThen(Deferred.succeed(stored, session)), Effect.andThen(Effect.never)),
+        ).pipe(Effect.forkChild);
+
+        const session = yield* Deferred.await(stored);
+        yield* Fiber.interrupt(transaction);
+        expect([session.inTransaction(), session.hasEnded]).toStrictEqual([false, true]);
+        expect((yield* scheduler.getJobsWithCursor()).jobs).toStrictEqual([]);
+      }),
+    );
+  });
 
   it.live("types the payloads of a defined job", () =>
     Effect.gen(function* definedJob() {

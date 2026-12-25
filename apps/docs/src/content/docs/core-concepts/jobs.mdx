@@ -109,7 +109,8 @@ Workers see the job after the commit. If the transaction aborts, the job does no
 - Start the transaction yourself. A session alone does not start one.
 - Await each operation before the next one.
 - Let errors leave the callback. `withTransaction()` can then repeat it. Monque passes MongoDB errors on
-  unchanged, so the driver recognizes them.
+  unchanged, so the driver recognizes them. In Effect applications, use
+  [`withTransaction`](/monque/integrations/effect/#transactions).
 - Do not call other systems in the callback, because it can run more than once.
 - Do not use the returned job outside the callback before the commit.
 
