@@ -95,6 +95,11 @@
       "matchPackageNames": ["/^@tsed/"]
     },
     {
+      "description": "Keep the old MongoDB driver that the Ts.ED tests compare with the current one",
+      "matchDepNames": ["mongodb-6"],
+      "allowedVersions": "<7"
+    },
+    {
       "description": "Group Monque updates (manual)",
       "matchFileNames": ["packages/tsed/**"],
       "matchUpdateTypes": ["minor", "patch"],
