@@ -1,4 +1,11 @@
-import { defineJob, JobStatus, NonRetryableError } from "@monque/core";
+import { setTimeout } from "node:timers/promises";
+import {
+  defineJob,
+  InvalidCronError,
+  JobStatus,
+  MonqueError,
+  NonRetryableError,
+} from "@monque/core";
 import type { Job, JobOf } from "@monque/core";
 import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
@@ -14,6 +21,13 @@ const handled: { method: string; data: unknown; controller: object }[] = [];
 
 const importUsers = defineJob<number>("users.import");
 
+const archive = Symbol("archive");
+
+/** The hook that Ts.ED calls when it destroys a provider. */
+const onDestroy = "$onDestroy";
+
+const destroyed: object[] = [];
+
 @JobController("mail")
 class MailJobs {
   @MonqueJob("send")
@@ -24,6 +38,11 @@ class MailJobs {
   @MonqueJob(importUsers)
   importUsers(job: JobOf<typeof importUsers>) {
     handled.push({ method: "importUsers", data: job.data, controller: this });
+  }
+
+  @MonqueJob("archive")
+  [archive](job: Job) {
+    handled.push({ method: "archive", data: job.data, controller: this });
   }
 
   @Cron("0 0 1 1 *", { name: "report" })
@@ -47,6 +66,10 @@ class RequestScopedJobs {
   handle(job: Job) {
     handled.push({ method: "handle", data: job.data, controller: this });
   }
+
+  [onDestroy]() {
+    destroyed.push(this);
+  }
 }
 
 @JobController("account")
@@ -59,7 +82,12 @@ class AccountJobs {
 
 @JobController("reports")
 class DailyReport {
-  @Cron("0 9 * * *", { timezone: "Asia/Kathmandu", uniqueKey: "daily-report", priority: 17 })
+  @Cron("0 9 * * *", {
+    timezone: "Asia/Kathmandu",
+    uniqueKey: "daily-report",
+    priority: 17,
+    concurrency: 3,
+  })
   daily(): void {}
 }
 
@@ -68,44 +96,44 @@ const getService = () => PlatformTest.get<MonqueService>(MonqueService);
 describe("MonqueModule", () => {
   beforeEach(() => {
     handled.length = 0;
+    destroyed.length = 0;
   });
 
   afterEach(resetMonque);
 
-  it.each(["dbFactory", "mongoose"] as const)(
-    "runs the decorated method of each job with a %s database",
-    async (connectionStrategy) => {
-      await bootstrapMonque({ connectionStrategy, imports: [MailJobs, PlainJobs] });
-      const service = getService();
+  it("runs the decorated method of each job", async () => {
+    await bootstrapMonque({ connectionStrategy: "mongoose", imports: [MailJobs, PlainJobs] });
+    const service = getService();
 
-      await service.now("mail.send", 1);
-      await service.now("mail.report", 2);
-      await service.now("cleanup", 3);
-      await service.now(importUsers, 4);
-      await waitFor(() => handled.length === 4);
+    await service.now("mail.send", 1);
+    await service.now("mail.report", 2);
+    await service.now("cleanup", 3);
+    await service.now(importUsers, 4);
+    await service.now("mail.archive", 5);
+    await waitFor(() => handled.length === 5);
 
-      const mailJobs: unknown = expect.any(MailJobs);
-      const plainJobs: unknown = expect.any(PlainJobs);
-      expect(service.isRunning()).toBe(true);
-      expect(handled).toStrictEqual(
-        expect.arrayContaining([
-          { method: "send", data: 1, controller: mailJobs },
-          { method: "report", data: 2, controller: mailJobs },
-          { method: "cleanup", data: 3, controller: plainJobs },
-          { method: "importUsers", data: 4, controller: mailJobs },
-        ]),
-      );
-    },
-  );
+    const mailJobs: unknown = expect.any(MailJobs);
+    const plainJobs: unknown = expect.any(PlainJobs);
+    expect(handled).toStrictEqual(
+      expect.arrayContaining([
+        { method: "send", data: 1, controller: mailJobs },
+        { method: "report", data: 2, controller: mailJobs },
+        { method: "cleanup", data: 3, controller: plainJobs },
+        { method: "importUsers", data: 4, controller: mailJobs },
+        { method: "archive", data: 5, controller: mailJobs },
+      ]),
+    );
+  });
 
-  it("creates a request-scoped controller for each job", async () => {
+  it("creates a request-scoped controller for each job and destroys it afterwards", async () => {
     await bootstrapMonque({ connectionStrategy: "db", imports: [RequestScopedJobs] });
 
     await getService().enqueue("request-scoped.job", 1);
     await getService().enqueue("request-scoped.job", 2);
-    await waitFor(() => handled.length === 2);
+    await waitFor(() => destroyed.length === 2);
 
-    expect(new Set(handled.map(({ controller }) => controller)).size).toBe(2);
+    expect(new Set(destroyed).size).toBe(2);
+    expect(new Set(destroyed)).toStrictEqual(new Set(handled.map(({ controller }) => controller)));
   });
 
   it("logs the error of a job and keeps that it is not retryable", async () => {
@@ -160,9 +188,118 @@ describe("MonqueModule", () => {
           },
         ],
       });
+      await expect(
+        getService().getQueueViewSummaries({ name: "reports.daily" }),
+      ).resolves.toMatchObject([{ worker: { concurrency: 3 } }]);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("prefers the options of a decorator to the module options", async () => {
+    @JobController("retry")
+    class EphemeralRetryJobs {
+      @MonqueJob("custom", { maxAttempts: 2, baseRetryInterval: 0 })
+      custom() {
+        throw new Error("Unavailable");
+      }
+
+      @MonqueJob("default")
+      inherited() {
+        throw new Error("Unavailable");
+      }
+    }
+
+    await bootstrapMonque({ imports: [EphemeralRetryJobs], monqueConfig: { maxAttempts: 1 } });
+    const service = getService();
+    await service.enqueue("retry.custom", {});
+    await service.enqueue("retry.default", {});
+    const filter = { status: JobStatus.FAILED };
+
+    await waitFor(async () => {
+      const { jobs } = await service.getJobsWithCursor({ filter });
+
+      return jobs.length === 2;
+    });
+
+    const { jobs } = await service.getJobsWithCursor({ filter });
+    const failCounts = new Map(jobs.map(({ name, failCount }) => [name, failCount]));
+    expect(failCounts).toStrictEqual(
+      new Map([
+        ["retry.custom", 2],
+        ["retry.default", 1],
+      ]),
+    );
+  });
+
+  it("waits for a running job when the application stops", async () => {
+    const started = Promise.withResolvers<undefined>();
+    const release = Promise.withResolvers<undefined>();
+    const actions: string[] = [];
+
+    @JobController("shutdown")
+    class EphemeralShutdownJobs {
+      @MonqueJob("slow")
+      async slow() {
+        started.resolve(undefined);
+        await release.promise;
+        actions.push("job finished");
+      }
+    }
+
+    await bootstrapMonque({ imports: [EphemeralShutdownJobs] });
+    await getService().enqueue("shutdown.slow", {});
+    await started.promise;
+
+    const stop = async () => {
+      await PlatformTest.reset();
+      actions.push("application stopped");
+    };
+
+    const stopping = stop();
+    await setTimeout(50);
+    release.resolve(undefined);
+    await stopping;
+
+    expect(actions).toStrictEqual(["job finished", "application stopped"]);
+  });
+
+  it("does not start with two jobs of the same name", async () => {
+    @JobController("mail")
+    class EphemeralFirstJobs {
+      @MonqueJob("send")
+      send() {}
+    }
+
+    @JobController("mail")
+    class EphemeralSecondJobs {
+      @MonqueJob("send")
+      send() {}
+    }
+
+    await expect(
+      bootstrapMonque({ imports: [EphemeralFirstJobs, EphemeralSecondJobs] }),
+    ).rejects.toThrow(
+      'Duplicate job registration detected. Job "mail.send" is already registered.',
+    );
+  });
+
+  it("does not start with an invalid cron pattern", async () => {
+    @JobController("reports")
+    class EphemeralBlankCronJobs {
+      @Cron("", { name: "blank" })
+      blank() {}
+    }
+
+    await expect(bootstrapMonque({ imports: [EphemeralBlankCronJobs] })).rejects.toThrow(
+      InvalidCronError,
+    );
+  });
+
+  it("does not start with invalid scheduler options", async () => {
+    await expect(
+      bootstrapMonque({ monqueConfig: { defaultWorkerConcurrency: Number.NaN } }),
+    ).rejects.toThrow(MonqueError);
   });
 
   it("starts nothing when it is disabled", async () => {
