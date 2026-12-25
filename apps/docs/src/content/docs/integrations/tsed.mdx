@@ -102,14 +102,55 @@ import { MongooseService } from "@tsed/mongoose";
 export class Server {}
 ```
 
-Without `mongooseConnectionId`, Monque uses the connection `default`. Use a Mongoose version whose MongoDB
-driver is in the range above.
+Without `mongooseConnectionId`, Monque uses the connection `default`.
+
+Mongoose brings its own MongoDB driver. Use a Mongoose version whose driver is in the range above. Your
+`mongodb` package must have the same major version as that driver, or the application does not start. For
+example, Mongoose 9 needs `mongodb@7`. Run `npm ls mongodb` to see both versions.
 
 ### Options
 
 The `monque` configuration also accepts all
 [scheduler options](/monque/api/interfaces/monqueoptions/). `enabled: false` turns the module off. See
 [`MonqueTsedConfig`](/monque/api-tsed/interfaces/monquetsedconfig/).
+
+## Start and stop
+
+Monque connects in the `$onInit` hook and runs jobs from the `$afterInit` hook on. Prepare everything that
+your jobs need in `$onInit`, because Ts.ED waits for all `$onInit` hooks before `$afterInit`.
+
+A Ts.ED platform and the Ts.ED CLI call both hooks. An application that uses only `@tsed/di`, and a test
+that uses `PlatformTest.create()`, must call `$afterInit` themselves, or no job runs. Install `@tsed/hooks`
+for this:
+
+```typescript
+import { injector } from "@tsed/di";
+import { $asyncEmit } from "@tsed/hooks";
+
+await injector().load();
+await $asyncEmit("$afterInit");
+```
+
+Import `MonqueModule` in the configuration of your application. If you load it later with `lazyInject()`, no
+job runs, because `$afterInit` is already over.
+
+When the application stops, the module calls `dispose()` in the `$onDestroy` hook. Ts.ED runs these hooks at the
+same time, so another module can close the connection while Monque still waits for running jobs. `@tsed/mongoose`
+does this. The result of such a job is lost, and the job runs again later. To prevent this, stop the scheduler
+before the platform:
+
+```typescript
+import { MonqueService } from "@monque/tsed";
+import { injector } from "@tsed/di";
+
+process.once("SIGTERM", async () => {
+  try {
+    await injector().get<MonqueService>(MonqueService)?.monque.stop();
+  } finally {
+    await platform.stop();
+  }
+});
+```
 
 ## Register workers
 

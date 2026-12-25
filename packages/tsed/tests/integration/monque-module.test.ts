@@ -7,8 +7,19 @@ import {
   NonRetryableError,
 } from "@monque/core";
 import type { Job, JobHandlerContext, JobOf } from "@monque/core";
-import { LOGGER, ProviderScope, Scope } from "@tsed/di";
+import {
+  context,
+  DIContext,
+  Inject,
+  injector,
+  LOGGER,
+  ProviderScope,
+  runInContext,
+  Scope,
+} from "@tsed/di";
+import { MongooseService } from "@tsed/mongoose";
 import { PlatformTest } from "@tsed/platform-http/testing";
+import { MongoClient } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -17,6 +28,7 @@ import { MonqueService } from "@/services";
 
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
+import { getMongoUrl } from "./helpers/mongo-container.js";
 
 const handled: { method: string; data: unknown; controller: object }[] = [];
 
@@ -26,6 +38,8 @@ const archive = Symbol("archive");
 
 /** The hook that Ts.ED calls when it destroys a provider. */
 const onDestroy = "$onDestroy";
+
+const createdFor: string[] = [];
 
 const destroyed: object[] = [];
 
@@ -68,6 +82,10 @@ class PlainJobs {
 @JobController("request-scoped")
 @Scope(ProviderScope.REQUEST)
 class RequestScopedJobs {
+  constructor(@Inject(DIContext) { id }: DIContext) {
+    createdFor.push(id);
+  }
+
   @MonqueJob("job")
   handle(job: Job) {
     handled.push({ method: "handle", data: job.data, controller: this });
@@ -75,6 +93,22 @@ class RequestScopedJobs {
 
   [onDestroy]() {
     destroyed.push(this);
+  }
+}
+
+@JobController("cleanup-failure")
+@Scope(ProviderScope.REQUEST)
+class CleanupFailureJobs {
+  @MonqueJob("completes")
+  completes() {}
+
+  @MonqueJob("fails")
+  fails() {
+    throw new NonRetryableError("Account no longer exists");
+  }
+
+  [onDestroy]() {
+    throw new Error("Connection already closed");
   }
 }
 
@@ -102,6 +136,7 @@ const getService = () => PlatformTest.get<MonqueService>(MonqueService);
 describe("MonqueModule", () => {
   beforeEach(() => {
     handled.length = 0;
+    createdFor.length = 0;
     destroyed.length = 0;
   });
 
@@ -136,12 +171,74 @@ describe("MonqueModule", () => {
   it("creates a request-scoped controller for each job and destroys it afterwards", async () => {
     await bootstrapMonque({ connectionStrategy: "db", imports: [RequestScopedJobs] });
 
-    await getService().enqueue("request-scoped.job", 1);
-    await getService().enqueue("request-scoped.job", 2);
+    const first = await getService().enqueue("request-scoped.job", 1);
+    const second = await getService().enqueue("request-scoped.job", 2);
     await waitFor(() => destroyed.length === 2);
 
+    expect(createdFor.toSorted()).toStrictEqual([first._id.toString(), second._id.toString()]);
     expect(new Set(destroyed).size).toBe(2);
     expect(new Set(destroyed)).toStrictEqual(new Set(handled.map(({ controller }) => controller)));
+  });
+
+  it("runs a job in its own context when a request adds it", async () => {
+    const contexts: DIContext[] = [];
+
+    @JobController("context")
+    class EphemeralContextJobs {
+      @MonqueJob("read")
+      read() {
+        contexts.push(context());
+      }
+    }
+
+    await bootstrapMonque({ connectionStrategy: "db", imports: [EphemeralContextJobs] });
+    const request = new DIContext({ id: "request", injector: injector() });
+
+    const { _id: jobId } = await runInContext(
+      request,
+      async () => await getService().enqueue("context.read", {}),
+    );
+
+    await waitFor(() => contexts.length === 1);
+
+    expect(contexts.map(({ id }) => id)).toStrictEqual([jobId.toString()]);
+  });
+
+  it("keeps the result of a job when the cleanup of its context fails", async () => {
+    await bootstrapMonque({ connectionStrategy: "db", imports: [CleanupFailureJobs] });
+    const service = getService();
+    const logError = vi.spyOn(PlatformTest.get<LOGGER>(LOGGER), "error");
+    const results: object[] = [];
+
+    service.monque.on("job:complete", ({ job: { name } }) => {
+      results.push({ name });
+    });
+
+    service.monque.on("job:fail", ({ job: { name }, error, willRetry }) => {
+      results.push({ name, error, willRetry });
+    });
+
+    const { _id: jobId } = await service.enqueue("cleanup-failure.completes", {});
+    await service.enqueue("cleanup-failure.fails", {});
+    await waitFor(() => results.length === 2);
+
+    expect(results).toStrictEqual(
+      expect.arrayContaining([
+        { name: "cleanup-failure.completes" },
+        {
+          name: "cleanup-failure.fails",
+          error: new NonRetryableError("Account no longer exists"),
+          willRetry: false,
+        },
+      ]),
+    );
+    expect(logError).toHaveBeenCalledWith({
+      jobId,
+      event: "MONQUE_JOB_CLEANUP_ERROR",
+      jobName: "cleanup-failure.completes",
+      message: "Error cleaning up after job cleanup-failure.completes",
+      error: new Error("Connection already closed"),
+    });
   });
 
   it("logs the error of a job and keeps that it is not retryable", async () => {
@@ -270,6 +367,42 @@ describe("MonqueModule", () => {
     await stopping;
 
     expect(actions).toStrictEqual(["job finished", "application stopped"]);
+  });
+
+  it("stores the result of a running job if the scheduler stops before the application", async () => {
+    const started = Promise.withResolvers<undefined>();
+
+    @JobController("shutdown")
+    class EphemeralMongooseShutdownJobs {
+      @MonqueJob("slow")
+      async slow() {
+        started.resolve(undefined);
+        await setTimeout(50);
+      }
+    }
+
+    await bootstrapMonque({
+      connectionStrategy: "mongoose",
+      imports: [EphemeralMongooseShutdownJobs],
+    });
+    const { name: dbName } = PlatformTest.get<MongooseService>(MongooseService).get() ?? {};
+    await getService().enqueue("shutdown.slow", {});
+    await started.promise;
+
+    await getService().monque.stop();
+    await PlatformTest.reset();
+
+    const client = await MongoClient.connect(getMongoUrl(), { directConnection: true });
+    const db = client.db(dbName);
+
+    try {
+      await expect(
+        db.collection("monque_jobs").findOne({ name: "shutdown.slow" }),
+      ).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+    } finally {
+      await db.dropDatabase();
+      await client.close();
+    }
   });
 
   it("does not start with two jobs of the same name", async () => {

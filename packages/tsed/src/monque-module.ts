@@ -5,7 +5,7 @@ import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 import type { MonqueTsedConfig } from "@/config";
 import { ProviderTypes } from "@/constants";
 import { MonqueService } from "@/services";
-import { collectJobMetadata, resolveDatabase } from "@/utils";
+import { assertSameDriver, collectJobMetadata, resolveDatabase } from "@/utils";
 
 import { createControllerHandler } from "./controller-handler.js";
 
@@ -49,13 +49,12 @@ export class MonqueModule implements OnInit, OnDestroy {
 
       this.logger.info("Monque: Connecting to MongoDB...");
       await this.monque.initialize();
+      await assertSameDriver(this.monque);
 
       if (config.disableJobProcessing === true) {
         this.logger.info("Monque: Job processing is disabled for this instance");
       } else {
         await this.registerJobs();
-        this.monque.start();
-        this.logger.info("Monque: Started successfully");
       }
     } catch (error) {
       this.logger.error({
@@ -65,6 +64,14 @@ export class MonqueModule implements OnInit, OnDestroy {
       });
 
       throw error;
+    }
+  }
+
+  /** Ts.ED runs all `$onInit` hooks at the same time. Jobs need providers that finished theirs. */
+  $afterInit(): void {
+    if (this.monque && this.monqueConfig.disableJobProcessing !== true) {
+      this.monque.start();
+      this.logger.info("Monque: Started successfully");
     }
   }
 
@@ -96,9 +103,9 @@ export class MonqueModule implements OnInit, OnDestroy {
 
     for (const provider of jobControllers) {
       const requestScoped = provider.scope === ProviderScope.REQUEST;
-      const singleton: unknown = injector.get(provider.token);
+      const controller: unknown = requestScoped ? undefined : injector.get(provider.token);
 
-      if (!requestScoped && (singleton === null || singleton === undefined)) {
+      if (!requestScoped && (controller === null || controller === undefined)) {
         logger.warn(
           `Monque: Could not resolve instance for controller ${provider.name}. Skipping.`,
         );
@@ -124,7 +131,7 @@ export class MonqueModule implements OnInit, OnDestroy {
           fullName,
           method,
           provider,
-          controller: requestScoped ? undefined : singleton,
+          controller,
         });
 
         if ("pattern" in metadata) {

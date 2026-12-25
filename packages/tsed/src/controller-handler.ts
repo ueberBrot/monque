@@ -1,6 +1,6 @@
 import { MonqueError } from "@monque/core";
 import type { JobHandler } from "@monque/core";
-import { DIContext, runInContext } from "@tsed/di";
+import { DIContext, getAsyncStore, runInContext } from "@tsed/di";
 import type { InjectorService, LOGGER, Provider } from "@tsed/di";
 
 interface ControllerMethod {
@@ -22,7 +22,22 @@ export const createControllerHandler =
     $ctx.set("MONQUE_JOB", job);
     $ctx.container.set(DIContext, $ctx);
 
-    await runInContext($ctx, async () => {
+    /** The job already ended, so an error in a `$onDestroy` hook must not change its result. */
+    const destroyContext = async (): Promise<void> => {
+      try {
+        await $ctx.destroy();
+      } catch (error) {
+        logger.error({
+          event: "MONQUE_JOB_CLEANUP_ERROR",
+          jobName: fullName,
+          jobId: job._id,
+          message: `Error cleaning up after job ${fullName}`,
+          error,
+        });
+      }
+    };
+
+    const runJob = async (): Promise<void> => {
       try {
         const instance: unknown =
           controller ??
@@ -56,7 +71,12 @@ export const createControllerHandler =
         });
         throw error;
       } finally {
-        await $ctx.destroy();
+        await destroyContext();
       }
+    };
+
+    // A request that adds a job can also start it, and `runInContext` keeps a context that is already active.
+    await getAsyncStore().exit(async () => {
+      await runInContext($ctx, runJob);
     });
   };
