@@ -26,8 +26,18 @@ const isFetchRequestBody = function isFetchRequestBody(value: unknown): value is
   return typeof value === "string" || Buffer.isBuffer(value) || value instanceof URLSearchParams;
 };
 
+/** As a relative URL, a path that starts with `//` would replace the host. */
+const createUrl = function createUrl(req: Request): URL {
+  const url = new URL(`${req.protocol}://${req.get("host") ?? "localhost"}`);
+  const query = req.url.indexOf("?");
+  url.pathname = req.path;
+  url.search = query === -1 ? "" : req.url.slice(query);
+
+  return url;
+};
+
 export const createRequest = function createRequest(req: Request): globalThis.Request {
-  const url = new URL(req.url, `${req.protocol}://${req.get("host") ?? "localhost"}`);
+  const url = createUrl(req);
   const parsedBody: unknown = req.body;
 
   const init: RequestInit & { duplex?: "half" } = {

@@ -72,6 +72,7 @@ const createRequestMock = function createRequestMock({
 }): Request {
   return fromPartial<Request>({
     get: (name: string) => (name.toLowerCase() === "host" ? host : undefined),
+    path: new URL(url, "http://localhost").pathname,
     body,
     headers,
     method,
@@ -215,6 +216,26 @@ describe("Express Management Adapter", () => {
 
       expect(response.body).toStrictEqual({ count: 3, errors: [] });
       expect(deleteJobs).toHaveBeenCalledWith({});
+    },
+  );
+
+  it.each(["//evil.example.com", "/\\evil.example.com"])(
+    "does not take the origin of a request from the path %s",
+    async (path) => {
+      const deleteJobs = vi
+        .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
+        .mockResolvedValue({ count: 3, errors: [] });
+
+      const app = createManagementApp({ monque: createManagementMonque({ deleteJobs }) });
+
+      const response = await request(app)
+        .post(`/monque${path}/api/v1/jobs/actions/delete`)
+        .set("Host", "ops.example.com")
+        .set("Origin", "http://evil.example.com")
+        .send({});
+
+      expect(response.status).toBe(404);
+      expect(deleteJobs).not.toHaveBeenCalled();
     },
   );
 
