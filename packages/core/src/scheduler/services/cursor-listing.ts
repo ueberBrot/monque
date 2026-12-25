@@ -19,12 +19,20 @@ const DEFAULT_SORT: JobCursorSort = {
   direction: JobCursorSortDirection.ASC,
 };
 
+const SORT_FIELDS: ReadonlySet<unknown> = new Set(Object.values(JobCursorSortField));
+
+const SORT_DIRECTIONS: ReadonlySet<unknown> = new Set(Object.values(JobCursorSortDirection));
+
 const prepareRead = (options: CursorOptions) => {
   const { limit = 50, filter = {}, sort = DEFAULT_SORT, cursor = null } = options;
   const isForward = (options.direction ?? CursorDirection.FORWARD) === CursorDirection.FORWARD;
 
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
     throw new InvalidJobQueryError(`limit must be an integer between 1 and ${MAX_PAGE_SIZE}`);
+  }
+
+  if (!SORT_FIELDS.has(sort.by) || !SORT_DIRECTIONS.has(sort.direction)) {
+    throw new InvalidJobQueryError("sort must have a supported field and direction");
   }
 
   const { after, mongoSort } = seek(cursor === "" ? null : cursor, sort, isForward);
