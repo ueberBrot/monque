@@ -3,13 +3,12 @@ import { setTimeout } from "node:timers/promises";
 import { forEachSequential } from "../setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
-// Run the same real-data workflows anonymously and after host login, on both viewport sizes.
 test("queue overview and detail counts match mixed persisted states and live mutations", async ({
   page,
   app,
 }) => {
   const jobs = await app.seedScenario("mixed");
-  await page.goto(`${app.base}/dashboard/queue-views`);
+  await page.goto(`${app.base}/dashboard/`);
   await expect(page.getByRole("link", { name: /^archived-queue/u })).toContainText(
     "No registered worker",
   );
@@ -90,11 +89,7 @@ for (const field of ["Created", "Updated", "Next run"]) {
   });
 }
 
-test("all sort fields order seeded records; visible headers change sort direction", async ({
-  page,
-  app,
-  isMobile,
-}) => {
+test("every sort field orders the jobs in both directions", async ({ page, app, isMobile }) => {
   const jobs = await app.seedScenario("dates");
   const [first] = jobs;
   const last = jobs.at(-1);
@@ -116,9 +111,15 @@ test("all sort fields order seeded records; visible headers change sort directio
         "href",
         new RegExp(first._id.toHexString(), "u"),
       );
-      await (isMobile
-        ? page.goto(`${app.base}/dashboard/jobs?sortBy=${field}&sortDirection=desc`)
-        : page.getByRole("button", { name: label ?? "", exact: true }).click());
+
+      if (isMobile) {
+        await expect(page.getByRole("combobox", { name: "Sort by" })).toContainText(label ?? "");
+        await page.getByRole("combobox", { name: "Sort direction" }).click();
+        await page.getByRole("option", { name: "Descending" }).click();
+      } else {
+        await page.getByRole("button", { name: label ?? "", exact: true }).click();
+      }
+
       await expect(page.locator("tbody a").first()).toHaveAttribute(
         "href",
         new RegExp(last._id.toHexString(), "u"),
@@ -400,88 +401,6 @@ test("commands, shortcuts, navigation and themes persist on the real server", as
   await expect(page.getByRole("link", { name: /^new-queue/u })).toBeVisible();
 });
 
-test("real retry backoff recovers and records attempts without duplicate effects", async ({
-  page,
-  app,
-}) => {
-  const job = await app.monque.enqueue("flaky", { work: "retry" });
-  await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
-  app.monque.start();
-  await expect
-    .poll(
-      async () =>
-        await Promise.resolve(app.db.collection("attempts").countDocuments({ jobId: job._id })),
-    )
-    .toBe(1);
-  await expect
-    .poll(async () => {
-      const awaitedResult4 = await app.monque.getJob(job._id);
-
-      return awaitedResult4?.failCount;
-    })
-    .toBe(1);
-  const retry = await app.jobs.findOne({ _id: job._id });
-  expect(retry?.failCount).toBe(1);
-  expect(retry?.status).toBe("pending");
-  expect(retry?.nextRunAt.getTime()).toBeGreaterThan(job.nextRunAt.getTime());
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible();
-  expect(await app.db.collection("attempts").countDocuments({ jobId: job._id })).toBe(2);
-  expect(await app.db.collection("effects").countDocuments({ jobId: job._id })).toBe(1);
-});
-
-test("slow work shows its claim and completes without duplicate execution", async ({
-  page,
-  app,
-}) => {
-  const job = await app.monque.enqueue("slow", { work: "observe processing" });
-  await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
-  await expect(page.getByText("Pending", { exact: true })).toBeVisible();
-  app.monque.start();
-  await expect
-    .poll(async () => {
-      const awaitedResult5 = await app.monque.getJob(job._id);
-
-      return awaitedResult5?.claimedBy;
-    })
-    .toBeTruthy();
-  await expect(page.getByText("Processing", { exact: true })).toBeVisible();
-  await expect(page.getByText("Completed", { exact: true })).toBeVisible();
-  expect(await app.db.collection("effects").countDocuments({ jobId: job._id })).toBe(1);
-  const awaitedResult6 = await app.monque.getJob(job._id);
-  expect(awaitedResult6?.claimedBy).toBeUndefined();
-});
-
-test("recurring work keeps its identity and schedules its next run after execution", async ({
-  page,
-  app,
-}) => {
-  const job = await app.seed({
-    repeatInterval: "0 0 1 1 *",
-    uniqueKey: "annual",
-    nextRunAt: new Date(0),
-  });
-
-  await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
-  await expect(page.getByText("0 0 1 1 *", { exact: true }).first()).toBeVisible();
-  app.monque.start();
-  await expect
-    .poll(
-      async () =>
-        await Promise.resolve(app.db.collection("effects").countDocuments({ jobId: job._id })),
-    )
-    .toBe(1);
-  await expect
-    .poll(async () => {
-      const currentJob = await app.monque.getJob(job._id);
-
-      return currentJob?.nextRunAt.getTime() ?? 0;
-    })
-    .toBeGreaterThan(Date.now());
-  await page.reload();
-  await expect(page.getByText("Pending", { exact: true })).toBeVisible();
-  expect(await app.jobs.countDocuments({ uniqueKey: "annual" })).toBe(1);
-});
-
 test("calendar day selection validates time, discards drafts and clears its filter", async ({
   page,
   app,
@@ -581,7 +500,6 @@ test("copied filter and cursor URL opens the same results in a fresh browser ses
   app,
   context,
   browser,
-  authenticated,
   isMobile,
 }) => {
   // Keep the previous page visible long enough to exercise placeholder-data handling.
@@ -658,17 +576,6 @@ test("copied filter and cursor URL opens the same results in a fresh browser ses
   });
 
   try {
-    if (authenticated) {
-      const awaitedResult7 = await recipient.request.get(copied);
-      expect(awaitedResult7.status()).toBe(401);
-
-      const awaitedResult8 = await recipient.request.post(`${app.origin}/auth/login`, {
-        data: { username: "viewer", password: "fixture-password" },
-      });
-
-      expect(awaitedResult8.status()).toBe(204);
-    }
-
     const sharedPage = await recipient.newPage();
     await sharedPage.goto(copied);
     await expect(sharedPage.locator("tbody tr")).toHaveCount(25);

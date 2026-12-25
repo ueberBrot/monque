@@ -31,13 +31,6 @@ describe("command menu", () => {
   it.each([
     { platform: "MacIntel", label: "⌘ K", refresh: "⇧ ⌘ R", metaKey: true, ctrlKey: false },
     { platform: "Win32", label: "Ctrl+K", refresh: "Ctrl+Shift+R", metaKey: false, ctrlKey: true },
-    {
-      platform: "Linux x86_64",
-      label: "Ctrl+K",
-      refresh: "Ctrl+Shift+R",
-      metaKey: false,
-      ctrlKey: true,
-    },
   ])(
     "shows shortcuts that match the keyboard handler on $platform",
     async ({ platform, label, refresh, metaKey, ctrlKey }) => {

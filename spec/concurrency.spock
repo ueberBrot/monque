@@ -1,17 +1,25 @@
-// Two workers with two slots each, on an instance that runs three jobs at once.
+// Two workers on an instance that runs three jobs at once. The second worker has two slots. The
+// first one starts with two, and a replacement has one to three.
 const WORKER_SLOTS: Int = 2;
 const INSTANCE_SLOTS: Int = 3;
 
 struct Concurrency {
+    first_slots: 1..=INSTANCE_SLOTS,
     first_waiting: 0..=3,
-    first_running: 0..=2,
+    first_running: 0..=INSTANCE_SLOTS,
     second_waiting: 0..=3,
     second_running: 0..=2,
 }
 
 impl Concurrency {
     action init() -> Concurrency {
-        Concurrency { first_waiting: 0, first_running: 0, second_waiting: 0, second_running: 0 }
+        Concurrency {
+            first_slots: WORKER_SLOTS,
+            first_waiting: 0,
+            first_running: 0,
+            second_waiting: 0,
+            second_running: 0,
+        }
     }
 
     fn has_instance_slot(self) -> Bool {
@@ -19,7 +27,7 @@ impl Concurrency {
     }
 
     fn can_claim_first(self) -> Bool {
-        self.first_waiting > 0 && self.first_running < WORKER_SLOTS && self.has_instance_slot()
+        self.first_waiting > 0 && self.first_running < self.first_slots && self.has_instance_slot()
     }
 
     fn can_claim_second(self) -> Bool {
@@ -34,6 +42,19 @@ impl Concurrency {
     action enqueue_second(self) -> Concurrency {
         require self.second_waiting < 3;
         Self { ..self, second_waiting: self.second_waiting + 1 }
+    }
+
+    // Running jobs keep their slots, also if the new worker has fewer.
+    action replace_first(self) -> Concurrency {
+        let slots = one_of(1..=INSTANCE_SLOTS);
+        Self { ..self, first_slots: slots }
+    }
+
+    // The replacement comes while the claim of the new job is open.
+    action enqueue_and_replace_first(self) -> Concurrency {
+        require self.first_waiting < 3;
+        let slots = one_of(1..=INSTANCE_SLOTS);
+        Self { ..self, first_waiting: self.first_waiting + 1, first_slots: slots }
     }
 
     action claim_first(self) -> Concurrency {
@@ -74,6 +95,8 @@ impl Concurrency {
         any {
             self.enqueue_first(),
             self.enqueue_second(),
+            self.replace_first(),
+            self.enqueue_and_replace_first(),
             self.claim_first(),
             self.claim_second(),
             self.finish_first(),

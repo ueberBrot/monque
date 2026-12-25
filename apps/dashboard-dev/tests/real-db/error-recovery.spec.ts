@@ -1,68 +1,45 @@
 import { expect, test } from "./fixture.js";
 
-for (const route of [
-  "queue-views",
-  "queue-views/email",
-  "health",
-  "jobs?name=email",
-  "job-detail",
-]) {
-  for (const status of [401, 403, 500]) {
-    test(`${route} recovers from ${status} in place`, async ({ page, app }) => {
-      const job = await app.seed();
-      const path = route === "job-detail" ? `jobs/${String(job._id)}` : route;
-      let failed = true;
+for (const [route, status, heading] of [
+  ["queue-views", 403, "Queue Views"],
+  ["queue-views/email", 403, "email"],
+  ["health", 401, "Health"],
+  ["jobs?name=email", 500, "Jobs"],
+  ["job-detail", 401, "email"],
+] as const) {
+  test(`${route} recovers from ${status} in place`, async ({ page, app }) => {
+    const job = await app.seed();
+    const path = route === "job-detail" ? `jobs/${String(job._id)}` : route;
+    let failed = true;
 
-      const { promise: recovery, resolve: release }: PromiseWithResolvers<void> =
-        Promise.withResolvers();
+    const { promise: recovery, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
-      await page.route("**/rpc/**", async (request) => {
-        if (failed) {
-          await request.fulfill({ status, json: { error: "Host rejected the request." } });
-        } else {
-          await recovery;
-          await request.continue();
-        }
-      });
-      await page.goto(`${app.base}/dashboard/${path}`);
-      await expect(page.getByRole("alert")).toContainText("Host rejected the request.");
-
-      if (status === 403 && route.startsWith("queue-views")) {
-        await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
-      }
-
-      const url = page.url();
-      failed = false;
-      await page.getByRole("button", { name: "Retry", exact: true }).click();
-      await expect(page.getByRole("status", { name: /^Loading/u })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
-      release();
-
-      const heading = (() => {
-        if (route === "queue-views") {
-          return "Queue Views";
-        }
-
-        if (route === "health") {
-          return "Health";
-        }
-
-        if (route.startsWith("jobs?")) {
-          return "Jobs";
-        }
-
-        return "email";
-      })();
-
-      await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
-      await expect(page.getByRole("alert")).toHaveCount(0);
-      await expect(page).toHaveURL(url);
-
-      if (route === "job-detail") {
-        await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
+    await page.route("**/rpc/**", async (request) => {
+      if (failed) {
+        await request.fulfill({ status, json: { error: "Host rejected the request." } });
+      } else {
+        await recovery;
+        await request.continue();
       }
     });
-  }
+    await page.goto(`${app.base}/dashboard/${path}`);
+    await expect(page.getByRole("alert")).toContainText("Host rejected the request.");
+
+    if (status === 403) {
+      await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
+    }
+
+    const url = page.url();
+    failed = false;
+    await page.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(page.getByRole("status", { name: /^Loading/u })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+    release();
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page).toHaveURL(url);
+  });
 }
 
 test("invalid route search offers a working way back to Queue Views", async ({ page, app }) => {

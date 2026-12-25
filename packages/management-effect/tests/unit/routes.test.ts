@@ -4,48 +4,69 @@ import * as Effect from "effect/Effect";
 import { HttpRouter, HttpServerRequest } from "effect/http";
 
 import { createManagementEffectHandler, createManagementEffectLayer } from "../../src/index.js";
+import type { ManagementEffectOptions } from "../../src/index.js";
 import { makeOfflineScheduler } from "../setup/scheduler.js";
 
-describe("portable handler", () => {
-  it.effect("serves the API and its OpenAPI document under the base path", () =>
+/** Mounts the routes on the router of an application. */
+const mount = Effect.fnUntraced(function* mount(options: Partial<ManagementEffectOptions> = {}) {
+  const monque = yield* makeOfflineScheduler("routes");
+
+  const app = yield* Effect.acquireRelease(
+    Effect.sync(() => HttpRouter.toWebHandler(createManagementEffectLayer({ monque, ...options }))),
+    ({ dispose }) => Effect.promise(dispose),
+  );
+
+  return (path: string, init?: RequestInit) =>
+    Effect.promise(async () => await app.handler(new Request(`http://localhost${path}`, init)));
+});
+
+const readJson = (response: Response) => Effect.promise(async () => await response.json());
+
+describe("management routes", () => {
+  it.effect("serve the API and its OpenAPI document under the base path", () =>
     Effect.gen(function* mountRoutes() {
-      const monque = yield* makeOfflineScheduler("native-691");
+      const send = yield* mount({ basePath: "/ops/" });
+      const state = yield* send("/ops/api/v1/processing");
+      const document = yield* send("/ops/openapi.json");
+      const outside = yield* send("/api/v1/processing");
 
-      const routes = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          HttpRouter.toWebHandler(createManagementEffectLayer({ monque, basePath: "/ops/" })),
-        ),
-        (app) =>
-          Effect.promise(async () => {
-            await app.dispose();
-          }),
-      );
-
-      const response = yield* Effect.promise(
-        async () => await routes.handler(new Request("http://localhost/ops/api/v1/processing")),
-      );
-
-      expect(response.status).toBe(200);
-      expect(yield* Effect.promise(async () => await response.json())).toStrictEqual({
-        instanceId: "native-691",
+      expect(yield* readJson(state)).toStrictEqual({
+        instanceId: "routes",
         paused: false,
         globallyPaused: false,
       });
+      expect(yield* readJson(document)).toMatchObject({ servers: [{ url: "/ops" }] });
+      expect(outside.status).toBe(404);
+    }),
+  );
 
-      const document = yield* Effect.promise(async () => {
-        const documentResponse = await routes.handler(
-          new Request("http://localhost/ops/openapi.json"),
-        );
-
-        return await documentResponse.json();
+  it.effect("serve the OpenAPI document at the configured path with the configured server", () =>
+    Effect.gen(function* configuredDocument() {
+      const send = yield* mount({
+        openApi: { path: "/docs.json", serverUrl: "https://ops.example.test" },
       });
 
-      expect(document).toMatchObject({ servers: [{ url: "/ops" }] });
+      const document = yield* send("/docs.json");
+      const posted = yield* send("/docs.json", { method: "POST" });
+
+      expect(yield* readJson(document)).toMatchObject({
+        servers: [{ url: "https://ops.example.test" }],
+      });
+      expect(posted.status).toBe(405);
+    }),
+  );
+
+  it.effect("serve no OpenAPI document when it is disabled", () =>
+    Effect.gen(function* disabledDocument() {
+      const send = yield* mount({ openApi: false });
+      const document = yield* send("/openapi.json");
+
+      expect(document.status).toBe(404);
     }),
   );
 });
 
-describe("host request modifications", () => {
+describe("management handler", () => {
   it.effect("uses the URL that the host middleware changed", () =>
     Effect.gen(function* requestModifications() {
       const monque = yield* makeOfflineScheduler("modified");
@@ -66,9 +87,7 @@ describe("host request modifications", () => {
       expect(response.status).toBe(200);
     }),
   );
-});
 
-describe("host failures", () => {
   it.effect("fails with the error of the context hook", () =>
     Effect.gen(function* contextFailure() {
       const monque = yield* makeOfflineScheduler("context-error");

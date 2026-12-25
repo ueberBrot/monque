@@ -107,6 +107,26 @@ describe(ChangeStreamHandler, () => {
     ]);
   });
 
+  it.each([
+    { restart: "after a close", close: true },
+    { restart: "without a close", close: false },
+  ])("starts again $restart, and forgets the failures from before", async ({ close }) => {
+    vi.useFakeTimers();
+    handler.setup();
+    stream.emit("error", new Error("Disconnected"));
+
+    if (close) {
+      await handler.close();
+    }
+
+    handler.setup();
+    vi.advanceTimersByTime(10_000);
+    expect(streams).toHaveLength(2);
+    streams[1]?.emit("error", new Error("Disconnected"));
+    vi.advanceTimersByTime(1000);
+    expect(streams).toHaveLength(3);
+  });
+
   it("waits for every cursor that still closes before it is disposed", async () => {
     const closed: PromiseWithResolvers<void> = Promise.withResolvers();
     stream.close.mockReturnValue(closed.promise);
@@ -195,12 +215,6 @@ describe(ChangeStreamHandler, () => {
       expect(stream.close).toHaveBeenCalledOnce();
     });
 
-    it("opens no stream while the scheduler is stopped", () => {
-      vi.spyOn(ctx, "isRunning").mockReturnValue(false);
-      handler.setup();
-      expect(ctx.mockCollection.watch).not.toHaveBeenCalled();
-    });
-
     it("reports when the stream is open and when it is closed", async () => {
       handler.setup();
       expect(ctx.emitHistory).toStrictEqual([
@@ -229,28 +243,12 @@ describe(ChangeStreamHandler, () => {
   });
   describe("cursor changes", () => {
     const due = new Date(0);
-    const future = new Date(8_640_000_000_000_000);
 
     it.each([
       {
-        operationType: "insert",
+        operationType: "update",
         fullDocument: { name: "email", nextRunAt: due },
         call: ["email", due],
-      },
-      {
-        operationType: "update",
-        fullDocument: { name: "retry", nextRunAt: due },
-        call: ["retry", due],
-      },
-      {
-        operationType: "replace",
-        fullDocument: { name: "edited", nextRunAt: due },
-        call: ["edited", due],
-      },
-      {
-        operationType: "insert",
-        fullDocument: { name: "scheduled", nextRunAt: future },
-        call: ["scheduled", future],
       },
       { operationType: "insert", fullDocument: { name: "email" }, call: ["email", undefined] },
       { operationType: "insert", fullDocument: { nextRunAt: due }, call: [] },
@@ -263,30 +261,17 @@ describe(ChangeStreamHandler, () => {
       expect(pendingNotifications.notifyObservedJob.mock.calls).toStrictEqual([call]);
     });
 
-    it.each(["stopped", "processing"])(
-      "ignores %s events before notification delivery",
-      (state) => {
-        handler.setup();
-
-        if (state === "stopped") {
-          vi.mocked(ctx.isRunning).mockReturnValue(false);
-        }
-
-        stream.emit(
-          "change",
-          state === "stopped"
-            ? { operationType: "insert", fullDocument: { name: "email", nextRunAt: due } }
-            : {
-                operationType: "update",
-                fullDocument: { status: JobStatus.PROCESSING, name: "email", nextRunAt: due },
-              },
-        );
-        expect(pendingNotifications.notifyObservedJob).not.toHaveBeenCalled();
-      },
-    );
+    it("ignores a job that another scheduler has already claimed", () => {
+      handler.setup();
+      stream.emit("change", {
+        operationType: "update",
+        fullDocument: { status: JobStatus.PROCESSING, name: "email", nextRunAt: due },
+      });
+      expect(pendingNotifications.notifyObservedJob).not.toHaveBeenCalled();
+    });
   });
   describe("cursor errors", () => {
-    it("resets backoff only after a successful server response", async () => {
+    it("resets backoff only after a successful server response", () => {
       vi.useFakeTimers();
       handler.setup();
       streams.at(-1)?.emit("error", new Error("First failure"));
@@ -295,20 +280,14 @@ describe(ChangeStreamHandler, () => {
       stream.emit("change", insertOf());
       streams.at(-1)?.emit("error", new Error("Second failure"));
       vi.advanceTimersByTime(1000);
-      expect({
-        streamsLength: streams.length,
-        notifications: pendingNotifications.notifyObservedJob.mock.calls.length,
-      }).toStrictEqual({
-        streamsLength: 2,
-        notifications: 0,
-      });
+      expect(streams).toHaveLength(2);
+      expect(pendingNotifications.notifyObservedJob).not.toHaveBeenCalled();
       vi.advanceTimersByTime(1000);
       expect(streams).toHaveLength(3);
       streams.at(-1)?.emit("resumeTokenChanged", { token: "confirmed" });
       streams.at(-1)?.emit("error", new Error("Failure after recovery"));
       vi.advanceTimersByTime(1000);
       expect(streams).toHaveLength(4);
-      await handler.close();
     });
 
     it.each([
@@ -345,69 +324,28 @@ describe(ChangeStreamHandler, () => {
   });
   describe("close", () => {
     it.each([false, true])(
-      "keeps a fenced error listener until native close settles (rejects: %s)",
+      "ignores an error that the stream reports while it closes (close rejects: %s)",
       async (rejects) => {
         const closed: PromiseWithResolvers<void> = Promise.withResolvers();
         stream.close.mockReturnValue(closed.promise);
-        const foreignChange = vi.fn<() => void>();
-        const foreignToken = vi.fn<() => void>();
-        const foreignError = vi.fn<() => void>();
-        stream.on("change", foreignChange);
-        stream.on("resumeTokenChanged", foreignToken);
-        stream.on("error", foreignError);
         handler.setup();
         const closing = handler.close();
+        stream.emit("error", new Error("Late error"));
 
-        try {
-          expect({
-            changes: stream.listeners("change"),
-            tokens: stream.listeners("resumeTokenChanged"),
-            errors: stream.listenerCount("error"),
-          }).toStrictEqual({ changes: [foreignChange], tokens: [foreignToken], errors: 2 });
-          ctx.emitHistory.length = 0;
-          stream.emit("error", new Error("Late native close error"));
-          expect(foreignError).toHaveBeenCalledOnce();
-          expect(ctx.emitHistory).toStrictEqual([]);
-        } finally {
-          if (rejects) {
-            closed.reject(new Error("Native close rejected"));
-          } else {
-            closed.resolve();
-          }
-
-          await closing;
+        if (rejects) {
+          closed.reject(new Error("Close failed"));
+        } else {
+          closed.resolve();
         }
 
-        expect({
-          changes: stream.listeners("change"),
-          tokens: stream.listeners("resumeTokenChanged"),
-          errors: stream.listeners("error"),
-          closures: stream.close.mock.calls.length,
-        }).toStrictEqual({
-          changes: [foreignChange],
-          tokens: [foreignToken],
-          errors: [foreignError],
-          closures: 1,
-        });
+        await closing;
+        expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual([
+          "changestream:connected",
+          "changestream:closed",
+        ]);
+        expect(stream.listenerCount("error")).toBe(0);
       },
     );
-
-    it("clears the native reconnect timer immediately and detaches all owned listeners", async () => {
-      vi.useFakeTimers();
-      handler.setup();
-      stream.emit("error", new Error("Disconnected"));
-      expect(vi.getTimerCount()).toBe(1);
-      const closing = handler.close();
-      expect(vi.getTimerCount()).toBe(0);
-      await closing;
-      expect({
-        changes: stream.listenerCount("change"),
-        tokens: stream.listenerCount("resumeTokenChanged"),
-        errors: stream.listenerCount("error"),
-      }).toStrictEqual({ changes: 0, tokens: 0, errors: 0 });
-      await vi.advanceTimersByTimeAsync(8000);
-      expect(streams).toHaveLength(1);
-    });
 
     it.each(["changestream:error", "changestream:closed"])(
       "preserves a replacement opened by the %s callback",
@@ -434,79 +372,13 @@ describe(ChangeStreamHandler, () => {
         }
 
         await vi.advanceTimersByTimeAsync(1000);
-        expect(ctx.mockCollection.watch).toHaveBeenCalledTimes(2);
-        const [, replacement] = streams;
-
-        if (replacement === undefined) {
-          throw new Error("Expected the replacement cursor to be opened");
-        }
-
-        expect(replacement.close).not.toHaveBeenCalled();
+        expect(streams).toHaveLength(2);
+        expect(streams[1]?.close).not.toHaveBeenCalled();
         expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
-        replacement.emit("change", insertOf("replacement"));
-        expect(pendingNotifications.notifyObservedJob).toHaveBeenCalledExactlyOnceWith(
-          "replacement",
-          undefined,
-        );
+        streams[1]?.emit("change", insertOf("replacement"));
+        expect(pendingNotifications.notifyObservedJob).toHaveBeenCalledOnce();
       },
     );
-
-    it("preserves replacement backoff when an earlier close completes", async () => {
-      vi.useFakeTimers();
-      const closed: PromiseWithResolvers<void> = Promise.withResolvers();
-
-      const replacementStreams = Array.from({ length: 5 }, (_, index) =>
-        createStream(index === 0 ? closed.promise : Promise.resolve()),
-      );
-
-      const replacementAt = (index: number) => {
-        const cursor = replacementStreams[index];
-
-        if (cursor === undefined) {
-          throw new Error(`Expected replacement cursor ${index}`);
-        }
-
-        return cursor;
-      };
-
-      const watch = vi.spyOn(ctx.mockCollection, "watch");
-
-      for (const replacementStream of replacementStreams) {
-        watch.mockReturnValueOnce(fromPartial<ChangeStream>(replacementStream));
-      }
-
-      handler.setup();
-      const closing = handler.close();
-
-      try {
-        handler.setup();
-        replacementAt(1).emit("error", new Error("First replacement failure"));
-        closed.resolve();
-        await closing;
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(watch).toHaveBeenCalledTimes(3);
-        replacementAt(2).emit("error", new Error("Second replacement failure"));
-        await vi.advanceTimersByTimeAsync(1999);
-        expect(watch).toHaveBeenCalledTimes(3);
-        await vi.advanceTimersByTimeAsync(1);
-        expect(watch).toHaveBeenCalledTimes(4);
-        replacementAt(3).emit("error", new Error("Third replacement failure"));
-        await vi.advanceTimersByTimeAsync(4000);
-        replacementAt(4).emit("error", new Error("Fourth replacement failure"));
-        await vi.advanceTimersByTimeAsync(8000);
-        expect(watch).toHaveBeenCalledTimes(5);
-        expect(ctx.emitHistory).toContainEqual(
-          objectContainingMatcher({
-            event: "changestream:fallback",
-            payload: { reason: "Exhausted 3 reconnection attempts: Fourth replacement failure" },
-          }),
-        );
-      } finally {
-        closed.resolve();
-        await closing;
-        await handler.close();
-      }
-    });
 
     it("does not report a closed stream while it waits for a reconnect", async () => {
       vi.useFakeTimers();

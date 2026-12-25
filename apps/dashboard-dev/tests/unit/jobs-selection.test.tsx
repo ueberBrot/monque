@@ -1,26 +1,10 @@
 // @vitest-environment jsdom
-import type { JobDto } from "@monque/management/contract";
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { createJobDetail } from "../../../../packages/dashboard/tests/setup/job-detail";
 import { rpcResponse } from "../../../../packages/dashboard/tests/setup/rpc";
 import { createDashboardHarness } from "../setup/dashboard-harness.js";
-
-const createJob = (id: string): JobDto => ({
-  id,
-  name: "send-email",
-  status: "pending",
-  priority: 0,
-  payload: {},
-  nextRunAt: "2026-06-03T12:00:00.000Z",
-  lockedAt: null,
-  claimedBy: null,
-  lastHeartbeat: null,
-  failCount: 0,
-  failureReason: null,
-  createdAt: "2026-06-03T11:45:00.000Z",
-  updatedAt: "2026-06-03T11:55:00.000Z",
-});
 
 const checkedStates = () =>
   screen
@@ -35,10 +19,9 @@ describe("Jobs selection", () => {
 
   it("shows a new row as not selected without a React or Base UI error", async () => {
     const consoleError = vi.spyOn(console, "error").mockReturnValue();
-    let jobs = [createJob("first")];
+    let jobs = [createJobDetail({ id: "first" })];
 
     const { render } = createDashboardHarness("/jobs", {
-      history: "memory",
       fetch: async (input, init) => {
         const { pathname } = new URL(new Request(input, init).url);
 
@@ -57,7 +40,7 @@ describe("Jobs selection", () => {
       await screen.findByRole("checkbox", { name: "Select job row send-email first" }),
     );
 
-    jobs = [createJob("first"), createJob("second")];
+    jobs = [createJobDetail({ id: "first" }), createJobDetail({ id: "second" })];
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
 
     await screen.findByRole("checkbox", { name: "Select job row send-email second" });

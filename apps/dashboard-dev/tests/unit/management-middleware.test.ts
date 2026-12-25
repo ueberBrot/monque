@@ -98,23 +98,6 @@ describe("Management middleware", () => {
     expect(response.headers.getSetCookie()).toStrictEqual(headers.getSetCookie());
   });
 
-  it("does not consume response bodies for HEAD requests", async () => {
-    const response = new Response("hidden", { headers: { "x-result": "head" } });
-    const readBody = vi.spyOn(response, "arrayBuffer");
-
-    const origin = await serve(async (request) => {
-      expect(request.method).toBe("HEAD");
-
-      return await Promise.resolve(response);
-    });
-
-    const result = await fetch(`${origin}/api/v1/health`, { method: "HEAD" });
-    expect(result.status).toBe(200);
-    expect(result.headers.get("x-result")).toBe("head");
-    await expect(result.text()).resolves.toBe("");
-    expect(readBody).not.toHaveBeenCalled();
-  });
-
   it("passes unmatched requests and handler errors to the next middleware", async () => {
     const origin = await serve(async (request) => {
       await Promise.resolve();

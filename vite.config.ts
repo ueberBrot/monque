@@ -171,7 +171,7 @@ export default defineConfig({
         },
       },
       {
-        files: ["packages/*-express/**/*.ts", "packages/dashboard-effect/tests/**/*.ts"],
+        files: ["packages/*-express/**/*.ts"],
         // Express 5 forwards rejections from async handlers to its error middleware.
         rules: { "oxc/no-async-endpoint-handlers": "off" },
       },
@@ -210,7 +210,6 @@ export default defineConfig({
     tasks: {
       "check:tla": {
         command: "bash scripts/ci/check-tla.sh",
-        dependsOn: ["@monque/management#build"],
         cache: false,
       },
       "test:unit:incremental": {

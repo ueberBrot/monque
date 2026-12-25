@@ -47,7 +47,7 @@ const readRuntimeConfig = (html: string) =>
   );
 
 describe("Dashboard Effect", () => {
-  it.each(["", "/jobs/a.b", "/queue-views/email%2Esend"])(
+  it.each(["", "/queue-views/email%2Esend"])(
     "serves the page with its runtime configuration at %j",
     async (pathname) => {
       const send = makeClient({ pollingIntervalMs: 15_000 });
@@ -85,26 +85,17 @@ describe("Dashboard Effect", () => {
   );
 
   it.each([
-    "/ops/ui/assets/missing.js",
-    "/ops/ui/assets",
-    "/ops/ui/api/v1/jobs",
-    "/ops/ui/unknown.js",
-    "/ops/ui/assets/%2e%2e%2findex.html",
-    "/ops/ui/assets/%5cindex.js",
-    "/ops/ui/assets/%00.js",
-    "/ops/ui/jobs;%ZZ",
-    "/control/rpc/health",
-  ])("answers %s with 404 and no page", async (url) => {
-    const response = await makeClient()(url);
+    ["GET", "/ops/ui/assets/missing.js"],
+    ["GET", "/ops/ui/api/v1/jobs"],
+    ["GET", "/ops/ui/assets/%2e%2e%2findex.html"],
+    ["GET", "/ops/ui/assets/%00.js"],
+    ["GET", "/ops/ui/jobs;%ZZ"],
+    ["POST", "/ops/ui/jobs"],
+  ])("answers %s %s with 404 and no page", async (method, url) => {
+    const response = await makeClient()(url, { method });
 
     expect(response.status).toBe(404);
     await expect(response.text()).resolves.toBe("");
-  });
-
-  it("answers a write with 404", async () => {
-    const response = await makeClient()("/ops/ui/jobs", { method: "POST" });
-
-    expect(response.status).toBe(404);
   });
 
   it("resolves the API base URL with the services and the headers of each request", async () => {

@@ -1,12 +1,6 @@
-/* oxlint-disable unicorn/no-await-expression-member -- Each response is asserted next to its request. */
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
-import {
-  CapabilitiesDtoSchema,
-  JobDtoSchema,
-  ProcessingStateDtoSchema,
-} from "@monque/management/contract";
 import type { ManagementContract } from "@monque/management/contract";
 import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
@@ -16,16 +10,7 @@ import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
 import * as Predicate from "effect/Predicate";
 import { MongoClient } from "mongodb";
 import { chromium } from "playwright";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { launchHost } from "./process.js";
 
@@ -49,9 +34,7 @@ describe("Effect host", () => {
       MONGO_DATABASE: databaseName,
       ...env,
     });
-    await expect
-      .poll(() => processHost.output(), { timeout: 15_000 })
-      .toMatch(/Dashboard: http:\/\/127.0.0.1:\d+\/custom\/ui; Job: [a-f\d]{24}/u);
+    await vi.waitUntil(() => processHost.output().includes("Dashboard: "), { timeout: 15_000 });
 
     const match =
       /Dashboard: (?<url>http:\/\/127.0.0.1:\d+)\/custom\/ui; Job: (?<job>[a-f\d]{24})/u.exec(
@@ -62,210 +45,152 @@ describe("Effect host", () => {
     jobId = match?.groups?.["job"] ?? "";
   };
 
-  const request = async (path: string, init: RequestInit = {}) =>
-    await fetch(`${url}/custom/control/api/v1${path}`, { headers: operator, ...init });
-
   const rpc = (headers = operator): RouterContractClient<ManagementContract> =>
     createORPCClient(new RPCLink({ origin: url, url: "/custom/control/rpc", headers }));
 
+  const changePriority = async (headers: Record<string, string>, body: string) => {
+    const response = await fetch(`${url}/custom/control/api/v1/jobs/${jobId}/actions/priority`, {
+      body,
+      method: "POST",
+      headers: { ...operator, "content-type": "application/json", ...headers },
+    });
+
+    return response.status;
+  };
+
   beforeAll(async () => {
     container = await new MongoDBContainer("mongo:8").start();
-  });
-  beforeEach(async () => {
-    await start();
-  });
-  afterEach(async () => {
-    await processHost?.stop();
   });
 
   afterAll(async () => {
     await container?.stop();
   });
 
-  it("asks for credentials on each path", async () => {
-    await Promise.all(
-      [
-        "/custom/ui",
-        `/custom/ui/jobs/${jobId}`,
-        "/custom/ui/assets/missing.js",
-        "/custom/control/api/v1/jobs",
-        "/custom/control/rpc/jobs/list",
-        "/custom/control/openapi.json",
-      ].map(async (path) => {
+  describe("requests", () => {
+    beforeAll(async () => {
+      await start();
+    });
+
+    afterAll(async () => {
+      await processHost.stop();
+    });
+
+    it.each(["/custom/ui", "/custom/control/api/v1/jobs", "/custom/control/rpc/jobs"])(
+      "asks for credentials on %s",
+      async (path) => {
         const response = await fetch(`${url}${path}`);
         expect(response.status).toBe(401);
         expect(response.headers.get("www-authenticate")).toContain('Basic realm="Monque"');
-      }),
+      },
     );
-  });
 
-  it("processes the Job and serves the Dashboard under its mount path", async () => {
-    await expect
-      .poll(async () => JobDtoSchema.parse(await (await request(`/jobs/${jobId}`)).json()).status)
-      .toBe("completed");
-    const response = await fetch(`${url}/custom/ui/jobs/${jobId}`, { headers: viewer });
-    const html = await response.text();
-    expect(html).toContain('"apiBaseUrl":"/custom/control"');
-    expect(html).toContain('"basePath":"/custom/ui"');
-    const asset = /src="(?<asset>[^" ]+\.js)"/u.exec(html)?.groups?.["asset"];
-    expect(asset).toMatch(/^\/custom\/ui\/assets\//u);
-    expect((await fetch(`${url}${asset}`, { headers: viewer })).status).toBe(200);
-    expect((await fetch(`${url}/custom/ui/assets/missing.js`, { headers: viewer })).status).toBe(
-      404,
-    );
-  });
+    it("stores the receipt of the Job", async () => {
+      const client = new MongoClient(`${container.getConnectionString()}?directConnection=true`);
 
-  it("stores the receipt of the Job", async () => {
-    const client = new MongoClient(`${container.getConnectionString()}?directConnection=true`);
+      try {
+        await client.connect();
+        await expect
+          .poll(
+            async () =>
+              await client
+                .db(databaseName)
+                .collection<{ _id: string; processed: boolean }>("receipts")
+                .countDocuments({ _id: jobId, processed: true }),
+          )
+          .toBe(1);
+      } finally {
+        await client.close();
+      }
+    });
 
-    try {
-      await client.connect();
-      await expect
-        .poll(
-          async () =>
-            await client
-              .db(databaseName)
-              .collection<{ _id: string; processed: boolean }>("receipts")
-              .countDocuments({ _id: jobId, processed: true }),
-        )
-        .toBe(1);
-    } finally {
-      await client.close();
-    }
-  });
-
-  it("shows a Job to a viewer and pauses the instance for an operator", async () => {
-    const browser = await chromium.launch();
-
-    try {
-      const context = await browser.newContext({
-        httpCredentials: { username: "viewer", password: "viewer-secret" },
+    it("lets a viewer read and an operator change Jobs, but nobody delete them", async () => {
+      const params = { id: jobId };
+      await expect(rpc(viewer).job({ params })).resolves.toMatchObject({ id: jobId });
+      await expect(rpc(viewer).cancelJob({ params })).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(rpc().setJobPriority({ params, body: { priority: 1 } })).rejects.toMatchObject({
+        code: "CONFLICT",
       });
+      await expect(rpc().deleteJob({ params })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
 
-      const page = await context.newPage();
-      await page.goto(`${url}/custom/ui/jobs/${jobId}`);
-      await page.getByRole("heading", { name: "receipt", exact: true }).waitFor();
-      await page.reload();
-      await page.getByRole("heading", { name: "receipt", exact: true }).waitFor();
+    it("rejects other origins and large bodies", async () => {
       await expect(
-        page.getByRole("button", { name: "Retry", exact: true }).isDisabled(),
-      ).resolves.toBe(true);
-      await context.close();
+        changePriority({ origin: "https://untrusted.example" }, '{"priority":1}'),
+      ).resolves.toBe(403);
+      await expect(
+        changePriority({}, JSON.stringify({ priority: "a".repeat(70_000) })),
+      ).resolves.toBe(413);
+    });
 
-      const operatorContext = await browser.newContext({
-        httpCredentials: { username: "operator", password: "operator-secret" },
+    it("shows a Job to a viewer and pauses the instance for an operator", async () => {
+      const browser = await chromium.launch();
+
+      try {
+        const context = await browser.newContext({
+          httpCredentials: { username: "viewer", password: "viewer-secret" },
+        });
+
+        const page = await context.newPage();
+        await page.goto(`${url}/custom/ui/jobs/${jobId}`);
+        await page.getByRole("heading", { name: "receipt", exact: true }).waitFor();
+        await context.close();
+
+        const operatorContext = await browser.newContext({
+          httpCredentials: { username: "operator", password: "operator-secret" },
+        });
+
+        const operatorPage = await operatorContext.newPage();
+        await operatorPage.goto(`${url}/custom/ui/health`);
+
+        await Promise.all([
+          operatorPage.waitForResponse(
+            (response) =>
+              response.url().endsWith("/rpc/pauseProcessing") && response.status() === 200,
+          ),
+          operatorPage.getByRole("button", { name: "Pause instance", exact: true }).click(),
+        ]);
+        await operatorPage.getByRole("button", { name: "Resume instance", exact: true }).waitFor();
+        const state = await rpc().processingState();
+        expect(state.paused).toBe(true);
+      } finally {
+        await browser.close();
+      }
+    });
+  });
+
+  describe("lifecycle", () => {
+    afterEach(async () => {
+      await processHost?.stop();
+    });
+
+    it("rejects changes in read-only mode", async () => {
+      await start({ READ_ONLY: "true" });
+      await expect(rpc().cancelJob({ params: { id: jobId } })).rejects.toMatchObject({
+        code: "FORBIDDEN",
       });
-
-      const operatorPage = await operatorContext.newPage();
-      await operatorPage.goto(`${url}/custom/ui/health`);
-
-      await Promise.all([
-        operatorPage.waitForResponse(
-          (response) =>
-            response.url().endsWith("/rpc/pauseProcessing") && response.status() === 200,
-        ),
-        operatorPage.getByRole("button", { name: "Pause instance", exact: true }).click(),
-      ]);
-      await operatorPage.getByRole("button", { name: "Resume instance", exact: true }).waitFor();
-      const state = await rpc().processingState();
-      expect(state.paused).toBe(true);
-    } finally {
-      await browser.close();
-    }
-  });
-
-  it("applies the role of the user to HTTP and RPC", async () => {
-    expect(
-      CapabilitiesDtoSchema.parse(
-        await (await request("/capabilities", { headers: viewer })).json(),
-      ).actions.cancel,
-    ).toBe(false);
-    expect((await rpc(viewer).capabilities()).actions.cancel).toBe(false);
-    expect((await rpc().capabilities()).actions.cancel).toBe(true);
-    expect(
-      (await request(`/jobs/${jobId}/actions/cancel`, { method: "POST", headers: viewer })).status,
-    ).toBe(403);
-    await expect(rpc().deleteJob({ params: { id: jobId } })).rejects.toMatchObject({
-      code: "FORBIDDEN",
     });
-  });
 
-  it("pauses and resumes over HTTP", async () => {
-    const state = await rpc().processingState();
-    const body = JSON.stringify({ instanceId: state.instanceId });
-    const headers = { ...operator, "content-type": "application/json" };
-    expect(
-      ProcessingStateDtoSchema.parse(
-        await (
-          await request("/processing/actions/pause", { method: "POST", headers, body })
-        ).json(),
-      ).paused,
-    ).toBe(true);
-    expect(
-      ProcessingStateDtoSchema.parse(
-        await (
-          await request("/processing/actions/resume", { method: "POST", headers, body })
-        ).json(),
-      ).paused,
-    ).toBe(false);
-  });
-
-  it("rejects other origins, large bodies and unknown jobs", async () => {
-    const headers = { ...operator, "content-type": "application/json" };
-    expect(
-      (
-        await request(`/jobs/${jobId}/actions/cancel`, {
-          method: "POST",
-          headers: { ...operator, origin: "https://untrusted.example" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (
-        await request(`/jobs/${jobId}/actions/priority`, {
-          headers,
-          method: "POST",
-          body: JSON.stringify({ priority: "a".repeat(70_000) }),
-        })
-      ).status,
-    ).toBe(413);
-    expect((await request("/jobs/invalid-id")).status).toBe(400);
-    expect((await request("/jobs/000000000000000000000000")).status).toBe(404);
-  });
-
-  it("rejects changes in read-only mode", async () => {
-    await processHost.stop();
-    await start({ READ_ONLY: "true" });
-    await expect(rpc().capabilities()).resolves.toMatchObject({
-      readOnly: true,
-      actions: { cancel: false },
-    });
-    expect((await request(`/jobs/${jobId}/actions/cancel`, { method: "POST" })).status).toBe(403);
-  });
-
-  it("finishes an open request before it releases the shared resources", async () => {
-    const socket = connect(Number(new URL(url).port), "127.0.0.1");
-    const closed = once(socket, "close");
-    socket.on("error", () => {
-      /* Shutdown may reset the unfinished upload. */
-    });
-    await once(socket, "connect");
-    socket.write(
-      `POST /custom/control/api/v1/jobs/${jobId}/actions/priority HTTP/1.1\r\nHost: ${new URL(url).host}\r\nAuthorization: ${operator.authorization}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`,
-    );
-    socket.resume();
-    await expect.poll(() => processHost.output()).toContain("Request started");
-    await processHost.stop();
-    await closed;
-    expect(processHost.output()).toMatch(
-      /Request finished[\s\S]*Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB/u,
-    );
-  });
-
-  it.each(["terminal", "recovered"] as const)(
-    "releases Monque and MongoDB when the port is in use (%s)",
-    async (mode) => {
+    it("finishes an open request before it releases the shared resources", async () => {
+      await start();
+      const socket = connect(Number(new URL(url).port), "127.0.0.1");
+      const closed = once(socket, "close");
+      socket.on("error", () => {
+        /* Shutdown may reset the unfinished upload. */
+      });
+      await once(socket, "connect");
+      socket.write(
+        `POST /custom/control/api/v1/jobs/${jobId}/actions/priority HTTP/1.1\r\nHost: ${new URL(url).host}\r\nAuthorization: ${operator.authorization}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`,
+      );
+      socket.resume();
+      await expect.poll(() => processHost.output()).toContain("Request started");
       await processHost.stop();
+      await closed;
+      expect(processHost.output()).toMatch(
+        /Request finished[\s\S]*Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB/u,
+      );
+    });
+
+    it("releases Monque and MongoDB when its port is in use", async () => {
       const occupied = createServer();
       occupied.listen(0, "127.0.0.1");
       await once(occupied, "listening");
@@ -282,55 +207,31 @@ describe("Effect host", () => {
             MONGO_DATABASE: `failure_${randomUUID()}`,
             PORT: String(address.port),
           },
-          mode === "terminal" ? "src/main.ts" : "tests/recovered-startup.ts",
+          "tests/recovered-startup.ts",
         );
-
-        await (mode === "terminal"
-          ? processHost.exited
-          : vi.waitUntil(() => processHost.output().includes("Startup recovered"), {
-              timeout: 20_000,
-            }));
-
-        expect(processHost.child.exitCode).toBe(mode === "terminal" ? 1 : null);
-        expect(processHost.output()).toMatch(
-          mode === "terminal"
-            ? /Released Monque[\s\S]*Released MongoDB/u
-            : /Released Monque[\s\S]*Released MongoDB[\s\S]*Startup recovered/u,
-        );
-        expect(processHost.output()).not.toContain("Dashboard:");
+        await expect
+          .poll(() => processHost.output(), { timeout: 20_000 })
+          .toMatch(/Released Monque[\s\S]*Released MongoDB[\s\S]*Startup recovered/u);
       } finally {
         occupied.close();
       }
-    },
-  );
+    });
 
-  it("closes the MongoDB client when the connection fails", async () => {
-    await processHost.stop();
-    processHost = launchHost({ MONGO_URI: "mongodb://127.0.0.1:1/?directConnection=true" });
-    await processHost.exited;
-    expect(processHost.child.exitCode).not.toBe(0);
-    expect(processHost.output()).toContain("Released MongoDB");
-    expect(processHost.output()).not.toContain("Dashboard:");
-  });
+    it("closes the MongoDB client when the connection fails", async () => {
+      processHost = launchHost({ MONGO_URI: "mongodb://127.0.0.1:1/?directConnection=true" });
+      await processHost.exited;
+      expect(processHost.child.exitCode).not.toBe(0);
+      expect(processHost.output()).toContain("Released MongoDB");
+      expect(processHost.output()).not.toContain("Dashboard:");
+    });
 
-  it("exports the spans and releases the tracer last", async () => {
-    await processHost.stop();
-    await start({ MONQUE_TRACING: "true" });
-    await expect
-      .poll(async () => JobDtoSchema.parse(await (await request(`/jobs/${jobId}`)).json()).status)
-      .toBe("completed");
-    await processHost.stop();
-    expect(processHost.output()).toContain("monque.worker");
-    expect(processHost.output()).toMatch(
-      /Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB[\s\S]*Released telemetry/u,
-    );
-  });
-
-  it.each(["SIGINT", "SIGTERM"] as const)("releases all resources on %s", async (signal) => {
-    await processHost.stop(signal);
-    expect(processHost.output()).toMatch(
-      /Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB/u,
-    );
-    await expect(fetch(`${url}/custom/control/api/v1/health`)).rejects.toThrow(/fetch failed/iu);
+    it("exports the spans and releases the tracer last", async () => {
+      await start({ MONQUE_TRACING: "true" });
+      await processHost.stop();
+      expect(processHost.output()).toContain("monque.intake.enqueue");
+      expect(processHost.output()).toMatch(
+        /Released HTTP[\s\S]*Released Monque[\s\S]*Released MongoDB[\s\S]*Released telemetry/u,
+      );
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { JobSelector } from "@/jobs";
@@ -11,10 +11,17 @@ import {
   useSchedulers,
 } from "@test-utils/test-utils";
 import { JobFactory, JobFactoryHelpers } from "@tests/factories";
+import { createManualClock } from "@tests/setup/clock.js";
+import { anyMatcher } from "@tests/setup/matchers.js";
+
+import { spyOnNextCollection } from "./helpers.js";
 
 describe("management of many jobs", () => {
   const suite = useSchedulers("bulk-management-api");
   const queueName = "bulk-management-test-queue";
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it.each([
     { label: "", options: {}, index: undefined },
@@ -32,7 +39,6 @@ describe("management of many jobs", () => {
 
       const monque = new Monque(suite.db, {
         collectionName,
-        statsCacheTtl: 60_000,
         skipIndexCreation: index !== undefined,
       });
 
@@ -63,8 +69,6 @@ describe("management of many jobs", () => {
           { ...shared, _id: new ObjectId() },
           JobFactoryHelpers.failed({ name: queueName }),
         ]);
-      await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 1, cancelled: 2 });
-      await monque.getQueueViewSummaries();
       const counts: number[] = [];
       monque.on("jobs:retried", ({ count }) => {
         counts.push(count);
@@ -77,10 +81,6 @@ describe("management of many jobs", () => {
           jobId: remaining?._id.toHexString(),
           error: "Cannot retry job: another job holds the same unique key",
         },
-      ]);
-      await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 3, cancelled: 1 });
-      await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
-        { stats: { pending: 3, cancelled: 1 } },
       ]);
     },
   );
@@ -110,6 +110,26 @@ describe("management of many jobs", () => {
     const retried = monque.retryJobs(selector);
     selector.name = "";
     await expect(retried).resolves.toStrictEqual({ count: 1, errors: [] });
+  });
+
+  it("keeps a job with a unique key that another scheduler retries and claims in the meantime", async () => {
+    const collectionName = uniqueCollectionName("retry_race");
+    const observed = spyOnNextCollection(suite.db, collectionName);
+    const { monque, collection } = await suite.create({ collectionName });
+    const jobs = ["claimed", "failed"].map((uniqueKey) => JobFactoryHelpers.failed({ uniqueKey }));
+    await collection.insertMany(jobs);
+    const write = observed.bulkWrite.bind(observed);
+    vi.spyOn(observed, "bulkWrite").mockImplementationOnce(async (...args) => {
+      await collection.updateOne({ uniqueKey: "claimed" }, { $set: { status: "processing" } });
+
+      return await write(...args);
+    });
+
+    await expect(monque.retryJobs({})).resolves.toStrictEqual({ count: 1, errors: [] });
+    await expect(collection.find().toArray()).resolves.toMatchObject([
+      { ...jobs[0], status: JobStatus.PROCESSING },
+      { uniqueKey: "failed", status: JobStatus.PENDING },
+    ]);
   });
 
   it("announces the jobs that it retried before a unique index of the application rejects one", async () => {
@@ -147,20 +167,6 @@ describe("management of many jobs", () => {
       name: "ConnectionError",
       cause: { code: 11_000 },
     });
-  });
-
-  it("lets a listener call the scheduler again after a cancellation", async () => {
-    const { monque } = await suite.create();
-    const pending = await monque.enqueue(queueName, {});
-    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 1, cancelled: 0 });
-    let repeated: ReturnType<Monque["cancelJob"]> | undefined;
-    monque.on("job:cancelled", () => {
-      repeated = monque.cancelJob(pending._id.toHexString());
-    });
-    const cancelled = await monque.cancelJob(pending._id.toHexString());
-    expect(cancelled).toMatchObject({ status: JobStatus.CANCELLED });
-    await expect(repeated).resolves.toStrictEqual(cancelled);
-    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 0, cancelled: 1 });
   });
 
   it.each([
@@ -217,61 +223,79 @@ describe("management of many jobs", () => {
     },
   );
 
-  it("spreads the retried jobs over 30 seconds, and removes their failures", async () => {
-    const { monque, collection } = await suite.create();
+  it("spreads the retried jobs over 30 seconds, and removes their failures and old claims", async () => {
+    const { clock } = createManualClock(Date.UTC(2030, 0, 1));
+    const { monque, collection } = await suite.create({ clock });
 
-    await collection.insertMany([
-      JobFactoryHelpers.failed({ name: queueName, failCount: 10, nextRunAt: minutesFromNow(60) }),
-      JobFactoryHelpers.failed({ name: queueName, uniqueKey: "own", failCount: 10 }),
-    ]);
-    const before = Date.now();
-    await expect(monque.retryJobs({ status: JobStatus.FAILED })).resolves.toMatchObject({
-      count: 2,
+    const failed = Array.from({ length: 50 }, (_, index) =>
+      JobFactoryHelpers.failed({
+        name: queueName,
+        priority: index - 7,
+        claimId: "old-claim",
+        claimedBy: "old-owner",
+        lockedAt: new Date(0),
+        lastHeartbeat: new Date(0),
+        leaseExpiresAt: new Date(0),
+        ...(index % 2 === 0 && { uniqueKey: String(index) }),
+      }),
+    );
+
+    await collection.insertMany(failed);
+    await expect(monque.retryJobs({ status: JobStatus.FAILED })).resolves.toStrictEqual({
+      count: 50,
+      errors: [],
     });
-
     const stored = await collection.find().toArray();
 
-    expect(stored).toMatchObject([{ failCount: 0 }, { failCount: 0 }]);
+    expect(stored).toStrictEqual(
+      failed.map(({ _id, name, data, priority, createdAt, uniqueKey }) => ({
+        _id,
+        name,
+        data,
+        priority,
+        createdAt,
+        ...(uniqueKey !== undefined && { uniqueKey }),
+        status: JobStatus.PENDING,
+        failCount: 0,
+        nextRunAt: anyMatcher(Date),
+        updatedAt: new Date(clock.now()),
+      })),
+    );
+    const delays = stored.map((job) => job.nextRunAt.getTime() - clock.now());
+    const [shortest, longest] = [Math.min(...delays), Math.max(...delays)];
 
-    for (const job of stored) {
-      expect(job).not.toHaveProperty("failReason");
-      expect(job.nextRunAt.getTime()).toBeGreaterThanOrEqual(before);
-      expect(job.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now() + 30_000);
-    }
+    // The chance that 50 random delays lie within 15 seconds is below one in a billion.
+    expect({
+      inRange: shortest >= 0 && longest < 30_000,
+      spread: longest - shortest > 15_000,
+    }).toStrictEqual({ inRange: true, spread: true });
   });
 
-  it.each([
-    {
-      label: "older than a date",
-      filter: { createdBefore: minutesFromNow(-60) },
-      remaining: ["new"],
-    },
-    {
-      label: "newer than a date",
-      filter: { createdAfter: minutesFromNow(-60) },
-      remaining: ["old"],
-    },
-    { label: "in every status", filter: {}, remaining: [] },
-    { label: "of no matching name", filter: { name: "missing" }, remaining: ["old", "new"] },
-  ])("deletes the jobs $label, and announces their number", async ({ filter, remaining }) => {
+  it("deletes the matching jobs, and announces their number", async () => {
     const { monque, collection } = await suite.create();
 
-    await collection.insertMany([
-      JobFactoryHelpers.completed({ name: "old", createdAt: minutesFromNow(-120) }),
-      JobFactoryHelpers.processing({ name: "new" }),
-    ]);
+    const jobs = [
+      JobFactoryHelpers.completed({ createdAt: minutesFromNow(-120) }),
+      JobFactoryHelpers.processing({ createdAt: minutesFromNow(-90) }),
+      JobFactoryHelpers.pending(),
+    ];
+
+    await collection.insertMany(jobs);
     const counts: number[] = [];
     monque.on("jobs:deleted", ({ count }) => {
       counts.push(count);
     });
 
-    const count = 2 - remaining.length;
-    await expect(monque.deleteJobs(filter)).resolves.toStrictEqual({ count, errors: [] });
+    await expect(monque.deleteJobs({ createdBefore: minutesFromNow(-60) })).resolves.toStrictEqual({
+      count: 2,
+      errors: [],
+    });
+    await expect(monque.deleteJobs({ name: "missing" })).resolves.toStrictEqual({
+      count: 0,
+      errors: [],
+    });
 
-    expect(counts).toStrictEqual(count === 0 ? [] : [count]);
-
-    const stored = await collection.find().toArray();
-
-    expect(stored.map(({ name }) => name)).toStrictEqual(remaining);
+    expect(counts).toStrictEqual([2]);
+    await expect(collection.find().toArray()).resolves.toStrictEqual(jobs.slice(2));
   });
 });

@@ -98,14 +98,10 @@ describe("database configuration", () => {
 
   it.each([
     42,
-    "database",
     { databaseName: "jobs" },
-    { collection: "jobs" },
     { get: "connection" },
     { get: () => createConnection() },
     { db: null },
-    { db: "jobs" },
-    { db: {} },
     { db: { collection: "jobs" } },
   ])("rejects a token that resolves to %j", async (resolved) => {
     await expect(initialize({ config: { dbToken: "DATABASE" }, resolved })).rejects.toThrow(

@@ -64,11 +64,6 @@ export default defineConfig({
           output: [],
         },
       },
-      "test:integration": {
-        command: "vp test run tests/integration",
-        dependsOn: [typeCheckTask],
-        cache: false,
-      },
       "test:watch": {
         command: "vp test",
         cache: false,

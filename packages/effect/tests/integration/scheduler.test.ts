@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { defineJob, JobStatus, NonRetryableError } from "@monque/core";
-import type { JobStatusType } from "@monque/core";
+import { defineJob, JobStatus } from "@monque/core";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
 import * as Data from "effect/Data";
@@ -16,25 +15,8 @@ import { afterAll, beforeAll } from "vite-plus/test";
 import { z } from "zod";
 
 import { MonqueScheduler } from "@/index.js";
-import type { MonqueEvent } from "@/index.js";
 
 class MailFailure extends Data.TaggedError("MailFailure") {}
-
-type FailedJob = Extract<MonqueEvent, { _tag: "job:fail" }>["payload"]["job"];
-
-const watchFailure = Effect.fnUntraced(function* watchFailure(
-  scheduler: MonqueScheduler["Service"],
-) {
-  const failed = yield* Deferred.make<FailedJob>();
-  yield* scheduler.events.pipe(
-    Stream.runForEach((event) =>
-      event._tag === "job:fail" ? Deferred.succeed(failed, event.payload.job) : Effect.void,
-    ),
-    Effect.forkScoped({ startImmediately: true }),
-  );
-
-  return failed;
-});
 
 describe("scheduler with MongoDB", () => {
   let container: StartedMongoDBContainer;
@@ -101,14 +83,11 @@ describe("scheduler with MongoDB", () => {
     }),
   );
 
-  it.effect.each([
-    { random: 0, delay: 750 },
-    { random: 0.5, delay: 1000 },
-    { random: 0.99, delay: 1000 },
-  ])("jitters a capped retry to $delay ms with random=$random", ({ random, delay }) =>
+  it.effect("plans a retry with the clock and the random values of Effect", () =>
     Effect.gen(function* retryDeadline() {
       const start = Date.UTC(2026, 0, 1);
       yield* TestClock.setTime(start);
+      const failed = yield* Deferred.make<Date>();
 
       const scheduler = yield* MonqueScheduler.make(db, {
         collectionName: newCollection(),
@@ -116,52 +95,24 @@ describe("scheduler with MongoDB", () => {
         maxBackoffDelay: 1000,
       });
 
-      const failed = yield* watchFailure(scheduler);
+      yield* scheduler.events.pipe(
+        Stream.runForEach((event) =>
+          event._tag === "job:fail"
+            ? Deferred.succeed(failed, event.payload.job.nextRunAt)
+            : Effect.void,
+        ),
+        Effect.forkScoped({ startImmediately: true }),
+      );
       yield* scheduler.register("mail", () => new MailFailure());
       yield* scheduler.now("mail", {});
       yield* scheduler.start;
-      const { nextRunAt } = yield* Deferred.await(failed);
-      expect(nextRunAt).toStrictEqual(new Date(start + delay));
+      expect(yield* Deferred.await(failed)).toStrictEqual(new Date(start + 875));
     }).pipe(
       Effect.provideService(Random.Random, {
-        nextDoubleUnsafe: () => random,
+        nextDoubleUnsafe: () => 0.25,
         nextIntUnsafe: () => 0,
       }),
     ),
-  );
-
-  it.live.each<{
-    outcome: string;
-    status: JobStatusType;
-    work: Effect.Effect<never, MailFailure | NonRetryableError>;
-  }>([
-    { outcome: "typed failure", work: Effect.fail(new MailFailure()), status: JobStatus.PENDING },
-    { outcome: "defect", work: Effect.die(new Error("defect")), status: JobStatus.PENDING },
-    { outcome: "interruption", work: Effect.interrupt, status: JobStatus.PENDING },
-    {
-      outcome: "terminal failure",
-      work: Effect.fail(new NonRetryableError("terminal")),
-      status: JobStatus.FAILED,
-    },
-  ])("stores a $outcome as $status and runs finalizers", ({ work, status }) =>
-    Effect.gen(function* workerOutcome() {
-      const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
-      let finalized = 0;
-      yield* scheduler.register("mail", () =>
-        Effect.ensuring(
-          work,
-          Effect.sync(() => {
-            finalized += 1;
-          }),
-        ),
-      );
-      const failed = yield* watchFailure(scheduler);
-      const { _id } = yield* scheduler.now("mail", {});
-      yield* scheduler.start;
-      yield* Deferred.await(failed);
-      expect(yield* scheduler.getJob(_id)).toMatchObject({ status, failCount: 1 });
-      expect(finalized).toBe(1);
-    }),
   );
 
   it.live("stores the failure of a worker that its scope interrupted", () =>

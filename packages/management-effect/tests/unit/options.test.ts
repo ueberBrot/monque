@@ -1,5 +1,6 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
+import { ConnectionError, JobStateError } from "@monque/core";
 import type { PersistedJob } from "@monque/core";
 import { ORPCError } from "@orpc/client";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
@@ -11,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 
 import { createManagementEffectHandler } from "../../src/index.js";
-import type { ManagementEffectOptions } from "../../src/index.js";
+import type { ManagementEffectOptions, ManagementEffects } from "../../src/index.js";
 import { makeOfflineScheduler } from "../setup/scheduler.js";
 
 const job = fromPartial<PersistedJob>({
@@ -58,6 +59,34 @@ const readPayload = (send: ReturnType<typeof makeClient>) =>
     Effect.map(({ payload }) => payload),
   );
 
+/** Starts a request whose `authorize` hook ends 20 ms after its interruption. */
+const startSlowRequest = (init: RequestInit = {}) =>
+  Effect.gen(function* startRequest() {
+    const events: string[] = [];
+    const record = (event: string) => Effect.sync(() => events.push(event));
+    const started = yield* Deferred.make<string>();
+    const finishHook = Effect.sleep("20 millis").pipe(Effect.andThen(record("hook finished")));
+
+    const options = yield* makeOptions({
+      context: () => Effect.succeed("operator"),
+      authorize: () =>
+        Deferred.succeed(started, "started").pipe(
+          Effect.andThen(Effect.never),
+          Effect.onInterrupt(() => finishHook),
+        ),
+    });
+
+    const request = yield* Effect.addFinalizer(() => record("scope closed")).pipe(
+      Effect.andThen(makeClient(options)(jobPath, init)),
+      Effect.scoped,
+      Effect.forkChild({ startImmediately: true }),
+    );
+
+    yield* Deferred.await(started);
+
+    return { events, request };
+  });
+
 describe("options that change while the handler runs", () => {
   it.effect("rejects mutations as soon as the application becomes read-only", () =>
     Effect.gen(function* toggleReadOnly() {
@@ -89,65 +118,26 @@ describe("options that change while the handler runs", () => {
     }),
   );
 
-  it.effect("checks capabilities in parallel as soon as the application allows it", () =>
-    Effect.gen(function* parallelChecks() {
-      let open = 0;
-      let mostOpen = 0;
+  // `{}` inherits a `constructor`, which is not a serializer.
+  it.effect.each(["constructor", "mail"])(
+    "uses the default serializer when the job name %s has none of its own",
+    (name) =>
+      Effect.gen(function* missingSerializer() {
+        const options = yield* makeOptions({
+          serializePayload: () => Effect.succeed("default"),
+          serializePayloadByJobName: fromAny({ mail: undefined }),
+          context: () => Effect.succeed("operator"),
+        });
 
-      const options = yield* makeOptions({
-        context: () => Effect.succeed("operator"),
-        authorize: () =>
-          Effect.gen(function* countOpenChecks() {
-            open += 1;
-            mostOpen = Math.max(mostOpen, open);
-            yield* Effect.yieldNow;
-            open -= 1;
+        options.monque = { ...options.monque, getJob: () => Effect.succeed({ ...job, name }) };
 
-            return true;
-          }),
-      });
-
-      const send = makeClient(options);
-      yield* send("/api/v1/capabilities");
-      const sequential = mostOpen;
-      options.parallelCapabilityChecks = true;
-      yield* send("/api/v1/capabilities");
-
-      expect(sequential).toBe(1);
-      expect(mostOpen).toBeGreaterThan(1);
-    }),
+        expect(yield* readPayload(makeClient(options))).toBe("default");
+      }),
   );
+});
 
-  it.effect("uses the default serializer for a job name without a value", () =>
-    Effect.gen(function* emptySerializer() {
-      const options = yield* makeOptions({
-        serializePayload: () => Effect.succeed("default"),
-        serializePayloadByJobName: fromAny({ mail: undefined }),
-        context: () => Effect.succeed("operator"),
-      });
-
-      expect(yield* readPayload(makeClient(options))).toBe("default");
-    }),
-  );
-
-  it.effect("does not read the default serializer of a job that has its own", () =>
-    Effect.gen(function* unusedDefault() {
-      const options = yield* makeOptions({
-        serializePayloadByJobName: { mail: () => Effect.succeed("mail") },
-        context: () => Effect.succeed("operator"),
-      });
-
-      Object.defineProperty(options, "serializePayload", {
-        get: () => {
-          throw new Error("No default serializer");
-        },
-      });
-
-      expect(yield* readPayload(makeClient(options))).toBe("mail");
-    }),
-  );
-
-  it.effect("uses a serializer that is not enumerable", () =>
+describe("options", () => {
+  it.effect("can have a serializer that is not enumerable", () =>
     Effect.gen(function* hiddenSerializer() {
       const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};
       Object.defineProperty(serializers, "mail", { value: () => Effect.succeed("redacted") });
@@ -160,10 +150,8 @@ describe("options that change while the handler runs", () => {
       expect(yield* readPayload(makeClient(options))).toBe("redacted");
     }),
   );
-});
 
-describe("options of a class", () => {
-  it.effect("reads the getters of its prototype", () =>
+  it.effect("can be a class with getters", () =>
     Effect.gen(function* inheritedOptions() {
       const { monque } = yield* makeOptions();
 
@@ -186,13 +174,18 @@ describe("options of a class", () => {
       const headers = { origin: "https://ops.example.com" };
       const trusted = yield* send(retry, { method: "POST", headers });
 
+      const untrusted = yield* send(retry, {
+        method: "POST",
+        headers: { origin: "https://evil.example" },
+      });
+
       const oversized = yield* send(`${jobPath}/actions/reschedule`, {
         body: JSON.stringify({ nextRunAt: "2026-06-01T08:00:00.000Z" }),
         method: "POST",
         headers: { ...headers, "content-type": "application/json" },
       });
 
-      expect([trusted.status, oversized.status]).toStrictEqual([200, 413]);
+      expect([trusted.status, untrusted.status, oversized.status]).toStrictEqual([200, 403, 413]);
     }),
   );
 });
@@ -218,9 +211,23 @@ describe("defects", () => {
         },
       },
     ],
-  ])("stay internal when %s", ([, hooks]) =>
-    Effect.gen(function* hookDefect() {
-      const options = yield* makeOptions({ ...hooks, context: () => Effect.succeed("operator") });
+    [
+      "the scheduler throws",
+      {
+        monque: fromPartial({
+          getJob: () => {
+            throw defect;
+          },
+        }),
+      },
+    ],
+  ])("stay internal when %s", ([, overrides]) =>
+    Effect.gen(function* hostDefect() {
+      const options = yield* makeOptions({
+        ...overrides,
+        context: () => Effect.succeed("operator"),
+      });
+
       const response = yield* makeClient(options)(jobPath);
 
       expect(response.status).toBe(500);
@@ -228,39 +235,19 @@ describe("defects", () => {
     }),
   );
 
-  it.effect.each(["getJob", "retryJob"] as const)(
-    "of the getter of %s stay internal and do not affect other endpoints",
-    (method) =>
-      Effect.gen(function* methodGetterDefect() {
-        const options = yield* makeOptions();
-        options.monque = { ...options.monque, retryJob: () => Effect.succeed(job) };
-        Object.defineProperty(options.monque, method, {
-          get: () => {
-            throw defect;
-          },
-        });
-        const send = makeClient(options);
-        const response = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
-        const health = yield* send("/api/v1/health");
-
-        expect([response.status, health.status]).toStrictEqual([500, 200]);
-        expect(yield* readText(response)).not.toContain("secret");
-      }),
-  );
-
-  it.effect("stay internal when the scheduler throws", () =>
-    Effect.gen(function* facadeDefect() {
+  it.effect("of the getter of an action stay internal and do not affect other endpoints", () =>
+    Effect.gen(function* methodGetterDefect() {
       const options = yield* makeOptions();
-      options.monque = {
-        ...options.monque,
-        getJob: () => {
+      Object.defineProperty(options.monque, "retryJob", {
+        get: () => {
           throw defect;
         },
-      };
+      });
+      const send = makeClient(options);
+      const response = yield* send(`${jobPath}/actions/retry`, { method: "POST" });
+      const health = yield* send("/api/v1/health");
 
-      const response = yield* makeClient(options)(jobPath);
-
-      expect(response.status).toBe(500);
+      expect([response.status, health.status]).toStrictEqual([500, 200]);
       expect(yield* readText(response)).not.toContain("secret");
     }),
   );
@@ -339,35 +326,23 @@ describe("parallel hooks", () => {
   );
 });
 
-describe("interrupted request", () => {
-  it.live("waits for its hooks before it closes the request scope", () =>
+describe("a request that ends early", () => {
+  it.live("waits for its hook after an interruption", () =>
     Effect.gen(function* interruptRequest() {
-      const events: string[] = [];
-      const started = yield* Deferred.make<string>();
+      const { events, request } = yield* startSlowRequest();
+      yield* Fiber.interrupt(request);
 
-      const options = yield* makeOptions({
-        context: () => Effect.succeed("operator"),
-        authorize: () =>
-          Deferred.succeed(started, "started").pipe(
-            Effect.andThen(Effect.never),
-            Effect.onInterrupt(() =>
-              Effect.sleep("20 millis").pipe(
-                Effect.andThen(Effect.sync(() => events.push("hook finished"))),
-              ),
-            ),
-          ),
-      });
+      expect(events).toStrictEqual(["hook finished", "scope closed"]);
+    }),
+  );
 
-      const request = yield* Effect.addFinalizer(() =>
-        Effect.sync(() => events.push("scope closed")),
-      ).pipe(
-        Effect.andThen(makeClient(options)(jobPath)),
-        Effect.scoped,
-        Effect.forkChild({ startImmediately: true }),
+  it.live("stops its hook when the signal of the web request aborts", () =>
+    Effect.gen(function* abortRequest() {
+      const { events, request } = yield* Effect.scoped(
+        Effect.abortSignal.pipe(Effect.flatMap((signal) => startSlowRequest({ signal }))),
       );
 
-      yield* Deferred.await(started);
-      yield* Fiber.interrupt(request);
+      yield* Fiber.await(request);
 
       expect(events).toStrictEqual(["hook finished", "scope closed"]);
     }),
@@ -375,6 +350,31 @@ describe("interrupted request", () => {
 });
 
 describe("scheduler facade", () => {
+  it.effect.each<[string, ManagementEffects["cancelJob"], number, string]>([
+    [
+      "rejects the action",
+      () => Effect.fail(new JobStateError("Job was claimed", "", "processing", "cancel")),
+      409,
+      "Job was claimed",
+    ],
+    [
+      "is offline",
+      () => Effect.fail(new ConnectionError("Database unavailable")),
+      500,
+      "Internal server error",
+    ],
+    ["does not have the action", undefined, 403, "Unsupported action"],
+  ])("answers with its error when it %s", ([, cancelJob, status, error]) =>
+    Effect.gen(function* facadeFailure() {
+      const options = yield* makeOptions();
+      options.monque = { ...options.monque, cancelJob };
+      const response = yield* makeClient(options)(`${jobPath}/actions/cancel`, { method: "POST" });
+
+      expect(response.status).toBe(status);
+      expect(yield* readText(response)).toBe(JSON.stringify({ error }));
+    }),
+  );
+
   it.effect("keeps the object that owns a method", () =>
     Effect.gen(function* facadeOwner() {
       const options = yield* makeOptions({ context: () => Effect.succeed("operator") });

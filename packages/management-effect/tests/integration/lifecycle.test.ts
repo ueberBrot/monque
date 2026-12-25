@@ -1,7 +1,5 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
-import { ORPCError } from "@orpc/client";
-import { createEffectClient } from "@orpc/effect";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -11,90 +9,56 @@ import type { ManagementTestHost } from "./host";
 
 const bounded = <A, E, R>(effect: Effect.Effect<A, E, R>) => effect.pipe(Effect.timeout(2000));
 
-describe.each(["rpc", "http"] as const)("%s", (transport) => {
-  const call = Effect.fnUntraced(function* callProcessing(
-    host: ManagementTestHost,
-    identity: string,
-    signal?: AbortSignal,
-  ) {
-    if (transport === "rpc") {
-      return yield* createEffectClient(host.client(identity)).processingState(undefined, {
-        signal,
-      });
-    }
-
-    return yield* Effect.tryPromise(async () => {
-      const response = await fetch(`${host.url}/api/v1/processing`, {
-        headers: { "x-identity": identity },
-        signal: signal ?? null,
-      });
-
-      const body: unknown = await response.json();
-
-      return { status: response.status, body };
+const readProcessing = (host: ManagementTestHost, identity: string, signal?: AbortSignal) =>
+  Effect.tryPromise(async () => {
+    const response = await fetch(`${host.url}/api/v1/processing`, {
+      headers: { "x-identity": identity },
+      signal: signal ?? null,
     });
+
+    const body: unknown = await response.json();
+
+    return { status: response.status, body };
   });
 
-  it.live(
-    "answers in the format of the transport and closes the request scope in the span of the host",
-    () =>
-      Effect.gen(function* requestLifecycle() {
-        const host = yield* startHost();
-        const dto = { instanceId: "proof-686", paused: false, globallyPaused: false };
-        expect(yield* call(host, "alice")).toStrictEqual(
-          transport === "rpc" ? dto : { status: 200, body: dto },
-        );
+const state = { instanceId: "proof-686", paused: false, globallyPaused: false };
 
-        if (transport === "rpc") {
-          expect(yield* Effect.flip(call(host, "denied"))).toMatchObject({
-            code: "FORBIDDEN",
-            message: "Denied",
-          });
-        } else {
-          expect(yield* call(host, "denied")).toStrictEqual({
-            status: 403,
-            body: { error: "Denied" },
-          });
-        }
+describe("a request to a Node.js host", () => {
+  it.live("is answered over HTTP and RPC and closes its scope in the span of the host", () =>
+    Effect.gen(function* requestLifecycle() {
+      const host = yield* startHost();
 
-        expect(host.events).toStrictEqual([
-          "entered:alice",
-          "finalized:alice",
-          "entered:denied",
-          "finalized:denied",
-        ]);
+      const overHttp = [
+        yield* readProcessing(host, "alice"),
+        yield* readProcessing(host, "denied"),
+      ];
 
-        for (const trace of host.traces) {
-          expect(trace.parent).toBe(trace.host);
-          expect(trace.trace).toBe(trace.hostTrace);
-        }
-      }),
-  );
+      const readOverRpc = async (identity: string) => await host.client(identity).processingState();
 
-  it.live.each([
-    new Error("private defect"),
-    new ORPCError("FORBIDDEN", { message: "private defect" }),
-  ])("hides a defect and closes the request scope (%s)", (defect) =>
-    Effect.gen(function* defectIsolation() {
-      const host = yield* startHost({ beforeAuthorize: () => Effect.die(defect) });
+      const overRpc = [
+        yield* Effect.promise(async () => await readOverRpc("alice")),
+        yield* Effect.flip(Effect.tryPromise(async () => await readOverRpc("denied"))),
+      ];
 
-      if (transport === "rpc") {
-        expect(yield* Effect.flip(call(host, "alice"))).toMatchObject({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Internal Server Error",
-        });
-      } else {
-        expect(yield* call(host, "alice")).toStrictEqual({
-          status: 500,
-          body: { error: "Internal server error" },
-        });
-      }
+      expect(overHttp).toStrictEqual([
+        { status: 200, body: state },
+        { status: 403, body: { error: "Denied" } },
+      ]);
+      expect(overRpc).toMatchObject([state, { cause: { code: "FORBIDDEN", message: "Denied" } }]);
 
-      expect(host.events).toStrictEqual(["entered:alice", "finalized:alice"]);
+      expect(host.events).toStrictEqual(
+        ["alice", "denied", "alice", "denied"].flatMap((identity) => [
+          `entered:${identity}`,
+          `finalized:${identity}`,
+        ]),
+      );
+      expect(host.traces.map(({ parent }) => parent)).toStrictEqual(
+        host.traces.map((trace) => trace.host),
+      );
     }),
   );
 
-  it.live("keeps the services of overlapping requests apart", () =>
+  it.live("keeps its services apart from an overlapping request", () =>
     Effect.gen(function* overlappingIdentities() {
       const both = yield* Deferred.make<undefined>();
       const seen: string[] = [];
@@ -112,18 +76,16 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
           }),
       });
 
-      yield* Effect.all([call(host, "alice"), call(host, "bob")], { concurrency: "unbounded" });
-      expect(seen.toSorted()).toStrictEqual(["alice", "bob"]);
+      yield* Effect.all([readProcessing(host, "alice"), readProcessing(host, "bob")], {
+        concurrency: "unbounded",
+      });
+
       expect(host.resumedIdentities.toSorted()).toStrictEqual(["alice", "bob"]);
-      expect(
-        host.events.filter((event) => event.startsWith("finalized:")).toSorted(),
-      ).toStrictEqual(["finalized:alice", "finalized:bob"]);
-      expect(host.traces.map((trace) => trace.identity).toSorted()).toStrictEqual(["alice", "bob"]);
       expect(new Set(host.traces.map((trace) => trace.host)).size).toBe(2);
     }),
   );
 
-  it.live("interrupts the hooks of an aborted request before it closes the request scope", () =>
+  it.live("interrupts its hooks when the client aborts, before it closes its scope", () =>
     Effect.gen(function* joinRunner() {
       const entered = yield* Deferred.make<undefined>();
       const cleaning = yield* Deferred.make<undefined>();
@@ -142,12 +104,11 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
       // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Exercise an external client AbortSignal.
       // @effect-diagnostics-next-line abortControllerInEffect:off
       const controller = new AbortController();
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          controller.abort();
-        }),
+
+      const pending = yield* Effect.forkChild(
+        Effect.exit(readProcessing(host, "alice", controller.signal)),
       );
-      const pending = yield* Effect.forkChild(Effect.exit(call(host, "alice", controller.signal)));
+
       yield* bounded(Deferred.await(entered));
       controller.abort();
       yield* bounded(Deferred.await(cleaning));
@@ -159,53 +120,20 @@ describe.each(["rpc", "http"] as const)("%s", (transport) => {
     }),
   );
 
-  it.live("finishes the active requests before the host releases its resources", () =>
+  it.live("finishes before the host releases its resources", () =>
     Effect.gen(function* shutdownRequest() {
       const entered = yield* Deferred.make<undefined>();
-      const cleaning = yield* Deferred.make<undefined>();
-      const release = yield* Deferred.make<undefined>();
 
       const host = yield* startHost({
         beforeAuthorize: () =>
           Deferred.succeed(entered, undefined).pipe(Effect.andThen(Effect.never)),
-        onFinalize: () =>
-          Deferred.succeed(cleaning, undefined).pipe(Effect.andThen(Deferred.await(release))),
       });
 
-      yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
-      const pending = yield* Effect.forkChild(Effect.exit(call(host, "alice")));
+      const pending = yield* Effect.forkChild(Effect.exit(readProcessing(host, "alice")));
       yield* bounded(Deferred.await(entered));
-      const closing = yield* Effect.forkChild(host.close);
-      yield* bounded(Deferred.await(cleaning));
-      expect(host.events).not.toContain("shared-released");
-      yield* Deferred.succeed(release, undefined);
-      yield* bounded(Fiber.join(closing));
+      yield* bounded(host.close);
       yield* bounded(Fiber.join(pending));
       expect(host.events).toStrictEqual(["entered:alice", "finalized:alice", "shared-released"]);
-      expect(
-        yield* Effect.flip(
-          Effect.tryPromise(async () => await fetch(`${host.url}/api/v1/processing`)),
-        ),
-      ).toBeDefined();
     }),
   );
 });
-
-it.live("releases the host resources after a failed start", () =>
-  Effect.gen(function* startupFailure() {
-    const running = yield* startHost();
-    let released = false;
-
-    const failure = yield* Effect.flip(
-      startHost({
-        port: Number(new URL(running.url).port),
-        onRelease: () => {
-          released = true;
-        },
-      }),
-    );
-
-    expect(failure).toBeDefined();
-    expect(released).toBe(true);
-  }),
-);

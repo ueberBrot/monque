@@ -57,34 +57,17 @@ describe("dashboard dev configuration", () => {
     },
   );
 
-  it.each([undefined, ""])(
-    "rejects live mode without a target (%s) at configuration time",
-    (url) => {
-      expect(() =>
-        readDashboardDevServerEnvironment({
-          MONQUE_DASHBOARD_DEV_MODE: "live",
-          MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL: url,
-        }),
-      ).toThrow("MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL is required");
-    },
-  );
+  const liveUrl = "MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL";
+  const live = { MONQUE_DASHBOARD_DEV_MODE: "live" };
 
-  it.each(["not-a-url", "/ops", "ftp://example.com/ops", "file:///tmp/ops"])(
-    "rejects an invalid live proxy target: %s",
-    (url) => {
-      expect(() =>
-        readDashboardDevServerEnvironment({
-          MONQUE_DASHBOARD_DEV_MODE: "live",
-          MONQUE_DASHBOARD_DEV_LIVE_API_BASE_URL: url,
-        }),
-      ).toThrow(/Invalid/u);
-    },
-  );
-
-  it.each([{ MONQUE_DASHBOARD_DEV_MODE: "typo" }, { MONQUE_DASHBOARD_DEV_SCENARIO: "typo" }])(
-    "rejects invalid mode or scenario before starting a development adapter",
-    (env) => {
-      expect(() => readDashboardDevServerEnvironment(env)).toThrow(/Invalid option/u);
-    },
-  );
+  it.each([
+    [live, `${liveUrl} is required`],
+    [{ ...live, [liveUrl]: "" }, `${liveUrl} is required`],
+    [{ ...live, [liveUrl]: "/ops" }, "Invalid"],
+    [{ ...live, [liveUrl]: "ftp://example.com/ops" }, "Invalid"],
+    [{ MONQUE_DASHBOARD_DEV_MODE: "typo" }, "Invalid option"],
+    [{ MONQUE_DASHBOARD_DEV_SCENARIO: "typo" }, "Invalid option"],
+  ])("rejects %j", (env, message) => {
+    expect(() => readDashboardDevServerEnvironment(env)).toThrow(message);
+  });
 });

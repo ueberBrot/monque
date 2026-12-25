@@ -1,4 +1,0 @@
-% Use public Effect subpaths instead of internal implementation files.
-ts:import_kind(File, Specifier, _, _),
-matchesRegex(File, "^(packages|apps|examples)/"),
-matchesRegex(Specifier, "^(effect|@effect/[^/]+)/(src|dist|internal)(/|$)")

@@ -1,0 +1,8 @@
+% Import a web framework and its adapters only in the packages for that framework.
+source(File) :- ts:import_kind(File, _, _, _), matchesRegex(File, "^packages/[^/]+/src/").
+source(File), !matchesRegex(File, "^packages/[^/]+-express/"),
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(Specifier, "^(express|@monque/[^/]+-express)(/|$)");
+source(File), !startsWith(File, "packages/tsed/"),
+ts:import_kind(File, Specifier, _, _),
+matchesRegex(Specifier, "^(@tsed/|@monque/tsed(/|$))")

@@ -1,5 +1,4 @@
 import { createMockManagementFetch } from "@dashboard-dev/mock/management-server";
-import type { DashboardDevScenarioId } from "@dashboard-dev/mock/scenario-catalog";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 
@@ -10,42 +9,31 @@ import { getRouter } from "@/router";
 
 const createDashboardHarness = (
   pathname: string,
-  options: {
+  {
+    fetch = createMockManagementFetch(),
+    pollingIntervalMs,
+  }: {
     readonly fetch?: typeof globalThis.fetch;
-    readonly scenarioId?: DashboardDevScenarioId;
-    readonly pollingIntervalMs?: number;
-    readonly origin?: string;
-    readonly history?: "browser" | "memory";
+    readonly pollingIntervalMs?: number | undefined;
   } = {},
 ) => {
-  if (options.history !== "memory") {
-    window.history.replaceState({}, "", pathname);
-  }
-
-  const runtimeConfig: Parameters<typeof getRouter>[0]["runtimeConfig"] = {
-    apiBaseUrl: "/api",
-    basePath: "/",
-  };
-
-  if (options.pollingIntervalMs !== undefined) {
-    runtimeConfig.pollingIntervalMs = options.pollingIntervalMs;
-  }
-
   const managementApi = createDashboardManagementApi({
-    apiBaseUrl: runtimeConfig.apiBaseUrl,
-    fetch:
-      options.fetch ??
-      createMockManagementFetch({ scenarioId: options.scenarioId ?? "pending-jobs" }),
-    origin: options.origin ?? "https://dashboard.test",
+    fetch,
+    apiBaseUrl: "/api",
+    origin: "https://dashboard.test",
   });
 
   const queryClient = createDashboardQueryClient();
 
+  const runtimeConfig = {
+    apiBaseUrl: "/api",
+    basePath: "/",
+    ...(pollingIntervalMs !== undefined && { pollingIntervalMs }),
+  };
+
   const router = getRouter(
     { managementApi, queryClient, runtimeConfig },
-    options.history === "memory"
-      ? { history: createMemoryHistory({ initialEntries: [pathname] }) }
-      : {},
+    { history: createMemoryHistory({ initialEntries: [pathname] }) },
   );
 
   return {

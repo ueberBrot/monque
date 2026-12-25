@@ -16,32 +16,32 @@ describe(JobDiscovery, () => {
     controller = new AbortController();
   });
 
-  it("finds no names and reports nothing when its read is aborted", async () => {
-    const error = new Error("Aborted by the driver");
-    ctx.mockCollection.aggregate.mockReturnValueOnce(
-      fromPartial<JobCursor>({
-        toArray: async () => {
-          controller.abort();
+  it.each(["result", "error"])(
+    "finds no names and reports nothing if the %s of its read arrives after the abort",
+    async (outcome) => {
+      ctx.mockCollection.aggregate.mockReturnValueOnce(
+        fromPartial<JobCursor>({
+          toArray: async () => {
+            controller.abort();
 
-          return await Promise.reject(error);
-        },
-      }),
-    );
-    await expect(discovery.findDue(new Set(["email"]), controller.signal)).resolves.toStrictEqual(
-      new Set(),
-    );
-    expect(ctx.mockCollection.aggregate.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
-    expect(ctx.emitHistory).toStrictEqual([]);
-  });
+            if (outcome === "error") {
+              throw new Error("Aborted by the driver");
+            }
 
-  it("reads the collation once and from the primary", async () => {
-    ctx.mockCollection.options.mockResolvedValue({ collation: { locale: "en" } });
-    await expect(discovery.matchesNamesExactly(controller.signal)).resolves.toBe(false);
-    await expect(discovery.matchesNamesExactly(controller.signal)).resolves.toBe(false);
-    expect(ctx.mockCollection.options).toHaveBeenCalledExactlyOnceWith({
-      readPreference: "primary",
-    });
-  });
+            return await Promise.resolve([
+              { worker: "email", nextRunAt: new Date(0) },
+              { worker: "sms", nextRunAt: new Date(Date.now() + 60_000) },
+            ]);
+          },
+        }),
+      );
+      const names = new Set(["email", "sms"]);
+      await expect(discovery.findDue(names, controller.signal)).resolves.toStrictEqual(new Set());
+      expect(ctx.mockCollection.aggregate.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+      expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
+      expect(ctx.emitHistory).toStrictEqual([]);
+    },
+  );
 
   it.each(["answers", "fails"])("repeats a collation read that %s after the abort", async (end) => {
     const read = Promise.withResolvers<{ collation: { locale: string } }>();
@@ -71,25 +71,6 @@ describe(JobDiscovery, () => {
     );
     const names = new Set(["email"]);
     await expect(discovery.findDue(names, controller.signal)).resolves.toStrictEqual(names);
-    expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
-  });
-
-  it("ignores jobs that arrive after the abort", async () => {
-    ctx.mockCollection.aggregate.mockReturnValueOnce(
-      fromPartial<JobCursor>({
-        toArray: async () => {
-          controller.abort();
-
-          return await Promise.resolve([
-            { worker: "email", nextRunAt: new Date(0) },
-            { worker: "sms", nextRunAt: new Date(Date.now() + 60_000) },
-          ]);
-        },
-      }),
-    );
-    await expect(
-      discovery.findDue(new Set(["email", "sms"]), controller.signal),
-    ).resolves.toStrictEqual(new Set());
     expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,5 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { setImmediate } from "node:timers/promises";
 import type * as CoreModule from "@monque/core";
 import type * as ManagementModule from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
@@ -78,58 +77,24 @@ describe("local MongoDB server", () => {
     expect(body).not.toContain("private-password");
   });
 
-  it("waits for an immediately interrupted startup and releases its scheduler and connection", async () => {
+  it("connects again after a failed connection", async () => {
+    runtime.connect.mockRejectedValueOnce(new Error("MongoDB unavailable"));
+    const server = createLocalDbManagementServer();
+    await expect(server.start()).rejects.toThrow("Could not connect");
+    expect(runtime.close).toHaveBeenCalledOnce();
+    await expect(server.start()).resolves.toBeUndefined();
+    await server.close();
+  });
+
+  it("shares one startup and stops it when the server closes before it finishes", async () => {
     const connection: PromiseWithResolvers<void> = Promise.withResolvers();
     runtime.connect.mockReturnValue(connection.promise);
     const server = createLocalDbManagementServer();
-    const starting = server.start();
-    let closed = false;
-
-    const close = async () => {
-      await server.close();
-      closed = true;
-    };
-
-    const closing = close();
-
-    await setImmediate();
-    expect(closed).toBe(false);
+    const running = Promise.all([server.start(), server.start(), server.close(), server.close()]);
     connection.resolve();
-    await Promise.all([starting, closing]);
+    await running;
     expect(runtime.connect).toHaveBeenCalledOnce();
     expect(runtime.stop).toHaveBeenCalledOnce();
     expect(runtime.close).toHaveBeenCalledOnce();
-  });
-
-  it("shares concurrent startups and shutdowns, then creates a fresh runtime on restart", async () => {
-    const server = createLocalDbManagementServer();
-    await Promise.all([server.start(), server.start()]);
-    expect(runtime.connect).toHaveBeenCalledOnce();
-    await Promise.all([server.close(), server.close()]);
-    expect(runtime.stop).toHaveBeenCalledOnce();
-    expect(runtime.close).toHaveBeenCalledOnce();
-    await server.start();
-    expect(runtime.connect).toHaveBeenCalledTimes(2);
-    await server.close();
-    expect(runtime.close).toHaveBeenCalledTimes(2);
-  });
-
-  it("waits for shutdown before restarting and recovers from a failed connection", async () => {
-    const server = createLocalDbManagementServer();
-    runtime.connect.mockRejectedValueOnce(new Error("MongoDB unavailable"));
-    await expect(server.start()).rejects.toThrow("Could not connect");
-    expect(runtime.close).toHaveBeenCalledOnce();
-    await server.start();
-    const stopped: PromiseWithResolvers<void> = Promise.withResolvers();
-    runtime.stop.mockReturnValueOnce(stopped.promise);
-    const closing = server.close();
-    const restarting = server.start();
-    await Promise.resolve();
-    expect(runtime.connect).toHaveBeenCalledTimes(2);
-    stopped.resolve();
-    await Promise.all([closing, restarting]);
-    expect(runtime.connect).toHaveBeenCalledTimes(3);
-    await server.close();
-    expect(runtime.close).toHaveBeenCalledTimes(3);
   });
 });

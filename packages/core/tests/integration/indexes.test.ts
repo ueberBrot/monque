@@ -1,12 +1,44 @@
-import { describe, expect, it } from "vite-plus/test";
+import type { Document } from "mongodb";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { JobStatus } from "@/jobs";
-import { useSchedulers } from "@test-utils/test-utils.js";
+import { minutesFromNow, uniqueCollectionName, useSchedulers } from "@test-utils/test-utils.js";
+import { JobFactory } from "@tests/factories";
+import { requireValue } from "@tests/setup/require-value.js";
 
-import { readExplanation } from "./mongo-observations";
+import { spyOnNextCollection } from "./helpers.js";
+
+const executionStatsSchema = z.object({
+  totalKeysExamined: z.number(),
+  totalDocsExamined: z.number(),
+  executionStages: z.object({ nWouldModify: z.number().optional() }).optional(),
+});
+
+const explainSchema = z.object({
+  queryPlanner: z.object({ winningPlan: z.unknown() }).optional(),
+  executionStats: executionStatsSchema.optional(),
+  stages: z
+    .array(z.object({ $cursor: z.object({ executionStats: executionStatsSchema }).optional() }))
+    .optional(),
+});
+
+/** MongoDB puts the statistics of an aggregation at the root or into its cursor stage. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- This parser validates the output of MongoDB.
+const readExplanation = (value: unknown) => {
+  const { queryPlanner, executionStats, stages } = explainSchema.parse(value);
+
+  return {
+    winningPlan: queryPlanner?.winningPlan,
+    stats: requireValue(executionStats ?? stages?.[0]?.$cursor?.executionStats),
+  };
+};
 
 describe("indexes", () => {
   const suite = useSchedulers("indexes");
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it("creates the indexes of the job collection", async () => {
     const { collection } = await suite.create();
@@ -29,22 +61,30 @@ describe("indexes", () => {
     ]);
   });
 
-  it("adds an index for each kind of retention", async () => {
-    const { collection } = await suite.create({ jobRetention: { completed: 1000, cancelled: 0 } });
+  it("adds an index for each kind of retention, and keeps the same one of the application", async () => {
+    const collectionName = uniqueCollectionName("retention");
+
+    const finished = {
+      key: { status: 1, updatedAt: 1 },
+      partialFilterExpression: {
+        status: { $in: [JobStatus.COMPLETED, JobStatus.FAILED] },
+        updatedAt: { $exists: true },
+      },
+    } as const;
+
+    await suite.db
+      .collection(collectionName)
+      .createIndexes([{ ...finished, name: "status_1_updatedAt_1", background: true }]);
+    const jobRetention = { completed: 1000, cancelled: 0 };
+    const { collection } = await suite.create({ collectionName, jobRetention });
     const indexes = await collection.indexes();
 
     expect(
-      indexes
-        .slice(-2)
-        .map(({ key, partialFilterExpression }) => ({ key, partialFilterExpression })),
+      indexes.flatMap(({ key, partialFilterExpression }) =>
+        "updatedAt" in key && partialFilterExpression ? [{ key, partialFilterExpression }] : [],
+      ),
     ).toStrictEqual([
-      {
-        key: { status: 1, updatedAt: 1 },
-        partialFilterExpression: {
-          status: { $in: [JobStatus.COMPLETED, JobStatus.FAILED] },
-          updatedAt: { $exists: true },
-        },
-      },
+      finished,
       { key: { updatedAt: 1 }, partialFilterExpression: { status: JobStatus.CANCELLED } },
     ]);
   });
@@ -60,4 +100,68 @@ describe("indexes", () => {
       '"indexName":"claimedBy_1_status_1"',
     );
   });
+
+  it.each([
+    { label: "its own indexes", skipIndexCreation: false },
+    { label: "only the index of 1.x that the application manages", skipIndexCreation: true },
+  ])(
+    "discovers and claims jobs without a look at 1000 future ones, with $label",
+    async ({ skipIndexCreation }) => {
+      const collectionName = uniqueCollectionName("backlog");
+      const observed = spyOnNextCollection(suite.db, collectionName);
+
+      const { monque, collection } = await suite.create({
+        collectionName,
+        skipIndexCreation,
+        defaultWorkerConcurrency: 1,
+      });
+
+      if (skipIndexCreation) {
+        await collection.createIndexes([
+          { key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 } },
+        ]);
+      }
+
+      await collection.insertMany([
+        ...Array.from({ length: 1000 }, (_, index) =>
+          JobFactory.build({ name: "work", priority: 100 + index, nextRunAt: minutesFromNow(60) }),
+        ),
+        ...JobFactory.buildList(101, { name: "work", nextRunAt: minutesFromNow(-1) }),
+      ]);
+      const discovery = vi.spyOn(observed, "aggregate");
+      const claim = vi.spyOn(observed, "findOneAndUpdate");
+      const started: PromiseWithResolvers<void> = Promise.withResolvers();
+      monque.register("work", () => {
+        monque.pause();
+        started.resolve();
+      });
+      monque.start();
+      await started.promise;
+      await monque.stop();
+      const call: readonly unknown[] = requireValue(claim.mock.calls[0]);
+      const [query, update, options] = call;
+
+      const command: Document = {
+        findAndModify: collectionName,
+        query,
+        update,
+        ...z.object({ sort: z.unknown() }).parse(options),
+      };
+
+      const claiming = readExplanation(
+        await suite.db.command({ explain: command, verbosity: "executionStats" }),
+      );
+
+      const discovering = readExplanation(
+        await collection.aggregate(discovery.mock.calls[0]?.[0]).explain("executionStats"),
+      );
+
+      expect(claiming.stats).toMatchObject({ executionStages: { nWouldModify: 1 } });
+      // The jobs that are due, and no future one.
+      expect(claiming.stats.totalKeysExamined).toBeLessThanOrEqual(1101);
+      expect(claiming.stats.totalDocsExamined).toBeLessThanOrEqual(101);
+      expect(discovering.stats.totalKeysExamined).toBeLessThan(50);
+      expect(discovering.stats.totalDocsExamined).toBe(0);
+    },
+  );
 });

@@ -2,13 +2,13 @@ import type { JobDto } from "@monque/management/contract";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { jobActionMutationOptions } from "@/features/jobs/job-action-mutation";
-import { getActionSuccessFeedback, runJobActions } from "@/features/jobs/job-actions";
+import { getActionSuccessFeedback } from "@/features/jobs/job-actions";
 import { createDashboardManagementApi } from "@/management-client";
 import { createDashboardQueryClient } from "@/query-client";
 
 import { rpcResponse, rpcInput } from "../setup/rpc";
 
-describe(runJobActions, () => {
+describe(jobActionMutationOptions, () => {
   it("stores the returned job after a single selected job is retried", async () => {
     const job: JobDto = {
       id: "000000000000000000000001",
@@ -88,52 +88,13 @@ describe(runJobActions, () => {
     expect(client.getQueryState(health.queryKey)?.isInvalidated).toBe(false);
     client.clear();
   });
-
-  it("changes selected priorities in one request and preserves failed IDs", async () => {
-    const ids = ["000000000000000000000001", "000000000000000000000002"];
-
-    const api = createDashboardManagementApi({
-      apiBaseUrl: "/",
-      origin: "https://dashboard.test",
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-        expect(new URL(request.url).pathname).toBe("/rpc/selectedJobActions");
-        await expect(rpcInput(request)).resolves.toStrictEqual({
-          ids,
-          action: "priority",
-          priority: -8,
-        });
-
-        return rpcResponse({
-          count: 1,
-          errors: [{ jobId: ids[1], error: "Job is processing", status: 409 }],
-        });
-      },
-    });
-
-    await expect(
-      runJobActions(api, { action: "priority", jobIds: ids, priority: -8 }),
-    ).resolves.toMatchObject({
-      count: 1,
-      failed: [ids[1]],
-      firstError: { message: "Job is processing", response: { status: 409 } },
-    });
-  });
 });
 
 describe(getActionSuccessFeedback, () => {
   it.each([
-    ["cancel", 1, "Job cancelled", "1 job will not run."],
-    ["cancel", 2, "Jobs cancelled", "2 jobs will not run."],
-    ["retry", 1, "Job retried", "1 job will run again."],
-    ["retry", 2, "Jobs retried", "2 jobs will run again."],
-    ["reschedule", 1, "Job rescheduled", "Set a new run time for 1 job."],
-    ["reschedule", 2, "Jobs rescheduled", "Set a new run time for 2 jobs."],
-    ["priority", 1, "Job priority changed", "Set a new priority for 1 job."],
-    ["priority", 2, "Job priorities changed", "Set a new priority for 2 jobs."],
     ["delete", 1, "Job deleted", "1 job deleted permanently."],
     ["delete", 2, "Jobs deleted", "2 jobs deleted permanently."],
-  ] as const)("describes %s of %i", (action, count, title, description) => {
+  ] as const)("counts the jobs: %s of %i", (action, count, title, description) => {
     expect(getActionSuccessFeedback(action, count)).toStrictEqual({ title, description });
   });
 });

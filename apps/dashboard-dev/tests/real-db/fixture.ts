@@ -147,15 +147,7 @@ const createApp = async () => {
     },
   });
 
-  app.use(
-    "/api-auth/dashboard",
-    createDashboardExpressRouter({ apiBaseUrl: "/api-auth", pollingIntervalMs: 500 }),
-  );
-
-  for (const mount of ["/private", "/api-auth"]) {
-    app.use(mount, requireSession, authenticatedManagementRouter);
-  }
-
+  app.use("/private", requireSession, authenticatedManagementRouter);
   app.use(
     "/private/dashboard",
     createDashboardExpressRouter({ apiBaseUrl: "/private", pollingIntervalMs: 500 }),
@@ -234,14 +226,12 @@ const test = base.extend<
     app: RealApp & {
       base: string;
     };
-    authenticated: boolean;
     pageErrors: undefined;
   },
   {
     server: RealApp;
   }
 >({
-  authenticated: [false, { option: true }],
   server: [
     // oxlint-disable-next-line no-empty-pattern -- Playwright requires a destructured fixture argument.
     async ({}, provide) => {
@@ -255,18 +245,10 @@ const test = base.extend<
     },
     { scope: "worker" },
   ],
-  app: async ({ server, context, authenticated }, provide) => {
+  app: async ({ server }, provide) => {
     await server.reset();
 
-    if (authenticated) {
-      const response = await context.request.post(`${server.origin}/auth/login`, {
-        data: { username: "operator", password: "fixture-password" },
-      });
-
-      expect(response.status()).toBe(204);
-    }
-
-    await provide({ ...server, base: `${server.origin}/${authenticated ? "private" : "open"}` });
+    await provide({ ...server, base: `${server.origin}/open` });
   },
   pageErrors: [
     async ({ page }, provide) => {

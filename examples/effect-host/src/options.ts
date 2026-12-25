@@ -1,4 +1,3 @@
-import type { ManagementEffectOptions } from "@monque/management-effect";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -14,9 +13,6 @@ export interface HostOptions {
   readonly dashboardPath: string;
   readonly port: number;
   readonly readOnly?: boolean;
-  readonly authorize?: ManagementEffectOptions<{
-    readonly role: "operator" | "viewer";
-  }>["authorize"];
 }
 
 export const configuration = Config.all({

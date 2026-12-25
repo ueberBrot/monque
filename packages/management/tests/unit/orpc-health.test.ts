@@ -7,35 +7,19 @@ import {
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
-describe("oRPC Management health route", () => {
-  it("serves scheduler health through the OpenAPI handler", async () => {
+describe("health route", () => {
+  it.each([
+    [true, "ok"],
+    [false, "unavailable"],
+  ])("reports a scheduler that runs (%s) as %s without authorization", async (running, status) => {
     const surface = createManagementSurface({
-      monque: createManagementMonque({ isRunning: () => false }),
-    });
-
-    const response = await handleManagementGet(surface, "/api/v1/health");
-
-    await expectJsonResponse(response, 200, {
-      status: "unavailable",
-      scheduler: {
-        running: false,
-      },
-    });
-  });
-
-  it("serves scheduler health without read authorization", async () => {
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ isRunning: () => true }),
+      monque: createManagementMonque({ isRunning: () => running }),
       authorize: () => false,
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/health");
-
-    await expectJsonResponse(response, 200, {
-      status: "ok",
-      scheduler: {
-        running: true,
-      },
+    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/health"), 200, {
+      status,
+      scheduler: { running },
     });
   });
 });

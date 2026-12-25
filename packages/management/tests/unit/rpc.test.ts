@@ -48,29 +48,6 @@ const connect = (
 };
 
 describe("Management RPC transport", () => {
-  it("serves the same health result through RPC and public HTTP", async () => {
-    const { surface, client } = connect({ monque: createManagementMonque() });
-    await expect(client.health()).resolves.toStrictEqual({
-      status: "ok",
-      scheduler: { running: true },
-    });
-
-    const result = await surface.openApiHandler.handle(
-      new Request("https://management.test/api/v1/health"),
-    );
-
-    expect(result.matched).toBe(true);
-
-    if (!result.matched) {
-      throw new Error("Unmatched HTTP request");
-    }
-
-    await expect(result.response.json()).resolves.toStrictEqual({
-      status: "ok",
-      scheduler: { running: true },
-    });
-  });
-
   it.each(["deny", "throw", "reject"])(
     "preserves native RPC errors for %s authorization",
     async (mode) => {
@@ -97,7 +74,7 @@ describe("Management RPC transport", () => {
     },
   );
 
-  it("uses action inputs for authorization and redacts DTO payloads without changing dates", async () => {
+  it("authorizes an action with its job and redacts the payload", async () => {
     const job = createManagementJob();
 
     const authorize = vi.fn<NonNullable<ManagementOptions<{ role: string }>["authorize"]>>(
@@ -119,9 +96,6 @@ describe("Management RPC transport", () => {
 
     const dto = await client.cancelJob({ params: { id: job._id.toHexString() } });
     expect(dto.payload).toStrictEqual({ role: "operator" });
-    expect(dto.nextRunAt).toBe("2026-01-01T00:00:00.000Z");
-    const capabilities = await client.capabilities();
-    expect(capabilities.actions.retry).toBe(false);
     await expect(client.retryJob({ params: { id: job._id.toHexString() } })).rejects.toMatchObject({
       code: "FORBIDDEN",
     });

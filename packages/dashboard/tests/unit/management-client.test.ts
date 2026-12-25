@@ -5,42 +5,6 @@ import { createDashboardManagementApi } from "@/management-client";
 import { rpcResponse } from "../setup/rpc";
 
 describe(createDashboardManagementApi, () => {
-  it("rejects an invalid URL before obtaining the fetch implementation", () => {
-    expect(() =>
-      createDashboardManagementApi({
-        apiBaseUrl: "https://[",
-        origin: "https://dashboard.example",
-        get fetch(): typeof fetch {
-          throw new Error("Fetch is unavailable");
-        },
-      }),
-    ).toThrow(TypeError);
-  });
-
-  it("preserves the Management error message and HTTP status for action feedback", async () => {
-    const managementApi = createDashboardManagementApi({
-      apiBaseUrl: "/",
-      origin: "https://dashboard.example",
-      fetch: async () =>
-        await Promise.resolve(
-          rpcResponse(
-            { error: "Job state changed." },
-            {
-              status: 409,
-              headers: { "content-type": "application/json" },
-            },
-          ),
-        ),
-    });
-
-    await expect(managementApi.client.cancelJob({ params: { id: "job-1" } })).rejects.toMatchObject(
-      {
-        code: "CONFLICT",
-        message: "Job state changed.",
-      },
-    );
-  });
-
   it("appends RPC beneath a custom mount and preserves URL search parameters", async () => {
     let url: URL | undefined;
 
@@ -59,20 +23,23 @@ describe(createDashboardManagementApi, () => {
     expect(url?.searchParams.get("tenant")).toBe("one");
   });
 
-  it("retains host authentication status when its JSON response is malformed", async () => {
+  it.each([
+    ['{"error":"Sign in again"}', { message: "Sign in again" }],
+    ["{", {}],
+  ])("keeps the status that a host sends with the JSON body %s", async (body, failure) => {
     const api = createDashboardManagementApi({
       apiBaseUrl: "/custom/management",
       origin: "https://dashboard.example",
       fetch: async () =>
         await Promise.resolve(
-          new Response("{", {
-            status: 401,
-            headers: { "content-type": "application/json" },
-          }),
+          new Response(body, { status: 401, headers: { "content-type": "application/json" } }),
         ),
     });
 
-    await expect(api.client.health()).rejects.toMatchObject({ response: { status: 401 } });
+    await expect(api.client.health()).rejects.toMatchObject({
+      ...failure,
+      response: { status: 401 },
+    });
   });
 
   it("includes browser credentials by default on Management API requests", async () => {

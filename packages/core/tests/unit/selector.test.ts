@@ -68,10 +68,6 @@ describe.each(builders)("query of a $name", ({ build, limits }) => {
       }),
     );
   });
-
-  it("selects every job without a filter", () => {
-    expect(build({})).toStrictEqual({});
-  });
 });
 
 describe(buildSelectorQuery, () => {

@@ -1,44 +1,100 @@
-// One job, and whether its first claim still owns it.
+// One job that two schedulers can claim. The first claim is already running.
+const MAX_LATE_RUNS: Int = 3;
+
 struct Lease {
     processing: Bool,
     expired: Bool,
+    // The first claim still owns the job.
     owned: Bool,
+    // The handler of the stored claim runs. False after a failed release.
+    held: Bool,
+    // Handlers that still run after another scheduler recovered their job.
+    late_runs: 0..=MAX_LATE_RUNS,
     results: Int,
 }
 
 impl Lease {
     action init() -> Lease {
-        Lease { processing: true, expired: false, owned: true, results: 0 }
+        Lease {
+            processing: true,
+            expired: false,
+            owned: true,
+            held: true,
+            late_runs: 0,
+            results: 0,
+        }
+    }
+
+    fn is_waiting(self) -> Bool {
+        !self.processing && self.results == 0
     }
 
     action renew(self) -> Lease {
-        require self.processing;
+        require self.processing && self.held;
         Self { ..self, expired: false }
     }
 
     action expire(self) -> Lease {
-        require self.processing && !self.expired;
+        require self.processing;
         Self { ..self, expired: true }
     }
 
+    // Only a scheduler that does not run the job recovers it.
     action recover(self) -> Lease {
         require self.processing && self.expired;
-        Self { ..self, processing: false, expired: false, owned: false }
+        require self.held ==> self.late_runs < MAX_LATE_RUNS;
+        Self {
+            ..self,
+            processing: false,
+            expired: false,
+            owned: false,
+            held: false,
+            late_runs: if self.held { self.late_runs + 1 } else { self.late_runs },
+        }
+    }
+
+    action find_nothing(self) -> Lease {
+        require !self.expired;
+        self
     }
 
     action reclaim(self) -> Lease {
-        require !self.processing && self.results == 0;
+        require self.is_waiting();
+        Self { ..self, processing: true, held: true }
+    }
+
+    // The scheduler pauses while its claim is open, so it gives the job back.
+    action give_back(self) -> Lease {
+        require self.is_waiting();
+        self
+    }
+
+    // The same, but the database does not answer the release.
+    action abandon(self) -> Lease {
+        require self.is_waiting();
         Self { ..self, processing: true }
     }
 
     action late_result(self) -> Lease {
-        require !self.owned;
-        self
+        require self.late_runs > 0;
+        Self { ..self, late_runs: self.late_runs - 1 }
     }
 
     action complete(self) -> Lease {
-        require self.processing;
-        Lease { processing: false, expired: false, owned: false, results: self.results + 1 }
+        require self.processing && self.held;
+        Self {
+            ..self,
+            processing: false,
+            expired: false,
+            owned: false,
+            held: false,
+            results: self.results + 1,
+        }
+    }
+
+    action fail(self) -> Lease {
+        require self.processing && self.held;
+        Self { ..self, processing: false, expired: false, owned: false, held: false }
     }
 
     action next(self) -> Lease {
@@ -46,9 +102,13 @@ impl Lease {
             self.renew(),
             self.expire(),
             self.recover(),
+            self.find_nothing(),
             self.reclaim(),
+            self.give_back(),
+            self.abandon(),
             self.late_result(),
             self.complete(),
+            self.fail(),
         }
     }
 
@@ -57,7 +117,11 @@ impl Lease {
     }
 
     fn claim_needs_processing(self) -> Bool {
-        (self.owned || self.expired) ==> self.processing
+        (self.owned || self.expired || self.held) ==> self.processing
+    }
+
+    fn is_finished(self) -> Bool {
+        self.results == 1
     }
 }
 
@@ -65,4 +129,10 @@ model lease {
     init = Lease::init;
     next = Lease::next;
     invariants = [Lease::one_result, Lease::claim_needs_processing];
+}
+
+// A failed release must not block the job for good. Traces do not support this property.
+model lease_recovery {
+    ..lease;
+    properties = [always(possibly(Lease::is_finished))];
 }

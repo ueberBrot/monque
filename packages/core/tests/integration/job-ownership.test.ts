@@ -59,11 +59,7 @@ describe(JobOwnership, () => {
     const read = async () =>
       documentToPersistedJob(requireValue(await collection.findOne({ _id: job._id })));
 
-    const expire = async () => {
-      await collection.updateOne({ _id: job._id }, { $set: { leaseExpiresAt: new Date(0) } });
-    };
-
-    return { collection, read, expire };
+    return { collection, read };
   };
 
   // The clock of MongoDB in a container can differ from the clock of the host.
@@ -170,52 +166,51 @@ describe(JobOwnership, () => {
     });
   });
 
-  it("recovers an expired claim, and ignores what its holder still writes", async () => {
-    const { collection, read, expire } = await insertDueJob();
+  it("does not shorten a lease when an earlier renewal finishes last", async () => {
+    const { collection, read } = await insertDueJob();
     const ownership = makeOwnership(collection, { now: () => 0 });
-    const claimed = await claimJob(ownership, "claim-1");
-    await expire();
-    await ownership.renewClaims(["claim-1"]);
-    await expect(ownership.recoverStaleJobs([])).resolves.toBe(0);
-    await expire();
-    await expect(ownership.recoverStaleJobs([])).resolves.toBe(1);
-    const recovered = await read();
-    expect(recovered).toMatchObject({ status: JobStatus.PENDING });
-    await ownership.renewClaims(["claim-1"]);
-    await ownership.releaseClaims(["claim-1"]);
+    const { _id } = await claimJob(ownership, "claim-1");
+    const later = new Date(Date.UTC(2099, 0, 1));
+    const renewed = { leaseExpiresAt: later, lastHeartbeat: later, updatedAt: later };
+    await collection.updateOne({ _id }, { $set: renewed });
 
-    const lateWrites = [
-      await ownership.completeOwned(claimed),
-      await ownership.failOwned(claimed, new Error("late"), RETRY),
-    ];
-
-    expect(lateWrites).toStrictEqual([null, null]);
-    await expect(read()).resolves.toStrictEqual(recovered);
+    await expect(ownership.renewClaims(["claim-1"])).resolves.toBe(1);
+    await expect(read()).resolves.toMatchObject(renewed);
   });
 
-  it("completes its own job after the lease, and leaves the claim of another holder alone", async () => {
-    const { collection, read, expire } = await insertDueJob();
-    const ownership = makeOwnership(collection, { now: () => 0 });
-    await claimJob(ownership, "claim-1");
-    await expire();
-    await ownership.recoverStaleJobs([]);
-    const replacement = await claimJob(ownership, "claim-2");
-    await ownership.releaseClaims(["claim-1"]);
-    await expect(read()).resolves.toMatchObject({
-      claimId: "claim-2",
-      status: JobStatus.PROCESSING,
-    });
-    await expire();
-    await expect(ownership.completeOwned(replacement)).resolves.toMatchObject({
-      status: JobStatus.COMPLETED,
-    });
-  });
+  it.each([
+    { lease: "without a lease", heartbeat: "application", active: true },
+    { lease: "without a lease", heartbeat: "server", active: false },
+    { lease: "with a lease", heartbeat: "application", active: true },
+    { lease: "with a lease", heartbeat: "server", active: true },
+  ])(
+    "compares the heartbeat of a claim $lease with the right clock ($heartbeat)",
+    async ({ lease, heartbeat, active }) => {
+      const applicationTime = Date.UTC(2099, 0, 1);
+
+      const lastHeartbeat = new Date(
+        heartbeat === "server" ? await readServerTime() : applicationTime,
+      );
+
+      const { collection } = await insertDueJob({
+        lastHeartbeat,
+        status: JobStatus.PROCESSING,
+        claimedBy: "$clock-owner",
+        heartbeatInterval: 30_000,
+        ...(lease === "with a lease" && { leaseExpiresAt: lastHeartbeat }),
+      });
+
+      const ownership = makeOwnership(collection, { now: () => applicationTime });
+
+      await expect(ownership.findActiveInstanceJob()).resolves.toBe(active ? "work" : null);
+    },
+  );
 
   it("computes retries and recurring runs from the clock, the random setting and the timezone", async () => {
     const { collection } = await insertDueJob({
       priority: 7,
       repeatInterval: "0 9 * * *",
-      timezone: "Europe/Berlin",
+      timezone: "Asia/Tokyo",
     });
 
     const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 7));
@@ -241,8 +236,8 @@ describe(JobOwnership, () => {
       status: JobStatus.PENDING,
       priority: 7,
       failCount: 0,
-      nextRunAt: new Date("2026-01-01T08:00:00.000Z"),
-      timezone: "Europe/Berlin",
+      nextRunAt: new Date("2026-01-02T00:00:00.000Z"),
+      timezone: "Asia/Tokyo",
       updatedAt: new Date(clock.now()),
     });
     expect(Object.keys(requireValue(completed))).not.toContain("failReason");

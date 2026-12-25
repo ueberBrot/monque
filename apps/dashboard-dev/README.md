@@ -102,11 +102,11 @@ vp exec playwright install chromium
 vp run test:e2e
 ```
 
-The browser tests use the Dashboard through Express, Effect and MongoDB, on desktop and mobile. Each test
-has its own database. To use another MongoDB, set `MONQUE_DASHBOARD_TEST_MONGO_URI`.
+The browser tests use the Dashboard through Express and MongoDB, on desktop and mobile. Each worker has
+its own database. To use another MongoDB, set `MONQUE_DASHBOARD_TEST_MONGO_URI`.
 
 ```bash
-vp run test:e2e --project=mongo-desktop-auth
+vp run test:e2e --project=mongo-mobile
 vp exec playwright show-report
 ```
 

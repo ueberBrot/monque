@@ -55,7 +55,6 @@
     "@monque/management": "workspace:*",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",
-    "@orpc/effect": "catalog:",
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
     "@types/node": "catalog:",

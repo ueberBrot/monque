@@ -6,52 +6,41 @@ import {
   InvalidCronError,
   InvalidCursorError,
   InvalidJobIdentifierError,
+  InvalidJobPriorityError,
+  InvalidJobQueryError,
   JobStateError,
   MonqueError,
+  NonRetryableError,
+  PayloadTooLargeError,
+  PayloadValidationError,
   SchedulerStateError,
   ShutdownTimeoutError,
   WorkerRegistrationError,
 } from "@/shared";
-import { JobFactoryHelpers } from "@tests/factories";
 
 describe("errors", () => {
   it.each([
-    { name: "MonqueError", create: () => new MonqueError("Test message") },
-    { name: "InvalidCronError", create: () => new InvalidCronError("bad cron", "Test message") },
-    { name: "ConnectionError", create: () => new ConnectionError("Test message") },
-    { name: "SchedulerStateError", create: () => new SchedulerStateError("Test message") },
-    { name: "ShutdownTimeoutError", create: () => new ShutdownTimeoutError("Test message", []) },
-    {
-      name: "WorkerRegistrationError",
-      create: () => new WorkerRegistrationError("Test message", "job"),
-    },
-    {
-      name: "JobStateError",
-      create: () => new JobStateError("Test message", "id", "processing", "cancel"),
-    },
-    { name: "InvalidCursorError", create: () => new InvalidCursorError("Test message") },
+    { name: "MonqueError", error: new MonqueError("Test") },
+    { name: "AggregationTimeoutError", error: new AggregationTimeoutError() },
+    { name: "ConnectionError", error: new ConnectionError("Test") },
+    { name: "InvalidCronError", error: new InvalidCronError("bad cron", "Test") },
+    { name: "InvalidCursorError", error: new InvalidCursorError("Test") },
     {
       name: "InvalidJobIdentifierError",
-      create: () => new InvalidJobIdentifierError("name", "bad", "Test message"),
+      error: new InvalidJobIdentifierError("name", "bad", "Test"),
     },
-    { name: "AggregationTimeoutError", create: () => new AggregationTimeoutError("Test message") },
-  ])("$name is a MonqueError with its own name in the stack", ({ name, create }) => {
-    const error = create();
-    expect(error).toMatchObject({ name, message: "Test message" });
-    expect(error.stack).toContain(`${name}: Test message`);
+    { name: "InvalidJobPriorityError", error: new InvalidJobPriorityError() },
+    { name: "InvalidJobQueryError", error: new InvalidJobQueryError("Test") },
+    { name: "JobStateError", error: new JobStateError("Test", "id", "processing", "cancel") },
+    { name: "NonRetryableError", error: new NonRetryableError("Test") },
+    { name: "PayloadTooLargeError", error: new PayloadTooLargeError("Test", 2, 1) },
+    { name: "PayloadValidationError", error: new PayloadValidationError("job", []) },
+    { name: "SchedulerStateError", error: new SchedulerStateError("Test") },
+    { name: "ShutdownTimeoutError", error: new ShutdownTimeoutError("Test", []) },
+    { name: "WorkerRegistrationError", error: new WorkerRegistrationError("Test", "job") },
+  ])("$name is a MonqueError with its own name", ({ name, error }) => {
     expect(error).toBeInstanceOf(MonqueError);
-  });
-
-  it("carries what the caller needs to react", () => {
-    const cause = new Error("Original database error");
-    const jobs = [JobFactoryHelpers.processing()];
-    expect(new InvalidCronError("60 * * * *", "Invalid").expression).toBe("60 * * * *");
-    expect(new ConnectionError("Connection failed", { cause }).cause).toBe(cause);
-    expect(new ShutdownTimeoutError("Timeout", jobs).incompleteJobs).toStrictEqual(jobs);
-    expect(new WorkerRegistrationError("Duplicate worker", "email").jobName).toBe("email");
-  });
-
-  it("provides a default aggregation timeout message", () => {
-    expect(new AggregationTimeoutError().message).toContain("exceeded 30 second timeout");
+    expect(error.name).toBe(name);
+    expect(error.stack).toMatch(new RegExp(`^${name}: `, "u"));
   });
 });

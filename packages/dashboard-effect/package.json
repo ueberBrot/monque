@@ -48,15 +48,8 @@
   },
   "devDependencies": {
     "@effect/platform-node": "catalog:",
-    "@monque/core": "workspace:*",
-    "@monque/management-express": "workspace:*",
-    "@testcontainers/mongodb": "catalog:",
-    "@types/express": "catalog:",
     "@types/node": "catalog:",
     "effect": "catalog:",
-    "express": "catalog:",
-    "mongodb": "catalog:",
-    "playwright": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"

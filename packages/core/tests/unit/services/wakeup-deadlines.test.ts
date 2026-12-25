@@ -29,6 +29,18 @@ describe(WakeupDeadlines, () => {
     expect(deadlines.takeDue(300)).toStrictEqual(new Set(["email"]));
   });
 
+  it("does not count the names of a deadline that needs a full poll", () => {
+    const deadlines = new WakeupDeadlines();
+
+    for (let index = 0; index <= LIMIT; index += 1) {
+      deadlines.add(100, `worker-${index}`);
+    }
+
+    deadlines.add(200, "email");
+    expect(deadlines.takeDue(100)).toBeUndefined();
+    expect(deadlines.takeDue(200)).toStrictEqual(new Set(["email"]));
+  });
+
   it("keeps the earliest deadlines, and forgets the names of the dropped ones", () => {
     const deadlines = new WakeupDeadlines();
 

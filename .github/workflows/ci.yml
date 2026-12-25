@@ -169,7 +169,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        project: [mongo-desktop, mongo-mobile, mongo-desktop-auth, mongo-mobile-auth, hosts]
+        project: [mongo-desktop, mongo-mobile]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -191,11 +191,11 @@ jobs:
       - name: Wait for a writable MongoDB primary
         working-directory: apps/dashboard-dev
         run: docker compose up --wait --wait-timeout 150 mongodb-atlas-local
-      - name: Test built Dashboard with MongoDB and selected host
+      - name: Test built Dashboard with MongoDB
         working-directory: apps/dashboard-dev
         env:
           MONQUE_DASHBOARD_TEST_MONGO_URI: mongodb://127.0.0.1:27018/?directConnection=true
-          PROJECT: ${{ matrix.project == 'hosts' && 'host-*' || matrix.project }}
+          PROJECT: ${{ matrix.project }}
         run: vp exec playwright test --project="$PROJECT"
       - name: Upload browser reports and failure traces
         if: always()

@@ -17,6 +17,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Scheduler from "effect/Scheduler";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
 import { ObjectId } from "mongodb";
@@ -43,9 +44,7 @@ const observe = (scheduler: MonqueScheduler["Service"], onEvent: (event: MonqueE
 const startFailure = (scheduler: MonqueScheduler["Service"]) =>
   Effect.flip(scheduler.start).pipe(Effect.map(({ message }) => message));
 
-const yieldPoints = Array.from({ length: 12 }, (_, index) => index + 1);
-
-/** Interrupt an Effect at its nth yield point. Returns the number of yield points it reached. */
+/** Interrupt an Effect at its nth yield point. Returns whether it reached that point. */
 const interruptAt = Effect.fnUntraced(function* interruptAt<A, E>(
   effect: Effect.Effect<A, E>,
   target: number,
@@ -73,8 +72,20 @@ const interruptAt = Effect.fnUntraced(function* interruptAt<A, E>(
     Effect.flatMap(Fiber.await),
   );
 
-  return steps;
+  return steps >= target;
 });
+
+/** Run a check for each yield point until the check does not reach its point. */
+const atEveryYieldPoint = <E>(check: (target: number) => Effect.Effect<boolean, E, Scope.Scope>) =>
+  Effect.gen(function* checkYieldPoints() {
+    let target = 1;
+
+    while (yield* Effect.scoped(check(target))) {
+      target += 1;
+    }
+
+    expect(target).toBeGreaterThan(1);
+  });
 
 class Mailer extends Context.Service<Mailer, { send: Effect.Effect<void> }>()("test/Mailer") {}
 
@@ -450,13 +461,12 @@ describe("events", () => {
     }),
   );
 
-  it.effect.each(yieldPoints)(
-    "ends only with a disposal that is interrupted at yield point %i",
-    (target) =>
-      Effect.gen(function* interruptedDisposal() {
-        const disposals = vi.spyOn(Monque.prototype, "dispose");
+  it.effect("ends only with a disposal that its interruption did not prevent", () =>
+    atEveryYieldPoint(
+      Effect.fnUntraced(function* interruptedDisposal(target) {
+        const disposals = vi.spyOn(Monque.prototype, "dispose").mockClear();
         const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
-        yield* interruptAt(scheduler.dispose, target);
+        const reached = yield* interruptAt(scheduler.dispose, target);
 
         const reader = yield* scheduler.events.pipe(
           Stream.runDrain,
@@ -465,7 +475,10 @@ describe("events", () => {
 
         yield* Effect.yieldNow;
         expect(reader.pollUnsafe() !== undefined).toBe(disposals.mock.calls.length > 0);
+
+        return reached;
       }),
+    ),
   );
 
   it.effect("delivers events to every reader and ends after disposal", () =>
@@ -574,13 +587,17 @@ describe("operations", () => {
     }),
   );
 
-  it.effect.each(yieldPoints)("disposes after a read is interrupted at yield point %i", (target) =>
-    Effect.gen(function* interruptedRead() {
-      const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
-      expect(yield* interruptAt(scheduler.getJob(jobId), target)).toBeGreaterThan(0);
-      yield* scheduler.dispose;
-      expect(yield* startFailure(scheduler)).toContain("disposed");
-    }),
+  it.effect("disposes after an interrupted read", () =>
+    atEveryYieldPoint(
+      Effect.fnUntraced(function* interruptedRead(target) {
+        const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
+        const reached = yield* interruptAt(scheduler.getJob(jobId), target);
+        yield* scheduler.dispose;
+        expect(yield* startFailure(scheduler)).toContain("disposed");
+
+        return reached;
+      }),
+    ),
   );
 });
 

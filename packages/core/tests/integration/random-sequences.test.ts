@@ -4,33 +4,36 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { JobStateError, JobStatus, Monque, SchedulerStateError } from "@/index";
 import type { MonqueOptions } from "@/index";
-import { cleanupTestDb, getTestDb, uniqueCollectionName, waitFor } from "@test-utils/test-utils";
+import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
+
+import { createOperationLog, waitUntil } from "./helpers.js";
 
 /** Long enough for a wrong claim or an early shutdown to show up in the next observation. */
 const SETTLE_MS = 25;
 
-/** A busy machine can stop the database for seconds. That must not count as a missing step. */
-const waitUntil = async (condition: () => boolean | Promise<boolean>) => {
-  await waitFor(condition, { interval: 5, timeout: 30_000 });
-};
-
 /** Register a worker whose jobs run until the test releases them. */
 const holdJobs = (monque: Monque, received: string[], { name = "work", concurrency = 1 } = {}) => {
   const running = new Set<() => void>();
-  monque.register(
-    name,
-    async (job) => {
-      received.push(String(job._id));
-      const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
-      running.add(resolve);
-      await promise;
-      running.delete(resolve);
-    },
-    { concurrency },
-  );
+
+  const register = (slots: number) => {
+    monque.register(
+      name,
+      async (job) => {
+        received.push(String(job._id));
+        const { promise, resolve }: PromiseWithResolvers<void> = Promise.withResolvers();
+        running.add(resolve);
+        await promise;
+        running.delete(resolve);
+      },
+      { concurrency: slots, replace: true },
+    );
+  };
+
+  register(concurrency);
 
   return {
+    replace: register,
     isRunning: () => running.size > 0,
     count: () => running.size,
     releaseOne: () => {
@@ -430,13 +433,16 @@ describe("random call sequences", () => {
 
   const prepareConcurrency = async () => {
     const received: string[] = [];
+    const operations = createOperationLog();
 
     const monque = await createScheduler(uniqueCollectionName("concurrency"), {
       instanceConcurrency: 3,
+      instrumentation: operations.instrumentation,
     });
 
     const holdQueue = (name: string) => {
       const held = holdJobs(monque, received, { name, concurrency: 2 });
+      let slots = 2;
       let unfinished = 0;
       const waiting = () => unfinished - held.count();
 
@@ -444,7 +450,12 @@ describe("random call sequences", () => {
         ...held,
         waiting,
         /** How many jobs run if only this worker claims. */
-        claimable: () => Math.min(2, unfinished),
+        claimable: () => Math.max(held.count(), Math.min(slots, unfinished)),
+        slots: () => slots,
+        replace: (concurrency: number) => {
+          slots = concurrency;
+          held.replace(concurrency);
+        },
         enqueue: async () => {
           if (waiting() === 3) {
             return null;
@@ -472,10 +483,31 @@ describe("random call sequences", () => {
     const second = holdQueue("second");
     monque.start();
 
+    const replaceFirst = (slots: number) =>
+      act("replace_first", () => {
+        first.replace(slots);
+      });
+
+    /** Replace the worker after MongoDB claimed the new job, but before the scheduler knows it. */
+    const replaceDuringClaim = (slots: number) => async () => {
+      if (first.count() >= first.slots() || first.count() + second.count() === 3) {
+        return null;
+      }
+
+      operations.onNextEnd("claim.acquire", () => {
+        first.replace(slots);
+      });
+      await first.enqueue();
+      await waitUntil(() => first.slots() === slots);
+
+      return "enqueue_and_replace_first";
+    };
+
     return {
       received,
       observe: async () =>
         await Promise.resolve({
+          first_slots: first.slots(),
           first_waiting: first.waiting(),
           first_running: first.count(),
           second_waiting: second.waiting(),
@@ -486,6 +518,10 @@ describe("random call sequences", () => {
         enqueueSecond: second.enqueue,
         finishFirst: first.finish,
         finishSecond: second.finish,
+        replaceWithOneSlot: replaceFirst(1),
+        replaceWithThreeSlots: replaceFirst(3),
+        replaceWithOneSlotDuringClaim: replaceDuringClaim(1),
+        replaceWithThreeSlotsDuringClaim: replaceDuringClaim(3),
       },
       settle: async () => {
         const claimable = Math.min(3, first.claimable() + second.claimable());
@@ -598,7 +634,7 @@ describe("random call sequences", () => {
   );
 
   it(
-    "fills every free slot, but never more than the worker and the instance allow",
+    "fills every free slot, but never more than the current worker and the instance allow",
     async () => {
       await expect(
         checkSequences(
@@ -611,6 +647,10 @@ describe("random call sequences", () => {
               "enqueueSecond",
               "finishFirst",
               "finishSecond",
+              "replaceWithOneSlot",
+              "replaceWithThreeSlots",
+              "replaceWithOneSlotDuringClaim",
+              "replaceWithThreeSlotsDuringClaim",
             ],
             runs: 25,
           },
