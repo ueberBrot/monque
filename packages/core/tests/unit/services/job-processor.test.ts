@@ -220,18 +220,6 @@ describe(JobProcessor, () => {
       );
     });
 
-    it("claims for later polls although a listener throws when the collation is unknown", async () => {
-      register(["work"]);
-      const error = new Error("Listener failed");
-      ctx.mockCollection.options.mockRejectedValue(new Error("Access denied"));
-      ctx.emit.mockImplementationOnce(() => {
-        throw error;
-      });
-      await expect(poll("work")).rejects.toThrow(error);
-      await poll("work");
-      expect(claimedNames()).toStrictEqual(["work"]);
-    });
-
     it("reports a failed read, and then tries every name", async () => {
       register(["work"]);
       const error = new Error("Read unavailable");
@@ -684,70 +672,58 @@ describe(JobProcessor, () => {
       },
     );
 
-    it.each([false, true])(
-      "uses no attempt if it cannot renew a late claim before the handler (listener throws: %s)",
-      async (listenerThrows) => {
-        const handler = vi.fn<Handler>();
-        const validation = createReply<{ value: unknown }>();
-        const failure = new Error("Connection closed");
-        const job = createJob("late");
-        const interrupted: string[] = [];
-        const reported: Error[] = [];
-        ctx.admission.register(job.name, handler, {
-          schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
-        });
-        claimsOne(job);
-        ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
-        ctx.emit.mockImplementation((event, payload) => {
-          if (event === "scheduler:error" && payload && "error" in payload) {
-            reported.push(payload.error);
-          }
-
-          if (listenerThrows && event === "scheduler:error" && reported.length === 1) {
-            throw new Error("Listener failed");
-          }
-
-          return true;
-        });
-        processor = new JobProcessor({
-          ...ctx,
-          observe: async (operation, perform) => {
-            try {
-              return await perform();
-            } catch (error) {
-              if (error instanceof Error && error.name === "AbortError") {
-                interrupted.push(operation);
-              }
-
-              throw error;
+    it("uses no attempt if it cannot renew a late claim before the handler", async () => {
+      const handler = vi.fn<Handler>();
+      const validation = createReply<{ value: unknown }>();
+      const failure = new Error("Connection closed");
+      const job = createJob("late");
+      const interrupted: string[] = [];
+      ctx.admission.register(job.name, handler, {
+        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
+      });
+      claimsOne(job);
+      ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
+      processor = new JobProcessor({
+        ...ctx,
+        observe: async (operation, perform) => {
+          try {
+            return await perform();
+          } catch (error) {
+            if (error instanceof Error && error.name === "AbortError") {
+              interrupted.push(operation);
             }
-          },
-        });
-        await poll(job.name);
-        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-        validation.resolve({ value: job.data });
-        await settle();
-        expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
-          objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
-          objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
-        );
-        expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalledWith(
-          objectContainingMatcher({ status: JobStatus.PROCESSING }),
-          anyMatcher(Object),
-          anyMatcher(Object),
-        );
-        expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
-          job.name,
-          new Date(Date.now() + ctx.options.pollInterval),
-        );
-        expect(reported.filter((error) => error === failure)).toHaveLength(1);
-        expect({
-          interrupted,
-          runs: handler.mock.calls.length,
-          claims: ctx.admission.activeClaimIds(),
-        }).toStrictEqual({ interrupted: ["worker", "execution"], runs: 0, claims: [] });
-      },
-    );
+
+            throw error;
+          }
+        },
+      });
+      await poll(job.name);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      validation.resolve({ value: job.data });
+      await settle();
+      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+        objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
+        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+      );
+      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalledWith(
+        objectContainingMatcher({ status: JobStatus.PROCESSING }),
+        anyMatcher(Object),
+        anyMatcher(Object),
+      );
+      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
+        job.name,
+        new Date(Date.now() + ctx.options.pollInterval),
+      );
+      expect(ctx.emitHistory).toStrictEqual([
+        { event: "job:start", payload: job },
+        { event: "scheduler:error", payload: { error: failure, job } },
+      ]);
+      expect({
+        interrupted,
+        runs: handler.mock.calls.length,
+        claims: ctx.admission.activeClaimIds(),
+      }).toStrictEqual({ interrupted: ["worker", "execution"], runs: 0, claims: [] });
+    });
 
     it("checks its lease again if the event loop was blocked after the renewal", async () => {
       const { heartbeatInterval, leaseDuration } = ctx.options;
@@ -883,21 +859,5 @@ describe(JobProcessor, () => {
         );
       },
     );
-
-    it("retries a job whose job:start listener throws, and frees the only slot", async () => {
-      ctx.options.instanceConcurrency = 1;
-      const handler = vi.fn<Handler>();
-      const job = JobFactoryHelpers.processing();
-      const next = JobFactoryHelpers.processing();
-      register([job.name], handler);
-      ctx.emit.mockImplementationOnce(() => {
-        throw new Error("Metrics listener failed");
-      });
-      await runJob(job, { ...job, status: JobStatus.PENDING });
-      expect(handler).not.toHaveBeenCalled();
-      await runJob(next, JobFactoryHelpers.completed({ _id: next._id }));
-      expect(handler).toHaveBeenCalledExactlyOnceWith(next, { signal: anyMatcher(AbortSignal) });
-      expect(ctx.admission.freeSlots(job.name)).toBe(1);
-    });
   });
 });

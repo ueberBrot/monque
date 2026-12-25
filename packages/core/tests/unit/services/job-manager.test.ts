@@ -122,18 +122,6 @@ describe(JobManager, () => {
       await expect(manager.cancelJob(job._id.toHexString())).resolves.toStrictEqual(job);
       expect(ctx.emitHistory).toStrictEqual([]);
     });
-
-    it("clears the statistics when a listener fails after the write", async () => {
-      const cause = new Error("Listener failed");
-      ctx.emit.mockImplementationOnce(() => {
-        throw cause;
-      });
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-      await expect(manager.cancelJob(new ObjectId().toHexString())).rejects.toMatchObject({
-        cause,
-      });
-      expect(clearStatsCache).toHaveBeenCalledOnce();
-    });
   });
 
   describe("retryJob", () => {

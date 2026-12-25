@@ -5,7 +5,7 @@ import { WakeupDeadlines } from "./wakeup-deadlines.js";
 
 /**
  * Claim due jobs under these names, or under all names. An aborted run must not claim any more. This
- * reports its own errors, so it rejects only if a listener throws.
+ * reports its own errors and never rejects.
  */
 export type PendingWorkDispatch = (
   targetNames: ReadonlySet<string> | undefined,

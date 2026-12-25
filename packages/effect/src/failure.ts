@@ -26,7 +26,7 @@ const common = (error: Error) =>
     ? error
     : new ConnectionError("Scheduler operation failed", { cause: error });
 
-// Options, run dates and synchronous listeners can fail with the base class.
+// Options and run dates can fail with the base class.
 const isBaseError = (error: Error): error is MonqueError & { readonly _tag: "MonqueError" } =>
   error instanceof MonqueError && error._tag === "MonqueError";
 
@@ -46,14 +46,14 @@ const enqueue = (error: Error) => (isBaseError(error) ? error : intake(error));
 
 const schedule = (error: Error) => (error instanceof InvalidCronError ? error : intake(error));
 
-const state = (error: Error) => (error instanceof JobStateError ? error : base(error));
+const state = (error: Error) => (error instanceof JobStateError ? error : common(error));
+
+const reschedule = (error: Error) => (isBaseError(error) ? error : state(error));
 
 const priority = (error: Error) =>
   error instanceof InvalidJobPriorityError ? error : state(error);
 
 const query = (error: Error) => (error instanceof InvalidJobQueryError ? error : common(error));
-
-const bulk = (error: Error) => (isBaseError(error) ? error : query(error));
 
 const cursor = (error: Error) => (error instanceof InvalidCursorError ? error : query(error));
 
@@ -69,8 +69,9 @@ export const failure = {
   enqueue,
   schedule,
   state,
+  reschedule,
   priority,
-  bulk,
+  query,
   cursor,
   stats,
 };

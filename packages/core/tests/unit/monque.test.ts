@@ -185,25 +185,6 @@ describe(Monque, () => {
     expect(mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
   });
 
-  it.each([
-    {
-      thrown: new Error("Observer failed"),
-      error: new ConnectionError("Failed to cancel job: Observer failed", {
-        cause: new Error("Observer failed"),
-      }),
-    },
-    {
-      thrown: "Observer failed",
-      error: new ConnectionError("Failed to cancel job: Unknown error during cancelJob"),
-    },
-    { thrown: new MonqueError("Domain failure"), error: new MonqueError("Domain failure") },
-  ])("rejects a completed write if a listener throws $thrown", async ({ thrown, error }) => {
-    await monque.initialize();
-    mockCollection.findOneAndUpdate.mockResolvedValueOnce(JobFactoryHelpers.cancelled());
-    monque.on("job:cancelled", vi.fn<() => void>().mockThrow(thrown));
-    await expect(monque.cancelJob(new ObjectId().toHexString())).rejects.toStrictEqual(error);
-  });
-
   it("makes disposal before initialization terminal and shares its completion", async () => {
     const disposing = monque.dispose();
     expect(monque.dispose()).toBe(disposing);

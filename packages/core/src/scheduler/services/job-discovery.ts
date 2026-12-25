@@ -87,8 +87,6 @@ export class JobDiscovery {
       }
     } catch (error) {
       if (!signal.aborted) {
-        // Later polls use this answer, also if a listener throws.
-        this.exactNames = Promise.resolve(false);
         reportError(this.ctx.emit, error);
 
         return false;

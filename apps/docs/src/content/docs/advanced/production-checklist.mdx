@@ -176,6 +176,9 @@ monque.on("changestream:fallback", ({ reason }) => {
 });
 ```
 
+`scheduler:error` also reports a listener that throws or whose promise rejects. The other listeners still
+run, and the job or call that emitted the event does not fail. Without a listener for `scheduler:error`, this error becomes an uncaught exception.
+
 For traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/).
 
 ## 9. Delete old jobs

@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { ObjectId, Collection, Db } from "mongodb";
 
+import { reportError } from "@/events";
 import type { EmitEvent, MonqueEventMap } from "@/events";
 import type {
   BulkOperationResult,
@@ -728,8 +729,37 @@ export class Monque extends EventEmitter {
   isRunning(): boolean {
     return this.#initialized?.processing.running === true;
   }
+  /**
+   * If a listener throws or its promise rejects, `scheduler:error` reports the error. The other
+   * listeners still run, and the operation or the job that emits the event does not fail. If nobody
+   * listens to `scheduler:error`, or this listener fails too, the error becomes an uncaught exception.
+   */
   override emit<K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]): boolean {
-    return super.emit(event, payload);
+    const listeners = this.rawListeners(event);
+
+    for (const listener of listeners) {
+      void this.#deliver(event, payload, listener);
+    }
+
+    return listeners.length > 0;
+  }
+  /** The listener runs, and the error that it throws is reported, before this method returns. */
+  async #deliver<K extends keyof MonqueEventMap>(
+    event: K,
+    payload: MonqueEventMap[K],
+    listener: ReturnType<EventEmitter["rawListeners"]>[number],
+  ): Promise<void> {
+    try {
+      await listener.call(this, payload);
+    } catch (error) {
+      if (event !== "scheduler:error" && this.listenerCount("scheduler:error") > 0) {
+        reportError(this.emit.bind(this), error);
+      } else {
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
   }
   override on<K extends keyof MonqueEventMap>(
     event: K,
