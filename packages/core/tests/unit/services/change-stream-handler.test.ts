@@ -123,6 +123,19 @@ describe(ChangeStreamHandler, () => {
     expect(stream.listenerCount("error")).toBe(0);
   });
 
+  it("closes a cursor whose scheduler stops while it opens", async () => {
+    vi.spyOn(ctx.mockCollection, "watch").mockImplementation(() => {
+      void handler.close();
+
+      return fromPartial<ChangeStream>(stream);
+    });
+    handler.setup();
+    await handler.dispose();
+    expect(stream.close).toHaveBeenCalledOnce();
+    expect(stream.eventNames()).toStrictEqual([]);
+    expect(ctx.emitHistory).toStrictEqual([]);
+  });
+
   it("does not reconnect for a cursor that a restart replaces while it closes", async () => {
     vi.useFakeTimers();
     stream.close.mockImplementationOnce(async () => {

@@ -202,6 +202,14 @@ export class ChangeStreamHandler {
       stream.on("resumeTokenChanged", onToken);
       stream.on("change", onChange);
 
+      if (!this.isCurrent(lifetime, cursor)) {
+        // The driver can call a listener of the application, and that one can stop or restart.
+        detach();
+        void this.track(cursor.close());
+
+        return;
+      }
+
       cursor.connected = true;
       this.pendingNotifications.setChangeStreamActive(true);
       this.ctx.emit("changestream:connected", undefined);
