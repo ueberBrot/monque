@@ -36,7 +36,7 @@ import { JobsFilters } from "@/features/jobs/jobs-filters";
 import { JobsTable } from "@/features/jobs/jobs-table";
 import type { JobsColumnsOptions } from "@/features/jobs/jobs-table";
 import { useJobsActionMutation } from "@/features/jobs/use-jobs-action-mutation";
-import { getOperatorTimeZoneLabel, toDateTimeLocalValue } from "@/lib/dates";
+import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { resolveDashboardApiErrorState } from "@/management-errors";
 
@@ -401,7 +401,7 @@ const JobsListRoute = () => {
     setDialogState({
       action,
       jobIds: selectedJobs.map((job) => job.id),
-      nextRunAt: toDateTimeLocalValue(selectedJobs[0]?.nextRunAt),
+      nextRunAt: selectedJobs[0]?.nextRunAt,
       scope: "bulk",
     });
   };

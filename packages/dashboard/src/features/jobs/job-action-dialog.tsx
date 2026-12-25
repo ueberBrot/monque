@@ -3,7 +3,7 @@ import { useSelector } from "@tanstack/react-store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAppForm } from "@/forms";
-import { fromDateTimeLocalValue } from "@/lib/dates";
+import { fromEditedDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
 
 import { formatJobCount, getJobActionLabels } from "./job-actions.js";
 import type { JobActionDialogState, RunJobActionsInput } from "./job-actions.js";
@@ -82,14 +82,17 @@ const JobActionDialogForm = ({
   readonly state: JobActionDialogState;
 }) => {
   const form = useAppForm({
-    defaultValues: { nextRunAt: state.nextRunAt, priority: state.priority ?? "" },
+    defaultValues: {
+      nextRunAt: toDateTimeLocalValue(state.nextRunAt),
+      priority: state.priority ?? "",
+    },
     onSubmit: ({ value }) => {
       if (busy) {
         return;
       }
 
       if (state.action === "reschedule") {
-        const nextRunAt = fromDateTimeLocalValue(value.nextRunAt);
+        const nextRunAt = fromEditedDateTimeLocalValue(value.nextRunAt, state.nextRunAt);
 
         if (nextRunAt !== undefined) {
           onConfirm({ action: "reschedule", jobIds: state.jobIds, nextRunAt });
@@ -111,7 +114,7 @@ const JobActionDialogForm = ({
   const requiresPriority = state.action === "priority";
   const { priority } = parsePriority(priorityValue);
   const requiresDate = state.action === "reschedule";
-  const nextRunAt = requiresDate ? fromDateTimeLocalValue(date) : undefined;
+  const nextRunAt = requiresDate ? fromEditedDateTimeLocalValue(date, state.nextRunAt) : undefined;
   const { actionLabel, confirmationLabel } = getJobActionLabels(state.action, state.scope);
 
   const dateMissing = requiresDate && nextRunAt === undefined;

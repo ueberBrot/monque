@@ -77,10 +77,23 @@ const fromDateTimeLocalValue = (
   return parsed ? new Date(parsed).toISOString() : undefined;
 };
 
+/**
+ * An editor shows no seconds and no offset, and at the end of summer time one local time belongs to
+ * two instants. An unedited value therefore keeps its original instant.
+ */
+const fromEditedDateTimeLocalValue = (
+  value: string,
+  original: string | undefined,
+): string | undefined =>
+  value !== "" && value === toDateTimeLocalValue(original)
+    ? original
+    : fromDateTimeLocalValue(value);
+
 export {
   formatDashboardDate,
   formatRelativeDate,
   fromDateTimeLocalValue,
+  fromEditedDateTimeLocalValue,
   getOperatorTimeZoneLabel,
   parseDashboardDate,
   parseDateTime,

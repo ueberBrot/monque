@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
+import { prepareSingleJobAction } from "@/features/jobs/job-actions";
 import type { JobActionDialogState, RunJobActionsInput } from "@/features/jobs/job-actions";
 import { fromDateTimeLocalValue } from "@/lib/dates";
+
+import { createJobDetail } from "../setup/job-detail";
 
 const renderPriorityDialog = () => {
   const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
@@ -31,14 +34,18 @@ const renderPriorityDialog = () => {
 };
 
 describe(JobActionDialog, () => {
-  it("submits the run time in UTC for all selected jobs", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("submits one run time for all selected jobs", async () => {
     const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
 
     const state: JobActionDialogState = {
       scope: "bulk",
       action: "reschedule",
       jobIds: ["job-a", "job-b"],
-      nextRunAt: "2026-12-03T14:30",
+      nextRunAt: "2026-12-03T14:30:00.000Z",
     };
 
     render(
@@ -55,8 +62,31 @@ describe(JobActionDialog, () => {
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
         action: "reschedule",
         jobIds: state.jobIds,
-        nextRunAt: fromDateTimeLocalValue(state.nextRunAt),
+        nextRunAt: state.nextRunAt,
       });
+    });
+  });
+
+  it("keeps the exact run time when it is not edited", async () => {
+    // Two instants have the local time 02:30 on this day.
+    vi.stubEnv("TZ", "Europe/Berlin");
+    const nextRunAt = "2026-10-25T01:30:45.123Z";
+    const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
+    const prepared = prepareSingleJobAction("reschedule", createJobDetail({ nextRunAt }));
+    render(
+      <JobActionDialog
+        state={prepared.type === "confirm" ? prepared.state : null}
+        busy={false}
+        onClose={vi.fn<() => void>()}
+        onConfirm={onConfirm}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Next run at" }).textContent).toBe(
+      "Oct 25, 2026 · 02:30",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Confirm reschedule job" }));
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nextRunAt }));
     });
   });
 
@@ -67,7 +97,7 @@ describe(JobActionDialog, () => {
       action: "reschedule",
       scope: "single",
       jobIds: ["job-a"],
-      nextRunAt: "2026-12-03T14:30",
+      nextRunAt: "2026-12-03T14:30:00.000Z",
     };
 
     const props = { busy: false, onClose: vi.fn<() => void>(), onConfirm };
@@ -96,12 +126,12 @@ describe(JobActionDialog, () => {
       expect(onConfirm).toHaveBeenLastCalledWith({
         action: "reschedule",
         jobIds: ["job-a"],
-        nextRunAt: fromDateTimeLocalValue(state.nextRunAt),
+        nextRunAt: state.nextRunAt,
       });
     });
   });
 
-  it.each(["", "2026-02-30T14:30"])(
+  it.each([undefined, "2026-02-30T14:30:00Z"])(
     "does not submit an absent or invalid run time: %s",
     (nextRunAt) => {
       const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
