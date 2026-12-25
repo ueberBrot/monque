@@ -37,6 +37,12 @@ describe("cron", () => {
       next: "2026-11-02T05:30:00.000Z",
     },
     {
+      expression: "0 0 1 11 *",
+      timezone: "America/Havana",
+      finishedAt: "2026-10-31T12:00:00.000Z",
+      next: "2026-11-01T04:00:00.000Z",
+    },
+    {
       expression: "30 * * * *",
       timezone: "Europe/Berlin",
       finishedAt: "2026-10-25T01:05:00.000Z",
