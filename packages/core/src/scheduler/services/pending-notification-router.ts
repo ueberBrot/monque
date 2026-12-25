@@ -69,6 +69,10 @@ export class PendingNotificationRouter {
   }
   /** Stream availability can shorten, but never postpone, the next poll for all names. */
   setChangeStreamActive(active: boolean): void {
+    if (this.changeStreamActive === active) {
+      return;
+    }
+
     this.changeStreamActive = active;
 
     if (this.run) {

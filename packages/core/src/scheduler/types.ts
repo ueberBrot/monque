@@ -59,8 +59,15 @@ export interface MonqueClock {
   now: () => number;
   /** Time since any fixed point. It must never go backwards. Intervals and deadlines use it. */
   monotonicNow: () => number;
-  /** Call `callback` once after `ms`, at most 2,147,483,647. Returns a function that cancels it. */
-  setTimer: (callback: () => void, ms: number) => () => void;
+  /**
+   * Call `callback` once after `ms`, at most 2,147,483,647. Returns a function that cancels it. With
+   * `keepAlive: false`, the timer must not keep the process running.
+   */
+  setTimer: (
+    callback: () => void,
+    ms: number,
+    options?: { readonly keepAlive?: boolean },
+  ) => () => void;
 }
 
 /**
@@ -170,9 +177,9 @@ export interface MonqueOptions {
    */
   skipIndexCreation?: boolean;
   /**
-   * Largest payload in bytes of BSON. A method that stores a larger one throws a
+   * Largest payload in bytes of BSON, at most 16,711,680. A method that stores a larger one throws a
    * `PayloadTooLargeError`.
-   * @default no limit
+   * @default 16_711_680
    */
   maxPayloadSize?: number | undefined;
   /**

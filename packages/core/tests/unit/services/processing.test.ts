@@ -209,6 +209,28 @@ describe(Processing, () => {
       release();
       await stopping;
     });
+    it.each(["stop()", "dispose()"])(
+      "renews the claim of a job that outlasts the timeout of %s until it ends",
+      async (method) => {
+        const { release } = holdJobs();
+        ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+          JobFactoryHelpers.processing({ name: "email" }),
+        );
+        processing.start();
+        await vi.advanceTimersByTimeAsync(0);
+        const stopping = processing.stop();
+        await vi.advanceTimersByTimeAsync(ctx.options.shutdownTimeout);
+        await stopping;
+        const disposing = method === "dispose()" ? processing.dispose() : Promise.resolve();
+        ctx.mockCollection.updateMany.mockClear();
+        await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 2);
+        expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(2);
+        release();
+        await disposing;
+        await vi.advanceTimersByTimeAsync(0);
+        expect(vi.getTimerCount()).toBe(0);
+      },
+    );
     it("does not wait for the jobs of a later start", async () => {
       const first = holdJobs();
       ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(

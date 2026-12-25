@@ -37,6 +37,16 @@ describe(JobOwnership, () => {
     expect(findOneAndUpdate).toHaveBeenCalledTimes(4);
   });
 
+  it("stores a failure whose message is not a string", async () => {
+    const ctx = createMockContext();
+    const ownership = new JobOwnership(ctx);
+    const { findOneAndUpdate } = ctx.mockCollection;
+    findOneAndUpdate.mockResolvedValue(null);
+    const error = Object.assign(new Error("Failed"), { message: 404 });
+    await ownership.failOwned(JobFactoryHelpers.processing(), error, RETRY);
+    expect(findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({ $set: { failReason: "404" } });
+  });
+
   it("schedules the next run in the timezone of the job", async () => {
     const { clock } = createManualClock(Date.parse("2026-01-15T12:00:00.000Z"));
     const ctx = createMockContext();

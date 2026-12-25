@@ -26,6 +26,7 @@ const createMockCollection = () => ({
     upsertedCount: 0,
     upsertedId: null,
   }),
+  bsonOptions: { ignoreUndefined: false },
   deleteOne: vi.fn<MockFunction<Collection["deleteOne"]>>(),
   deleteMany: vi.fn<MockFunction<Collection["deleteMany"]>>(),
   countDocuments: vi.fn<MockFunction<Collection["countDocuments"]>>(),
@@ -50,7 +51,7 @@ const DEFAULT_TEST_OPTIONS: ResolvedMonqueOptions = {
   jobRetention: undefined,
   instanceConcurrency: undefined,
   skipIndexCreation: false,
-  maxPayloadSize: undefined,
+  maxPayloadSize: 16_711_680,
   statsCacheTtl: 5000,
 };
 

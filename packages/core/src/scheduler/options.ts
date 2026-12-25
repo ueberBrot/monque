@@ -5,20 +5,23 @@ import { MonqueError } from "@/shared";
 import { MAX_TIMER_DELAY } from "./timers.js";
 import type { MonqueOptions, RetryOptions } from "./types.js";
 
-type OptionWithoutDefault =
-  | "maxBackoffDelay"
-  | "jobRetention"
-  | "instanceConcurrency"
-  | "maxPayloadSize";
+type OptionWithoutDefault = "maxBackoffDelay" | "jobRetention" | "instanceConcurrency";
 
 /** Monque options after defaults apply. Options without a default stay optional. */
 export interface ResolvedMonqueOptions
   extends
     Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation" | "clock" | "random">>,
     Pick<MonqueOptions, OptionWithoutDefault> {
+  maxPayloadSize: number;
   /** A tenth of `leaseDuration`, at most 30 seconds. */
   heartbeatInterval: number;
 }
+
+/**
+ * A document of MongoDB has at most 16 MB. The rest is for the fields of a claim and of a failure,
+ * because a job without room for them could never run or fail.
+ */
+const MAX_PAYLOAD_SIZE = 16 * 1024 * 1024 - 64 * 1024;
 
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
@@ -77,7 +80,7 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
     maxBackoffDelay: options.maxBackoffDelay,
     instanceConcurrency: options.instanceConcurrency,
     jobRetention: options.jobRetention,
-    maxPayloadSize: options.maxPayloadSize,
+    maxPayloadSize: options.maxPayloadSize ?? MAX_PAYLOAD_SIZE,
   };
 };
 
@@ -91,6 +94,10 @@ export const resolveOptions = (input: MonqueOptions): ResolvedMonqueOptions => {
   validateIntegerOption("instanceConcurrency", options.instanceConcurrency);
   validateRetryOptions(options);
   validateIntegerOption("maxPayloadSize", options.maxPayloadSize);
+  validateNumberOption("maxPayloadSize", options.maxPayloadSize, {
+    min: 0,
+    max: MAX_PAYLOAD_SIZE,
+  });
   validateNumberOption("leaseDuration", options.leaseDuration, LEASE_DURATION);
   validateNumberOption("statsCacheTtl", options.statsCacheTtl);
   validateNumberOption("jobRetention.completed", options.jobRetention?.completed);

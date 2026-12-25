@@ -406,10 +406,11 @@ const operations = [
   async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ name: "work", data }]),
 ];
 
-const intakeWithLimit = (maxPayloadSize?: number) => {
+const intakeWithLimit = (maxPayloadSize: number, ignoreUndefined = false) => {
   const ctx = createMockContext();
   const stored = new Error("Reached the database");
   ctx.options.maxPayloadSize = maxPayloadSize;
+  ctx.mockCollection.bsonOptions = { ignoreUndefined };
   ctx.mockCollection.insertOne.mockRejectedValue(stored);
   ctx.mockCollection.bulkWrite.mockRejectedValue(stored);
 
@@ -421,24 +422,54 @@ describe("payload size", () => {
     await fc.assert(
       fc.property(
         fc.constantFrom(...operations),
-        fc.string({ unit: "binary", maxLength: 200 }),
-        async (store, text) => {
-          const actualSize = BSON.serialize({ data: { text } }).length;
+        fc.record({
+          text: fc.string({ unit: "binary", maxLength: 200 }),
+          missing: fc.constant(undefined),
+          // The driver stores these as objects with a field for each element.
+          numbers: fc.array(
+            fc.oneof(fc.int8Array(), fc.float64Array(), fc.constant(new Float64Array(9))),
+            { maxLength: 5 },
+          ),
+        }),
+        fc.boolean(),
+        async (store, data, ignoreUndefined) => {
+          const actualSize = BSON.serialize({ data }, { ignoreUndefined }).length;
 
-          for (const limit of [undefined, actualSize, actualSize + 1]) {
-            // oxlint-disable-next-line eslint/no-await-in-loop -- Three calls in a fixed order.
-            await expect(store(intakeWithLimit(limit), { text })).rejects.toThrow(
+          for (const limit of [actualSize, actualSize + 1]) {
+            // oxlint-disable-next-line eslint/no-await-in-loop -- Two calls in a fixed order.
+            await expect(store(intakeWithLimit(limit, ignoreUndefined), data)).rejects.toThrow(
               "Reached the database",
             );
           }
 
-          await expect(store(intakeWithLimit(actualSize - 1), { text })).rejects.toMatchObject({
+          await expect(
+            store(intakeWithLimit(actualSize - 1, ignoreUndefined), data),
+          ).rejects.toMatchObject({
             actualSize,
             name: "PayloadTooLargeError",
             maxSize: actualSize - 1,
           });
         },
       ),
+    );
+  });
+
+  it.each([
+    { label: "a text", data: "x".repeat(20_000_000), actualSize: 20_000_016 },
+    // As objects, these need more than the 17 MiB that the serializer can hold.
+    { label: "a typed array", data: new Int8Array(2_000_000), actualSize: 17_825_793 },
+  ])("rejects $label that is too large to serialize", async ({ data, actualSize }) => {
+    await expect(intakeWithLimit(16_711_680).enqueue("work", data)).rejects.toMatchObject({
+      actualSize,
+      name: "PayloadTooLargeError",
+    });
+  });
+
+  it("explains why it cannot store a circular payload", async () => {
+    const data: unknown[] = [];
+    data.push(data);
+    await expect(intakeWithLimit(1000).enqueue("work", data)).rejects.toThrow(
+      "Cannot convert circular structure to BSON",
     );
   });
 

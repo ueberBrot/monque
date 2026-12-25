@@ -1,9 +1,14 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { systemClock } from "@/scheduler/system-clock.js";
 import { setRepeatingTimer, waitAtMost } from "@/scheduler/timers.js";
 import type { MonqueClock } from "@/scheduler/types.js";
 import { createManualClock } from "@tests/setup/clock.js";
+
+/** The timers that keep the process running. */
+const countTimers = () =>
+  process.getActiveResourcesInfo().filter((resource) => resource === "Timeout").length;
 
 describe(setRepeatingTimer, () => {
   it("runs after its first delay and then in every interval until it is stopped", () => {
@@ -32,6 +37,16 @@ describe(setRepeatingTimer, () => {
     const startTimer = vi.fn<MonqueClock["setTimer"]>(() => () => {});
     setRepeatingTimer({ setTimer: startTimer }, () => {}, -5, 100);
     expect(startTimer.mock.calls[0]?.[1]).toBe(0);
+  });
+
+  it("does not keep the process running", () => {
+    const before = countTimers();
+    const stop = setRepeatingTimer(systemClock, () => {}, 1000, 1000);
+    expect(countTimers()).toBe(before);
+    const cancel = systemClock.setTimer(() => {}, 1000);
+    expect(countTimers()).toBe(before + 1);
+    stop();
+    cancel();
   });
 
   it("keeps its interval after an action that throws", () => {

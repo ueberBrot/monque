@@ -397,6 +397,17 @@ describe(Monque, () => {
         },
       );
 
+      it("waits for it in every call of stop()", async () => {
+        const stopping = monque.stop();
+        const stoppedAgain = vi.fn<() => void>();
+        const stoppingAgain = monque.stop().then(stoppedAgain);
+        await vi.advanceTimersByTimeAsync(9);
+        expect(stoppedAgain).not.toHaveBeenCalled();
+        release();
+        await Promise.all([stopping, stoppingAgain]);
+        expect(onError).not.toHaveBeenCalled();
+      });
+
       it("does not abort it when a listener for the timeout finishes it", async () => {
         monque.on("scheduler:error", release);
         const disposing = monque.dispose();

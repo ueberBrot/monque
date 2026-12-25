@@ -60,7 +60,7 @@ export interface Job<T = unknown> {
   heartbeatInterval?: number;
   /** Failed attempts. A manual retry and each success of a recurring job set it back to 0. */
   failCount: number;
-  /** Error message of the last failure. */
+  /** Error message of the last failure, at most 10,000 characters. */
   failReason?: string;
   /** Cron expression of a recurring job. */
   repeatInterval?: string;

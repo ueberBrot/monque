@@ -14,6 +14,7 @@ import type { MockFunction } from "@tests/setup/mock-function.js";
 const createStream = (closing = Promise.resolve()) =>
   // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB cursors use Node EventEmitter delivery and error-listener semantics.
   Object.assign(new EventEmitter(), {
+    closed: false,
     close: vi.fn<MockFunction<ChangeStream["close"]>>().mockReturnValue(closing),
   });
 
@@ -73,8 +74,8 @@ describe(ChangeStreamHandler, () => {
       closures: replacement?.close.mock.calls.length,
       changes: replacement?.listenerCount("change"),
       tokens: replacement?.listenerCount("resumeTokenChanged"),
-      errors: replacement?.listenerCount("error"),
-    }).toStrictEqual({ closures: 1, changes: 0, tokens: 0, errors: 0 });
+      closes: replacement?.listenerCount("close"),
+    }).toStrictEqual({ closures: 1, changes: 0, tokens: 0, closes: 0 });
     handler.setup();
     vi.advanceTimersByTime(10_000);
     expect(streams).toHaveLength(2);
@@ -140,7 +141,6 @@ describe(ChangeStreamHandler, () => {
     expect(onDisposed).not.toHaveBeenCalled();
     closed.resolve();
     await disposal;
-    expect(stream.listenerCount("error")).toBe(0);
   });
 
   it("closes a cursor whose scheduler stops while it opens", async () => {
@@ -152,7 +152,7 @@ describe(ChangeStreamHandler, () => {
     handler.setup();
     await handler.dispose();
     expect(stream.close).toHaveBeenCalledOnce();
-    expect(stream.eventNames()).toStrictEqual([]);
+    expect(stream.eventNames()).toStrictEqual(["error"]);
     expect(ctx.emitHistory).toStrictEqual([]);
   });
 
@@ -167,7 +167,7 @@ describe(ChangeStreamHandler, () => {
     vi.advanceTimersByTime(10_000);
     expect(streams).toHaveLength(2);
     await handler.dispose();
-    expect(streams.map((cursor) => cursor.listenerCount("error"))).toStrictEqual([0, 0]);
+    expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 1]);
   });
 
   describe("setup", () => {
@@ -291,6 +291,49 @@ describe(ChangeStreamHandler, () => {
     });
 
     it.each([
+      { ending: "a stream that ended", closed: true, opened: 2 },
+      { ending: "a stream that the driver resumed", closed: false, opened: 1 },
+    ])("opens $opened cursors after a close event of $ending", ({ closed, opened }) => {
+      vi.useFakeTimers();
+      handler.setup();
+      stream.closed = true;
+      stream.emit("close");
+      expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(false);
+      vi.advanceTimersByTime(29_000);
+      expect(streams).toHaveLength(1);
+      stream.closed = closed;
+      vi.advanceTimersByTime(2000);
+      expect(streams).toHaveLength(opened);
+      expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual(
+        closed
+          ? ["changestream:connected", "changestream:error", "changestream:connected"]
+          : ["changestream:connected"],
+      );
+    });
+
+    it("uses the stream again after the driver resumed it", () => {
+      handler.setup();
+      stream.emit("close");
+      stream.emit("resumeTokenChanged", { token: "resumed" });
+      expect(pendingNotifications.setChangeStreamActive.mock.calls).toStrictEqual([
+        [true],
+        [false],
+        [true],
+      ]);
+    });
+
+    it("gives the driver the full time to resume a stream again", () => {
+      vi.useFakeTimers();
+      handler.setup();
+      stream.emit("close");
+      vi.advanceTimersByTime(29_000);
+      stream.closed = true;
+      stream.emit("close");
+      vi.advanceTimersByTime(29_000);
+      expect(streams).toHaveLength(1);
+    });
+
+    it.each([
       { moment: "before the error", errors: 0 },
       { moment: "while the cursor closes", errors: 1 },
       { moment: "before the reconnect", errors: 1 },
@@ -324,7 +367,7 @@ describe(ChangeStreamHandler, () => {
   });
   describe("close", () => {
     it.each([false, true])(
-      "ignores an error that the stream reports while it closes (close rejects: %s)",
+      "ignores errors that the stream reports while it closes and later (close rejects: %s)",
       async (rejects) => {
         const closed: PromiseWithResolvers<void> = Promise.withResolvers();
         stream.close.mockReturnValue(closed.promise);
@@ -339,11 +382,11 @@ describe(ChangeStreamHandler, () => {
         }
 
         await closing;
+        stream.emit("error", new Error("The driver could not resume the stream"));
         expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual([
           "changestream:connected",
           "changestream:closed",
         ]);
-        expect(stream.listenerCount("error")).toBe(0);
       },
     );
 

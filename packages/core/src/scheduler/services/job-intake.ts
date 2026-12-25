@@ -1,4 +1,4 @@
-import { BSON, MongoBulkWriteError, ObjectId } from "mongodb";
+import { MongoBulkWriteError, ObjectId } from "mongodb";
 import type { BulkWriteResult, ClientSession, Collection, Document, Filter, WithId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
@@ -25,7 +25,9 @@ import {
   validateUniqueKey,
 } from "@/shared";
 
-import type { MonqueClock, MonqueOptions } from "../types.js";
+import type { ResolvedMonqueOptions } from "../options.js";
+import { boundPayloadSize, measurePayload } from "../payload-size.js";
+import type { MonqueClock } from "../types.js";
 import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./job-indexes.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -42,7 +44,7 @@ const ACTIVE_STATUSES = { $in: [JobStatus.PENDING, JobStatus.PROCESSING] };
 
 export interface JobIntakeDependencies {
   readonly collection: Collection;
-  readonly options: Pick<MonqueOptions, "maxPayloadSize">;
+  readonly options: Pick<ResolvedMonqueOptions, "maxPayloadSize">;
   readonly clock: Pick<MonqueClock, "now">;
   readonly notifyPendingJob: NotifyPendingJob;
   readonly observe: ObserveOperation;
@@ -159,15 +161,14 @@ export class JobIntake {
   }
   private validatePayloadSize(data: Job["data"]): void {
     const { maxPayloadSize } = this.ctx.options;
-
-    if (maxPayloadSize === undefined) {
-      return;
-    }
-
     let size: number;
 
     try {
-      size = BSON.calculateObjectSize({ data });
+      if (boundPayloadSize(data) < maxPayloadSize) {
+        return;
+      }
+
+      size = measurePayload(data, this.ctx.collection.bsonOptions);
     } catch (error) {
       const cause = toError(error);
 

@@ -24,7 +24,7 @@ describe("runtime options", () => {
   it.each([
     { name: "defaultWorkerConcurrency", valid: [0], invalid: NOT_A_COUNT },
     { name: "instanceConcurrency", valid: [0], invalid: NOT_A_COUNT },
-    { name: "maxPayloadSize", valid: [0], invalid: NOT_A_COUNT },
+    { name: "maxPayloadSize", valid: [0, 16_711_680], invalid: [...NOT_A_COUNT, 16_711_681] },
     { name: "maxAttempts", valid: [1], invalid: [...NOT_A_COUNT, 0] },
     { name: "baseRetryInterval", valid: [0, 0.5], invalid: NOT_A_DURATION },
     { name: "maxBackoffDelay", valid: [0, 0.5], invalid: NOT_A_DURATION },

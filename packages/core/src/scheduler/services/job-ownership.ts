@@ -30,6 +30,9 @@ export const CLAIM_CLEANUP_FIELDS = {
   lastHeartbeat: "",
 } as const;
 
+/** Longer error messages could make a document too large, and then the job could never fail. */
+const MAX_FAIL_REASON_LENGTH = 10_000;
+
 /** The scheduler already has the payload, and it can be large. */
 const STORED_RESULT = { returnDocument: "after", projection: { data: 0 } } as const;
 
@@ -199,7 +202,13 @@ export class JobOwnership {
           };
 
       return await this.storeResult(job, {
-        $set: { ...next, failCount, failReason: error.message, updatedAt: now },
+        $set: {
+          ...next,
+          failCount,
+          // oxlint-disable-next-line typescript/no-unnecessary-type-conversion -- Applications also set other values as the message.
+          failReason: String(error.message).slice(0, MAX_FAIL_REASON_LENGTH),
+          updatedAt: now,
+        },
         $unset: CLAIM_CLEANUP_FIELDS,
       });
     });
