@@ -84,4 +84,17 @@ describe(buildSelectorQuery, () => {
     const selector = fromAny<JobSelector, unknown>({ createdAtFrom: undefined });
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
   });
+
+  it("rejects a class with a getter that no selector has", () => {
+    class OldJobs {
+      readonly name = "work";
+
+      get olderThan() {
+        return this.name;
+      }
+    }
+
+    const selector = fromAny<JobSelector, unknown>(new OldJobs());
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "olderThan"');
+  });
 });

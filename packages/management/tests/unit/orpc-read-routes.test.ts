@@ -1,4 +1,4 @@
-import { InvalidCursorError, InvalidJobQueryError } from "@monque/core";
+import { InvalidJobQueryError } from "@monque/core";
 import type {
   CursorOptions,
   CursorPage,
@@ -10,7 +10,6 @@ import { ObjectId } from "mongodb";
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
@@ -205,24 +204,25 @@ describe("read routes", () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it.each([InvalidCursorError, InvalidJobQueryError])(
-    "reports an $name of the scheduler",
-    async (RejectedError) => {
+  it.each(["/jobs", "/jobs?view=summary", "/jobs/stats", "/queue-views"])(
+    "tells the client why the scheduler rejects %s",
+    async (path) => {
+      const reject = vi
+        .fn<() => Promise<never>>()
+        .mockRejectedValue(new InvalidJobQueryError("Rejected"));
+
       const surface = createManagementSurface({
         monque: createManagementMonque({
-          getJobsWithCursor: vi
-            .fn<ManagementMonque["getJobsWithCursor"]>()
-            .mockRejectedValue(new RejectedError("Rejected")),
+          getJobsWithCursor: reject,
+          getJobSummariesWithCursor: reject,
+          getQueueStats: reject,
+          getQueueViewSummaries: reject,
         }),
       });
 
-      await expectJsonResponse(
-        await handleManagementGet(surface, "/api/v1/jobs?cursor=broken"),
-        400,
-        {
-          error: "Rejected",
-        },
-      );
+      await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`), 400, {
+        error: "Rejected",
+      });
     },
   );
 

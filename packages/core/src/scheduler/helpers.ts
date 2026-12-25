@@ -28,6 +28,20 @@ const isRecord = (value: unknown): value is { readonly name?: unknown } =>
 export const isNonEmptyName = (name: unknown): name is string =>
   typeof name === "string" && name.length > 0;
 
+/** Every key of a filter, also the getters of its class, which `Object.keys()` leaves out. */
+const readKeys = (filter: { readonly name?: unknown }): PropertyKey[] => {
+  const keys = Reflect.ownKeys(filter);
+  let prototype = Reflect.getPrototypeOf(filter);
+
+  // Only `Object.prototype` has no prototype.
+  while (prototype && Reflect.getPrototypeOf(prototype)) {
+    keys.push(...Reflect.ownKeys(prototype));
+    prototype = Reflect.getPrototypeOf(prototype);
+  }
+
+  return keys.filter((key) => key !== "constructor");
+};
+
 /**
  * Read the name of a filter and reject every key that it does not support.
  *
@@ -42,10 +56,10 @@ const parseFilter = (
     throw new InvalidJobQueryError("Job filter must be an object");
   }
 
-  const unknownKey = Object.keys(filter).find((key) => !Object.hasOwn(keys, key));
+  const unknownKey = readKeys(filter).find((key) => !Object.hasOwn(keys, key));
 
   if (unknownKey !== undefined) {
-    throw new InvalidJobQueryError(`Unknown job filter "${unknownKey}"`);
+    throw new InvalidJobQueryError(`Unknown job filter "${String(unknownKey)}"`);
   }
 
   const { name } = filter;

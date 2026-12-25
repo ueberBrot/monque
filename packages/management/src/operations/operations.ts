@@ -80,26 +80,27 @@ export const createManagementOperations = function createManagementOperations<TC
 ) {
   const policy = createManagementActionPolicy(options);
 
-  const readProcessingState = async (name?: string): Promise<ProcessingStateDto> =>
-    await exposeError(async () => {
-      if (!options.monque.getProcessingState) {
-        throw new ORPCError("FORBIDDEN", { message: "Processing state is unsupported" });
-      }
+  const readProcessingState = async (name?: string): Promise<ProcessingStateDto> => {
+    const getProcessingState = options.monque.getProcessingState?.bind(options.monque);
 
-      const state = await options.monque.getProcessingState(name);
+    if (!getProcessingState) {
+      throw new ORPCError("FORBIDDEN", { message: "Processing state is unsupported" });
+    }
 
-      const result: ProcessingStateDto = {
-        instanceId: state.instanceId,
-        paused: state.paused,
-        globallyPaused: state.globallyPaused,
-      };
+    const state = await exposeError(async () => await getProcessingState(name));
 
-      if (state.name !== undefined) {
-        result.name = state.name;
-      }
+    const result: ProcessingStateDto = {
+      instanceId: state.instanceId,
+      paused: state.paused,
+      globallyPaused: state.globallyPaused,
+    };
 
-      return result;
-    });
+    if (state.name !== undefined) {
+      result.name = state.name;
+    }
+
+    return result;
+  };
 
   const processingState = async (
     name: string | undefined,
@@ -127,7 +128,9 @@ export const createManagementOperations = function createManagementOperations<TC
       });
     }
 
-    await mutate(input.name);
+    await exposeError(async () => {
+      await mutate(input.name);
+    });
 
     return await readProcessingState(input.name);
   };
@@ -147,7 +150,10 @@ export const createManagementOperations = function createManagementOperations<TC
   ): Promise<QueueViewSummaryListDto> => {
     await policy.requireAction("read", context);
     const scope = filter?.name === undefined ? undefined : { name: filter.name };
-    const summaries = await options.monque.getQueueViewSummaries(scope);
+
+    const summaries = await exposeError(
+      async () => await options.monque.getQueueViewSummaries(scope),
+    );
 
     // A collation on the collection can also match names that differ only in case.
     return toQueueViewSummaryListDto(
@@ -176,10 +182,16 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<JobCursorPageDto> => {
     if (summary) {
-      return toJobSummaryPageDto(await options.monque.getJobSummariesWithCursor(cursorOptions));
+      return toJobSummaryPageDto(
+        await exposeError(
+          async () => await options.monque.getJobSummariesWithCursor(cursorOptions),
+        ),
+      );
     }
 
-    const page = await options.monque.getJobsWithCursor(cursorOptions);
+    const page = await exposeError(
+      async () => await options.monque.getJobsWithCursor(cursorOptions),
+    );
 
     return {
       jobs: await Promise.all(page.jobs.map(async (job) => await serializeJob(job, context))),
@@ -191,20 +203,17 @@ export const createManagementOperations = function createManagementOperations<TC
 
   const jobs = async (input: JobListQueryDto, context: TContext): Promise<JobCursorPageDto> => {
     await policy.requireAction("read", context);
-    const cursorOptions = toJobCursorOptions(input);
 
-    return await exposeError(
-      async () => await readJobsPage(cursorOptions, input.view === "summary", context),
-    );
+    return await readJobsPage(toJobCursorOptions(input), input.view === "summary", context);
   };
 
   const jobStats = async (input: JobStatsQueryDto, context: TContext): Promise<QueueStatsDto> => {
     await policy.requireAction("read", context);
 
+    const filter = input.name === undefined ? undefined : { name: input.name };
+
     return toQueueStatsDto(
-      await options.monque.getQueueStats(
-        input.name === undefined ? undefined : { name: input.name },
-      ),
+      await exposeError(async () => await options.monque.getQueueStats(filter)),
     );
   };
 
@@ -212,7 +221,7 @@ export const createManagementOperations = function createManagementOperations<TC
     idInput: string,
   ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
     const id = parseJobId(idInput);
-    const job = await options.monque.getJob(idInput);
+    const job = await exposeError(async () => await options.monque.getJob(idInput));
 
     if (!job) {
       throw jobNotFound();
@@ -289,7 +298,7 @@ export const createManagementOperations = function createManagementOperations<TC
     const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));
     const id = await authorizeJobMutation("delete", idInput, context);
 
-    if (!(await remove(id))) {
+    if (!(await exposeError(async () => await remove(id)))) {
       throw jobNotFound();
     }
   };
