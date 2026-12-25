@@ -96,9 +96,9 @@ export class MonqueModule implements OnInit, OnDestroy {
 
     for (const provider of jobControllers) {
       const requestScoped = provider.scope === ProviderScope.REQUEST;
-      const singleton: unknown = injector.get(provider.token);
+      const controller: unknown = requestScoped ? undefined : injector.get(provider.token);
 
-      if (!requestScoped && (singleton === null || singleton === undefined)) {
+      if (!requestScoped && (controller === null || controller === undefined)) {
         logger.warn(
           `Monque: Could not resolve instance for controller ${provider.name}. Skipping.`,
         );
@@ -124,7 +124,7 @@ export class MonqueModule implements OnInit, OnDestroy {
           fullName,
           method,
           provider,
-          controller: requestScoped ? undefined : singleton,
+          controller,
         });
 
         if ("pattern" in metadata) {

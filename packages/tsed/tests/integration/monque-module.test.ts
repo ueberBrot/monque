@@ -7,7 +7,7 @@ import {
   NonRetryableError,
 } from "@monque/core";
 import type { Job, JobHandlerContext, JobOf } from "@monque/core";
-import { LOGGER, ProviderScope, Scope } from "@tsed/di";
+import { DIContext, Inject, LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -26,6 +26,8 @@ const archive = Symbol("archive");
 
 /** The hook that Ts.ED calls when it destroys a provider. */
 const onDestroy = "$onDestroy";
+
+const createdFor: string[] = [];
 
 const destroyed: object[] = [];
 
@@ -68,6 +70,10 @@ class PlainJobs {
 @JobController("request-scoped")
 @Scope(ProviderScope.REQUEST)
 class RequestScopedJobs {
+  constructor(@Inject(DIContext) { id }: DIContext) {
+    createdFor.push(id);
+  }
+
   @MonqueJob("job")
   handle(job: Job) {
     handled.push({ method: "handle", data: job.data, controller: this });
@@ -102,6 +108,7 @@ const getService = () => PlatformTest.get<MonqueService>(MonqueService);
 describe("MonqueModule", () => {
   beforeEach(() => {
     handled.length = 0;
+    createdFor.length = 0;
     destroyed.length = 0;
   });
 
@@ -136,10 +143,11 @@ describe("MonqueModule", () => {
   it("creates a request-scoped controller for each job and destroys it afterwards", async () => {
     await bootstrapMonque({ connectionStrategy: "db", imports: [RequestScopedJobs] });
 
-    await getService().enqueue("request-scoped.job", 1);
-    await getService().enqueue("request-scoped.job", 2);
+    const first = await getService().enqueue("request-scoped.job", 1);
+    const second = await getService().enqueue("request-scoped.job", 2);
     await waitFor(() => destroyed.length === 2);
 
+    expect(createdFor.toSorted()).toStrictEqual([first._id.toString(), second._id.toString()]);
     expect(new Set(destroyed).size).toBe(2);
     expect(new Set(destroyed)).toStrictEqual(new Set(handled.map(({ controller }) => controller)));
   });
