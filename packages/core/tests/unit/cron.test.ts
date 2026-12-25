@@ -23,6 +23,34 @@ describe("cron", () => {
     }).not.toThrow();
   });
 
+  it.each([
+    {
+      expression: "30 2 * * *",
+      timezone: "Europe/Berlin",
+      finishedAt: "2026-10-25T01:05:00.000Z",
+      next: "2026-10-26T01:30:00.000Z",
+    },
+    {
+      expression: "30 0 * * *",
+      timezone: "America/Havana",
+      finishedAt: "2026-11-01T05:05:00.000Z",
+      next: "2026-11-02T05:30:00.000Z",
+    },
+    {
+      expression: "30 * * * *",
+      timezone: "Europe/Berlin",
+      finishedAt: "2026-10-25T01:05:00.000Z",
+      next: "2026-10-25T01:30:00.000Z",
+    },
+  ])(
+    "runs $expression in $timezone at $next, if a run ends at $finishedAt",
+    ({ expression, timezone, finishedAt, next }) => {
+      expect(getNextCronDate(expression, new Date(finishedAt), timezone)).toStrictEqual(
+        new Date(next),
+      );
+    },
+  );
+
   it("uses the current time and the timezone of the server by default", () => {
     const before = Date.now();
     const next = getNextCronDate("0 9 * * *");
