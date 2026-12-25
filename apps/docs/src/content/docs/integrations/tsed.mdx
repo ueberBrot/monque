@@ -111,6 +111,22 @@ The `monque` configuration also accepts all
 [scheduler options](/monque/api/interfaces/monqueoptions/). `enabled: false` turns the module off. See
 [`MonqueTsedConfig`](/monque/api-tsed/interfaces/monquetsedconfig/).
 
+## Start and stop
+
+Monque connects in the `$onInit` hook and runs jobs from the `$afterInit` hook on. Prepare everything that
+your jobs need in `$onInit`, because Ts.ED waits for all `$onInit` hooks before `$afterInit`.
+
+A Ts.ED platform and the Ts.ED CLI call both hooks. An application that uses only `@tsed/di` must call
+`$afterInit` itself, or no job runs:
+
+```typescript
+import { injector } from "@tsed/di";
+import { $asyncEmit } from "@tsed/hooks";
+
+await injector().load();
+await $asyncEmit("$afterInit");
+```
+
 ## Register workers
 
 ```typescript

@@ -378,6 +378,7 @@
         "@total-typescript/ts-reset": "catalog:",
         "@tsed/core": "^8.53.1",
         "@tsed/di": "catalog:",
+        "@tsed/hooks": "^8.53.1",
         "@tsed/mongoose": "^8.53.1",
         "@tsed/platform-http": "catalog:",
         "@types/node": "catalog:",

@@ -324,6 +324,9 @@ With `@monque/management-effect`:
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
+- Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
+  `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. See
+  [Start and stop](/monque/integrations/tsed/#start-and-stop).
 - You can no longer add properties to `JobDecoratorOptions` with declaration merging.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.

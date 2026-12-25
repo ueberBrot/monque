@@ -54,8 +54,6 @@ export class MonqueModule implements OnInit, OnDestroy {
         this.logger.info("Monque: Job processing is disabled for this instance");
       } else {
         await this.registerJobs();
-        this.monque.start();
-        this.logger.info("Monque: Started successfully");
       }
     } catch (error) {
       this.logger.error({
@@ -65,6 +63,14 @@ export class MonqueModule implements OnInit, OnDestroy {
       });
 
       throw error;
+    }
+  }
+
+  /** Ts.ED runs all `$onInit` hooks at the same time. Jobs need providers that finished theirs. */
+  $afterInit(): void {
+    if (this.monque && this.monqueConfig.disableJobProcessing !== true) {
+      this.monque.start();
+      this.logger.info("Monque: Started successfully");
     }
   }
 
