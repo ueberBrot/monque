@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const bsonDocument = z.record(z.string(), z.unknown());
 
@@ -17,7 +17,11 @@ const commandSchema = z.object({
       z.map(z.string(), z.unknown()).transform((entries) => Object.fromEntries(entries)),
     ])
     .optional(),
-  update: z.union([bsonDocument, z.array(bsonDocument)]).optional(),
+  // An `update` command has the name of its collection here.
+  update: z
+    .union([bsonDocument, z.array(bsonDocument)])
+    .optional()
+    .catch(undefined),
   new: z.boolean().optional(),
 });
 
@@ -62,11 +66,6 @@ const streamNotificationSchema = z.object({
       status: z.string().optional(),
       nextRunAt: z.date().optional(),
       data: z.unknown().optional(),
-    })
-    .optional(),
-  updateDescription: z
-    .object({
-      updatedFields: z.object({ status: z.string().optional() }).optional(),
     })
     .optional(),
 });

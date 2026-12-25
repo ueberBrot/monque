@@ -20,7 +20,6 @@ export const jobIndexes = (retention: MonqueOptions["jobRetention"]): IndexDescr
   const indexes: IndexDescription[] = [
     { key: { status: 1, nextRunAt: 1 } },
     UNIQUE_JOB_INDEX,
-    { key: { name: 1, status: 1 } },
     { key: { createdAt: -1, _id: -1 } },
     { key: { name: 1, createdAt: -1, _id: -1 } },
     { key: { status: 1, createdAt: -1, _id: -1 } },
@@ -28,12 +27,10 @@ export const jobIndexes = (retention: MonqueOptions["jobRetention"]): IndexDescr
     { key: { nextRunAt: -1, _id: -1 } },
     // Heartbeats, and the check for another scheduler with the same ID.
     { key: { claimedBy: 1, status: 1 } },
-    { key: { lastHeartbeat: 1, status: 1 } },
     // Finds the next due job of each name, whatever its priority.
     { key: { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 } },
     // The sort order of a claim.
     { key: { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 } },
-    { key: { status: 1, lockedAt: 1, lastHeartbeat: 1 } },
   ];
 
   if (retention) {

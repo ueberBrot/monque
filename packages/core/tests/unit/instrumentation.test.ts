@@ -34,7 +34,7 @@ const runJob = async (
 ) => {
   const { scheduler, mockCollection } = makeScheduler(options);
   const close = vi.fn<() => Promise<void>>().mockResolvedValue();
-  const due = [{ _id: NAME, nextRunAt: new Date(0) }];
+  const due = [{ worker: NAME, nextRunAt: new Date(0) }];
   mockCollection.aggregate
     .mockReturnValueOnce(fromPartial({ close, toArray: async () => await Promise.resolve(due) }))
     .mockReturnValue(fromPartial({ close, toArray: async () => await Promise.resolve([]) }));

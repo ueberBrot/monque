@@ -24,7 +24,16 @@ interface Scenario<Action extends string> {
 /** Run random sequences of the actions and check every step against `spec/<model>.spock`. */
 export const checkSequences = async <Action extends string>(
   model: string,
-  { actions, runs }: { actions: readonly Action[]; runs: number },
+  {
+    first = [],
+    actions,
+    runs,
+  }: {
+    /** Actions that every sequence starts with, to reach a state that random ones rarely reach. */
+    first?: readonly Action[];
+    actions: readonly Action[];
+    runs: number;
+  },
   prepare: () => Promise<Scenario<Action>>,
 ): Promise<void> => {
   const sequences = fc.array(fc.constantFrom(...actions), { maxLength: 20, size: "max" });
@@ -35,7 +44,7 @@ export const checkSequences = async <Action extends string>(
 
       try {
         const trace = createTrace(await observe());
-        await forEachSequential(sequence, async (action) => {
+        await forEachSequential([...first, ...sequence], async (action) => {
           const step = await perform[action]();
 
           if (step !== null && settle) {

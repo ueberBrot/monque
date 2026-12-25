@@ -1,4 +1,5 @@
-import type { Collection, Document, Filter } from "mongodb";
+import { MongoServerSelectionError } from "mongodb";
+import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
@@ -14,6 +15,13 @@ const UNLEASED_CLAIM_TIMEOUT = 1_800_000;
 
 const LEASE_EXPIRY = "$leaseExpiresAt";
 
+const CLAIM_ORDER = { priority: -1, nextRunAt: 1, _id: 1 } as const;
+
+const PRIMARY_READ = {
+  readPreference: "primary",
+  readConcern: { level: "local" },
+} as const;
+
 export const CLAIM_CLEANUP_FIELDS = {
   lockedAt: "",
   claimedBy: "",
@@ -21,6 +29,43 @@ export const CLAIM_CLEANUP_FIELDS = {
   leaseExpiresAt: "",
   lastHeartbeat: "",
 } as const;
+
+/** The scheduler already has the payload, and it can be large. */
+const STORED_RESULT = { returnDocument: "after", projection: { data: 0 } } as const;
+
+/** Claims of more bytes than this run in parallel parts, because MongoDB rewrites whole documents. */
+const CLAIM_PART_SIZE = 4 * 1024 * 1024;
+
+/** A due job and the claim ID that it gets. */
+interface Selection {
+  readonly _id: ObjectId;
+  readonly size: number;
+  readonly claimId: string;
+}
+
+const splitBySize = (selected: readonly Selection[]): Selection[][] => {
+  const parts: Selection[][] = [];
+  let partSize = Infinity;
+
+  for (const selection of selected) {
+    partSize += selection.size;
+
+    if (partSize > CLAIM_PART_SIZE) {
+      parts.push([]);
+      partSize = selection.size;
+    }
+
+    parts.at(-1)?.push(selection);
+  }
+
+  return parts;
+};
+
+interface ClaimedJobs {
+  readonly jobs: PersistedJob[];
+  /** Whether no other job was due. */
+  readonly foundLast: boolean;
+}
 
 export interface JobOwnershipDependencies {
   readonly collection: Collection;
@@ -34,49 +79,59 @@ export interface JobOwnershipDependencies {
 }
 
 /**
- * Claims jobs for this scheduler instance and stores their results. It never repeats a write, and
- * it leaves events and wakeups to its callers.
+ * Claims jobs for this scheduler instance and stores their results. It repeats only a failed release,
+ * and it leaves events and wakeups to its callers.
  */
 export class JobOwnership {
   private readonly ctx: JobOwnershipDependencies;
   constructor(ctx: JobOwnershipDependencies) {
     this.ctx = ctx;
   }
-  /** Claim the due pending job with the highest priority. */
-  async claimNext(name: string, claimId: string): Promise<PersistedJob | null> {
-    return await this.ctx.observe("claim.acquire", async () => {
-      const { schedulerInstanceId, heartbeatInterval, leaseDuration } = this.ctx.options;
+  /**
+   * Claim a due job for each claim ID, those with the highest priority first. The IDs lead back to
+   * the jobs if the response gets lost.
+   */
+  async claim(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+    const [claimId] = claimIds;
 
-      const result = await this.ctx.collection.findOneAndUpdate(
-        { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } },
-        [
-          {
-            $set: {
-              heartbeatInterval,
-              status: JobStatus.PROCESSING,
-              claimedBy: { $literal: schedulerInstanceId },
-              claimId: { $literal: claimId },
-              lockedAt: "$$NOW",
-              lastHeartbeat: "$$NOW",
-              updatedAt: "$$NOW",
-              leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
-            },
-          },
-        ],
-        { sort: { priority: -1, nextRunAt: 1, _id: 1 }, returnDocument: "after" },
-      );
-
-      return result ? documentToPersistedJob(result) : null;
-    });
+    return await this.ctx.observe(
+      "claim.acquire",
+      async () =>
+        await (claimId !== undefined && claimIds.length === 1
+          ? this.claimOne(name, claimId)
+          : this.claimMany(name, claimIds)),
+    );
   }
-  /** Give back a claimed job that cannot start. */
-  async releaseOwnedClaim(job: PersistedJob): Promise<void> {
-    await this.ctx.observe("claim.release", async () => {
-      await this.ctx.collection.updateOne(this.ownedJobFilter(job), {
+  /** Give back the jobs of these claims. */
+  async releaseClaims(claimIds: readonly string[]): Promise<void> {
+    const release = async () => {
+      await this.ctx.collection.updateMany(this.claimFilter(claimIds), {
         $set: { status: JobStatus.PENDING, updatedAt: this.now() },
         $unset: CLAIM_CLEANUP_FIELDS,
       });
+    };
+
+    await this.ctx.observe("claim.release", async () => {
+      try {
+        await release();
+      } catch (error) {
+        // The driver already waited for a server.
+        if (error instanceof MongoServerSelectionError) {
+          throw error;
+        }
+
+        // After a failover, the driver repeats only writes of one document.
+        await release();
+      }
     });
+  }
+  /** The jobs that these claims still own, in the order in which they run. */
+  async findClaimed(claimIds: readonly string[]): Promise<PersistedJob[]> {
+    const documents = await this.ctx.collection
+      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .toArray();
+
+    return documents.map((document) => documentToPersistedJob(document));
   }
   /** Complete an owned job, or schedule the next run of a recurring one. */
   async completeOwned(job: PersistedJob): Promise<PersistedJob | null> {
@@ -100,10 +155,10 @@ export class JobOwnership {
           $set: { ...completion, updatedAt: now },
           $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
         },
-        { returnDocument: "after" },
+        STORED_RESULT,
       );
 
-      return result ? documentToPersistedJob(result) : null;
+      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
     });
   }
   /** Fail an owned job, either with a later retry or for good. */
@@ -139,10 +194,10 @@ export class JobOwnership {
           $set: { ...next, failCount, failReason: error.message, updatedAt: now },
           $unset: CLAIM_CLEANUP_FIELDS,
         },
-        { returnDocument: "after" },
+        STORED_RESULT,
       );
 
-      return result ? documentToPersistedJob(result) : null;
+      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
     });
   }
   /** Renew the leases of the claims that this scheduler instance still owns, and count them. */
@@ -151,26 +206,19 @@ export class JobOwnership {
       return 0;
     }
 
-    const { schedulerInstanceId, leaseDuration } = this.ctx.options;
+    const { leaseDuration } = this.ctx.options;
 
-    const result = await this.ctx.collection.updateMany(
+    const result = await this.ctx.collection.updateMany(this.claimFilter(claimIds), [
       {
-        claimedBy: schedulerInstanceId,
-        claimId: { $in: claimIds },
-        status: JobStatus.PROCESSING,
-      },
-      [
-        {
-          // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
-          // that finishes last must not shorten the lease.
-          $set: {
-            lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
-            updatedAt: { $max: ["$updatedAt", "$$NOW"] },
-            leaseExpiresAt: { $max: [LEASE_EXPIRY, { $add: ["$$NOW", leaseDuration] }] },
-          },
+        // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
+        // that finishes last must not shorten the lease.
+        $set: {
+          lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
+          updatedAt: { $max: ["$updatedAt", "$$NOW"] },
+          leaseExpiresAt: { $max: [LEASE_EXPIRY, { $add: ["$$NOW", leaseDuration] }] },
         },
-      ],
-    );
+      },
+    ]);
 
     return result.matchedCount;
   }
@@ -225,6 +273,97 @@ export class JobOwnership {
     });
 
     return activeJob ? String(activeJob["name"]) : null;
+  }
+  private async claimOne(name: string, claimId: string): Promise<ClaimedJobs> {
+    const document = await this.ctx.collection.findOneAndUpdate(
+      this.dueFilter(name),
+      this.claimUpdate({ $literal: claimId }),
+      { sort: CLAIM_ORDER, returnDocument: "after" },
+    );
+
+    return { jobs: document ? [documentToPersistedJob(document)] : [], foundLast: !document };
+  }
+  /**
+   * MongoDB can only change many documents in no particular order, so this selects the jobs first.
+   * Parallel claims of single jobs compete for the same document and are several times slower.
+   */
+  private async claimMany(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+    const filter = this.dueFilter(name);
+
+    const found = await this.ctx.collection
+      .find<{ _id: ObjectId; size: number }>(filter, {
+        ...PRIMARY_READ,
+        projection: { _id: 1, size: { $bsonSize: "$$ROOT" } },
+        sort: CLAIM_ORDER,
+        limit: claimIds.length,
+      })
+      .toArray();
+
+    const selected = claimIds.flatMap((claimId, index) => {
+      const job = found[index];
+
+      return job ? [{ ...job, claimId }] : [];
+    });
+
+    const parts = await Promise.allSettled(
+      splitBySize(selected).map(async (part) => await this.claimSelected(filter, part)),
+    );
+
+    // The caller releases all claims after an error, so no part can still run then.
+    const failed = parts.find((part) => part.status === "rejected");
+
+    if (failed) {
+      throw failed.reason;
+    }
+
+    return {
+      jobs: parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
+      foundLast: found.length < claimIds.length,
+    };
+  }
+  /** Claim these jobs, without those that another scheduler took in the meantime. */
+  private async claimSelected(
+    filter: Filter<Document>,
+    selected: readonly Selection[],
+  ): Promise<PersistedJob[]> {
+    const ids = selected.map(({ _id }) => _id);
+    const claimIds = selected.map(({ claimId }) => claimId);
+    const position = { $indexOfArray: [{ $literal: ids }, "$_id"] };
+
+    const { modifiedCount } = await this.ctx.collection.updateMany(
+      { ...filter, _id: { $in: ids } },
+      this.claimUpdate({ $arrayElemAt: [{ $literal: claimIds }, position] }),
+    );
+
+    return modifiedCount > 0 ? await this.findClaimed(claimIds) : [];
+  }
+  private dueFilter(name: string): Filter<Document> {
+    return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };
+  }
+  private claimUpdate(claimId: Document): Document[] {
+    const { schedulerInstanceId, heartbeatInterval, leaseDuration } = this.ctx.options;
+
+    return [
+      {
+        $set: {
+          claimId,
+          heartbeatInterval,
+          status: JobStatus.PROCESSING,
+          claimedBy: { $literal: schedulerInstanceId },
+          lockedAt: "$$NOW",
+          lastHeartbeat: "$$NOW",
+          updatedAt: "$$NOW",
+          leaseExpiresAt: { $add: ["$$NOW", leaseDuration] },
+        },
+      },
+    ];
+  }
+  private claimFilter(claimIds: readonly string[]): Filter<Document> {
+    return {
+      claimId: { $in: claimIds },
+      claimedBy: this.ctx.options.schedulerInstanceId,
+      status: JobStatus.PROCESSING,
+    };
   }
   /**
    * MongoDB precondition for mutating a job owned by this scheduler.

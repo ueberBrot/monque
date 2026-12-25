@@ -2,8 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { Job } from "@/jobs";
 import { waitFor, useSchedulers } from "@test-utils/test-utils.js";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 describe("heartbeat mechanism", () => {
   const suite = useSchedulers("heartbeat");

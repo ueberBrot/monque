@@ -29,7 +29,7 @@ impl Wakeup {
     }
 
     action enqueue_due(self) -> Wakeup {
-        Self { ..self, due: true }
+        Self { ..self, due: !self.running }
     }
 
     action enqueue_in_one(self) -> Wakeup {

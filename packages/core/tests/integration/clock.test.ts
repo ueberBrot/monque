@@ -4,8 +4,7 @@ import { JobStatus } from "@/index";
 import { listJobs, uniqueCollectionName, waitFor, useSchedulers } from "@test-utils/test-utils";
 import { JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const START = Date.UTC(2030, 0, 1);
 const HOUR = 3_600_000;

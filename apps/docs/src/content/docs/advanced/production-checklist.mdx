@@ -191,17 +191,14 @@ set `skipIndexCreation: true` and run this in `mongosh` with your collection nam
 ```javascript
 db.monque_jobs.createIndexes([
   { status: 1, nextRunAt: 1 },
-  { name: 1, status: 1 },
   { createdAt: -1, _id: -1 },
   { name: 1, createdAt: -1, _id: -1 },
   { status: 1, createdAt: -1, _id: -1 },
   { updatedAt: -1, _id: -1 },
   { nextRunAt: -1, _id: -1 },
   { claimedBy: 1, status: 1 },
-  { lastHeartbeat: 1, status: 1 },
   { name: 1, status: 1, nextRunAt: 1, claimedBy: 1 },
   { name: 1, status: 1, priority: -1, nextRunAt: 1, _id: 1 },
-  { status: 1, lockedAt: 1, lastHeartbeat: 1 },
 ]);
 
 // Required for uniqueKey

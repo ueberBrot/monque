@@ -6,8 +6,7 @@ import type { CursorOptions, CursorPage, JobCursorSort, PersistedJob } from "@/j
 import type { Monque } from "@/scheduler";
 import { useSchedulers } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const readPages = async (monque: Monque, options: CursorOptions): Promise<CursorPage<number>[]> => {
   const page = await monque.getJobsWithCursor<number>(options);

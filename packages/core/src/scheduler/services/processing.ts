@@ -51,7 +51,14 @@ export class Processing {
       this.notifyPendingJob(name, nextRunAt);
     };
 
-    this.processor = new JobProcessor({ ...ctx, isRunning, notifyPendingJob });
+    this.processor = new JobProcessor({
+      ...ctx,
+      isRunning,
+      notifyPendingJob,
+      notifyObservedJob: (name, nextRunAt) => {
+        this.notifications.notifyObservedJob(name, nextRunAt);
+      },
+    });
     this.notifications = new PendingNotificationRouter({
       ...ctx,
       isRunning,

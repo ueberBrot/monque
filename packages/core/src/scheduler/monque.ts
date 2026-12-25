@@ -353,6 +353,9 @@ export class Monque extends EventEmitter {
    * Change the priority of a pending job. Its date stays the same, and a recurring job keeps the
    * new priority.
    *
+   * Claims that start later use the new priority. A scheduler can already have selected up to 100
+   * jobs, and these run first.
+   *
    * @param priority - A safe integer. Among due jobs with the same name, higher values run first
    * @returns The changed job, or null if no job has this ID
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
@@ -532,6 +535,7 @@ export class Monque extends EventEmitter {
   register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
     this.#assertLive();
     this.#admission.register(name, handler, options);
+    this.#initialized?.processing.notifyPendingJob(name);
   }
   /** Stop claiming jobs on this scheduler, for one job name or for all. Running jobs continue. */
   pause(name?: string): void {
@@ -567,8 +571,8 @@ export class Monque extends EventEmitter {
     this.#initialized.processing.start();
   }
   /**
-   * Stop claiming jobs and wait for the running ones, at most for `shutdownTimeout`. Call `start()`
-   * to continue.
+   * Stop claiming jobs, and wait for open claims and running jobs, at most for `shutdownTimeout`. Call
+   * `start()` to continue.
    *
    * If jobs still run after the timeout, the scheduler emits `job:error` with a
    * `ShutdownTimeoutError` that lists them. They keep running, and only `dispose()` aborts them. If

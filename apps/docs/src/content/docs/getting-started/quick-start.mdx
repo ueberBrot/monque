@@ -94,7 +94,7 @@ Call `dispose()` before you close the MongoDB client. Monque does not close the 
 you cannot start this instance again, and its operations throw a `ConnectionError`.
 
 1. The scheduler claims no more jobs.
-2. It waits up to `shutdownTimeout` (30 seconds by default) for running handlers.
+2. It waits up to `shutdownTimeout` (30 seconds by default) for running handlers and open claims.
 3. Then it aborts the [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the
    handlers that still run, and waits until they end.
 

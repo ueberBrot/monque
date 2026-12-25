@@ -1,10 +1,19 @@
 import { EventEmitter } from "node:events";
+import { setImmediate as yieldImmediate } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { ChangeStream, Collection } from "mongodb";
+import { ObjectId } from "mongodb";
+import type { ChangeStream, Collection, Document, Filter, FindOptions } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
+import { z } from "zod";
 
+import { JobStatus } from "@/jobs";
+import type { PersistedJob } from "@/jobs";
 import { ChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
+import { JobOwnership } from "@/scheduler/services/job-ownership.js";
+import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
+import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { readClaimIds } from "@tests/setup/claims.js";
 import { createManualClock } from "@tests/setup/clock.js";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
 
@@ -134,7 +143,7 @@ const prepareChangeStream = async () => {
       },
     },
     {
-      notifyPendingJob: () => {},
+      notifyObservedJob: () => {},
       setChangeStreamActive: (value) => {
         active = value;
       },
@@ -214,7 +223,265 @@ const prepareChangeStream = async () => {
   });
 };
 
+const jobFilter = z.object({
+  status: z.enum(JobStatus),
+  claimId: z.object({ $in: z.array(z.string()) }).optional(),
+  _id: z.object({ $in: z.array(z.instanceof(ObjectId)) }).optional(),
+});
+
+const updateJobs = (jobs: readonly PersistedJob[], update: Document) => {
+  const claimIds = readClaimIds(update);
+
+  for (const [index, job] of jobs.entries()) {
+    Object.assign(job, {
+      status: claimIds.length > 0 ? JobStatus.PROCESSING : JobStatus.PENDING,
+      claimId: claimIds[index],
+    });
+  }
+};
+
+interface SlowCommand {
+  readonly run: () => () => void;
+  /** Set once the command ran. */
+  respond?: () => void;
+}
+
+/** Jobs in memory, and claims whose commands wait for the test. */
+const createSlowCollection = (onClaimMany: () => void) => {
+  let jobs: PersistedJob[] = [];
+  const commands: SlowCommand[] = [];
+
+  /** Run the command in one step of the test, and deliver its response in the next one. */
+  const later = async <T>(command: () => T): Promise<T> => {
+    const { promise, resolve } = Promise.withResolvers<T>();
+
+    commands.push({
+      run: () => {
+        const result = command();
+
+        return () => {
+          resolve(result);
+        };
+      },
+    });
+
+    return await promise;
+  };
+
+  const find = (filter: Document, limit = Infinity) => {
+    const { status, claimId, _id: ids } = jobFilter.parse(filter);
+
+    return jobs
+      .filter((job) => job.status === status)
+      .filter((job) => claimId?.$in.includes(job.claimId ?? "") ?? true)
+      .filter(({ _id }) => ids?.$in.includes(_id) ?? true)
+      .slice(0, limit);
+  };
+
+  const read = (filter: Document, limit?: number) =>
+    find(filter, limit).map((job) => ({ ...job, size: 100 }));
+
+  const collection = fromPartial<Collection>({
+    options: async () => await Promise.resolve({}),
+    findOne: async () => await Promise.resolve(find({ status: JobStatus.PENDING })[0] ?? null),
+    find: (filter: Filter<Document>, { limit }: FindOptions = {}) => ({
+      toArray: async () => await later(() => read(filter, limit)),
+    }),
+    updateMany: async (filter: Filter<Document>, update: Document) =>
+      await later(() => {
+        const selected = find(filter);
+        updateJobs(selected, update);
+
+        if (readClaimIds(update).length > 1) {
+          onClaimMany();
+        }
+
+        return { modifiedCount: selected.length, matchedCount: selected.length };
+      }),
+    findOneAndUpdate: async (filter: Filter<Document>, update: Document) => {
+      if (filter["status"] === JobStatus.PROCESSING) {
+        jobs = jobs.filter(({ _id }) => _id !== filter._id);
+
+        return await Promise.resolve(null);
+      }
+
+      return await later(() => {
+        const [job] = find(filter, 1);
+        updateJobs(job ? [job] : [], update);
+
+        return job ? { ...job } : null;
+      });
+    },
+  });
+
+  return {
+    collection,
+    add: (job: PersistedJob) => {
+      jobs.push(job);
+    },
+    waiting: () => find({ status: JobStatus.PENDING }).length,
+    isBusy: () => commands.length > 0,
+    /** Run the oldest command that waits. */
+    run: () => {
+      const command = commands.find(({ respond }) => !respond);
+
+      if (command) {
+        command.respond = command.run();
+      }
+
+      return command ? "command" : null;
+    },
+    /** Deliver a response. The responses of two commands can arrive in any order. */
+    respond: (position: 0 | -1) => {
+      const command = commands.filter(({ respond }) => respond).at(position);
+
+      if (command) {
+        commands.splice(commands.indexOf(command), 1);
+        command.respond?.();
+      }
+
+      return command ? "response" : null;
+    },
+  };
+};
+
+const prepareClaiming = async (single: number, onClaimMany: () => void) => {
+  const {
+    collection,
+    add,
+    waiting,
+    isBusy,
+    run: runCommand,
+    respond,
+  } = createSlowCollection(onClaimMany);
+
+  const running = new Set<() => void>();
+  const received: string[] = [];
+  const run = new AbortController();
+
+  const poll = () => {
+    void processor.poll(new Set(["work"]), run.signal);
+  };
+
+  const ctx = createMockContext({ collection, notifyPendingJob: poll, notifyObservedJob: poll });
+
+  const processor = new JobProcessor(
+    { ...ctx, ownership: new JobOwnership(ctx) },
+    { single, open: 20, many: 100 },
+  );
+
+  ctx.admission.register(
+    "work",
+    async ({ _id }) => {
+      received.push(String(_id));
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      running.add(() => {
+        resolve(undefined);
+      });
+      await promise;
+    },
+    { concurrency: 4 },
+  );
+
+  return await Promise.resolve({
+    received,
+    observe: async () => {
+      // Everything except the open commands ends before this.
+      await yieldImmediate();
+
+      return { waiting: waiting(), running: running.size, open: isBusy() };
+    },
+    perform: {
+      enqueue: async () => {
+        if (waiting() >= 5) {
+          return await Promise.resolve(null);
+        }
+
+        add(JobFactoryHelpers.pending({ name: "work" }));
+        poll();
+
+        return "enqueue";
+      },
+      runCommand: async () => await Promise.resolve(runCommand()),
+      respondFirst: async () => await Promise.resolve(respond(0)),
+      respondLast: async () => await Promise.resolve(respond(-1)),
+      finish: async () => {
+        const [finish] = running;
+
+        if (!finish) {
+          return await Promise.resolve(null);
+        }
+
+        running.delete(finish);
+        finish();
+
+        return "finish";
+      },
+      pause: act("pause", () => {
+        ctx.admission.pause("work");
+      }),
+      resume: act("resume", () => {
+        ctx.admission.resume("work");
+        poll();
+      }),
+    },
+    cleanup: async () => {
+      run.abort();
+      await Promise.resolve();
+    },
+  });
+};
+
+/** The next claim of a name is for many jobs only after two claims that found a job. */
+const afterTwoClaims = (jobs: number) => [
+  "pause" as const,
+  ...Array.from({ length: jobs }, () => "enqueue" as const),
+  "resume" as const,
+  "runCommand" as const,
+  "respondFirst" as const,
+  "runCommand" as const,
+  "respondFirst" as const,
+];
+
 describe("random call sequences", () => {
+  it.each([
+    { claims: "for single jobs", single: 10, first: [] },
+    { claims: "for more slots than jobs", single: 1, first: afterTwoClaims(3) },
+    { claims: "for fewer slots than jobs", single: 1, first: afterTwoClaims(5) },
+  ])(
+    "claims a job for every free slot, whatever happens during its claims $claims",
+    async ({ single, first }) => {
+      let claimsForMany = 0;
+      await expect(
+        checkSequences(
+          "claiming",
+          {
+            first,
+            actions: [
+              "enqueue",
+              "enqueue",
+              "enqueue",
+              ...Array.from({ length: 4 }, () => "runCommand" as const),
+              ...Array.from({ length: 3 }, () => "respondFirst" as const),
+              "respondLast",
+              "finish",
+              "finish",
+              "pause",
+              "resume",
+            ],
+            runs: 300,
+          },
+          async () =>
+            await prepareClaiming(single, () => {
+              claimsForMany += 1;
+            }),
+        ),
+      ).resolves.toBeUndefined();
+      expect(claimsForMany > 0).toBe(single === 1);
+    },
+    SEQUENCES_TIMEOUT,
+  );
+
   it(
     "wakes for every job when it becomes due",
     async () => {

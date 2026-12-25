@@ -2,7 +2,9 @@ import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { Collection } from "mongodb";
+import type { Document, Filter } from "mongodb";
 import { afterEach, describe, expect, inject, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { ConnectionError, JobStatus, Monque } from "@/index";
 import {
@@ -11,8 +13,7 @@ import {
   waitForStatus,
   useSchedulers,
 } from "@test-utils/test-utils";
-
-import { requireValue } from "./helpers";
+import { requireValue } from "@tests/setup/require-value.js";
 
 const getCollectionMethods = () => {
   // oxlint-disable-next-line typescript/unbound-method -- Every caller applies them to a collection.
@@ -93,43 +94,101 @@ describe("renewable leases", () => {
     }
   });
 
-  it("runs each job once if another process recovers one while a handler blocks the event loop", async () => {
-    const { monque, collection } = await suite.create({ leaseDuration: 1000 });
-    const state = new Int32Array(new SharedArrayBuffer(8));
-    const runs: number[] = [];
-    monque.register<number>("work", ({ data }) => {
-      runs.push(data);
+  /** Jobs that run in the order of their payloads. After the first two, a claim takes many. */
+  const createBatch = async () => {
+    const created = await suite.create({ leaseDuration: 1000, workerConcurrency: 20 });
+    const payloads = Array.from({ length: 20 }, (_, index) => index + 1);
+    await created.monque.enqueueMany(
+      payloads.map((data) => ({ data, name: "work", priority: -data })),
+    );
 
-      // The first job has a claim round of its own. The other two are claimed at the same time.
-      if (runs.length === 2) {
-        Atomics.store(state, 0, data);
-        Atomics.wait(state, 1, 0, 10_000);
+    return { ...created, payloads };
+  };
+
+  it.each([false, true])(
+    "runs each job once if another process recovers one while a handler blocks the event loop (schema: %s)",
+    async (hasSchema) => {
+      const { monque, collection, payloads } = await createBatch();
+      const state = new Int32Array(new SharedArrayBuffer(4));
+      const runs: number[] = [];
+      monque.register<number>(
+        "work",
+        ({ data }) => {
+          runs.push(data);
+
+          if (Atomics.load(state, 0) === 0) {
+            Atomics.store(state, 0, data);
+            Atomics.wait(state, 0, data, 10_000);
+          }
+        },
+        hasSchema ? { schema: z.number() } : {},
+      );
+
+      const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {
+        workerData: {
+          state,
+          uri: inject("coreMongoUri"),
+          db: collection.dbName,
+          collection: collection.collectionName,
+        },
+      });
+
+      await once(thread, "online");
+      monque.start();
+      await waitFor(
+        async () =>
+          (await collection.countDocuments({ status: JobStatus.COMPLETED })) === payloads.length,
+        { timeout: 20_000 },
+      );
+      await thread.terminate();
+      expect(Atomics.load(state, 0)).toBe(-1);
+      expect(runs.toSorted((first, second) => first - second)).toStrictEqual(payloads);
+    },
+  );
+
+  it("recovers jobs that it could not give back while another job of the claim runs", async () => {
+    const { monque, collection } = await createBatch();
+    const finish: PromiseWithResolvers<void> = Promise.withResolvers();
+    const { updateMany } = getCollectionMethods();
+    let kept: Filter<Document> | undefined;
+    let failures = 0;
+    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRelease(
+      this: Collection,
+      ...args
+    ) {
+      // The scheduler repeats a failed release once.
+      if (failures < 2 && !Array.isArray(args[1]) && !("$or" in args[0])) {
+        failures += 1;
+        [kept] = args;
+
+        throw new Error("offline");
+      }
+
+      return await updateMany.apply(this, args);
+    });
+    monque.register("work", async () => {
+      monque.pause();
+      await setTimeout(100);
+
+      if (kept) {
+        await finish.promise;
+      } else {
+        monque.resume();
       }
     });
-    await monque.enqueueMany([1, 2, 3].map((data) => ({ data, name: "work" })));
-
-    const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {
-      workerData: {
-        state,
-        uri: inject("coreMongoUri"),
-        db: collection.dbName,
-        collection: collection.collectionName,
-      },
-    });
-
-    await once(thread, "online");
-    // The driver cannot open connections while the event loop is blocked. Slow reads open them now.
-    await Promise.all(
-      Array.from({ length: 5 }, async () => await collection.findOne({ $where: "sleep(100)" })),
-    );
     monque.start();
-    await waitFor(
-      async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 3,
-      { timeout: 20_000 },
-    );
-    await thread.terminate();
-    expect(Atomics.load(state, 1)).toBe(1);
-    expect(runs.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3]);
+
+    try {
+      await waitFor(() => kept !== undefined);
+      await expect(collection.countDocuments(kept)).resolves.toBeGreaterThan(0);
+      await waitFor(async () => (await collection.countDocuments(kept)) === 0);
+      // The jobs start again later if their claim answers too late.
+      await waitFor(
+        async () => (await collection.countDocuments({ status: JobStatus.PROCESSING })) === 1,
+      );
+    } finally {
+      finish.resolve();
+    }
   });
 
   it("recovers its own claim when the response is lost", async () => {
@@ -171,7 +230,7 @@ describe("renewable leases", () => {
     const update = vi.spyOn(Collection.prototype, "updateMany");
     respond.resolve();
     await waitForStatus(monque, _id, JobStatus.PENDING);
-    expect(update).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
     expect(worker).not.toHaveBeenCalled();
   });
 
@@ -184,12 +243,19 @@ describe("renewable leases", () => {
       errors.push(error.message);
     });
     const { _id } = await monque.enqueue("work", {});
-    const { findOneAndUpdate } = getCollectionMethods();
+    const { findOneAndUpdate, updateMany } = getCollectionMethods();
     const answered: PromiseWithResolvers<void> = Promise.withResolvers();
-    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async () => {
-      await setTimeout(20);
+    vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRenewals(
+      this: Collection,
+      ...args
+    ) {
+      if (Array.isArray(args[1])) {
+        await setTimeout(20);
 
-      throw new Error("offline");
+        throw new Error("offline");
+      }
+
+      return await updateMany.apply(this, args);
     });
     vi.spyOn(Collection.prototype, "findOneAndUpdate").mockImplementationOnce(
       async function lateResponse(this: Collection, ...args) {
@@ -287,7 +353,7 @@ describe("renewable leases", () => {
         monque.start();
         await expect(failed.promise).resolves.toStrictEqual(
           new ConnectionError(
-            'Did not start job "work": the database answered too slowly to keep its lease, or a handler blocked the event loop',
+            'Did not start the claimed "work" jobs: the database answered too slowly to keep their lease, or a handler blocked the event loop',
           ),
         );
         // A release wakes the scheduler, which can claim the job again until it stops.

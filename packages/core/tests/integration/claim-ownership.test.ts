@@ -11,8 +11,9 @@ import {
   waitFor,
   useSchedulers,
 } from "@test-utils/test-utils";
+import { requireValue } from "@tests/setup/require-value.js";
 
-import { expireLease, recoverClaim, requireValue } from "./helpers";
+import { expireLease, recoverClaim } from "./helpers";
 
 const readHeartbeat = async (monque: Monque, id: ObjectId) => {
   const job = await monque.getJob(id);
