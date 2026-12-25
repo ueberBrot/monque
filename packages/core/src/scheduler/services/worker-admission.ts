@@ -146,6 +146,12 @@ export class WorkerAdmission {
   isFull(): boolean {
     return this.freeInstanceSlots() <= 0;
   }
+  /** How many jobs all workers together can take now. */
+  freeInstanceSlots(): number {
+    const { instanceConcurrency = Infinity } = this.options;
+
+    return instanceConcurrency - this.slots.size;
+  }
   /** How many jobs this worker can take now. */
   freeSlots(name: string): number {
     const worker = this.registrations.get(name);
@@ -185,10 +191,5 @@ export class WorkerAdmission {
   /** Heartbeats renew these claims. The database can hold one before its response arrives. */
   activeClaimIds(): string[] {
     return [...this.slots].map(({ claimId }) => claimId);
-  }
-  private freeInstanceSlots(): number {
-    const { instanceConcurrency = Infinity } = this.options;
-
-    return instanceConcurrency - this.slots.size;
   }
 }

@@ -10,9 +10,9 @@ import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
 import { JobDiscovery } from "./job-discovery.js";
 import type { JobOwnership } from "./job-ownership.js";
-import { LostClaimError } from "./lost-claim-error.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
+import { UnstartedJobError } from "./unstarted-job-error.js";
 import type { Slot, WorkerAdmission, WorkerRegistration } from "./worker-admission.js";
 
 /** One claim with a slot for each job. */
@@ -218,13 +218,16 @@ export class JobProcessor {
       return 0;
     }
 
-    const freeSlots = this.ctx.admission.freeSlots(name);
+    const { admission } = this.ctx;
+    const freeSlots = admission.freeSlots(name);
 
-    if (this.ctx.options.instanceConcurrency === undefined) {
+    if (this.ctx.options.instanceConcurrency === undefined || freeSlots === 0) {
       return freeSlots;
     }
 
-    return Math.ceil(freeSlots / this.countReadyNames(name, freeSlots));
+    const shared = admission.freeInstanceSlots();
+
+    return Math.min(freeSlots, Math.ceil(shared / this.countReadyNames(name, shared)));
   }
   /**
    * How many names can take a job and share the slots of an instance with a limit. Thousands of names
@@ -421,7 +424,7 @@ export class JobProcessor {
           await this.complete(claimed, worker);
         });
       } catch (error) {
-        await (error instanceof LostClaimError
+        await (error instanceof UnstartedJobError
           ? this.giveBack(claimed, error)
           : this.fail(job, worker, toError(error)));
       }
@@ -469,8 +472,10 @@ export class JobProcessor {
           owned = await this.keepClaim(owned);
         }
 
-        // The validation can outlast the shutdown timeout.
-        controller.signal.throwIfAborted();
+        // The validation and a renewal can outlast the shutdown timeout.
+        if (controller.signal.aborted) {
+          throw new UnstartedJobError(`The scheduler was disposed before a "${job.name}" job ran`);
+        }
 
         try {
           await worker.handler(input, { signal: controller.signal });
@@ -483,7 +488,7 @@ export class JobProcessor {
       this.runningHandlers.delete(controller);
     }
   }
-  /** Renew the late claim of a job, or throw a `LostClaimError`. */
+  /** Renew the late claim of a job, or throw an `UnstartedJobError`. */
   private async keepClaim(claimed: ClaimedJob): Promise<ClaimedJob> {
     const { name } = claimed.job;
     let owned: ClaimedJob | undefined;
@@ -491,20 +496,22 @@ export class JobProcessor {
     try {
       [owned] = await this.confirm(name, [claimed]);
     } catch (error) {
-      throw new LostClaimError(`Could not renew the claim of a "${name}" job`, { cause: error });
+      throw new UnstartedJobError(`Could not renew the claim of a "${name}" job`, { cause: error });
     }
 
     if (!owned) {
-      throw new LostClaimError(`Another scheduler recovered a "${name}" job`);
+      throw new UnstartedJobError(`Another scheduler recovered a "${name}" job`);
     }
 
     return owned;
   }
-  /** Give back a job whose claim could not be renewed. This uses no attempt. */
-  private async giveBack(claimed: ClaimedJob, { cause }: LostClaimError): Promise<void> {
+  /** Give back a job whose handler did not run. */
+  private async giveBack(claimed: ClaimedJob, { cause }: UnstartedJobError): Promise<void> {
+    const { job } = claimed;
+    // If another scheduler has the job, this changes nothing.
+    await this.release([claimed]);
+
     if (cause !== undefined) {
-      const { job } = claimed;
-      await this.release([claimed]);
       this.tryAgainLater(job.name);
       this.ctx.emit("job:error", { error: toError(cause), job });
     }

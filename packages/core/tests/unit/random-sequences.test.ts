@@ -278,7 +278,8 @@ const createSlowCollection = (onClaimMany: () => void) => {
       .slice(0, limit);
   };
 
-  const read = (filter: Document, limit?: number) => find(filter, limit).map((job) => ({ ...job }));
+  const read = (filter: Document, limit?: number) =>
+    find(filter, limit).map((job) => ({ ...job, size: 100 }));
 
   const collection = fromPartial<Collection>({
     options: async () => await Promise.resolve({}),

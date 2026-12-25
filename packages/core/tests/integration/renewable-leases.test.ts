@@ -182,7 +182,10 @@ describe("renewable leases", () => {
       await waitFor(() => kept !== undefined);
       await expect(collection.countDocuments(kept)).resolves.toBeGreaterThan(0);
       await waitFor(async () => (await collection.countDocuments(kept)) === 0);
-      await expect(collection.countDocuments({ status: JobStatus.PROCESSING })).resolves.toBe(1);
+      // The jobs start again later if their claim answers too late.
+      await waitFor(
+        async () => (await collection.countDocuments({ status: JobStatus.PROCESSING })) === 1,
+      );
     } finally {
       finish.resolve();
     }

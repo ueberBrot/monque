@@ -1,4 +1,5 @@
-import { MongoServerError } from "mongodb";
+import { fromPartial } from "@total-typescript/shoehorn";
+import { MongoServerError, MongoServerSelectionError } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
@@ -57,6 +58,15 @@ describe(JobOwnership, () => {
       foundLast: true,
     });
   });
+  it("repeats a failed release, unless the driver found no server", async () => {
+    ctx.mockCollection.updateMany.mockRejectedValueOnce(new Error("Failover"));
+    await ownership.releaseClaims(["claim-1"]);
+    expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
+    const failure = new MongoServerSelectionError("No server", fromPartial({}));
+    ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
+    await expect(ownership.releaseClaims(["claim-1"])).rejects.toBe(failure);
+    expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);
+  });
   it("keeps a failed claim as it is and does not repeat it", async () => {
     const failure = new MongoServerError({ message: "Claim unavailable", code: 91 });
     failure.addErrorLabel("RetryableWriteError");
@@ -103,7 +113,7 @@ describe(JobOwnership, () => {
       expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledExactlyOnceWith(
         ownedJobFilter(job),
         objectContainingMatcher({ $set: objectContainingMatcher(set) }),
-        { returnDocument: "after" },
+        { returnDocument: "after", projection: { data: 0 } },
       );
     });
 

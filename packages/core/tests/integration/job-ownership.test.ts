@@ -144,6 +144,32 @@ describe(JobOwnership, () => {
     ]);
   });
 
+  it("claims large jobs in parts, and ends no part after an error", async () => {
+    const collection = db.collection(uniqueCollectionName("ownership"));
+
+    const jobs = [5, 3, 1, 1].map((megabytes, index) =>
+      JobFactoryHelpers.pending({
+        name: "work",
+        nextRunAt: new Date(index),
+        data: "x".repeat(megabytes * 1024 * 1024),
+      }),
+    );
+
+    await collection.insertMany(jobs);
+    const ownership = makeOwnership(collection, { now: () => 10 });
+    const updateMany = vi.spyOn(collection, "updateMany");
+    updateMany.mockRejectedValueOnce(new Error("offline"));
+    await expect(ownership.claim("work", ["1", "2", "3", "4", "5"])).rejects.toThrow("offline");
+    expect(updateMany).toHaveBeenCalledTimes(3);
+    await expect(collection.countDocuments({ status: JobStatus.PROCESSING })).resolves.toBe(3);
+    await ownership.releaseClaims(["1", "2", "3", "4", "5"]);
+    const claimed = await ownership.claim("work", ["1", "2", "3", "4", "5"]);
+    expect({ ...claimed, jobs: claimed.jobs.map(({ _id }) => _id) }).toStrictEqual({
+      jobs: jobs.map(({ _id }) => _id),
+      foundLast: true,
+    });
+  });
+
   it("recovers an expired claim, and ignores what its holder still writes", async () => {
     const { collection, read, expire } = await insertDueJob();
     const ownership = makeOwnership(collection, { now: () => 0 });

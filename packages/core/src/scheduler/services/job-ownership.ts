@@ -1,4 +1,5 @@
-import type { Collection, Document, Filter } from "mongodb";
+import { MongoServerSelectionError } from "mongodb";
+import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
@@ -28,6 +29,37 @@ export const CLAIM_CLEANUP_FIELDS = {
   leaseExpiresAt: "",
   lastHeartbeat: "",
 } as const;
+
+/** The scheduler already has the payload, and it can be large. */
+const STORED_RESULT = { returnDocument: "after", projection: { data: 0 } } as const;
+
+/** Claims of more bytes than this run in parallel parts, because MongoDB rewrites whole documents. */
+const CLAIM_PART_SIZE = 4 * 1024 * 1024;
+
+/** A due job and the claim ID that it gets. */
+interface Selection {
+  readonly _id: ObjectId;
+  readonly size: number;
+  readonly claimId: string;
+}
+
+const splitBySize = (selected: readonly Selection[]): Selection[][] => {
+  const parts: Selection[][] = [];
+  let partSize = Infinity;
+
+  for (const selection of selected) {
+    partSize += selection.size;
+
+    if (partSize > CLAIM_PART_SIZE) {
+      parts.push([]);
+      partSize = selection.size;
+    }
+
+    parts.at(-1)?.push(selection);
+  }
+
+  return parts;
+};
 
 interface ClaimedJobs {
   readonly jobs: PersistedJob[];
@@ -82,7 +114,12 @@ export class JobOwnership {
     await this.ctx.observe("claim.release", async () => {
       try {
         await release();
-      } catch {
+      } catch (error) {
+        // The driver already waited for a server.
+        if (error instanceof MongoServerSelectionError) {
+          throw error;
+        }
+
         // After a failover, the driver repeats only writes of one document.
         await release();
       }
@@ -118,10 +155,10 @@ export class JobOwnership {
           $set: { ...completion, updatedAt: now },
           $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
         },
-        { returnDocument: "after" },
+        STORED_RESULT,
       );
 
-      return result ? documentToPersistedJob(result) : null;
+      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
     });
   }
   /** Fail an owned job, either with a later retry or for good. */
@@ -157,10 +194,10 @@ export class JobOwnership {
           $set: { ...next, failCount, failReason: error.message, updatedAt: now },
           $unset: CLAIM_CLEANUP_FIELDS,
         },
-        { returnDocument: "after" },
+        STORED_RESULT,
       );
 
-      return result ? documentToPersistedJob(result) : null;
+      return result ? { ...documentToPersistedJob(result), data: job.data } : null;
     });
   }
   /** Renew the leases of the claims that this scheduler instance still owns, and count them. */
@@ -251,37 +288,54 @@ export class JobOwnership {
    * Parallel claims of single jobs compete for the same document and are several times slower.
    */
   private async claimMany(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
-    const { collection } = this.ctx;
     const filter = this.dueFilter(name);
 
-    const selected = await collection
-      .find<Pick<PersistedJob, "_id">>(filter, {
+    const found = await this.ctx.collection
+      .find<{ _id: ObjectId; size: number }>(filter, {
         ...PRIMARY_READ,
-        projection: { _id: 1 },
+        projection: { _id: 1, size: { $bsonSize: "$$ROOT" } },
         sort: CLAIM_ORDER,
         limit: claimIds.length,
       })
       .toArray();
 
-    const foundLast = selected.length < claimIds.length;
+    const selected = claimIds.flatMap((claimId, index) => {
+      const job = found[index];
 
-    if (selected.length === 0) {
-      return { jobs: [], foundLast };
+      return job ? [{ ...job, claimId }] : [];
+    });
+
+    const parts = await Promise.allSettled(
+      splitBySize(selected).map(async (part) => await this.claimSelected(filter, part)),
+    );
+
+    // The caller releases all claims after an error, so no part can still run then.
+    const failed = parts.find((part) => part.status === "rejected");
+
+    if (failed) {
+      throw failed.reason;
     }
 
+    return {
+      jobs: parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
+      foundLast: found.length < claimIds.length,
+    };
+  }
+  /** Claim these jobs, without those that another scheduler took in the meantime. */
+  private async claimSelected(
+    filter: Filter<Document>,
+    selected: readonly Selection[],
+  ): Promise<PersistedJob[]> {
     const ids = selected.map(({ _id }) => _id);
+    const claimIds = selected.map(({ claimId }) => claimId);
     const position = { $indexOfArray: [{ $literal: ids }, "$_id"] };
 
-    // Another scheduler can take some of them in the meantime.
-    const { modifiedCount } = await collection.updateMany(
+    const { modifiedCount } = await this.ctx.collection.updateMany(
       { ...filter, _id: { $in: ids } },
       this.claimUpdate({ $arrayElemAt: [{ $literal: claimIds }, position] }),
     );
 
-    return {
-      jobs: modifiedCount > 0 ? await this.findClaimed(claimIds) : [],
-      foundLast,
-    };
+    return modifiedCount > 0 ? await this.findClaimed(claimIds) : [];
   }
   private dueFilter(name: string): Filter<Document> {
     return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };

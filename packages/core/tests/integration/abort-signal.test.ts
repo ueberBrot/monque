@@ -123,7 +123,7 @@ describe("abort signal", () => {
     expect(handler).not.toHaveBeenCalled();
     await expect(collection.findOne()).resolves.toMatchObject({
       status: JobStatus.PENDING,
-      failCount: 1,
+      failCount: 0,
     });
   });
 

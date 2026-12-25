@@ -8,6 +8,7 @@ import type { PersistedJob } from "@/jobs";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createManualClock } from "@tests/setup/clock.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
@@ -87,7 +88,11 @@ describe(JobProcessor, () => {
   /** Answer the next claim for more than one job. */
   const claimsMany = (jobs: PersistedJob[]) => {
     ctx.mockCollection.find
-      .mockReturnValueOnce(fromPartial({ toArray: async () => await Promise.resolve(jobs) }))
+      .mockReturnValueOnce(
+        fromPartial({
+          toArray: async () => await Promise.resolve(jobs.map(({ _id }) => ({ _id, size: 100 }))),
+        }),
+      )
       .mockReturnValueOnce(fromPartial({ toArray: async () => await Promise.resolve(jobs) }));
     ctx.mockCollection.updateMany.mockResolvedValueOnce(updateResult(jobs.length));
   };
@@ -307,6 +312,24 @@ describe(JobProcessor, () => {
       await settle();
     });
 
+    it("gives a worker all its slots if those of the instance are enough for every name", async () => {
+      ctx.options.instanceConcurrency = 100;
+      const handler = createReply();
+      register(["first", "second"], handler.read, 10);
+      claimsOne(
+        ...["first", "second", "first", "second"].map((name) =>
+          JobFactoryHelpers.processing({ name }),
+        ),
+      );
+      await poll();
+      await settle();
+      expect(ctx.mockCollection.find.mock.calls.map(([, options]) => options?.limit)).toStrictEqual(
+        [8, 8],
+      );
+      handler.resolve();
+      await settle();
+    });
+
     it("shares the slots of an instance only among names that can take a job", async () => {
       ctx.options.instanceConcurrency = 10;
       const handler = createReply();
@@ -518,9 +541,10 @@ describe(JobProcessor, () => {
       register(["work"], handler, 3);
       const kept = createJob("kept");
       const claimed = [kept, createJob("recovered")];
+      const selected = claimed.map(({ _id }) => ({ _id, size: 100 }));
       claimsOne(createJob("first"), createJob("second"));
 
-      for (const answer of [claimed, claimed, [kept]]) {
+      for (const answer of [selected, claimed, [kept]]) {
         ctx.mockCollection.find.mockReturnValueOnce(
           fromPartial({ toArray: async () => await Promise.resolve(answer) }),
         );
@@ -740,8 +764,41 @@ describe(JobProcessor, () => {
       });
       await poll(job.name);
       await settle();
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
+      // Two renewals and the release.
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(3);
       expect(handler).not.toHaveBeenCalled();
+    });
+
+    it("uses no attempt if the scheduler is disposed during the renewal of a late claim", async () => {
+      const handler = vi.fn<Handler>();
+      const job = createJob("late");
+      const renewal = createReply<ReturnType<typeof updateResult>>();
+      const time = createManualClock(0);
+      register([job.name], handler);
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
+      ctx.mockCollection.updateMany.mockImplementationOnce(renewal.read);
+      ctx.emit.mockImplementationOnce(() => {
+        time.advance(ctx.options.heartbeatInterval);
+
+        return true;
+      });
+      processor = new JobProcessor({ ...ctx, clock: time.clock });
+      await poll(job.name);
+      await renewal.requested;
+      processor.abortRunning();
+      renewal.resolve(updateResult(1));
+      await settle();
+      expect(handler).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+        objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
+        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+      );
+      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalledWith(
+        objectContainingMatcher({ status: JobStatus.PROCESSING }),
+        anyMatcher(Object),
+        anyMatcher(Object),
+      );
+      expect(ctx.emit).toHaveBeenCalledExactlyOnceWith("job:start", job);
     });
 
     it.each([

@@ -31,8 +31,9 @@ Both intervals must be between 1 and 2,147,483,647 milliseconds, which is about 
 A job starts later if its worker has no free slot. For jobs with a later date, the scheduler sets a timer.
 It remembers the next 1,024 dates. If more jobs wait, a poll finds the others.
 
-A scheduler starts the jobs that it adds itself at once, also without a Change Stream. When a job ends, the
-scheduler fills the free slot at once too.
+A scheduler starts the jobs that it adds itself at once, also without a Change Stream. Jobs that you add in
+a transaction wait for the Change Stream or the next poll. When a job ends, the scheduler fills the free
+slot at once.
 
 Polling reads only an index. If you create the collection yourself, do not give it a collation. With a
 collation, the scheduler must read the names of all due jobs whenever a job arrives.
