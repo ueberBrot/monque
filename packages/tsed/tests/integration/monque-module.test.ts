@@ -17,7 +17,9 @@ import {
   runInContext,
   Scope,
 } from "@tsed/di";
+import { MongooseService } from "@tsed/mongoose";
 import { PlatformTest } from "@tsed/platform-http/testing";
+import { MongoClient } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -26,6 +28,7 @@ import { MonqueService } from "@/services";
 
 import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
+import { getMongoUrl } from "./helpers/mongo-container.js";
 
 const handled: { method: string; data: unknown; controller: object }[] = [];
 
@@ -364,6 +367,42 @@ describe("MonqueModule", () => {
     await stopping;
 
     expect(actions).toStrictEqual(["job finished", "application stopped"]);
+  });
+
+  it("stores the result of a running job if the scheduler stops before the application", async () => {
+    const started = Promise.withResolvers<undefined>();
+
+    @JobController("shutdown")
+    class EphemeralMongooseShutdownJobs {
+      @MonqueJob("slow")
+      async slow() {
+        started.resolve(undefined);
+        await setTimeout(50);
+      }
+    }
+
+    await bootstrapMonque({
+      connectionStrategy: "mongoose",
+      imports: [EphemeralMongooseShutdownJobs],
+    });
+    const { name: dbName } = PlatformTest.get<MongooseService>(MongooseService).get() ?? {};
+    await getService().enqueue("shutdown.slow", {});
+    await started.promise;
+
+    await getService().monque.stop();
+    await PlatformTest.reset();
+
+    const client = await MongoClient.connect(getMongoUrl(), { directConnection: true });
+    const db = client.db(dbName);
+
+    try {
+      await expect(
+        db.collection("monque_jobs").findOne({ name: "shutdown.slow" }),
+      ).resolves.toMatchObject({ status: JobStatus.COMPLETED });
+    } finally {
+      await db.dropDatabase();
+      await client.close();
+    }
   });
 
   it("does not start with two jobs of the same name", async () => {

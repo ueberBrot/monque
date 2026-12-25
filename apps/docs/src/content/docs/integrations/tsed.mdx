@@ -130,6 +130,21 @@ await injector().load();
 await $asyncEmit("$afterInit");
 ```
 
+When the application stops, the module calls `dispose()` in the `$onDestroy` hook. Ts.ED runs these hooks at the
+same time, so another module can close the connection while Monque still waits for running jobs. `@tsed/mongoose`
+does this. The result of such a job is lost, and the job runs again later. To prevent this, stop the scheduler
+before the platform:
+
+```typescript
+import { MonqueService } from "@monque/tsed";
+import { injector } from "@tsed/di";
+
+process.once("SIGTERM", async () => {
+  await injector().get<MonqueService>(MonqueService)?.monque.stop();
+  await platform.stop();
+});
+```
+
 ## Register workers
 
 ```typescript
