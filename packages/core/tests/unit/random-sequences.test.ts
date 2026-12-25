@@ -247,7 +247,7 @@ interface SlowCommand {
 }
 
 /** Jobs in memory, and claims whose commands wait for the test. */
-const createSlowCollection = () => {
+const createSlowCollection = (onClaimMany: () => void) => {
   let jobs: PersistedJob[] = [];
   const commands: SlowCommand[] = [];
 
@@ -290,6 +290,10 @@ const createSlowCollection = () => {
       await later(() => {
         const selected = find(filter);
         updateJobs(selected, update);
+
+        if (readClaimIds(update).length > 1) {
+          onClaimMany();
+        }
 
         return { modifiedCount: selected.length, matchedCount: selected.length };
       }),
@@ -340,8 +344,16 @@ const createSlowCollection = () => {
   };
 };
 
-const prepareClaiming = async (single: number) => {
-  const { collection, add, waiting, isBusy, run: runCommand, respond } = createSlowCollection();
+const prepareClaiming = async (single: number, onClaimMany: () => void) => {
+  const {
+    collection,
+    add,
+    waiting,
+    isBusy,
+    run: runCommand,
+    respond,
+  } = createSlowCollection(onClaimMany);
+
   const running = new Set<() => void>();
   const received: string[] = [];
   const run = new AbortController();
@@ -367,7 +379,7 @@ const prepareClaiming = async (single: number) => {
       });
       await promise;
     },
-    { concurrency: 2 },
+    { concurrency: 4 },
   );
 
   return await Promise.resolve({
@@ -380,7 +392,7 @@ const prepareClaiming = async (single: number) => {
     },
     perform: {
       enqueue: async () => {
-        if (waiting() >= 3) {
+        if (waiting() >= 5) {
           return await Promise.resolve(null);
         }
 
@@ -419,17 +431,31 @@ const prepareClaiming = async (single: number) => {
   });
 };
 
+/** The next claim of a name is for many jobs only after two claims that found a job. */
+const afterTwoClaims = (jobs: number) => [
+  "pause" as const,
+  ...Array.from({ length: jobs }, () => "enqueue" as const),
+  "resume" as const,
+  "runCommand" as const,
+  "respondFirst" as const,
+  "runCommand" as const,
+  "respondFirst" as const,
+];
+
 describe("random call sequences", () => {
   it.each([
-    { claims: "for single jobs", single: 10 },
-    { claims: "for many jobs", single: 1 },
+    { claims: "for single jobs", single: 10, first: [] },
+    { claims: "for more slots than jobs", single: 1, first: afterTwoClaims(3) },
+    { claims: "for fewer slots than jobs", single: 1, first: afterTwoClaims(5) },
   ])(
     "claims a job for every free slot, whatever happens during its claims $claims",
-    async ({ single }) => {
+    async ({ single, first }) => {
+      let claimsForMany = 0;
       await expect(
         checkSequences(
           "claiming",
           {
+            first,
             actions: [
               "enqueue",
               "enqueue",
@@ -444,9 +470,13 @@ describe("random call sequences", () => {
             ],
             runs: 300,
           },
-          async () => await prepareClaiming(single),
+          async () =>
+            await prepareClaiming(single, () => {
+              claimsForMany += 1;
+            }),
         ),
       ).resolves.toBeUndefined();
+      expect(claimsForMany > 0).toBe(single === 1);
     },
     SEQUENCES_TIMEOUT,
   );

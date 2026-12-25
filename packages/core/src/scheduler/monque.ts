@@ -353,6 +353,9 @@ export class Monque extends EventEmitter {
    * Change the priority of a pending job. Its date stays the same, and a recurring job keeps the
    * new priority.
    *
+   * Claims that start later use the new priority. A scheduler can already have selected up to 100
+   * jobs, and these run first.
+   *
    * @param priority - A safe integer. Among due jobs with the same name, higher values run first
    * @returns The changed job, or null if no job has this ID
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer

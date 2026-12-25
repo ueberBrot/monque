@@ -647,15 +647,18 @@ describe(JobProcessor, () => {
         const failure = new Error("Connection closed");
         const job = createJob("late");
         const interrupted: string[] = [];
+        const reported: Error[] = [];
         ctx.admission.register(job.name, handler, {
           schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
         });
         claimsOne(job);
         ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
-        ctx.emit.mockImplementation((event) => {
-          if (listenerThrows && event === "job:error") {
-            ctx.emit.mockReset();
+        ctx.emit.mockImplementation((event, payload) => {
+          if (event === "job:error" && payload && "error" in payload) {
+            reported.push(payload.error);
+          }
 
+          if (listenerThrows && event === "job:error" && reported.length === 1) {
             throw new Error("Listener failed");
           }
 
@@ -692,6 +695,7 @@ describe(JobProcessor, () => {
           job.name,
           new Date(Date.now() + ctx.options.pollInterval),
         );
+        expect(reported.filter((error) => error === failure)).toHaveLength(1);
         expect({
           interrupted,
           runs: handler.mock.calls.length,

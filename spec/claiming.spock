@@ -1,13 +1,13 @@
-// The due jobs of one name and the claims of its worker, which can run two of them.
-const SLOTS: Int = 2;
+// The due jobs of one name and the claims of its worker, which can run four of them.
+const SLOTS: Int = 4;
 
 struct Claiming {
-    waiting: 0..=5,
+    waiting: 0..=9,
     // Claimed in the database, but the scheduler does not know it yet.
-    taken: 0..=2,
+    taken: 0..=4,
     // Jobs that arrived while the worker was paused, on their way back.
-    refused: 0..=2,
-    running: 0..=2,
+    refused: 0..=4,
+    running: 0..=4,
     // At least one claim is on its way.
     open: Bool,
     paused: Bool,
@@ -32,7 +32,7 @@ impl Claiming {
     }
 
     action enqueue(self) -> Claiming {
-        require self.waiting < 3;
+        require self.waiting < 5;
         let after = Self { ..self, waiting: self.waiting + 1 };
         after.keep_or_claim()
     }
@@ -48,8 +48,8 @@ impl Claiming {
     // The database runs one command of a claim: it claims jobs, gives them back or only reads.
     action command(self) -> Claiming {
         require self.open;
-        let taken = one_of(0..=2);
-        let returned = one_of(0..=2);
+        let taken = one_of(0..=4);
+        let returned = one_of(0..=4);
         require taken == 0 || returned == 0;
         require taken <= self.waiting && self.occupied() + taken <= SLOTS;
         require returned <= self.refused;
@@ -64,7 +64,7 @@ impl Claiming {
     // The scheduler gets a response. It starts the jobs, or refuses them if the worker is paused.
     action response(self) -> Claiming {
         require self.open;
-        let count = one_of(0..=2);
+        let count = one_of(0..=4);
         require count <= self.taken;
         let after = if self.paused {
             Self { ..self, taken: self.taken - count, refused: self.refused + count }

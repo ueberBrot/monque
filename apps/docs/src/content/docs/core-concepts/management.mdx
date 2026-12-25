@@ -81,6 +81,9 @@ await monque.setJobPriority(jobId, 10);
 
 The date of the job does not change. A recurring job uses the new priority for all later runs too.
 
+Claims that start later use the new priority. A scheduler can already have selected up to 100 jobs, and
+these run first.
+
 ## Change many jobs
 
 These methods change all jobs that match a selector, not only those of one page:
