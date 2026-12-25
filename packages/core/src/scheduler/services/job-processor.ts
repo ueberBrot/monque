@@ -60,6 +60,9 @@ export interface ExecutionDrain {
   readonly incompleteJobs: () => PersistedJob[];
 }
 
+/** How long the scheduler waits before it tries again to store a result, in milliseconds. */
+const OUTAGE_RETRY_INTERVAL = 1000;
+
 const validatePayload = async (
   job: PersistedJob,
   schema: StandardSchemaV1,
@@ -453,11 +456,12 @@ export class JobProcessor {
     }
   }
   /**
-   * Store that the handler succeeded. An outage does not make that a failed attempt, so this tries
-   * again for the duration of a lease, unless the scheduler stops. Heartbeats renew the claim.
+   * Store that the handler succeeded. During an outage, this tries again for the duration of a
+   * lease, unless the scheduler stops. An outage never makes this a failed attempt. If the result
+   * cannot be stored, the job runs again after its lease.
    */
   private async storeCompletion(job: PersistedJob): Promise<PersistedJob | null> {
-    const { clock, options, ownership } = this.ctx;
+    const { clock, emit, options, ownership } = this.ctx;
     const finishedAt = new Date(clock.now());
     const giveUpAt = clock.monotonicNow() + options.leaseDuration;
 
@@ -466,13 +470,19 @@ export class JobProcessor {
         // oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows a failed one.
         return await ownership.completeOwned(job, finishedAt, repeated);
       } catch (error) {
-        if (!isOutage(error) || this.signal.aborted || clock.monotonicNow() >= giveUpAt) {
+        if (!isOutage(error)) {
           throw error;
+        }
+
+        if (this.signal.aborted || clock.monotonicNow() >= giveUpAt) {
+          reportError(emit, error, job);
+
+          return null;
         }
       }
 
       // oxlint-disable-next-line eslint/no-await-in-loop -- MongoDB needs time to come back.
-      await waitUnlessAborted(clock, options.pollInterval, this.signal);
+      await waitUnlessAborted(clock, OUTAGE_RETRY_INTERVAL, this.signal);
     }
   }
   private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {

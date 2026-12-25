@@ -797,13 +797,13 @@ describe(JobProcessor, () => {
       it("keeps the claim of a job that succeeded, and stores the same result later", async () => {
         const job = createJob("first");
         const handler = await startJob(job);
-        await vi.advanceTimersByTimeAsync(3 * ctx.options.pollInterval);
+        await vi.advanceTimersByTimeAsync(3000);
         expect(ctx.admission.activeClaimIds()).toStrictEqual([job.claimId]);
         const completed = { ...job, status: JobStatus.COMPLETED };
         ctx.mockCollection.findOneAndUpdate
           .mockResolvedValueOnce(completed)
           .mockResolvedValue(null);
-        await vi.advanceTimersByTimeAsync(ctx.options.pollInterval);
+        await vi.advanceTimersByTimeAsync(1000);
         expect(handler).toHaveBeenCalledOnce();
         expect(ctx.emitHistory).toStrictEqual([
           { event: "job:start", payload: job },
@@ -815,25 +815,40 @@ describe(JobProcessor, () => {
         expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
       });
 
-      it("gives the claim up after the duration of a lease", async () => {
+      it("gives the claim up after the duration of a lease, but not as a failed attempt", async () => {
         const job = createJob("first");
         await startJob(job);
         await vi.advanceTimersByTimeAsync(ctx.options.leaseDuration - 1);
         expect(ctx.admission.activeClaimIds()).toStrictEqual([job.claimId]);
-        await vi.advanceTimersByTimeAsync(ctx.options.pollInterval);
+        await vi.advanceTimersByTimeAsync(1000);
         expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
         expect(ctx.emitHistory).toContainEqual({
           event: "scheduler:error",
           payload: { error: outage, job },
         });
+        expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalledWith(
+          expect.anything(),
+          objectContainingMatcher({
+            $set: objectContainingMatcher({ failReason: outage.message }),
+          }),
+          expect.anything(),
+        );
       });
 
-      it("does not delay a shutdown", async () => {
-        await startJob(createJob("first"));
+      it("tries once more at a shutdown, and does not delay it", async () => {
+        const job = createJob("first");
+        await startJob(job);
         const drain = processor.captureDrain();
+        ctx.mockCollection.findOneAndUpdate.mockClear();
         run.abort();
         await settle();
         expect(drain.incompleteJobs()).toStrictEqual([]);
+        const completion = [{}, { $set: { status: JobStatus.COMPLETED } }, {}];
+        // Each attempt repeats its write once.
+        expect(ctx.mockCollection.findOneAndUpdate.mock.calls).toMatchObject([
+          completion,
+          completion,
+        ]);
       });
     });
 

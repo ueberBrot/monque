@@ -25,8 +25,9 @@ const monque = new Monque(db, {
 `maxAttempts` is an integer from 1. With `1`, a job is not retried after a failure. An attempt that
 ends because its process crashed does not count, so the job runs again.
 
-If a handler succeeds during an outage of MongoDB, the scheduler tries to store the result for up to
-`leaseDuration`. The job does not run again if MongoDB is back in this time and the scheduler still runs.
+If a handler succeeds during an outage of MongoDB, the scheduler tries every second to store the
+result, for up to `leaseDuration`. The job runs again only if its lease ends before MongoDB is back, or
+if the scheduler stops during the outage.
 
 ### Per-worker settings
 

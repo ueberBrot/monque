@@ -13,6 +13,7 @@ const OUTAGE_ERRORS = new Set([
   "MongoPoolClearedError",
   "MongoServerSelectionError",
   "MongoWaitQueueTimeoutError",
+  "PoolClearedOnNetworkError",
 ]);
 
 /** Compares names, because the connection can belong to another installed copy of the driver. */
