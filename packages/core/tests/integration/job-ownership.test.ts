@@ -36,7 +36,7 @@ const makeOwnership = (
 };
 
 const claimJob = async (ownership: JobOwnership, claimId: string) => {
-  const { jobs } = await ownership.claim("work", claimId, 1);
+  const { jobs } = await ownership.claim("work", [claimId]);
 
   return requireValue(jobs[0]);
 };
@@ -119,25 +119,27 @@ describe(JobOwnership, () => {
 
     const updateMany = collection.updateMany.bind(collection);
     vi.spyOn(collection, "updateMany").mockImplementationOnce(async (...args) => {
-      await other.claim("work", "other-claim", 2);
+      await other.claim("work", ["other-1", "other-2"]);
 
       return await updateMany(...args);
     });
     const ownership = makeOwnership(collection, { now: () => 1 });
-    const claimed = await ownership.claim("work", "claim-1", 4);
+    const claimed = await ownership.claim("work", ["claim-1", "claim-2", "claim-3", "claim-4"]);
     expect(claimed).toMatchObject({
       jobs: [
-        { priority: 3, claimId: "claim-1", claimedBy: "$clock-owner" },
-        { priority: 2, claimId: "claim-1", claimedBy: "$clock-owner" },
+        { priority: 3, claimId: "claim-3", claimedBy: "$clock-owner" },
+        { priority: 2, claimId: "claim-4", claimedBy: "$clock-owner" },
       ],
       foundLast: false,
     });
-    await ownership.releaseClaim("claim-1", claimed.jobs.slice(1));
-    await expect(ownership.claim("work", "claim-2", 4)).resolves.toMatchObject({
-      jobs: [{ priority: 2 }, { priority: 1 }],
-      foundLast: true,
-    });
-    await expect(ownership.findClaimed("claim-1", claimed.jobs)).resolves.toMatchObject([
+    await ownership.releaseClaims(["claim-4"]);
+    await expect(ownership.claim("work", ["claim-5", "claim-6", "claim-7"])).resolves.toMatchObject(
+      {
+        jobs: [{ priority: 2 }, { priority: 1 }],
+        foundLast: true,
+      },
+    );
+    await expect(ownership.findClaimed(["claim-3", "claim-4"])).resolves.toMatchObject([
       { priority: 3 },
     ]);
   });
@@ -154,7 +156,7 @@ describe(JobOwnership, () => {
     const recovered = await read();
     expect(recovered).toMatchObject({ status: JobStatus.PENDING });
     await ownership.renewClaims(["claim-1"]);
-    await ownership.releaseClaim("claim-1");
+    await ownership.releaseClaims(["claim-1"]);
 
     const lateWrites = [
       await ownership.completeOwned(claimed),
@@ -172,7 +174,7 @@ describe(JobOwnership, () => {
     await expire();
     await ownership.recoverStaleJobs([]);
     const replacement = await claimJob(ownership, "claim-2");
-    await ownership.releaseClaim("claim-1");
+    await ownership.releaseClaims(["claim-1"]);
     await expect(read()).resolves.toMatchObject({
       claimId: "claim-2",
       status: JobStatus.PROCESSING,
@@ -202,7 +204,7 @@ describe(JobOwnership, () => {
       nextRunAt: new Date("2026-01-01T07:00:02.250Z"),
     });
     expect(retried).not.toHaveProperty("claimId");
-    await expect(ownership.claim("work", "early", 1)).resolves.toStrictEqual({
+    await expect(ownership.claim("work", ["early"])).resolves.toStrictEqual({
       jobs: [],
       foundLast: true,
     });

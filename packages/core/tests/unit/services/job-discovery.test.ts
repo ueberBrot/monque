@@ -66,7 +66,7 @@ describe(JobDiscovery, () => {
     ctx.mockCollection.aggregate.mockReturnValueOnce(
       fromPartial<JobCursor>({
         toArray: async () =>
-          await Promise.resolve([{ _id: "email", nextRunAt: new Date(Number.NaN) }]),
+          await Promise.resolve([{ worker: "email", nextRunAt: new Date(Number.NaN) }]),
       }),
     );
     const names = new Set(["email"]);
@@ -81,8 +81,8 @@ describe(JobDiscovery, () => {
           controller.abort();
 
           return await Promise.resolve([
-            { _id: "email", nextRunAt: new Date(0) },
-            { _id: "sms", nextRunAt: new Date(Date.now() + 60_000) },
+            { worker: "email", nextRunAt: new Date(0) },
+            { worker: "sms", nextRunAt: new Date(Date.now() + 60_000) },
           ]);
         },
       }),

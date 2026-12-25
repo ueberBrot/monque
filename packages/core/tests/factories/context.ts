@@ -1,4 +1,3 @@
-import { fromPartial } from "@total-typescript/shoehorn";
 import type { Collection } from "mongodb";
 import { vi } from "vite-plus/test";
 
@@ -9,6 +8,7 @@ import { makeOperationObserver } from "@/scheduler/services/operation-telemetry.
 import type { NotifyPendingJob } from "@/scheduler/services/pending-notification-router.js";
 import { WorkerAdmission } from "@/scheduler/services/worker-admission.js";
 import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
+import { withClaimIds } from "@tests/setup/claims.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 
 const createMockCollection = () => ({
@@ -79,7 +79,7 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
 
   const storage = {
     options,
-    collection: fromPartial<Collection>(mockCollection),
+    collection: withClaimIds(mockCollection),
     clock: systemClock,
     random: systemRandom,
     observe: makeOperationObserver(undefined, systemClock),

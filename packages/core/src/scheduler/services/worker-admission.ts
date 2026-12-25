@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import type { JobHandler, QueueViewWorkerSummary } from "@/jobs";
@@ -11,6 +12,7 @@ import type { ProcessingState, RetryOptions, WorkerOptions } from "../types.js";
 export interface Slot {
   /** The name of the worker. */
   readonly name: string;
+  /** Of the job that takes this place. */
   readonly claimId: string;
   /** False while the claim is on its way. */
   running: boolean;
@@ -37,6 +39,9 @@ type AdmissionOptions = Pick<
   | "maxBackoffDelay"
   | "schedulerInstanceId"
 >;
+
+const countRunning = ({ slots }: WorkerRegistration): number =>
+  [...slots].filter(({ running }) => running).length;
 
 /** The workers of this instance, what they run, and whether they can take another job. */
 export class WorkerAdmission {
@@ -123,16 +128,16 @@ export class WorkerAdmission {
     );
 
     return new Map(
-      selected.map(([workerName, { slots, concurrency, retryOptions, schema }]) => [
+      selected.map(([workerName, worker]) => [
         workerName,
         {
-          concurrency,
-          activeCount: [...slots].filter(({ running }) => running).length,
+          concurrency: worker.concurrency,
+          activeCount: countRunning(worker),
           paused: this.paused || this.pausedNames.has(workerName),
-          hasSchema: schema !== undefined,
-          maxRetries: retryOptions.maxRetries,
-          baseRetryInterval: retryOptions.baseRetryInterval,
-          maxBackoffDelay: retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
+          hasSchema: worker.schema !== undefined,
+          maxRetries: worker.retryOptions.maxRetries,
+          baseRetryInterval: worker.retryOptions.baseRetryInterval,
+          maxBackoffDelay: worker.retryOptions.maxBackoffDelay ?? DEFAULT_MAX_BACKOFF_DELAY,
         },
       ]),
     );
@@ -149,9 +154,22 @@ export class WorkerAdmission {
         )
       : 0;
   }
+  /** Whether one more job can run. A replacement can allow fewer jobs than were claimed. */
+  canRunAnother(name: string): boolean {
+    const worker = this.registrations.get(name);
+
+    return (
+      worker !== undefined &&
+      (worker.slots.size <= worker.concurrency || countRunning(worker) < worker.concurrency)
+    );
+  }
   /** Occupy slots before the claim is sent, because the jobs that it finds need them. */
-  occupy(name: string, claimId: string, count: number): Slot[] {
-    const occupied = Array.from({ length: count }, (): Slot => ({ name, claimId, running: false }));
+  occupy(name: string, count: number): Slot[] {
+    const occupied = Array.from({ length: count }, (): Slot => ({
+      name,
+      claimId: randomUUID(),
+      running: false,
+    }));
 
     for (const slot of occupied) {
       this.registrations.get(name)?.slots.add(slot);
@@ -166,6 +184,6 @@ export class WorkerAdmission {
   }
   /** Heartbeats renew these claims. The database can hold one before its response arrives. */
   activeClaimIds(): string[] {
-    return [...new Set([...this.slots].map(({ claimId }) => claimId))];
+    return [...this.slots].map(({ claimId }) => claimId);
   }
 }

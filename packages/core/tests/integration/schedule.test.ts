@@ -47,6 +47,7 @@ describe("schedule", () => {
   it("goes back to the cron dates when a retry succeeds", async () => {
     const { monque, collection } = await suite.create({ pollInterval: 50, baseRetryInterval: 10 });
     const dates: Date[] = [];
+    let runs = 0;
     monque.on("job:fail", ({ job }) => {
       dates.push(job.nextRunAt);
     });
@@ -54,7 +55,9 @@ describe("schedule", () => {
       dates.push(job.nextRunAt);
     });
     monque.register("report", () => {
-      if (dates.length === 0) {
+      runs += 1;
+
+      if (runs === 1) {
         throw new Error("First attempt failed");
       }
     });

@@ -176,15 +176,9 @@ describe("job discovery", () => {
     client.on("commandStarted", (event: CommandStartedEvent) => {
       const command = readCommand(event.command);
 
-      if (command.find === collectionName) {
-        startupReads.add(event.requestId);
-      }
-
-      if (
-        command.aggregate === collectionName &&
-        command.pipeline?.[0]?.["$changeStream"] !== undefined
-      ) {
-        subscriptions.add(event.requestId);
+      if (command.aggregate === collectionName) {
+        const isStream = command.pipeline?.[0]?.["$changeStream"] !== undefined;
+        (isStream ? subscriptions : startupReads).add(event.requestId);
       }
     });
     client.on("commandSucceeded", (event: CommandSucceededEvent) => {
@@ -373,6 +367,10 @@ describe("job discovery", () => {
       await waitFor(() => handledPayload !== undefined, { timeout: 3000, interval: 10 });
       release.resolve();
       await waitForStatus(producer, job._id, JobStatus.COMPLETED);
+      await db
+        .collection(collectionName)
+        .replaceOne({ _id: job._id }, { ...job, nextRunAt: new Date() });
+      await waitForStatus(producer, job._id, JobStatus.COMPLETED);
       await producer.enqueue("barrier", {}, { runAt: new Date(Date.now() + 60_000) });
       await waitFor(() => events.some((event) => event.fullDocument?.name === "barrier"), {
         timeout: 3000,
@@ -386,7 +384,7 @@ describe("job discovery", () => {
         payloadsOmitted: events.every((event) => event.fullDocument?.data === undefined),
       }).toStrictEqual({
         handledPayload: payload,
-        reported: ["insert work", "update work", "insert barrier"],
+        reported: ["insert work", "update work", "replace work", "insert barrier"],
         payloadsOmitted: true,
       });
     } finally {

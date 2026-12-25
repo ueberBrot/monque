@@ -34,7 +34,7 @@ const pipeline = [
   {
     $match: {
       $or: [
-        { operationType: "insert" },
+        { operationType: { $in: ["insert", "replace"] } },
         {
           operationType: "update",
           $or: [

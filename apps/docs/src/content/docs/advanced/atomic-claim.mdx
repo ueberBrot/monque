@@ -64,7 +64,7 @@ detect the conflict.
 
 ## Results of an old claim
 
-Each claim gets a new `claimId`. Jobs that one update claimed have the same one. A scheduler can store a result only while the job still has its claim. If
+Each claimed job gets a new `claimId`. A scheduler can store a result only while the job still has its claim. If
 a lease expired and another scheduler took the job, a late result of the first handler changes nothing.
 
 This protects the job document. It does not stop the first handler, and it does not undo what that

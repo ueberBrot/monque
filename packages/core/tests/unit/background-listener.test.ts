@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { MonqueEventMap } from "@/events";
 import { Monque } from "@/scheduler/monque.js";
 import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
+import { withClaimIds } from "@tests/setup/claims.js";
 import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 describe("background listener rejection delivery", () => {
@@ -61,7 +62,7 @@ describe("background listener rejection delivery", () => {
               throw sourceError;
             }
 
-            return [{ _id: "work", nextRunAt: new Date(0) }];
+            return [{ worker: "work", nextRunAt: new Date(0) }];
           }),
         }),
         watch: () => stream,
@@ -89,7 +90,7 @@ describe("background listener rejection delivery", () => {
 
       const retention = mode === "cleanup" ? { completed: 60_000, interval: 100_000 } : undefined;
 
-      const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
+      const monque = new Monque(fromPartial<Db>({ collection: () => withClaimIds(collection) }), {
         skipIndexCreation: true,
         leaseDuration: 50,
         pollInterval: 100_000,

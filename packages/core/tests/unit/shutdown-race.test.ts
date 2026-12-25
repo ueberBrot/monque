@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { Monque } from "@/scheduler";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { JobFactoryHelpers } from "@tests/factories";
+import { withClaimIds } from "@tests/setup/claims.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
@@ -23,8 +24,8 @@ describe("Monque during a shutdown", () => {
       aggregate: vi.fn<MockFunction<Collection["aggregate"]>>().mockReturnValue(
         fromPartial({
           toArray: vi.fn<MockFunction<FindCursor["toArray"]>>().mockResolvedValue([
-            { _id: "work", nextRunAt: new Date(0) },
-            { _id: "test-job", nextRunAt: new Date(0) },
+            { worker: "work", nextRunAt: new Date(0) },
+            { worker: "test-job", nextRunAt: new Date(0) },
           ]),
         }),
       ),
@@ -43,9 +44,7 @@ describe("Monque during a shutdown", () => {
       insertOne: vi.fn<MockFunction<Collection["insertOne"]>>(),
     });
     db = fromPartial<NativeMock<Db>>({
-      collection: vi
-        .fn<MockFunction<Db["collection"]>>()
-        .mockReturnValue(fromPartial<Collection>(collection)),
+      collection: vi.fn<MockFunction<Db["collection"]>>().mockReturnValue(withClaimIds(collection)),
     });
     monque = new Monque(fromPartial<Db>(db), {
       clock: systemClock,

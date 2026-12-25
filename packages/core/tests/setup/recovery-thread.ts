@@ -6,7 +6,7 @@ interface RecoveryThreadData {
   readonly uri: string;
   readonly db: string;
   readonly collection: string;
-  /** The payload of the job that blocks the test, and then 1 when another claim is recovered. */
+  /** The payload of the job that blocks the test, and then 1 when a later job is recovered. */
   readonly state: Int32Array;
 }
 
@@ -17,7 +17,7 @@ const { uri, db, collection, state } = workerData as RecoveryThreadData;
 const client = new MongoClient(uri, { directConnection: true });
 const jobs = client.db(db).collection(collection);
 
-/** Returns whether the claim that waits behind the blocking job had expired. */
+/** Returns whether the claim of a job that waits behind the blocking one had expired. */
 const recoverLateClaim = async (): Promise<boolean> => {
   const blocking = Atomics.load(state, 0);
 
@@ -28,7 +28,7 @@ const recoverLateClaim = async (): Promise<boolean> => {
   const { modifiedCount } = await jobs.updateOne(
     {
       status: "processing",
-      data: { $ne: blocking },
+      data: { $gt: blocking },
       $expr: { $lte: ["$leaseExpiresAt", "$$NOW"] },
     },
     { $set: { status: "pending" }, $unset: { claimedBy: "", claimId: "", leaseExpiresAt: "" } },

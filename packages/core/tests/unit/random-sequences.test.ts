@@ -13,7 +13,7 @@ import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
-import { readClaimId } from "@tests/setup/claims.js";
+import { readClaimIds } from "@tests/setup/claims.js";
 import { createManualClock } from "@tests/setup/clock.js";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
 
@@ -225,16 +225,18 @@ const prepareChangeStream = async () => {
 
 const jobFilter = z.object({
   status: z.enum(JobStatus),
-  claimId: z.string().optional(),
+  claimId: z.object({ $in: z.array(z.string()) }).optional(),
   _id: z.object({ $in: z.array(z.instanceof(ObjectId)) }).optional(),
 });
 
 const updateJobs = (jobs: readonly PersistedJob[], update: Document) => {
-  const claimId = readClaimId(update);
-  const status = claimId === undefined ? JobStatus.PENDING : JobStatus.PROCESSING;
+  const claimIds = readClaimIds(update);
 
-  for (const job of jobs) {
-    Object.assign(job, { status, claimId });
+  for (const [index, job] of jobs.entries()) {
+    Object.assign(job, {
+      status: claimIds.length > 0 ? JobStatus.PROCESSING : JobStatus.PENDING,
+      claimId: claimIds[index],
+    });
   }
 };
 
@@ -271,7 +273,7 @@ const createSlowCollection = () => {
 
     return jobs
       .filter((job) => job.status === status)
-      .filter((job) => claimId === undefined || job.claimId === claimId)
+      .filter((job) => claimId?.$in.includes(job.claimId ?? "") ?? true)
       .filter(({ _id }) => ids?.$in.includes(_id) ?? true)
       .slice(0, limit);
   };
@@ -352,7 +354,7 @@ const prepareClaiming = async (single: number) => {
 
   const processor = new JobProcessor(
     { ...ctx, ownership: new JobOwnership(ctx) },
-    { single, open: 20 },
+    { single, open: 20, many: 100 },
   );
 
   ctx.admission.register(

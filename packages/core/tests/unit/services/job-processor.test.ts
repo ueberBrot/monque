@@ -78,11 +78,10 @@ describe(JobProcessor, () => {
 
   /** Answer the next claims for one job. After two in a row, a claim takes all free slots. */
   const claimsOne = (...jobs: PersistedJob[]) => {
-    for (const job of jobs) {
-      ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(
-        async () => await Promise.resolve(job),
-      );
-    }
+    ctx.mockCollection.findOneAndUpdate.mockImplementation(
+      async ({ status }: Filter<Document>) =>
+        await Promise.resolve(status === JobStatus.PENDING ? (jobs.shift() ?? null) : null),
+    );
   };
 
   /** Answer the next claim for more than one job. */
@@ -103,7 +102,7 @@ describe(JobProcessor, () => {
   beforeEach(() => {
     vi.useFakeTimers();
     ctx = createMockContext();
-    processor = new JobProcessor(ctx, { open: 10, single: 1 });
+    processor = new JobProcessor(ctx, { open: 10, single: 1, many: 100 });
     run = new AbortController();
     ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
     ctx.mockCollection.findOne.mockResolvedValue(null);
@@ -112,7 +111,7 @@ describe(JobProcessor, () => {
     );
     discovers(
       nativeAsyncMock(() =>
-        [...ctx.admission.workers.keys()].map((name) => ({ _id: name, nextRunAt: new Date(0) })),
+        [...ctx.admission.workers.keys()].map((name) => ({ worker: name, nextRunAt: new Date(0) })),
       ),
     );
   });
@@ -136,7 +135,7 @@ describe(JobProcessor, () => {
       const polling = poll();
       await read.requested;
       ctx.admission.pause();
-      read.resolve([{ _id: "work", nextRunAt: new Date(0) }]);
+      read.resolve([{ worker: "work", nextRunAt: new Date(0) }]);
       await polling;
       expect(claimedNames()).toStrictEqual([]);
     });
@@ -171,7 +170,7 @@ describe(JobProcessor, () => {
     it("schedules a wakeup for a job that is not due yet", async () => {
       register(["work"]);
       const nextRunAt = new Date(Date.now() + 5000);
-      discovers(async () => await Promise.resolve([{ _id: "work", nextRunAt }]));
+      discovers(async () => await Promise.resolve([{ worker: "work", nextRunAt }]));
       await poll();
       expect(ctx.notifyObservedJob).toHaveBeenCalledExactlyOnceWith("work", nextRunAt);
       expect(claimedNames()).toStrictEqual([]);
@@ -194,7 +193,7 @@ describe(JobProcessor, () => {
     it.each([
       { state: "the collection has a collation", unavailable: false },
       { state: "the collation is unknown", unavailable: true },
-    ])("tries every name if $state", async ({ unavailable }) => {
+    ])("shares the reads for notified names if $state", async ({ unavailable }) => {
       register(["email", "unrelated"]);
       const error = new Error("Collection metadata access denied");
       ctx.mockCollection.options.mockResolvedValue({ collation: { locale: "en", strength: 2 } });
@@ -203,11 +202,13 @@ describe(JobProcessor, () => {
         ctx.mockCollection.options.mockRejectedValue(error);
       }
 
-      await poll();
-      await settle();
-      await poll("EMAIL");
-      expect(claimedNames()).toStrictEqual(["email", "unrelated", "email", "unrelated"]);
-      expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
+      const read = createReply<Document[]>();
+      discovers(read.read);
+      const polls = [poll("EMAIL"), poll("EMAIL"), poll("EMAIL")];
+      read.resolve([{ worker: "email", nextRunAt: new Date(0) }]);
+      await Promise.all(polls);
+      expect(claimedNames()).toStrictEqual(["email"]);
+      expect(ctx.mockCollection.aggregate.mock.calls.length).toBeLessThan(3);
       expect(ctx.mockCollection.options).toHaveBeenCalledOnce();
       expect(ctx.emitHistory).toStrictEqual(
         unavailable ? [{ event: "job:error", payload: { error } }] : [],
@@ -232,7 +233,9 @@ describe(JobProcessor, () => {
       ctx.mockCollection.aggregate.mockImplementation((_pipeline, options) =>
         fromPartial({
           toArray: async () =>
-            await Promise.resolve(readsPrimary(options) ? [{ ...stale, _id: "work" }] : []),
+            await Promise.resolve(
+              readsPrimary(options) ? [{ worker: "work", nextRunAt: stale.nextRunAt }] : [],
+            ),
         }),
       );
       ctx.mockCollection.find.mockImplementation((_filter, options) =>
@@ -308,32 +311,73 @@ describe(JobProcessor, () => {
       expect(claimedNames()).toHaveLength(100);
     });
 
-    it("gives back the jobs that a job:start listener kept from starting", async () => {
-      const handler = vi.fn<Handler>();
-      register(["work"], handler, 5);
+    it.each(["pauses", "limits"])(
+      "gives back the jobs that a job:start listener %s",
+      async (change) => {
+        const handler = vi.fn<Handler>();
+        register(["work"], handler, 5);
 
-      const last = createJob("fourth");
+        const last = createJob("fourth");
+        claimsOne(createJob("first"), createJob("second"));
+        claimsMany([createJob("third"), last]);
+        ctx.emit.mockImplementation((event) => {
+          if (event === "job:start" && handler.mock.calls.length === 2) {
+            if (change === "pauses") {
+              ctx.admission.pause("work");
+            } else {
+              ctx.admission.register("work", handler, { replace: true, concurrency: 1 });
+            }
+          }
+
+          return true;
+        });
+        await poll("work");
+        await settle();
+        expect(handler.mock.calls.map(([{ data }]) => data)).toStrictEqual([
+          "first",
+          "second",
+          "third",
+        ]);
+        expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+          objectContainingMatcher({ claimId: { $in: [last.claimId] } }),
+          objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+        );
+        expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+      },
+    );
+
+    it("claims at most 100 jobs at once, whatever the concurrency is", async () => {
+      register(["work"], () => {}, Number.MAX_SAFE_INTEGER);
       claimsOne(createJob("first"), createJob("second"));
-      claimsMany([createJob("third"), last]);
-      ctx.emit.mockImplementation((event) => {
-        if (event === "job:start" && handler.mock.calls.length === 2) {
-          ctx.admission.pause("work");
-        }
+      await poll("work");
+      await settle();
+      expect(ctx.mockCollection.find.mock.calls[0]?.[1]?.limit).toBe(100);
+      expect(ctx.emitHistory.filter(({ event }) => event === "job:error")).toStrictEqual([]);
+    });
 
-        return true;
+    it("drains a claim that instrumentation sees before its response", async () => {
+      register(["work"]);
+      const claim = createReply<null>();
+      ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
+      const drained = vi.fn<() => void>();
+      processor = new JobProcessor({
+        ...ctx,
+        observe: async (operation, perform) => {
+          const result = perform();
+
+          if (operation === "dispatch") {
+            void processor.captureDrain().ended.finally(drained);
+          }
+
+          return await result;
+        },
       });
       await poll("work");
       await settle();
-      expect(handler.mock.calls.map(([{ data }]) => data)).toStrictEqual([
-        "first",
-        "second",
-        "third",
-      ]);
-      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
-        objectContainingMatcher({ _id: { $in: [last._id] } }),
-        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
-      );
-      expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+      expect(drained).not.toHaveBeenCalled();
+      claim.resolve(null);
+      await settle();
+      expect(drained).toHaveBeenCalledOnce();
     });
 
     it("runs a job with the worker that replaced the one it was claimed for", async () => {
@@ -377,9 +421,8 @@ describe(JobProcessor, () => {
             : [
                 [
                   {
-                    _id: { $in: [job._id] },
                     status: JobStatus.PROCESSING,
-                    claimId: anyMatcher(String),
+                    claimId: { $in: [job.claimId] },
                     claimedBy: ctx.instanceId,
                   },
                   objectContainingMatcher({
@@ -451,7 +494,11 @@ describe(JobProcessor, () => {
       await settle();
       expect(ctx.emitHistory).toStrictEqual([{ event: "job:error", payload: { error } }]);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledExactlyOnceWith(
-        { status: JobStatus.PROCESSING, claimId: anyMatcher(String), claimedBy: ctx.instanceId },
+        {
+          status: JobStatus.PROCESSING,
+          claimId: { $in: [anyMatcher(String)] },
+          claimedBy: ctx.instanceId,
+        },
         objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
       );
       expect(claimedNames()).toStrictEqual(["work"]);
@@ -464,13 +511,13 @@ describe(JobProcessor, () => {
 
   describe("execution", () => {
     it("drains only the jobs that run when it is captured", async () => {
-      const first = JobFactoryHelpers.processing({ name: "work", claimId: "first" });
-      const second = JobFactoryHelpers.processing({ name: "work", claimId: "second" });
+      const first = createJob("first");
+      const second = createJob("second");
       const handlers = { first: createReply(), second: createReply() };
       register(
         ["work"],
-        async ({ claimId }) => {
-          await handlers[claimId === "first" ? "first" : "second"].read();
+        async ({ data }) => {
+          await handlers[data === "first" ? "first" : "second"].read();
         },
         2,
       );

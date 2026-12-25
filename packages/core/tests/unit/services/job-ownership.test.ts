@@ -27,7 +27,7 @@ describe(JobOwnership, () => {
   it("claims the due job with the highest priority", async () => {
     const claimed = JobFactoryHelpers.processing({ name: "email" });
     ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(claimed);
-    await expect(ownership.claim("email", "claim-1", 1)).resolves.toStrictEqual({
+    await expect(ownership.claim("email", ["claim-1"])).resolves.toStrictEqual({
       jobs: [claimed],
       foundLast: false,
     });
@@ -52,7 +52,7 @@ describe(JobOwnership, () => {
   });
   it("finds nothing if no job is due", async () => {
     ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
-    await expect(ownership.claim("email", "claim-1", 1)).resolves.toStrictEqual({
+    await expect(ownership.claim("email", ["claim-1"])).resolves.toStrictEqual({
       jobs: [],
       foundLast: true,
     });
@@ -61,7 +61,7 @@ describe(JobOwnership, () => {
     const failure = new MongoServerError({ message: "Claim unavailable", code: 91 });
     failure.addErrorLabel("RetryableWriteError");
     ctx.mockCollection.findOneAndUpdate.mockRejectedValue(failure);
-    await expect(ownership.claim("work", "claim-1", 1)).rejects.toBe(failure);
+    await expect(ownership.claim("work", ["claim-1"])).rejects.toBe(failure);
     expect(ctx.mockCollection.findOneAndUpdate).toHaveBeenCalledOnce();
   });
   describe.each([

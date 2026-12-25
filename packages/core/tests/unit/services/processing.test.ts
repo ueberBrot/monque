@@ -43,7 +43,7 @@ describe(Processing, () => {
     ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
     ctx.mockCollection.aggregate.mockReturnValue(
       fromPartial({
-        toArray: async () => await Promise.resolve([{ _id: "email", nextRunAt: new Date(0) }]),
+        toArray: async () => await Promise.resolve([{ worker: "email", nextRunAt: new Date(0) }]),
       }),
     );
     processing = new Processing(ctx);

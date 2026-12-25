@@ -69,7 +69,8 @@ the job is retried.
 monque.register("send-email", updatedEmailHandler, { replace: true, concurrency: 3 });
 ```
 
-Running jobs finish with the old handler. They count against the concurrency of the new worker.
+Running jobs finish with the old handler. They count against the concurrency of the new worker. A job that
+the scheduler claimed but did not start yet runs with the new handler.
 
 ## How a handler ends
 

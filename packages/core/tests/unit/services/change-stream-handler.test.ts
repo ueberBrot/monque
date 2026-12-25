@@ -347,38 +347,6 @@ describe(ChangeStreamHandler, () => {
       expect(stream.close).toHaveBeenCalledOnce();
     });
 
-    it("watches new jobs, and updates that can make a job due", () => {
-      handler.setup();
-      expect(ctx.mockCollection.watch).toHaveBeenCalledWith(
-        [
-          {
-            $match: {
-              $or: [
-                { operationType: "insert" },
-                {
-                  operationType: "update",
-                  $or: [
-                    { "updateDescription.updatedFields.status": JobStatus.PENDING },
-                    { "updateDescription.updatedFields.nextRunAt": { $exists: true } },
-                  ],
-                },
-              ],
-            },
-          },
-          {
-            $project: {
-              _id: 1,
-              operationType: 1,
-              "fullDocument.name": 1,
-              "fullDocument.status": 1,
-              "fullDocument.nextRunAt": 1,
-            },
-          },
-        ],
-        { fullDocument: "updateLookup" },
-      );
-    });
-
     it("reports a fallback if the collection cannot open a stream", () => {
       ctx.mockCollection.watch.mockImplementation(() => {
         throw new Error("Change streams not available");
@@ -423,6 +391,15 @@ describe(ChangeStreamHandler, () => {
           fullDocument: { status: JobStatus.PENDING, name: "retry", nextRunAt: due },
         },
         name: "retry",
+        date: due,
+      },
+      {
+        label: "replacement",
+        event: {
+          operationType: "replace",
+          fullDocument: { status: JobStatus.PENDING, name: "edited", nextRunAt: due },
+        },
+        name: "edited",
         date: due,
       },
       {

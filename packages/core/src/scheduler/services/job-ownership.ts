@@ -56,32 +56,33 @@ export class JobOwnership {
     this.ctx = ctx;
   }
   /**
-   * Claim up to `count` due jobs, those with the highest priority first. One claim ID covers them all,
-   * and it leads back to the jobs if the response gets lost.
+   * Claim a due job for each claim ID, those with the highest priority first. The IDs lead back to
+   * the jobs if the response gets lost.
    */
-  async claim(name: string, claimId: string, count: number): Promise<ClaimedJobs> {
+  async claim(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+    const [claimId] = claimIds;
+
     return await this.ctx.observe(
       "claim.acquire",
       async () =>
-        await (count === 1 ? this.claimOne(name, claimId) : this.claimMany(name, claimId, count)),
+        await (claimId !== undefined && claimIds.length === 1
+          ? this.claimOne(name, claimId)
+          : this.claimMany(name, claimIds)),
     );
   }
-  /** Give back all jobs of a claim, or only some of them. */
-  async releaseClaim(claimId: string, jobs?: readonly PersistedJob[]): Promise<void> {
+  /** Give back the jobs of these claims. */
+  async releaseClaims(claimIds: readonly string[]): Promise<void> {
     await this.ctx.observe("claim.release", async () => {
-      await this.ctx.collection.updateMany(this.claimFilter(claimId, jobs), {
+      await this.ctx.collection.updateMany(this.claimFilter(claimIds), {
         $set: { status: JobStatus.PENDING, updatedAt: this.now() },
         $unset: CLAIM_CLEANUP_FIELDS,
       });
     });
   }
-  /** Those of the jobs that this claim still owns, in the order of their claim. */
-  async findClaimed(
-    claimId: string,
-    jobs: readonly Pick<PersistedJob, "_id">[],
-  ): Promise<PersistedJob[]> {
+  /** The jobs that these claims still own, in the order in which they run. */
+  async findClaimed(claimIds: readonly string[]): Promise<PersistedJob[]> {
     const documents = await this.ctx.collection
-      .find(this.claimFilter(claimId, jobs), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
       .toArray();
 
     return documents.map((document) => documentToPersistedJob(document));
@@ -159,26 +160,19 @@ export class JobOwnership {
       return 0;
     }
 
-    const { schedulerInstanceId, leaseDuration } = this.ctx.options;
+    const { leaseDuration } = this.ctx.options;
 
-    const result = await this.ctx.collection.updateMany(
+    const result = await this.ctx.collection.updateMany(this.claimFilter(claimIds), [
       {
-        claimedBy: schedulerInstanceId,
-        claimId: { $in: claimIds },
-        status: JobStatus.PROCESSING,
-      },
-      [
-        {
-          // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
-          // that finishes last must not shorten the lease.
-          $set: {
-            lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
-            updatedAt: { $max: ["$updatedAt", "$$NOW"] },
-            leaseExpiresAt: { $max: [LEASE_EXPIRY, { $add: ["$$NOW", leaseDuration] }] },
-          },
+        // Renewals can overlap, and `$$NOW` is the start of the command, so an earlier one
+        // that finishes last must not shorten the lease.
+        $set: {
+          lastHeartbeat: { $max: ["$lastHeartbeat", "$$NOW"] },
+          updatedAt: { $max: ["$updatedAt", "$$NOW"] },
+          leaseExpiresAt: { $max: [LEASE_EXPIRY, { $add: ["$$NOW", leaseDuration] }] },
         },
-      ],
-    );
+      },
+    ]);
 
     return result.matchedCount;
   }
@@ -237,7 +231,7 @@ export class JobOwnership {
   private async claimOne(name: string, claimId: string): Promise<ClaimedJobs> {
     const document = await this.ctx.collection.findOneAndUpdate(
       this.dueFilter(name),
-      this.claimUpdate(claimId),
+      this.claimUpdate({ $literal: claimId }),
       { sort: CLAIM_ORDER, returnDocument: "after" },
     );
 
@@ -247,7 +241,7 @@ export class JobOwnership {
    * MongoDB can only change many documents in no particular order, so this selects the jobs first.
    * Parallel claims of single jobs compete for the same document and are several times slower.
    */
-  private async claimMany(name: string, claimId: string, count: number): Promise<ClaimedJobs> {
+  private async claimMany(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
     const { collection } = this.ctx;
     const filter = this.dueFilter(name);
 
@@ -256,40 +250,43 @@ export class JobOwnership {
         ...PRIMARY_READ,
         projection: { _id: 1 },
         sort: CLAIM_ORDER,
-        limit: count,
+        limit: claimIds.length,
       })
       .toArray();
 
-    const foundLast = selected.length < count;
+    const foundLast = selected.length < claimIds.length;
 
     if (selected.length === 0) {
       return { jobs: [], foundLast };
     }
 
+    const ids = selected.map(({ _id }) => _id);
+    const position = { $indexOfArray: [{ $literal: ids }, "$_id"] };
+
     // Another scheduler can take some of them in the meantime.
     const { modifiedCount } = await collection.updateMany(
-      { ...filter, _id: { $in: selected.map(({ _id }) => _id) } },
-      this.claimUpdate(claimId),
+      { ...filter, _id: { $in: ids } },
+      this.claimUpdate({ $arrayElemAt: [{ $literal: claimIds }, position] }),
     );
 
     return {
-      jobs: modifiedCount > 0 ? await this.findClaimed(claimId, selected) : [],
+      jobs: modifiedCount > 0 ? await this.findClaimed(claimIds) : [],
       foundLast,
     };
   }
   private dueFilter(name: string): Filter<Document> {
     return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };
   }
-  private claimUpdate(claimId: string): Document[] {
+  private claimUpdate(claimId: Document): Document[] {
     const { schedulerInstanceId, heartbeatInterval, leaseDuration } = this.ctx.options;
 
     return [
       {
         $set: {
+          claimId,
           heartbeatInterval,
           status: JobStatus.PROCESSING,
           claimedBy: { $literal: schedulerInstanceId },
-          claimId: { $literal: claimId },
           lockedAt: "$$NOW",
           lastHeartbeat: "$$NOW",
           updatedAt: "$$NOW",
@@ -298,15 +295,11 @@ export class JobOwnership {
       },
     ];
   }
-  private claimFilter(
-    claimId: string,
-    jobs?: readonly Pick<PersistedJob, "_id">[],
-  ): Filter<Document> {
+  private claimFilter(claimIds: readonly string[]): Filter<Document> {
     return {
-      claimId,
+      claimId: { $in: claimIds },
       claimedBy: this.ctx.options.schedulerInstanceId,
       status: JobStatus.PROCESSING,
-      ...(jobs && { _id: { $in: jobs.map(({ _id }) => _id) } }),
     };
   }
   /**

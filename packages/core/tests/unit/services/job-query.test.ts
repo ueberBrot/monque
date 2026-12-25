@@ -197,7 +197,7 @@ describe(JobQueryService, () => {
     returnStats(stats.promise);
     ctx.admission.register("email", () => {}, { concurrency: 2, maxRetries: 1 });
 
-    const slot = requireValue(ctx.admission.occupy("email", "claim", 1)[0]);
+    const slot = requireValue(ctx.admission.occupy("email", 1)[0]);
     slot.running = true;
     const pending = queries.getQueueViewSummaries({ name: "email" });
     ctx.admission.register("email", () => {}, { replace: true, concurrency: 3, maxRetries: 7 });

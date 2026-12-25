@@ -12,6 +12,9 @@ const DISCOVERY_READ_OPTIONS = {
   readConcern: { level: "local" },
 } as const;
 
+/** No claim finds a job without a date, for example one that another program stored. */
+const PENDING_WITH_DATE = { status: JobStatus.PENDING, nextRunAt: { $type: "date" } } as const;
+
 interface DiscoveryContext {
   readonly collection: Collection;
   readonly clock: Pick<MonqueClock, "now">;
@@ -24,40 +27,19 @@ const hasSimpleCollation = (value: unknown): value is { locale: "simple" } =>
 
 /** Finds the names that have due jobs, and when the next job becomes due. */
 export class JobDiscovery {
-  private binaryNameMatching: boolean | undefined;
+  private exactNames: Promise<boolean> | null = null;
   private readonly ctx: DiscoveryContext;
   constructor(ctx: DiscoveryContext) {
     this.ctx = ctx;
   }
   /**
    * Whether the collection compares names exactly. With another collation, one worker name can match
-   * several stored names, and only a claim knows. Reads this once.
+   * several stored names. Polls share one read, also if it fails.
    */
   async matchesNamesExactly(signal: AbortSignal): Promise<boolean> {
-    if (this.binaryNameMatching === undefined) {
-      try {
-        const options = await this.ctx.collection.options({ readPreference: "primary" });
+    this.exactNames ??= this.readCollation(signal);
 
-        // The collection can be another one by the time the next run reads it.
-        if (signal.aborted) {
-          return false;
-        }
-
-        const collation: unknown = options["collation"];
-        this.binaryNameMatching =
-          collation === undefined || collation === null || hasSimpleCollation(collation);
-      } catch (error) {
-        if (signal.aborted) {
-          return false;
-        }
-
-        // Do not repeat a failed read in every poll.
-        this.binaryNameMatching = false;
-        this.ctx.emit("job:error", { error: toError(error) });
-      }
-    }
-
-    return this.binaryNameMatching;
+    return await this.exactNames;
   }
   /** The names that have a due job, or all names if the read fails. An aborted read finds none. */
   async findDue(names: ReadonlySet<string>, signal: AbortSignal): Promise<ReadonlySet<string>> {
@@ -77,7 +59,7 @@ export class JobDiscovery {
   async notifyNextRun(name: string, signal: AbortSignal): Promise<void> {
     try {
       const job = await this.ctx.collection.findOne<{ nextRunAt: Date }>(
-        { name, status: JobStatus.PENDING },
+        { ...PENDING_WITH_DATE, name },
         {
           ...DISCOVERY_READ_OPTIONS,
           projection: { _id: 0, nextRunAt: 1 },
@@ -95,16 +77,45 @@ export class JobDiscovery {
       }
     }
   }
+  private async readCollation(signal: AbortSignal): Promise<boolean> {
+    let isExact = false;
+
+    try {
+      const options = await this.ctx.collection.options({ readPreference: "primary" });
+      const collation: unknown = options["collation"];
+      isExact = collation === undefined || collation === null || hasSimpleCollation(collation);
+    } catch (error) {
+      if (!signal.aborted) {
+        this.ctx.emit("job:error", { error: toError(error) });
+      }
+    }
+
+    // The collection can be another one when the next run starts.
+    if (signal.aborted) {
+      this.exactNames = null;
+
+      return false;
+    }
+
+    return isExact;
+  }
   private async readDueNames(
     names: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
+    // The comparison uses the collation of the collection, so it finds the workers of a stored name.
+    const workers = {
+      $filter: { input: { $literal: [...names] }, cond: { $eq: ["$$this", "$_id"] } },
+    };
+
     const pending = await this.ctx.collection
-      .aggregate<{ _id: string; nextRunAt: Date }>(
+      .aggregate<{ worker: string; nextRunAt: Date }>(
         [
-          { $match: { name: { $in: [...names] }, status: JobStatus.PENDING } },
+          { $match: { ...PENDING_WITH_DATE, name: { $in: [...names] } } },
           { $sort: { name: 1, nextRunAt: 1 } },
           { $group: { _id: "$name", nextRunAt: { $first: "$nextRunAt" } } },
+          { $project: { _id: 0, nextRunAt: 1, worker: workers } },
+          { $unwind: "$worker" },
         ],
         { ...DISCOVERY_READ_OPTIONS, signal },
       )
@@ -113,13 +124,16 @@ export class JobDiscovery {
     signal.throwIfAborted();
 
     const now = this.ctx.clock.now();
+    const nextRuns = new Map(pending.map(({ worker, nextRunAt }) => [worker, nextRunAt]));
     const dueNames = new Set<string>();
 
-    for (const { _id: name, nextRunAt } of pending) {
+    for (const name of names) {
+      const nextRunAt = nextRuns.get(name);
+
       // MongoDB can store dates that are NaN in JavaScript, so let a claim decide about those.
-      if (nextRunAt.getTime() > now) {
+      if (nextRunAt && nextRunAt.getTime() > now) {
         this.ctx.notifyObservedJob(name, nextRunAt);
-      } else {
+      } else if (nextRunAt) {
         dueNames.add(name);
       }
     }

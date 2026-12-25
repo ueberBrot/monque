@@ -26,7 +26,7 @@ import {
   WorkerRegistrationError,
 } from "@/shared";
 import { JobFactoryHelpers } from "@tests/factories";
-import { renewals } from "@tests/setup/claims.js";
+import { everyNameIsDue, renewals, withClaimIds } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction, NativeMock } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -91,16 +91,16 @@ describe(Monque, () => {
       findOneAndUpdate: vi
         .fn<MockFunction<Collection["findOneAndUpdate"]>>()
         .mockResolvedValue(null),
-      aggregate: vi.fn<MockFunction<Collection["aggregate"]>>().mockReturnValue(
+      aggregate: vi.fn<MockFunction<Collection["aggregate"]>>().mockImplementation((pipeline) =>
         fromPartial<ReturnType<Collection["aggregate"]>>({
-          toArray: vi.fn<MockFunction<FindCursor["toArray"]>>().mockResolvedValue([]),
+          toArray: async () => await Promise.resolve(everyNameIsDue(pipeline)),
         }),
       ),
     });
     mockDb = fromPartial<NativeMock<Db>>({
       collection: vi
         .fn<MockFunction<Db["collection"]>>()
-        .mockReturnValue(fromPartial<Collection>(mockCollection)),
+        .mockReturnValue(withClaimIds(mockCollection)),
     });
     monque = new Monque(fromPartial<Db>(mockDb));
   });
@@ -227,12 +227,11 @@ describe(Monque, () => {
     },
   );
 
-  it("disposes producer-only instances without closing the borrowed database", async () => {
+  it("disposes an instance that never started", async () => {
     await monque.initialize();
     await monque.enqueue("email", {});
     await monque.dispose();
     await expect(monque.enqueue("email", {})).rejects.toThrow("disposed");
-    expect(mockDb.collection("other")).toBe(mockCollection);
     expect(monque.dispose()).toBe(monque.dispose());
   });
 

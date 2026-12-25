@@ -39,7 +39,7 @@ describe("scheduler maintenance", () => {
     ctx = createMockContext();
     manager = createMaintenance(ctx);
     ctx.admission.register("work", () => {});
-    ctx.admission.occupy("work", "owned-claim", 1);
+    ctx.admission.occupy("work", 1);
     ctx.mockCollection.updateMany.mockResolvedValue(writeResult);
     ctx.mockCollection.deleteMany.mockResolvedValue(deleteResult);
   });
@@ -113,7 +113,7 @@ describe("scheduler maintenance", () => {
         callCount: 7,
         operations: [
           [
-            objectContainingMatcher({ claimId: { $in: ["owned-claim"] } }),
+            objectContainingMatcher({ claimId: { $in: ctx.admission.activeClaimIds() } }),
             [
               {
                 $set: objectContainingMatcher({
@@ -183,7 +183,7 @@ describe("scheduler maintenance", () => {
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledWith(
-        objectContainingMatcher({ claimId: { $in: ["owned-claim"] } }),
+        objectContainingMatcher({ claimId: { $in: ctx.admission.activeClaimIds() } }),
         anyMatcher(Array),
       );
       expect(ctx.mockCollection.updateMany).not.toHaveBeenCalledWith(
