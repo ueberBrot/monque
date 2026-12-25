@@ -22,6 +22,21 @@ export const createControllerHandler =
     $ctx.set("MONQUE_JOB", job);
     $ctx.container.set(DIContext, $ctx);
 
+    /** The job already ended, so an error in a `$onDestroy` hook must not change its result. */
+    const destroyContext = async (): Promise<void> => {
+      try {
+        await $ctx.destroy();
+      } catch (error) {
+        logger.error({
+          event: "MONQUE_JOB_CLEANUP_ERROR",
+          jobName: fullName,
+          jobId: job._id,
+          message: `Error cleaning up after job ${fullName}`,
+          error,
+        });
+      }
+    };
+
     const runJob = async (): Promise<void> => {
       try {
         const instance: unknown =
@@ -56,7 +71,7 @@ export const createControllerHandler =
         });
         throw error;
       } finally {
-        await $ctx.destroy();
+        await destroyContext();
       }
     };
 

@@ -93,6 +93,22 @@ class RequestScopedJobs {
   }
 }
 
+@JobController("cleanup-failure")
+@Scope(ProviderScope.REQUEST)
+class CleanupFailureJobs {
+  @MonqueJob("completes")
+  completes() {}
+
+  @MonqueJob("fails")
+  fails() {
+    throw new NonRetryableError("Account no longer exists");
+  }
+
+  [onDestroy]() {
+    throw new Error("Connection already closed");
+  }
+}
+
 @JobController("account")
 class AccountJobs {
   @MonqueJob("sync")
@@ -183,6 +199,43 @@ describe("MonqueModule", () => {
     await waitFor(() => contexts.length === 1);
 
     expect(contexts.map(({ id }) => id)).toStrictEqual([jobId.toString()]);
+  });
+
+  it("keeps the result of a job when the cleanup of its context fails", async () => {
+    await bootstrapMonque({ connectionStrategy: "db", imports: [CleanupFailureJobs] });
+    const service = getService();
+    const logError = vi.spyOn(PlatformTest.get<LOGGER>(LOGGER), "error");
+    const results: object[] = [];
+
+    service.monque.on("job:complete", ({ job: { name } }) => {
+      results.push({ name });
+    });
+
+    service.monque.on("job:fail", ({ job: { name }, error, willRetry }) => {
+      results.push({ name, error, willRetry });
+    });
+
+    const { _id: jobId } = await service.enqueue("cleanup-failure.completes", {});
+    await service.enqueue("cleanup-failure.fails", {});
+    await waitFor(() => results.length === 2);
+
+    expect(results).toStrictEqual(
+      expect.arrayContaining([
+        { name: "cleanup-failure.completes" },
+        {
+          name: "cleanup-failure.fails",
+          error: new NonRetryableError("Account no longer exists"),
+          willRetry: false,
+        },
+      ]),
+    );
+    expect(logError).toHaveBeenCalledWith({
+      jobId,
+      event: "MONQUE_JOB_CLEANUP_ERROR",
+      jobName: "cleanup-failure.completes",
+      message: "Error cleaning up after job cleanup-failure.completes",
+      error: new Error("Connection already closed"),
+    });
   });
 
   it("logs the error of a job and keeps that it is not retryable", async () => {
