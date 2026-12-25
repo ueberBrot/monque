@@ -6,7 +6,7 @@ import {
   MonqueError,
   NonRetryableError,
 } from "@monque/core";
-import type { Job, JobOf } from "@monque/core";
+import type { Job, JobHandlerContext, JobOf } from "@monque/core";
 import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -32,8 +32,8 @@ const destroyed: object[] = [];
 @JobController("mail")
 class MailJobs {
   @MonqueJob("send")
-  send(job: Job) {
-    handled.push({ method: "send", data: job.data, controller: this });
+  send(job: Job, { signal }: JobHandlerContext) {
+    handled.push({ method: "send", data: [job.data, signal.aborted], controller: this });
   }
 
   @MonqueJob(importUsers)
@@ -107,7 +107,7 @@ describe("MonqueModule", () => {
 
   afterEach(resetMonque);
 
-  it("runs the decorated method of each job with its validated payload", async () => {
+  it("runs the decorated method of each job with its validated payload and its signal", async () => {
     await bootstrapMonque({ connectionStrategy: "mongoose", imports: [MailJobs, PlainJobs] });
     const service = getService();
 
@@ -123,7 +123,7 @@ describe("MonqueModule", () => {
     const plainJobs: unknown = expect.any(PlainJobs);
     expect(handled).toStrictEqual(
       expect.arrayContaining([
-        { method: "send", data: 1, controller: mailJobs },
+        { method: "send", data: [1, false], controller: mailJobs },
         { method: "report", data: 2, controller: mailJobs },
         { method: "cleanup", data: 3, controller: plainJobs },
         { method: "importUsers", data: 4, controller: mailJobs },

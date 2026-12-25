@@ -1,3 +1,4 @@
+import { fromAny } from "@total-typescript/shoehorn";
 import { Collection } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -105,11 +106,11 @@ describe("management of one job", () => {
     await expect(collection.find().toArray()).resolves.toStrictEqual([other, changed]);
   });
 
-  it("rejects a priority that is not a safe integer and keeps the job", async () => {
+  it.each([0.5, undefined])("rejects the priority %s and keeps the job", async (priority) => {
     const { monque, collection } = await suite.create();
     const job = JobFactory.build();
     await collection.insertOne(job);
-    const change = monque.setJobPriority(job._id.toHexString(), 0.5);
+    const change = monque.setJobPriority(job._id.toHexString(), fromAny(priority));
     await expect(change).rejects.toThrow(InvalidJobPriorityError);
     await expect(collection.findOne()).resolves.toStrictEqual(job);
   });

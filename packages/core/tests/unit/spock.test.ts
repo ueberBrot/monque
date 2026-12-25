@@ -56,6 +56,24 @@ const counterexamples: Counterexample[] = [
     steps: [...lostClaim, ["renew", { owned: true }]],
   },
   {
+    fault: "a paused scheduler that resumes with one of its workers",
+    model: "admission",
+    start: { global_pause: false, local_pause: false, blocked: false },
+    steps: [
+      ["pause_all", { global_pause: true, blocked: true }],
+      ["resume_worker", { blocked: false }],
+    ],
+  },
+  {
+    fault: "a retry next to an active job with the same unique key",
+    model: "deduplication",
+    start: { active: false, duplicate: false },
+    steps: [
+      ["enqueue", { active: true }],
+      ["retry", { duplicate: true }],
+    ],
+  },
+  {
     fault: "a start after disposal",
     model: "lifecycle",
     start: lifecycle,

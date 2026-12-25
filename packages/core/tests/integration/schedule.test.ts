@@ -8,8 +8,8 @@ describe("schedule", () => {
   const suite = useSchedulers("schedule");
 
   it("keeps the times, the timezone and the priority of a job that another scheduler runs", async () => {
-    // Berlin changes to summer time on 29 March.
-    const { clock, advance } = createManualClock(Date.UTC(2026, 2, 28));
+    // New York changes to summer time on 8 March.
+    const { clock, advance } = createManualClock(Date.UTC(2026, 2, 7));
 
     const options = {
       clock,
@@ -25,10 +25,10 @@ describe("schedule", () => {
       "0 9 * * *",
       "report",
       {},
-      { timezone: "Europe/Berlin" },
+      { timezone: "America/New_York" },
     );
 
-    expect(nextRunAt).toStrictEqual(new Date("2026-03-28T08:00:00Z"));
+    expect(nextRunAt).toStrictEqual(new Date("2026-03-07T14:00:00Z"));
     await producer.setJobPriority(_id.toHexString(), -4);
     const failed: PromiseWithResolvers<void> = Promise.withResolvers();
     const completed: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -43,19 +43,19 @@ describe("schedule", () => {
         throw new Error("Failed once");
       }
     });
-    advance(8 * 3_600_000);
+    advance(14 * 3_600_000);
     worker.start();
     await failed.promise;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
-      nextRunAt: new Date("2026-03-28T08:00:02Z"),
+      nextRunAt: new Date("2026-03-07T14:00:02Z"),
       priority: -4,
       failCount: 1,
     });
     advance(2000);
     await completed.promise;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
-      nextRunAt: new Date("2026-03-29T07:00:00Z"),
-      timezone: "Europe/Berlin",
+      nextRunAt: new Date("2026-03-08T13:00:00Z"),
+      timezone: "America/New_York",
       priority: -4,
       failCount: 0,
       status: JobStatus.PENDING,

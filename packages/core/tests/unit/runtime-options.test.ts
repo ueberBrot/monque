@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { Monque } from "@/index";
 import type { WorkerOptions } from "@/index";
 import { resolveOptions } from "@/scheduler/options.js";
+import { objectContainingMatcher } from "@tests/setup/matchers.js";
 
 const MAX_DELAY = 2_147_483_647;
 const NOT_A_COUNT = [Number.NaN, Infinity, -1, 0.5, Number.MAX_SAFE_INTEGER + 1];
@@ -71,6 +72,8 @@ describe("runtime options", () => {
     expect(register(invalid)).toThrow(`${option.name} must be`);
     expect(register({ concurrency: 0 })).not.toThrow();
     expect(register({ ...invalid, replace: true })).toThrow(`${option.name} must be`);
-    expect(register()).toThrow("already registered");
+    expect(register()).toThrow(
+      objectContainingMatcher({ name: "WorkerRegistrationError", jobName: "email" }),
+    );
   });
 });
