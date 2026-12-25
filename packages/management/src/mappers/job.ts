@@ -6,9 +6,17 @@ import type { JobDto } from "../schemas/index.js";
 const FIRST_DATE = Date.parse("0000-01-01T00:00:00.000Z");
 const LAST_DATE = Date.parse("9999-12-31T23:59:59.999Z");
 
-/** A date string of the API has a year of four digits, but a stored job can have any date. */
-const toDateString = (date: Date): string =>
-  new Date(Math.min(Math.max(date.getTime(), FIRST_DATE), LAST_DATE)).toISOString();
+/**
+ * A date string of the API has a year of four digits, but a stored job can have any date. MongoDB can
+ * also store dates that are NaN in JavaScript.
+ */
+const toDateString = (date: Date): string => {
+  const time = date.getTime();
+
+  return new Date(
+    Number.isNaN(time) ? LAST_DATE : Math.min(Math.max(time, FIRST_DATE), LAST_DATE),
+  ).toISOString();
+};
 
 export const toJobSummaryDto = (job: Omit<PersistedJob, "data">): JobDto => ({
   id: job._id.toHexString(),
