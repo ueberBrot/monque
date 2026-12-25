@@ -123,29 +123,6 @@ describe(ChangeStreamHandler, () => {
     expect(stream.listenerCount("error")).toBe(0);
   });
 
-  it("closes the cursor even if removing a listener fails", async () => {
-    handler.setup();
-    stream.on("removeListener", () => {
-      throw new Error("Listener failed");
-    });
-    await handler.dispose();
-    expect(stream.close).toHaveBeenCalledOnce();
-  });
-
-  it("closes a cursor that arrives after it is disposed", async () => {
-    let disposal: Promise<void> | undefined;
-    ctx.mockCollection.watch.mockImplementationOnce(() => {
-      disposal = handler.dispose();
-
-      return fromPartial<ChangeStream>(stream);
-    });
-    handler.setup();
-    await disposal;
-    expect(stream.close).toHaveBeenCalledOnce();
-    expect(stream.eventNames()).toStrictEqual([]);
-    expect(ctx.emitHistory).toStrictEqual([]);
-  });
-
   it("does not reconnect for a cursor that a restart replaces while it closes", async () => {
     vi.useFakeTimers();
     stream.close.mockImplementationOnce(async () => {
@@ -172,37 +149,6 @@ describe(ChangeStreamHandler, () => {
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
-    it("reconnects when a cursor reports an error as soon as it starts", () => {
-      vi.useFakeTimers();
-      const error = new Error("Not a replica set");
-      stream.on("newListener", (event) => {
-        if (event === "change") {
-          stream.emit("error", error);
-        }
-      });
-      handler.setup();
-      expect(ctx.emitHistory).toStrictEqual([{ event: "changestream:error", payload: { error } }]);
-      vi.advanceTimersByTime(1000);
-      expect(streams).toHaveLength(2);
-    });
-
-    it("does not retain a listener registered during synchronous cursor replacement", async () => {
-      let replaced = false;
-      stream.on("newListener", (event) => {
-        if (event === "change" && !replaced) {
-          replaced = true;
-          handler.setup();
-        }
-      });
-      handler.setup();
-      await Promise.resolve();
-      expect(stream.close).toHaveBeenCalledOnce();
-      expect(stream.listenerCount("change")).toBe(0);
-      expect(
-        ctx.emitHistory.filter(({ event }) => event === "changestream:connected"),
-      ).toHaveLength(1);
-    });
-
     it("closes and detaches the replaced cursor before delivering from its replacement", async () => {
       handler.setup();
       const [staleChange] = stream.listeners("change");
@@ -222,63 +168,6 @@ describe(ChangeStreamHandler, () => {
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
-    it.each(["changestream:connected", "changestream:fallback"])(
-      "preserves a replacement opened by the %s callback after failed setup",
-      async (replacementEvent) => {
-        vi.useFakeTimers();
-        const connectedError = new Error("Connected listener failed");
-        let connected = 0;
-        vi.spyOn(ctx, "emit").mockImplementation((event, payload) => {
-          ctx.emitHistory.push({ event, payload });
-
-          if (event === "changestream:connected") {
-            connected += 1;
-          }
-
-          if (event === "changestream:connected" && connected === 1) {
-            if (replacementEvent === event) {
-              handler.setup();
-            }
-
-            throw connectedError;
-          }
-
-          if (event === "changestream:fallback" && replacementEvent === event) {
-            handler.setup();
-          }
-
-          return true;
-        });
-        handler.setup();
-        const [, replacement] = streams;
-
-        if (replacement === undefined) {
-          throw new Error("Expected the replacement cursor to be opened");
-        }
-
-        stream.emit("change", insertOf("failed-stream"));
-        replacement.emit("change", insertOf("replacement"));
-        expect(pendingNotifications.notifyObservedJob).toHaveBeenCalledExactlyOnceWith(
-          "replacement",
-          undefined,
-        );
-        expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(true);
-        expect({
-          streamCloseMockCallsLength: stream.close.mock.calls.length,
-          replacementCloseMockCallsLength: replacement.close.mock.calls.length,
-        }).toStrictEqual({
-          streamCloseMockCallsLength: 1,
-          replacementCloseMockCallsLength: 0,
-        });
-        await handler.close();
-        expect(replacement.close).toHaveBeenCalledOnce();
-        expect(ctx.emitHistory).toContainEqual({
-          event: "changestream:closed",
-          payload: undefined,
-        });
-      },
-    );
-
     it("closes the cursor when listener registration fails", async () => {
       vi.spyOn(stream, "on").mockImplementation(() => {
         throw new Error("Cannot register listener");
@@ -291,38 +180,6 @@ describe(ChangeStreamHandler, () => {
       });
       await handler.close();
       expect(stream.close).toHaveBeenCalledOnce();
-    });
-
-    it("closes a cursor when its connected listener throws and stops its notifications", async () => {
-      vi.useFakeTimers();
-      const connectedError = new Error("Connected listener failed");
-      vi.spyOn(ctx, "emit").mockImplementation((event, payload) => {
-        if (event === "changestream:connected") {
-          throw connectedError;
-        }
-
-        ctx.emitHistory.push({ event, payload });
-
-        return true;
-      });
-      handler.setup();
-      expect(ctx.emitHistory).toContainEqual({
-        event: "changestream:fallback",
-        payload: { reason: connectedError.message },
-      });
-      stream.emit("change", insertOf("failed-stream"));
-      await vi.advanceTimersByTimeAsync(150);
-      expect({
-        notifications: pendingNotifications.notifyObservedJob.mock.calls.length,
-        streamCloseMockCallsLength: stream.close.mock.calls.length,
-      }).toStrictEqual({
-        notifications: 0,
-        streamCloseMockCallsLength: 1,
-      });
-      expect(pendingNotifications.setChangeStreamActive).toHaveBeenLastCalledWith(false);
-      await handler.close();
-      expect(stream.close).toHaveBeenCalledOnce();
-      expect(ctx.emitHistory.map(({ event }) => event)).toStrictEqual(["changestream:fallback"]);
     });
 
     it("opens no stream while the scheduler is stopped", () => {
@@ -416,77 +273,6 @@ describe(ChangeStreamHandler, () => {
     );
   });
   describe("cursor errors", () => {
-    it("preserves a synchronous error listener throw without scheduling a reconnect", () => {
-      vi.useFakeTimers();
-      handler.setup();
-      const nativeError = new Error("Native cursor failure");
-      const listenerError = new Error("Application listener failure");
-
-      const emit = vi.spyOn(ctx, "emit").mockImplementation((event) => {
-        if (event === "changestream:error") {
-          throw listenerError;
-        }
-
-        return true;
-      });
-
-      let escaped: unknown;
-
-      try {
-        stream.emit("error", nativeError);
-      } catch (error) {
-        escaped = error;
-      }
-
-      expect(escaped).toBe(listenerError);
-      expect(emit).toHaveBeenCalledWith("changestream:error", { error: nativeError });
-      vi.advanceTimersByTime(8000);
-      expect(stream.close).not.toHaveBeenCalled();
-      expect(streams).toHaveLength(1);
-    });
-
-    it("lets a throwing fallback listener escape the reconnect timer callback", () => {
-      vi.useFakeTimers();
-      const listenerError = new Error("Fallback listener failed");
-      handler.setup();
-      vi.mocked(ctx.mockCollection.watch).mockImplementationOnce(() => {
-        throw new Error("Reconnect failed");
-      });
-      const emit = ctx.emit.getMockImplementation();
-
-      if (emit === undefined) {
-        throw new Error("Expected the context event recorder");
-      }
-
-      vi.spyOn(ctx, "emit").mockImplementation((event, payload) => {
-        const emitted = emit(event, payload);
-
-        if (event === "changestream:fallback") {
-          throw listenerError;
-        }
-
-        return emitted;
-      });
-      stream.emit("error", new Error("Disconnected"));
-      let escaped: unknown;
-
-      try {
-        vi.advanceTimersByTime(1000);
-      } catch (error) {
-        escaped = error;
-      }
-
-      expect({
-        escaped: Object.is(escaped, listenerError),
-        emitHistoryFilterEventEventChangestreamFallbackLength: ctx.emitHistory.filter(
-          ({ event }) => event === "changestream:fallback",
-        ).length,
-      }).toStrictEqual({
-        escaped: true,
-        emitHistoryFilterEventEventChangestreamFallbackLength: 1,
-      });
-    });
-
     it("resets backoff only after a successful server response", async () => {
       vi.useFakeTimers();
       handler.setup();

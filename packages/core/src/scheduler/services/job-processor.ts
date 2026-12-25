@@ -124,7 +124,7 @@ export class JobProcessor {
   }
   /**
    * Claim due jobs with these names, or with any name. Resolves once it knows the due names, and
-   * rejects only if a listener throws.
+   * never rejects.
    */
   async poll(names: ReadonlySet<string> | undefined, signal: AbortSignal): Promise<void> {
     this.signal = signal;
@@ -414,7 +414,7 @@ export class JobProcessor {
       }
     }
   }
-  /** Run a job in the background. Rejects only if a listener throws. */
+  /** Run a job in the background. Never rejects. */
   private async execute(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {
     const { admission, emit, observe } = this.ctx;
     const { job, slot } = claimed;

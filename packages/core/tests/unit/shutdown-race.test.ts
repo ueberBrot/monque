@@ -147,31 +147,6 @@ describe("Monque during a shutdown", () => {
     expect(signals.map(({ aborted }) => aborted)).toStrictEqual([false]);
   });
 
-  it("rejects with the error of a listener after the running handler ended", async () => {
-    monque = new Monque(fromPartial<Db>(db), { clock: systemClock, shutdownTimeout: 10 });
-    await monque.initialize();
-    const started: PromiseWithResolvers<void> = Promise.withResolvers();
-    const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    collection.findOneAndUpdate
-      .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
-      .mockResolvedValue(null);
-    monque.register("work", async () => {
-      started.resolve();
-      await release.promise;
-    });
-    monque.on("scheduler:error", () => {
-      throw new Error("Listener failed");
-    });
-    monque.start();
-    await started.promise;
-    const settled = vi.fn<() => void>();
-    const disposing = Promise.allSettled([monque.dispose().finally(settled)]);
-    await vi.advanceTimersByTimeAsync(10);
-    expect(settled).not.toHaveBeenCalled();
-    release.resolve();
-    await expect(disposing).resolves.toMatchObject([{ reason: { message: "Listener failed" } }]);
-  });
-
   it("keeps the new change stream when a driver callback restarts the scheduler during a stop", async () => {
     const streams = Array.from({ length: 2 }, () =>
       // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB streams use synchronous Node listeners.
@@ -200,69 +175,6 @@ describe("Monque during a shutdown", () => {
     await monque.stop();
     expect(streams.map(({ close }) => close.mock.calls.length)).toStrictEqual([1, 0]);
     await monque.dispose();
-  });
-
-  it("drains workers and stops lease renewal when a change stream closed listener throws", async () => {
-    monque = new Monque(fromPartial<Db>(db), {
-      clock: systemClock,
-      defaultWorkerConcurrency: 1,
-      leaseDuration: 1000,
-    });
-
-    // oxlint-disable-next-line unicorn/prefer-event-target -- MongoDB ChangeStream extends Node's EventEmitter, including synchronous listener exceptions.
-    const stream = Object.assign(new EventEmitter(), {
-      close: vi.fn<MockFunction<ChangeStream["close"]>>().mockResolvedValue(undefined),
-    });
-
-    collection.watch.mockReturnValue(fromPartial<ChangeStream>(stream));
-    await monque.initialize();
-    const started: PromiseWithResolvers<void> = Promise.withResolvers();
-    const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    const processing = JobFactoryHelpers.processing({ name: "work" });
-    const completed = JobFactoryHelpers.completed({ _id: processing._id, name: "work" });
-    collection.findOneAndUpdate
-      .mockResolvedValueOnce(processing)
-      .mockResolvedValueOnce(completed)
-      .mockResolvedValue(null);
-    const listenerError = new Error("Closed listener failed");
-    monque.on("changestream:closed", () => {
-      throw listenerError;
-    });
-    const completionEvents: string[] = [];
-    monque.on("job:complete", ({ job }) => {
-      completionEvents.push(job.name);
-    });
-    monque.register("work", async () => {
-      started.resolve();
-      await release.promise;
-    });
-    monque.start();
-
-    try {
-      await started.promise;
-      const stopped = Promise.allSettled([monque.stop()]);
-      await vi.advanceTimersByTimeAsync(0);
-      expect({
-        healthy: monque.isRunning(),
-        completionEvents,
-      }).toStrictEqual({
-        healthy: false,
-        completionEvents: [],
-      });
-      release.resolve();
-      await expect(stopped).resolves.toStrictEqual([{ status: "fulfilled", value: undefined }]);
-      expect({
-        completionEvents,
-        timerCount: vi.getTimerCount(),
-      }).toStrictEqual({
-        completionEvents: ["work"],
-        timerCount: 0,
-      });
-    } finally {
-      release.resolve();
-      await monque.stop();
-      await vi.advanceTimersByTimeAsync(0);
-    }
   });
 
   it("applies synchronous pause and inspection while a Claim is pending", async () => {

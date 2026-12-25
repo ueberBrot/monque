@@ -1,6 +1,9 @@
 import type { Job } from "@/jobs";
 
-/** The events of a scheduler and their payloads. Listeners run synchronously. */
+/**
+ * The events of a scheduler and their payloads. Listeners run synchronously. If one throws, the
+ * `scheduler:error` event has its error.
+ */
 export interface MonqueEventMap {
   /**
    * An attempt starts. The payload is not validated yet. If the scheduler loses the job or is disposed
@@ -21,8 +24,8 @@ export interface MonqueEventMap {
     willRetry: boolean;
   };
   /**
-   * Something other than an attempt failed, for example a poll, a heartbeat or the write of a
-   * result. A `ShutdownTimeoutError` also arrives here.
+   * Something other than an attempt failed, for example a poll, a heartbeat, the write of a result or a
+   * listener. A `ShutdownTimeoutError` also arrives here.
    */
   "scheduler:error": {
     error: Error;
@@ -71,7 +74,7 @@ export interface MonqueEventMap {
   };
 }
 
-/** Deliver an event to every listener before it returns. */
+/** Deliver an event to every listener before it returns. Never throws. */
 export type EmitEvent = <K extends keyof MonqueEventMap>(
   event: K,
   payload: MonqueEventMap[K],

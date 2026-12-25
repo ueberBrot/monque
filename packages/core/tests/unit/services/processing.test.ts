@@ -78,17 +78,9 @@ describe(Processing, () => {
       expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
       expect(ctx.emit).not.toHaveBeenCalled();
     });
-    it.each(["write", "listener"])("rejects with the error of the recovery %s", async (source) => {
+    it("rejects with the error of the recovery", async () => {
       const failure = new Error("recovery failed");
-
-      if (source === "write") {
-        ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
-      } else {
-        ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
-        ctx.emit.mockImplementationOnce(() => {
-          throw failure;
-        });
-      }
+      ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
 
       await expect(processing.prepare()).rejects.toBe(failure);
       expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();

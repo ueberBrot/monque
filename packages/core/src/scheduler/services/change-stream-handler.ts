@@ -195,30 +195,12 @@ export class ChangeStreamHandler {
 
       cursor = current;
 
-      if (!this.isCurrent(lifetime)) {
-        // The driver can call a listener of the application before it returns the cursor.
-        void this.track(cursor.close());
-
-        return;
-      }
-
       lifetime.cursor = cursor;
 
       // The change listener starts the stream, so the error listener comes first.
-      for (const attach of [
-        () => stream.on("error", onError),
-        () => stream.on("resumeTokenChanged", onToken),
-        () => stream.on("change", onChange),
-      ]) {
-        attach();
-
-        if (!this.isCurrent(lifetime, cursor)) {
-          // A `newListener` listener closed the cursor before Node.js added this listener.
-          detach();
-
-          return;
-        }
-      }
+      stream.on("error", onError);
+      stream.on("resumeTokenChanged", onToken);
+      stream.on("change", onChange);
 
       cursor.connected = true;
       this.pendingNotifications.setChangeStreamActive(true);

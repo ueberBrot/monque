@@ -140,37 +140,18 @@ describe("management of many jobs", () => {
     });
   });
 
-  it("lets a listener call the scheduler again after a cancellation, and then rejects with its error", async () => {
+  it("lets a listener call the scheduler again after a cancellation", async () => {
     const { monque } = await suite.create();
     const pending = await monque.enqueue(queueName, {});
     await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 1, cancelled: 0 });
-    const failure = new Error("Cancellation observer failed");
-    const order: string[] = [];
-    let read: ReturnType<Monque["getJob"]> | undefined;
     let repeated: ReturnType<Monque["cancelJob"]> | undefined;
-    monque.on("job:cancelled", ({ job }) => {
-      order.push(job.status);
-      read = monque.getJob(pending._id);
-      repeated = monque.cancelJob(pending._id.toHexString());
-      throw failure;
-    });
     monque.on("job:cancelled", () => {
-      order.push("later listener");
+      repeated = monque.cancelJob(pending._id.toHexString());
     });
-    await expect(monque.cancelJob(pending._id.toHexString())).rejects.toMatchObject({
-      cause: failure,
-    });
-    order.push("rejected");
-    expect(order).toStrictEqual(["cancelled", "rejected"]);
-    expect({
-      read: await read,
-      repeated: await repeated,
-      stats: await monque.getQueueStats(),
-    }).toMatchObject({
-      read: { status: JobStatus.CANCELLED },
-      repeated: { status: JobStatus.CANCELLED },
-      stats: { pending: 0, cancelled: 1 },
-    });
+    const cancelled = await monque.cancelJob(pending._id.toHexString());
+    expect(cancelled).toMatchObject({ status: JobStatus.CANCELLED });
+    await expect(repeated).resolves.toStrictEqual(cancelled);
+    await expect(monque.getQueueStats()).resolves.toMatchObject({ pending: 0, cancelled: 1 });
   });
 
   it.each([

@@ -140,6 +140,12 @@ await handler(job);
 await handler({ ...job, _id: new ObjectId() }, { signal: new AbortController().signal });
 ```
 
+## Listeners
+
+A listener that throws no longer makes the method that emitted the event reject. A `scheduler:error`
+event reports the error. Without a listener for `scheduler:error`, the error becomes an uncaught
+exception, so add one.
+
 ## Read jobs
 
 `getJobs()` and `GetJobsFilter` are gone. Use `getJobsWithCursor()`:

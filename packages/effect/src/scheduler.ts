@@ -82,16 +82,16 @@ export const makeScheduler = (
     cancelJob: (jobId: string) => call(async () => await monque.cancelJob(jobId), failure.state),
     retryJob: (jobId: string) => call(async () => await monque.retryJob(jobId), failure.state),
     rescheduleJob: (jobId: string, runAt: Date) =>
-      call(async () => await monque.rescheduleJob(jobId, runAt), failure.state),
+      call(async () => await monque.rescheduleJob(jobId, runAt), failure.reschedule),
     setJobPriority: (jobId: string, priority: number) =>
       call(async () => await monque.setJobPriority(jobId, priority), failure.priority),
-    deleteJob: (jobId: string) => call(async () => await monque.deleteJob(jobId), failure.base),
+    deleteJob: (jobId: string) => call(async () => await monque.deleteJob(jobId), failure.common),
     cancelJobs: (filter: JobSelector) =>
-      call(async () => await monque.cancelJobs(filter), failure.bulk),
+      call(async () => await monque.cancelJobs(filter), failure.query),
     retryJobs: (filter: JobSelector) =>
-      call(async () => await monque.retryJobs(filter), failure.bulk),
+      call(async () => await monque.retryJobs(filter), failure.query),
     deleteJobs: (filter: JobSelector) =>
-      call(async () => await monque.deleteJobs(filter), failure.bulk),
+      call(async () => await monque.deleteJobs(filter), failure.query),
     getJob: <T = unknown>(id: ObjectId | string) =>
       call(async () => await monque.getJob<T>(id), failure.common),
     getJobsWithCursor: <T = unknown>(options?: CursorOptions) =>

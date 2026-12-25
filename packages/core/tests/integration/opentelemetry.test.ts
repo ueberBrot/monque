@@ -92,7 +92,7 @@ describe("OpenTelemetry", () => {
     });
 
     instances.push(scheduler);
-    const failed = Promise.withResolvers<Error>();
+    const completed: PromiseWithResolvers<void> = Promise.withResolvers();
     scheduler.on("job:start", () => {
       order.push(trace.getActiveSpan() ? "traced start" : "start");
       scheduler.pause();
@@ -100,9 +100,11 @@ describe("OpenTelemetry", () => {
       order.push("reentered");
       throw failure;
     });
-    scheduler.on("job:fail", ({ error }) => {
-      order.push("failed");
-      failed.resolve(error);
+    scheduler.on("scheduler:error", ({ error }) => {
+      order.push(error === failure ? "reported" : "other error");
+    });
+    scheduler.on("job:complete", () => {
+      completed.resolve();
     });
     scheduler.register("work", () => {
       order.push("worker");
@@ -110,8 +112,8 @@ describe("OpenTelemetry", () => {
     await scheduler.initialize();
     await scheduler.enqueue("work", {});
     scheduler.start();
-    await expect(failed.promise).resolves.toBe(failure);
-    expect(order).toStrictEqual(["traced start", "reentered", "failed"]);
+    await completed.promise;
+    expect(order).toStrictEqual(["traced start", "reentered", "reported", "worker"]);
     await stopMonqueInstances(instances);
     await host.shutdown();
   });

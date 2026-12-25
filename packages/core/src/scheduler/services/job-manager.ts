@@ -301,7 +301,7 @@ export class JobManager {
   private now(): Date {
     return new Date(this.ctx.clock.now());
   }
-  /** A write can succeed before a listener throws, so cached statistics expire in both cases. */
+  /** A write that fails can have changed jobs, so cached statistics expire in both cases. */
   private async mutate<T>(operation: string, action: string, run: () => Promise<T>): Promise<T> {
     try {
       return await run();
