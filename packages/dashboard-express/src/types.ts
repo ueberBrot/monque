@@ -19,6 +19,11 @@ interface DashboardExpressRouterOptions {
   readonly apiBaseUrl: DashboardExpressApiBaseUrlValue;
   /** Time between two refreshes in milliseconds. Without it, the Dashboard does not refresh alone. */
   readonly pollingIntervalMs?: number;
+  /**
+   * Origins of other websites that may show the Dashboard in a frame, for example
+   * `https://portal.example.com`. Its own origin always may.
+   */
+  readonly frameAncestors?: readonly string[];
 }
 
 export type {

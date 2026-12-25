@@ -1,5 +1,6 @@
 import {
   getDashboardAssetDirectory,
+  getDashboardContentSecurityPolicy,
   getDashboardHtmlEntrypointPath,
   parseDashboardRuntimeConfig,
   renderDashboardHtml,
@@ -7,7 +8,7 @@ import {
 } from "@monque/dashboard";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
@@ -21,10 +22,12 @@ const ASSETS_PREFIX = "/assets/";
  * It does not serve the Management API and does not authenticate requests. Provide `FileSystem`,
  * `Path` and `HttpPlatform` for each request.
  */
-export const createDashboardEffectLayer = <E = never, R = never>(
-  options: DashboardEffectOptions<E, R>,
-) => {
+export const createDashboardEffectLayer = <E = never, R = never>({
+  frameAncestors,
+  ...options
+}: DashboardEffectOptions<E, R>) => {
   const config = parseDashboardRuntimeConfig({ ...options, apiBaseUrl: "/" });
+  const contentSecurityPolicy = getDashboardContentSecurityPolicy(frameAncestors);
 
   const handler = Effect.gen(function* serveDashboard() {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -78,6 +81,13 @@ export const createDashboardEffectLayer = <E = never, R = never>(
     const runtimeConfig = parseDashboardRuntimeConfig({ ...config, apiBaseUrl });
     const fs = yield* FileSystem.FileSystem;
     const template = yield* fs.readFileString(getDashboardHtmlEntrypointPath());
+
+    // A middleware of the host sets its headers after this handler and would replace this one.
+    yield* HttpEffect.appendPreResponseHandler((_request, response) =>
+      Effect.succeed(
+        HttpServerResponse.appendHeader(response, "content-security-policy", contentSecurityPolicy),
+      ),
+    );
 
     return HttpServerResponse.text(renderDashboardHtml(template, runtimeConfig), {
       contentType: "text/html",

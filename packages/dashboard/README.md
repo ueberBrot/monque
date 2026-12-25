@@ -50,13 +50,14 @@ Use this package directly only if you serve the Dashboard from another framework
 bun add @monque/dashboard
 ```
 
-| Export                             | Use                                                                     |
-| ---------------------------------- | ----------------------------------------------------------------------- |
-| `getDashboardAssetDirectory()`     | Directory with the files to serve. Fingerprinted files are in `assets`. |
-| `getDashboardHtmlEntrypointPath()` | Path of the HTML file.                                                  |
-| `parseDashboardRuntimeConfig()`    | Checks the mount path, the API URL and the refresh interval.            |
-| `renderDashboardHtml()`            | Writes the configuration and the mount path into the HTML.              |
-| `shouldServeDashboardHtml()`       | Tells if a path is a page and not a file.                               |
+| Export                                | Use                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------- |
+| `getDashboardAssetDirectory()`        | Directory with the files to serve. Fingerprinted files are in `assets`. |
+| `getDashboardContentSecurityPolicy()` | `Content-Security-Policy` header to send with the HTML.                 |
+| `getDashboardHtmlEntrypointPath()`    | Path of the HTML file.                                                  |
+| `parseDashboardRuntimeConfig()`       | Checks the mount path, the API URL and the refresh interval.            |
+| `renderDashboardHtml()`               | Writes the configuration and the mount path into the HTML.              |
+| `shouldServeDashboardHtml()`          | Tells if a path is a page and not a file.                               |
 
 The package has no React component to embed.
 

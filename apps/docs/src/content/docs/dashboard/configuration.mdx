@@ -17,10 +17,11 @@ app.use(
 );
 ```
 
-| Option              | Meaning                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| `apiBaseUrl`        | Mount path or URL of the Management API, without `/api/v1`. Required.                   |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone. |
+| Option              | Meaning                                                                                             |
+| ------------------- | --------------------------------------------------------------------------------------------------- |
+| `apiBaseUrl`        | Mount path or URL of the Management API, without `/api/v1`. Required.                               |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.             |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame). |
 
 The browser sends requests to `apiBaseUrl`, so the browser must be able to reach it. Everybody who can open
 the Dashboard can read these options. Do not put secrets in them.
@@ -39,6 +40,31 @@ createDashboardExpressRouter({
 ```
 
 Do not build the URL from input that the client controls.
+
+## Show the Dashboard in a frame
+
+A page on another website could show the Dashboard in a hidden frame and trick a user into clicking its
+buttons. The adapters therefore send this header with the HTML:
+
+```text
+Content-Security-Policy: frame-ancestors 'self'
+```
+
+Only pages with the origin of the Dashboard can then show it in a frame. To allow other websites, name
+their origins:
+
+```typescript
+createDashboardExpressRouter({
+  apiBaseUrl: "/ops",
+  frameAncestors: ["https://portal.example.com"],
+});
+```
+
+Write each exact origin without a path or a slash at the end. Wildcards do not work. If frames are inside
+other frames, name the origin of each outer page.
+
+If your application already sends a `Content-Security-Policy`, the adapters keep it and add their own.
+Browsers apply both, so a `frame-ancestors` in your policy must allow the website too.
 
 ## Automatic refresh
 

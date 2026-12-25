@@ -27,6 +27,40 @@ export const shouldServeDashboardHtml = function shouldServeDashboardHtml(
   return !pathname.includes(".");
 };
 
+const isExactOrigin = function isExactOrigin(origin: string): boolean {
+  // The URL parser accepts these characters in a host name, but they have a meaning in a policy.
+  if (/[*,;]/u.test(origin)) {
+    return false;
+  }
+
+  try {
+    const url = new URL(origin);
+
+    return (url.protocol === "https:" || url.protocol === "http:") && url.origin === origin;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Returns the `Content-Security-Policy` header for the HTML. It stops other websites from showing
+ * the Dashboard in a frame and guiding the clicks of an operator, which the origin check of the
+ * Management API cannot detect.
+ *
+ * Send it in addition to a policy that the host already set. Browsers apply all of them.
+ */
+export const getDashboardContentSecurityPolicy = function getDashboardContentSecurityPolicy(
+  frameAncestors: readonly string[] = [],
+): string {
+  for (const origin of frameAncestors) {
+    if (!isExactOrigin(origin)) {
+      throw new TypeError(`Invalid frame ancestor: ${origin}`);
+    }
+  }
+
+  return ["frame-ancestors 'self'", ...frameAncestors].join(" ");
+};
+
 export const renderDashboardHtml = function renderDashboardHtml(
   htmlTemplate: string,
   runtimeConfig: DashboardRuntimeConfig,

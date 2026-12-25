@@ -29,11 +29,12 @@ const Dashboard = createDashboardEffectLayer({
 }).pipe(Layer.provide(Authentication.layer), HttpRouter.provideRequest(PlatformServices));
 ```
 
-| Option              | Meaning                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `basePath`          | Mount path of the Dashboard. The Management API needs another path.                                             |
-| `apiBaseUrl`        | Mount path or URL of the Management API. If it depends on the request, pass an Effect.                          |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it. |
+| Option              | Meaning                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`          | Mount path of the Dashboard. The Management API needs another path.                                                                                            |
+| `apiBaseUrl`        | Mount path or URL of the Management API. If it depends on the request, pass an Effect.                                                                         |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it.                                                |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](https://ueberbrot.github.io/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
 
 The routes do not authenticate requests. Protect the Dashboard and the Management API with the same
 middleware. Create it with `HttpRouter.middleware`.

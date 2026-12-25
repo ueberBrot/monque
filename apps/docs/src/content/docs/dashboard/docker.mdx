@@ -25,6 +25,10 @@ another origin than the container, trust the origin of the Dashboard and configu
 The container does not authenticate requests. Everybody who can reach it can load the pages and read its
 configuration, but the data comes from your API. Protect the API, and do not put secrets in the variables.
 
+The container sends `Content-Security-Policy: frame-ancestors 'self'`, so other websites cannot show the
+Dashboard in a frame. It has no setting for this. To allow another website, replace the header in your
+reverse proxy.
+
 ## Configuration
 
 | Variable                               | Default  | Meaning                                                                                 |

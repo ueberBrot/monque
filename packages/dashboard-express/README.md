@@ -65,10 +65,11 @@ without actions, set `readOnly: true` there.
 
 ## Options
 
-| Option              | Meaning                                                                                                                                |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiBaseUrl`        | Mount path or URL of the Management router. If it depends on the request, pass a function `({ req, res }) => string`. It can be async. |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it.                        |
+| Option              | Meaning                                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apiBaseUrl`        | Mount path or URL of the Management router. If it depends on the request, pass a function `({ req, res }) => string`. It can be async.                         |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it.                                                |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](https://ueberbrot.github.io/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
 
 The Dashboard reads its own path from the Express mount.
 

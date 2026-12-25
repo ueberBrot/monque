@@ -304,6 +304,11 @@ With `@monque/management-effect`:
 
 ## Dashboard
 
+- Other websites can no longer show the Dashboard in a frame. If one of your websites does, add its origin
+  to the new option `frameAncestors` of the adapter. See
+  [Show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame).
+- If you serve the Dashboard with your own adapter, send the result of
+  `getDashboardContentSecurityPolicy()` as the `Content-Security-Policy` header of the HTML.
 - `dashboardEffectLayer` of `@monque/dashboard-effect` is now `createDashboardEffectLayer`.
 - `@monque/dashboard` no longer exports `getDashboardManifestPath`, `DASHBOARD_RUNTIME_CONFIG_GLOBAL`,
   `DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID` and `DashboardRuntimeConfigSchema`. The names and `manifestPath` are

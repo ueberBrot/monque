@@ -33,11 +33,12 @@ const Dashboard = createDashboardEffectLayer({
 }).pipe(HttpRouter.provideRequest(Platform));
 ```
 
-| Option              | Meaning                                                                                 |
-| ------------------- | --------------------------------------------------------------------------------------- |
-| `basePath`          | Mount path of the Dashboard. The Management API needs another path.                     |
-| `apiBaseUrl`        | Mount path or URL of the Management API. If it depends on the request, pass an Effect.  |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone. |
+| Option              | Meaning                                                                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `basePath`          | Mount path of the Dashboard. The Management API needs another path.                                                                 |
+| `apiBaseUrl`        | Mount path or URL of the Management API. If it depends on the request, pass an Effect.                                              |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                                             |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
 
 Serve the Dashboard with `HttpRouter.serve`, together with the routes of `@monque/management-effect` at
 `/ops/control`.

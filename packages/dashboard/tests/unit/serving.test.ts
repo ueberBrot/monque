@@ -3,7 +3,11 @@ import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
 import { DASHBOARD_RUNTIME_CONFIG_GLOBAL } from "@/asset-metadata";
-import { renderDashboardHtml, shouldServeDashboardHtml } from "@/serving";
+import {
+  getDashboardContentSecurityPolicy,
+  renderDashboardHtml,
+  shouldServeDashboardHtml,
+} from "@/serving";
 
 const template = `<!doctype html>
 <html>
@@ -71,5 +75,21 @@ describe("Dashboard HTML", () => {
     ["/favicon.ico", false],
   ])("answers the path %s: %s", (pathname, expected) => {
     expect(shouldServeDashboardHtml(pathname)).toBe(expected);
+  });
+});
+
+describe(getDashboardContentSecurityPolicy, () => {
+  it.each([
+    "https://portal.example.com/",
+    "https://portal.example.com/app",
+    "portal.example.com",
+    "https://*.example.com",
+    "https://portal.example.com;",
+    "https://portal.example.com,",
+    "'none'",
+  ])("rejects %s, which is not an exact origin", (origin) => {
+    expect(() => getDashboardContentSecurityPolicy([origin])).toThrow(
+      `Invalid frame ancestor: ${origin}`,
+    );
   });
 });
