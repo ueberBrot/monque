@@ -44,6 +44,26 @@ const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
   res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
 
+const listen = async (app: Express) => {
+  const server = createServer((req, res) => {
+    app(req, res);
+  });
+
+  const listening = once(server, "listening");
+  server.listen(0, "127.0.0.1");
+  await listening;
+  const address = server.address();
+
+  const isNetworkListener = (value: ReturnType<typeof server.address>): value is AddressInfo =>
+    value !== null && "port" in new Object(value);
+
+  if (!isNetworkListener(address)) {
+    throw new Error("Expected a local HTTP listener");
+  }
+
+  return { server, port: address.port };
+};
+
 describe("Express Management Adapter", () => {
   it.each(["HTTP", "RPC"] as const)(
     "applies host authentication and request context to %s",
@@ -105,6 +125,23 @@ describe("Express Management Adapter", () => {
 
     expect(deleteJobs).toHaveBeenCalledTimes(status === 200 ? 1 : 0);
   });
+
+  it.each(["//evil.example.com", "/\\evil.example.com"])(
+    "does not take the origin of a request from the path %s",
+    async (path) => {
+      const deleteJobs = createBulkAction();
+      const app = createManagementApp({ monque: createManagementMonque({ deleteJobs }) });
+
+      const response = await request(app)
+        .post(`/monque${path}/api/v1/jobs/actions/delete`)
+        .set("Host", "ops.example.com")
+        .set("Origin", "http://evil.example.com")
+        .send({ name: "mail" });
+
+      expect(response.status).toBe(404);
+      expect(deleteJobs).not.toHaveBeenCalled();
+    },
+  );
 
   it("leaves requests that it does not know to the host", async () => {
     const app = createManagementApp({ monque: createManagementMonque() });
@@ -178,22 +215,7 @@ describe("Express Management Adapter", () => {
     const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>().mockResolvedValue(null);
     const app = createManagementApp({ monque: createManagementMonque({ getJob, cancelJob }) });
 
-    const server = createServer((req, res) => {
-      app(req, res);
-    });
-
-    const listening = once(server, "listening");
-    server.listen(0, "127.0.0.1");
-    await listening;
-    const address = server.address();
-
-    const isNetworkListener = (value: ReturnType<typeof server.address>): value is AddressInfo =>
-      value !== null && "port" in new Object(value);
-
-    if (!isNetworkListener(address)) {
-      throw new Error("Expected a local HTTP listener");
-    }
-
+    const { server, port } = await listen(app);
     let client: ReturnType<typeof httpRequest> | undefined;
 
     try {
@@ -201,7 +223,7 @@ describe("Express Management Adapter", () => {
       client = httpRequest(
         {
           host: "127.0.0.1",
-          port: address.port,
+          port,
           method: "POST",
           path: "/monque/api/v1/jobs/507f1f77bcf86cd799439011/actions/cancel",
           headers: { "content-type": "application/json" },
