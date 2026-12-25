@@ -29,6 +29,12 @@ interface StreamLifetime {
 
 const MAX_RECONNECT_ATTEMPTS = 3;
 
+/**
+ * How long the driver can take to resume a stream before a new one replaces it. By default, it waits
+ * so long for a server.
+ */
+const RESUME_TIMEOUT = 30_000;
+
 /** Every write that makes a job pending or changes its date. */
 const pipeline = [
   {
@@ -153,9 +159,29 @@ export class ChangeStreamHandler {
         }
       };
 
+      // The driver also closes a cursor to resume the stream with another one. If the server ends the
+      // stream, for example because the collection was dropped, this event is the only sign.
+      const onClose = () => {
+        if (!this.isCurrent(lifetime, current)) {
+          return;
+        }
+
+        this.pendingNotifications.setChangeStreamActive(false);
+        lifetime.cancelReconnect?.();
+        lifetime.cancelReconnect = this.ctx.clock.setTimer(() => {
+          if (stream.closed) {
+            onError(new Error("The change stream ended"));
+          }
+        }, RESUME_TIMEOUT);
+      };
+
       // `watch()` sends nothing yet. The driver reports a token with each answer of the server.
       const onToken = () => {
         lifetime.attempts = 0;
+
+        if (this.isCurrent(lifetime, current)) {
+          this.pendingNotifications.setChangeStreamActive(true);
+        }
       };
 
       const onChange = (change: ChangeStreamDocument) => {
@@ -167,18 +193,15 @@ export class ChangeStreamHandler {
       const detach = () => {
         stream.removeListener("change", onChange);
         stream.removeListener("resumeTokenChanged", onToken);
+        stream.removeListener("close", onClose);
       };
 
+      // The error listener stays, because the driver can still report an error after the close.
       const closeStream = async () => {
         try {
           detach();
         } finally {
-          try {
-            await stream.close();
-          } finally {
-            // A closing cursor can still report errors.
-            stream.removeListener("error", onError);
-          }
+          await stream.close();
         }
       };
 
@@ -200,6 +223,7 @@ export class ChangeStreamHandler {
       // The change listener starts the stream, so the error listener comes first.
       stream.on("error", onError);
       stream.on("resumeTokenChanged", onToken);
+      stream.on("close", onClose);
       stream.on("change", onChange);
 
       if (!this.isCurrent(lifetime, cursor)) {
@@ -258,6 +282,7 @@ export class ChangeStreamHandler {
     lifetime.attempts += 1;
     lifetime.cursor = null;
     this.pendingNotifications.setChangeStreamActive(false);
+    lifetime.cancelReconnect?.();
     void this.track(cursor.close());
 
     // The driver can call a listener of the application, and that one can stop or restart.

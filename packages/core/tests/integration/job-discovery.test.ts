@@ -301,4 +301,45 @@ describe("job discovery", () => {
       })),
     );
   });
+
+  it("opens another change stream after the collection was dropped", async () => {
+    const collectionName = uniqueCollectionName("dropped-stream");
+    const { monque: producer } = await suite.create({ collectionName });
+    const observed = spyOnNextCollection(suite.db, collectionName);
+    const { clock, advance } = createManualClock(Date.now());
+
+    const { monque: consumer, collection } = await suite.create({
+      ...NO_POLLS,
+      clock,
+      collectionName,
+    });
+
+    const watch = observed.watch.bind(observed);
+    let connections = 0;
+    vi.spyOn(observed, "watch").mockImplementation((pipeline, options) => {
+      const stream: ChangeStream = watch(pipeline, options);
+      stream.once("resumeTokenChanged", () => {
+        connections += 1;
+      });
+
+      return stream;
+    });
+    const received: string[] = [];
+    consumer.register<string>("work", ({ data }) => {
+      received.push(data);
+    });
+    consumer.start();
+    await waitFor(() => connections === 1);
+
+    await collection.drop();
+    await waitFor(() => {
+      advance(1000);
+
+      return connections === 2;
+    });
+    await producer.enqueue("work", "payload");
+    await waitFor(() => received.length === 1);
+
+    expect(received).toStrictEqual(["payload"]);
+  });
 });
