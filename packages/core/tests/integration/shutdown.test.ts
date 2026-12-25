@@ -47,7 +47,7 @@ describe("shutdown", () => {
     return { monque, collection, passShutdownTimeout };
   };
 
-  it("keeps a handler and its slot when stop() times out, and aborts it when dispose() does", async () => {
+  it("keeps handlers and their slots when stop() times out, and aborts them when dispose() does", async () => {
     const { monque, collection, passShutdownTimeout } = await createScheduler();
     const started = Promise.withResolvers<{ job: Job; signal: AbortSignal }>();
     let runs = 0;
@@ -56,10 +56,17 @@ describe("shutdown", () => {
       started.resolve({ job, signal });
       await untilAborted(signal);
     });
+    const startedOther = Promise.withResolvers<AbortSignal>();
+    monque.register("other", async (_job, { signal }) => {
+      startedOther.resolve(signal);
+      await untilAborted(signal);
+    });
     monque.register("barrier", () => {});
     await monque.enqueue("work", {});
+    const other = await monque.enqueue("other", {});
     monque.start();
     const { job, signal } = await started.promise;
+    const otherSignal = await startedOther.promise;
 
     const stopping = monque.stop();
     await expect(passShutdownTimeout()).resolves.toStrictEqual({
@@ -83,13 +90,14 @@ describe("shutdown", () => {
     await passShutdownTimeout();
     await disposing;
 
-    expect({ runs, abortedEarly, aborted: signal.aborted }).toStrictEqual({
-      runs: 1,
-      abortedEarly: false,
-      aborted: true,
-    });
+    expect({
+      runs,
+      abortedEarly,
+      aborted: [signal.aborted, otherSignal.aborted],
+    }).toStrictEqual({ runs: 1, abortedEarly: false, aborted: [true, true] });
     await expect(collection.find().toArray()).resolves.toMatchObject([
       { _id: job._id, status: JobStatus.PENDING, failCount: 1 },
+      { _id: other._id, status: JobStatus.PENDING, failCount: 1 },
       { _id: waiting._id, status: JobStatus.PENDING, failCount: 0 },
       { _id: barrier._id },
     ]);

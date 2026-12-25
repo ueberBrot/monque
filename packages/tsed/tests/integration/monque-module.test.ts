@@ -10,6 +10,7 @@ import type { Job, JobOf } from "@monque/core";
 import { LOGGER, ProviderScope, Scope } from "@tsed/di";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { Cron, JobController, Job as MonqueJob } from "@/decorators";
 import { MonqueService } from "@/services";
@@ -57,6 +58,11 @@ class PlainJobs {
   cleanup(job: Job) {
     handled.push({ method: "cleanup", data: job.data, controller: this });
   }
+
+  @MonqueJob("count", { schema: z.string().transform(Number) })
+  count(job: Job<number>) {
+    handled.push({ method: "count", data: job.data, controller: this });
+  }
 }
 
 @JobController("request-scoped")
@@ -101,7 +107,7 @@ describe("MonqueModule", () => {
 
   afterEach(resetMonque);
 
-  it("runs the decorated method of each job", async () => {
+  it("runs the decorated method of each job with its validated payload", async () => {
     await bootstrapMonque({ connectionStrategy: "mongoose", imports: [MailJobs, PlainJobs] });
     const service = getService();
 
@@ -110,7 +116,8 @@ describe("MonqueModule", () => {
     await service.now("cleanup", 3);
     await service.now(importUsers, 4);
     await service.now("mail.archive", 5);
-    await waitFor(() => handled.length === 5);
+    await service.now("count", "6");
+    await waitFor(() => handled.length === 6);
 
     const mailJobs: unknown = expect.any(MailJobs);
     const plainJobs: unknown = expect.any(PlainJobs);
@@ -121,6 +128,7 @@ describe("MonqueModule", () => {
         { method: "cleanup", data: 3, controller: plainJobs },
         { method: "importUsers", data: 4, controller: mailJobs },
         { method: "archive", data: 5, controller: mailJobs },
+        { method: "count", data: 6, controller: plainJobs },
       ]),
     );
   });

@@ -17,6 +17,7 @@ import {
 } from "@test-utils/test-utils";
 import { JobFactoryHelpers } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+import { anyMatcher } from "@tests/setup/matchers.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
 import { spyOnNextCollection } from "./helpers.js";
@@ -242,9 +243,12 @@ describe("leases", () => {
 
       suite.track(monque);
       const [result] = await Promise.allSettled([monque.initialize()]);
-      const refused = result.status === "rejected" && result.reason instanceof SchedulerStateError;
 
-      expect(refused).toBe(!free);
+      expect(result).toStrictEqual(
+        free
+          ? { status: "fulfilled", value: undefined }
+          : { status: "rejected", reason: anyMatcher(SchedulerStateError) },
+      );
     },
   );
 });

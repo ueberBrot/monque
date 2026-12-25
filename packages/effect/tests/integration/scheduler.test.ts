@@ -106,10 +106,10 @@ describe("scheduler with MongoDB", () => {
       yield* scheduler.register("mail", () => new MailFailure());
       yield* scheduler.now("mail", {});
       yield* scheduler.start;
-      expect(yield* Deferred.await(failed)).toStrictEqual(new Date(start + 750));
+      expect(yield* Deferred.await(failed)).toStrictEqual(new Date(start + 875));
     }).pipe(
       Effect.provideService(Random.Random, {
-        nextDoubleUnsafe: () => 0,
+        nextDoubleUnsafe: () => 0.25,
         nextIntUnsafe: () => 0,
       }),
     ),

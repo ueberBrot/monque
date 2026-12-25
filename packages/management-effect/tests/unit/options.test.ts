@@ -137,6 +137,20 @@ describe("options that change while the handler runs", () => {
 });
 
 describe("options", () => {
+  it.effect("can have a serializer that is not enumerable", () =>
+    Effect.gen(function* hiddenSerializer() {
+      const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};
+      Object.defineProperty(serializers, "mail", { value: () => Effect.succeed("redacted") });
+
+      const options = yield* makeOptions({
+        serializePayloadByJobName: serializers,
+        context: () => Effect.succeed("operator"),
+      });
+
+      expect(yield* readPayload(makeClient(options))).toBe("redacted");
+    }),
+  );
+
   it.effect("can be a class with getters", () =>
     Effect.gen(function* inheritedOptions() {
       const { monque } = yield* makeOptions();

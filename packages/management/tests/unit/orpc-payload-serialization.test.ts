@@ -41,11 +41,14 @@ describe("payload serialization", () => {
     const job = createManagementJob();
     const context = { role: "admin" };
     const serializePayload = serializeAs("name");
+    const serializers: Record<string, ManagementPayloadSerializer> = {};
+    // A serializer can redact secrets, so one that is not enumerable counts too.
+    Object.defineProperty(serializers, job.name, { value: serializePayload });
 
     const surface = createManagementSurface({
       monque: createManagementMonque({ getJob: getManagementJobById(job) }),
       serializePayload: serializeAs("global"),
-      serializePayloadByJobName: { [job.name]: serializePayload },
+      serializePayloadByJobName: serializers,
     });
 
     const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`, {

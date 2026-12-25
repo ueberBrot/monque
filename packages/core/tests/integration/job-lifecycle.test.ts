@@ -35,9 +35,9 @@ describe("job lifecycle", () => {
       stored: { status: JobStatus.PENDING, failCount: 0 },
     },
     {
-      outcome: "waits for a retry",
+      outcome: "waits for a retry, although another library uses the name NonRetryableError",
       job: { failCount: 1 },
-      failure: new Error("Handler failed"),
+      failure: Object.assign(new Error("Handler failed"), { name: "NonRetryableError" }),
       event: { willRetry: true },
       stored: { status: JobStatus.PENDING, failCount: 2, failReason: "Handler failed" },
     },

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { Monque } from "@/scheduler";
+import { InvalidJobPriorityError } from "@/shared";
 import { minutesFromNow, useSchedulers } from "@test-utils/test-utils";
 import { JobFactory, JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher } from "@tests/setup/matchers.js";
@@ -102,6 +103,15 @@ describe("management of one job", () => {
     expect(changed).toStrictEqual({ ...job, ...change, updatedAt: anyMatcher(Date) });
     expect(changed?.updatedAt.getTime()).toBeGreaterThan(job.updatedAt.getTime());
     await expect(collection.find().toArray()).resolves.toStrictEqual([other, changed]);
+  });
+
+  it("rejects a priority that is not a safe integer and keeps the job", async () => {
+    const { monque, collection } = await suite.create();
+    const job = JobFactory.build();
+    await collection.insertOne(job);
+    const change = monque.setJobPriority(job._id.toHexString(), 0.5);
+    await expect(change).rejects.toThrow(InvalidJobPriorityError);
+    await expect(collection.findOne()).resolves.toStrictEqual(job);
   });
 
   it("makes a failed job due now without its failure and its old claim when it is retried", async () => {
