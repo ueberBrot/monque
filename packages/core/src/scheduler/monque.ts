@@ -15,6 +15,7 @@ import type {
   JobPayload,
   JobSelector,
   JobSummaryPage,
+  DeleteJobOptions,
   JobWriteOptions,
   NowOptions,
   PersistedJob,
@@ -404,11 +405,12 @@ export class Monque extends EventEmitter {
    * Delete a job in any status and emit `job:deleted`. A handler that runs the job continues.
    *
    * @returns Whether a job had this ID
+   * @throws {JobStateError} If you pass a `status` and the job has another one
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async deleteJob(jobId: string): Promise<boolean> {
-    return await this.#run(async ({ manager }) => await manager.deleteJob(jobId));
+  async deleteJob(jobId: string, options?: DeleteJobOptions): Promise<boolean> {
+    return await this.#run(async ({ manager }) => await manager.deleteJob(jobId, options));
   }
   /**
    * Cancel every pending job that matches the filter, and emit one `jobs:cancelled` event with the

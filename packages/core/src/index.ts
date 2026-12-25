@@ -35,6 +35,7 @@ export {
   type JobStatusType,
   type JobSummary,
   type JobSummaryPage,
+  type DeleteJobOptions,
   type JobWriteOptions,
   type NowOptions,
   type PersistedJob,

@@ -233,16 +233,16 @@ export const createManagementOperations = function createManagementOperations<TC
     return await serializeJob(job, context);
   };
 
-  /** Find the job and make sure that the caller may change it. Returns its normalized ID. */
+  /** Find the job and make sure that the caller may change it. The returned ID is normalized. */
   const authorizeJobMutation = async (
     action: Exclude<ManagementAction, "read">,
     idInput: string,
     context: TContext,
-  ): Promise<string> => {
-    const { id, job } = await readPersistedJob(idInput);
-    await policy.requireAction(action, context, { job });
+  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+    const found = await readPersistedJob(idInput);
+    await policy.requireAction(action, context, { job: found.job });
 
-    return id;
+    return found;
   };
 
   const findJobMutator = (
@@ -273,7 +273,7 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<PersistedJob> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
-    const id = await authorizeJobMutation(input.action, idInput, context);
+    const { id } = await authorizeJobMutation(input.action, idInput, context);
     const updated = await exposeError(async () => await mutate(id));
 
     if (!updated) {
@@ -292,9 +292,11 @@ export const createManagementOperations = function createManagementOperations<TC
 
   const executeJobDeletion = async (idInput: string, context: TContext): Promise<void> => {
     const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));
-    const id = await authorizeJobMutation("delete", idInput, context);
+    const { id, job } = await authorizeJobMutation("delete", idInput, context);
+    // Core deletes jobs in every status, but the caller may only delete the job as `authorize` saw it.
+    const { status } = job;
 
-    if (!(await exposeError(async () => await remove(id)))) {
+    if (!(await exposeError(async () => await remove(id, { status })))) {
       throw jobNotFound();
     }
   };

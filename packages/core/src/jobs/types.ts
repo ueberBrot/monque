@@ -90,6 +90,12 @@ export interface JobWriteOptions {
   session?: ClientSession;
 }
 
+/** Options of `deleteJob()`. */
+export interface DeleteJobOptions {
+  /** Delete the job only if it has this status. */
+  status?: JobStatusType;
+}
+
 /**
  * Options of `enqueue()`.
  *

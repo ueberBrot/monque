@@ -170,6 +170,21 @@ describe("management of one job", () => {
     await expect(collection.find().toArray()).resolves.toStrictEqual([other]);
   });
 
+  it("keeps a job that no longer has the status of the deletion", async () => {
+    const { monque, collection } = await suite.create();
+    const job = JobFactory.build({ status: PROCESSING });
+    await collection.insertOne(job);
+    const jobId = job._id.toHexString();
+
+    await expect(monque.deleteJob(jobId, { status: FAILED })).rejects.toMatchObject({
+      name: "JobStateError",
+      message: "Cannot delete job in status 'processing'",
+      attemptedAction: "delete",
+    });
+    await expect(monque.deleteJob(jobId, { status: PROCESSING })).resolves.toBe(true);
+    await expect(monque.deleteJob(jobId, { status: PROCESSING })).resolves.toBe(false);
+  });
+
   it("announces each change once", async () => {
     const { monque } = await suite.create();
     const { _id } = await monque.enqueue("work", {});

@@ -3,7 +3,13 @@ import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import type { EmitEvent } from "@/events";
 import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { BulkOperationResult, JobSelector, JobStatusType, PersistedJob } from "@/jobs";
+import type {
+  BulkOperationResult,
+  DeleteJobOptions,
+  JobSelector,
+  JobStatusType,
+  PersistedJob,
+} from "@/jobs";
 import {
   InvalidJobPriorityError,
   JobStateError,
@@ -29,6 +35,7 @@ const ACTION_TEXTS: Record<JobAction, string> = {
   retry: "retry",
   reschedule: "reschedule",
   setJobPriority: "change priority of",
+  delete: "delete",
 };
 
 /** Explain why the action did not change the job. Returns null if there is no job. */
@@ -161,15 +168,19 @@ export class JobManager {
       async (_id) => await this.editPendingJob("setJobPriority", _id, { priority }),
     );
   }
-  async deleteJob(jobId: string): Promise<boolean> {
+  async deleteJob(jobId: string, { status }: DeleteJobOptions = {}): Promise<boolean> {
     const deleted = await this.changeJob("delete job", jobId, async (_id) => {
-      const { deletedCount } = await this.ctx.collection.deleteOne({ _id });
+      const { deletedCount } = await this.ctx.collection.deleteOne(
+        status === undefined ? { _id } : { _id, status },
+      );
 
       if (deletedCount > 0) {
         this.ctx.emit("job:deleted", { jobId });
+
+        return true;
       }
 
-      return deletedCount > 0;
+      return status === undefined ? false : refuse("delete", await this.findCurrent(_id));
     });
 
     return deleted === true;
