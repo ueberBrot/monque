@@ -1,7 +1,7 @@
-import type { CursorPage, PersistedJob } from "@monque/core";
+import type { PersistedJob } from "@monque/core";
 
 import { presentValues } from "../present-values.js";
-import type { JobCursorPageDto, JobDto } from "../schemas/index.js";
+import type { JobDto } from "../schemas/index.js";
 
 export const toJobSummaryDto = (job: Omit<PersistedJob, "data">): JobDto => ({
   id: job._id.toHexString(),
@@ -25,9 +25,3 @@ export const toJobSummaryDto = (job: Omit<PersistedJob, "data">): JobDto => ({
     uniqueKey: job.uniqueKey,
   }),
 });
-
-export const toJobSummaryPageDto = function toJobSummaryPageDto(
-  page: Omit<CursorPage, "jobs"> & { jobs: Omit<PersistedJob, "data">[] },
-): JobCursorPageDto {
-  return { ...page, jobs: page.jobs.map(toJobSummaryDto) };
-};

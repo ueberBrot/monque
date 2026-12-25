@@ -13,6 +13,36 @@ const serializeAs = (source: string) =>
   vi.fn<ManagementPayloadSerializer>(async () => await Promise.resolve({ source }));
 
 describe("payload serialization", () => {
+  it.each(["/api/v1/jobs", "/api/v1/jobs?view=summary", "/api/v1/jobs/"])(
+    "serializes the texts of a job in %s",
+    async (path) => {
+      const job = createManagementJob({ failReason: "Rejected jo@example.com", uniqueKey: "jo" });
+      const page = { jobs: [job], cursor: null, hasNextPage: false, hasPreviousPage: false };
+
+      const surface = createManagementSurface({
+        monque: createManagementMonque({
+          getJobsWithCursor: async () => await Promise.resolve(page),
+          getJobSummariesWithCursor: async () => await Promise.resolve(page),
+          getJob: getManagementJobById(job),
+        }),
+        serializeText: async ({ field, text, context }) =>
+          await Promise.resolve(
+            field === "uniqueKey" ? null : `${text.slice(0, 8)} for ${String(context)}`,
+          ),
+      });
+
+      const response = await handleManagementGet(
+        surface,
+        path.endsWith("/") ? `${path}${job._id.toHexString()}` : path,
+        { managementContext: "alice" },
+      );
+
+      const body = await response.text();
+      expect(body).toContain('"failureReason":"Rejected for alice"');
+      expect(body).not.toContain("uniqueKey");
+    },
+  );
+
   it.each(["list", "detail"])("serializes the payloads of a %s response", async (route) => {
     const job = createManagementJob();
     const page = { jobs: [job], cursor: null, hasNextPage: false, hasPreviousPage: false };

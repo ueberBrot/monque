@@ -6,6 +6,8 @@ export type {
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,
+  ManagementTextSerializationInput,
+  ManagementTextSerializer,
 } from "./operations/index.js";
 
 export { createManagementRouter, generateManagementOpenApiDocument } from "./orpc/index.js";

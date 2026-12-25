@@ -6,6 +6,7 @@ import type {
   ManagementMonque,
   ManagementOptions,
   ManagementPayloadSerializationInput,
+  ManagementTextSerializationInput,
 } from "@monque/management";
 import type * as Effect from "effect/Effect";
 import type { HttpServerRequest } from "effect/http";
@@ -41,6 +42,15 @@ interface ManagementHostEffects<TContext, R> {
   serializePayload?: PayloadSerializer<TContext, R> | undefined;
   /** Payload serializers by job name. They take precedence over `serializePayload`. */
   serializePayloadByJobName?: Record<string, PayloadSerializer<TContext, R>> | undefined;
+  /**
+   * Serializer for `failureReason` and `uniqueKey`, also in summaries. These texts can repeat values
+   * of the payload, and the payload serializers do not change them. `null` leaves the text out.
+   */
+  serializeText?:
+    | ((
+        input: ManagementTextSerializationInput<TContext>,
+      ) => Effect.Effect<string | null, unknown, R>)
+    | undefined;
 }
 
 /**

@@ -8,4 +8,6 @@ export type {
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,
+  ManagementTextSerializationInput,
+  ManagementTextSerializer,
 } from "./types.js";

@@ -105,6 +105,24 @@ export type ManagementPayloadSerializer<TContext = unknown> = (
 /* oxlint-enable anti-slop/no-unknown-returns */
 
 /**
+ * Input of the text serializer.
+ *
+ * @template TContext - Type of `managementContext`.
+ */
+export interface ManagementTextSerializationInput<TContext = unknown> {
+  field: "failureReason" | "uniqueKey";
+  text: string;
+  /** A summary has no payload. */
+  job: Omit<PersistedJob, "data">;
+  context: TContext;
+}
+
+/** Converts a text of a job before the API returns it. Return `null` to leave the text out. */
+export type ManagementTextSerializer<TContext = unknown> = (
+  input: ManagementTextSerializationInput<TContext>,
+) => Promise<string | null>;
+
+/**
  * Options of `createManagementSurface()`.
  *
  * @template TContext - Type of `managementContext`.
@@ -130,4 +148,9 @@ export interface ManagementOptions<TContext = unknown> {
   serializePayload?: ManagementPayloadSerializer<TContext> | undefined;
   /** Payload serializers by job name. They take precedence over `serializePayload`. */
   serializePayloadByJobName?: Record<string, ManagementPayloadSerializer<TContext>> | undefined;
+  /**
+   * Serializer for `failureReason` and `uniqueKey`, also in summaries. These texts can repeat values
+   * of the payload, and the payload serializers do not change them.
+   */
+  serializeText?: ManagementTextSerializer<TContext> | undefined;
 }

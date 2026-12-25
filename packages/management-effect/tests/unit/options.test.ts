@@ -252,7 +252,7 @@ describe("defects", () => {
     }),
   );
 
-  it.effect.each(["monque", "readOnly", "authorize", "serializePayload"] as const)(
+  it.effect.each(["monque", "readOnly", "authorize", "serializePayload", "serializeText"] as const)(
     "stay internal when the getter of %s throws",
     (name) =>
       Effect.gen(function* getterDefect() {
