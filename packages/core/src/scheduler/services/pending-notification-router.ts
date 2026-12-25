@@ -114,7 +114,7 @@ export class PendingNotificationRouter {
 
     run.controller.abort();
   }
-  /** Also waits for the claims of every earlier close, because the database can close next. */
+  /** Also waits for the reads of every earlier close, because the database can close next. */
   async dispose(): Promise<void> {
     this.disposed = true;
     this.close();

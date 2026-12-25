@@ -142,16 +142,16 @@ export class WorkerAdmission {
       ]),
     );
   }
+  /** Whether the limit of the instance allows no other job. */
+  isFull(): boolean {
+    return this.freeInstanceSlots() <= 0;
+  }
   /** How many jobs this worker can take now. */
   freeSlots(name: string): number {
     const worker = this.registrations.get(name);
-    const { instanceConcurrency = Infinity } = this.options;
 
     return worker
-      ? Math.max(
-          Math.min(worker.concurrency - worker.slots.size, instanceConcurrency - this.slots.size),
-          0,
-        )
+      ? Math.max(Math.min(worker.concurrency - worker.slots.size, this.freeInstanceSlots()), 0)
       : 0;
   }
   /** Whether one more job can run. A replacement can allow fewer jobs than were claimed. */
@@ -185,5 +185,10 @@ export class WorkerAdmission {
   /** Heartbeats renew these claims. The database can hold one before its response arrives. */
   activeClaimIds(): string[] {
     return [...this.slots].map(({ claimId }) => claimId);
+  }
+  private freeInstanceSlots(): number {
+    const { instanceConcurrency = Infinity } = this.options;
+
+    return instanceConcurrency - this.slots.size;
   }
 }

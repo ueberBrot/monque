@@ -82,7 +82,7 @@ telemetry, each search records a `recovery` span. See
 
 ## Indexes
 
-2.0 needs three indexes less, so every write is cheaper. `initialize()` does not remove them from an existing
+2.0 needs three fewer indexes, so every write is cheaper. `initialize()` does not remove them from an existing
 collection. When no 1.x scheduler runs anymore, drop them in `mongosh`:
 
 ```js

@@ -47,8 +47,8 @@ export interface JobOwnershipDependencies {
 }
 
 /**
- * Claims jobs for this scheduler instance and stores their results. It never repeats a write, and
- * it leaves events and wakeups to its callers.
+ * Claims jobs for this scheduler instance and stores their results. It repeats only a failed release,
+ * and it leaves events and wakeups to its callers.
  */
 export class JobOwnership {
   private readonly ctx: JobOwnershipDependencies;
@@ -72,11 +72,20 @@ export class JobOwnership {
   }
   /** Give back the jobs of these claims. */
   async releaseClaims(claimIds: readonly string[]): Promise<void> {
-    await this.ctx.observe("claim.release", async () => {
+    const release = async () => {
       await this.ctx.collection.updateMany(this.claimFilter(claimIds), {
         $set: { status: JobStatus.PENDING, updatedAt: this.now() },
         $unset: CLAIM_CLEANUP_FIELDS,
       });
+    };
+
+    await this.ctx.observe("claim.release", async () => {
+      try {
+        await release();
+      } catch {
+        // After a failover, the driver repeats only writes of one document.
+        await release();
+      }
     });
   }
   /** The jobs that these claims still own, in the order in which they run. */

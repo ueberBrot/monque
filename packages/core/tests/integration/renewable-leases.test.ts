@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { setTimeout } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
 import { Collection } from "mongodb";
+import type { Document, Filter } from "mongodb";
 import { afterEach, describe, expect, inject, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -93,30 +94,31 @@ describe("renewable leases", () => {
     }
   });
 
-  /** Four jobs in this order. The first two are claimed alone, the others together. */
+  /** Jobs that run in the order of their payloads. After the first two, a claim takes many. */
   const createBatch = async () => {
     const created = await suite.create({ leaseDuration: 1000, workerConcurrency: 20 });
+    const payloads = Array.from({ length: 20 }, (_, index) => index + 1);
     await created.monque.enqueueMany(
-      [1, 2, 3, 4].map((data) => ({ data, name: "work", priority: -data })),
+      payloads.map((data) => ({ data, name: "work", priority: -data })),
     );
 
-    return created;
+    return { ...created, payloads };
   };
 
   it.each([false, true])(
     "runs each job once if another process recovers one while a handler blocks the event loop (schema: %s)",
     async (hasSchema) => {
-      const { monque, collection } = await createBatch();
-      const state = new Int32Array(new SharedArrayBuffer(8));
+      const { monque, collection, payloads } = await createBatch();
+      const state = new Int32Array(new SharedArrayBuffer(4));
       const runs: number[] = [];
       monque.register<number>(
         "work",
         ({ data }) => {
           runs.push(data);
 
-          if (data === 3) {
+          if (Atomics.load(state, 0) === 0) {
             Atomics.store(state, 0, data);
-            Atomics.wait(state, 1, 0, 10_000);
+            Atomics.wait(state, 0, data, 10_000);
           }
         },
         hasSchema ? { schema: z.number() } : {},
@@ -134,48 +136,53 @@ describe("renewable leases", () => {
       await once(thread, "online");
       monque.start();
       await waitFor(
-        async () => (await collection.countDocuments({ status: JobStatus.COMPLETED })) === 4,
+        async () =>
+          (await collection.countDocuments({ status: JobStatus.COMPLETED })) === payloads.length,
         { timeout: 20_000 },
       );
       await thread.terminate();
-      expect(Atomics.load(state, 1)).toBe(1);
-      expect(runs).toStrictEqual([1, 2, 3, 4]);
+      expect(Atomics.load(state, 0)).toBe(-1);
+      expect(runs.toSorted((first, second) => first - second)).toStrictEqual(payloads);
     },
   );
 
-  it("recovers a job that it could not give back while another job of the claim runs", async () => {
+  it("recovers jobs that it could not give back while another job of the claim runs", async () => {
     const { monque, collection } = await createBatch();
     const finish: PromiseWithResolvers<void> = Promise.withResolvers();
     const { updateMany } = getCollectionMethods();
-    let released = false;
+    let kept: Filter<Document> | undefined;
+    let failures = 0;
     vi.spyOn(Collection.prototype, "updateMany").mockImplementation(async function failRelease(
       this: Collection,
       ...args
     ) {
-      if (!released && !Array.isArray(args[1]) && !("$or" in args[0])) {
-        released = true;
+      // The scheduler repeats a failed release once.
+      if (failures < 2 && !Array.isArray(args[1]) && !("$or" in args[0])) {
+        failures += 1;
+        [kept] = args;
 
         throw new Error("offline");
       }
 
       return await updateMany.apply(this, args);
     });
-    monque.register<number>("work", async ({ data }) => {
-      if (data === 3) {
-        monque.pause();
+    monque.register("work", async () => {
+      monque.pause();
+      await setTimeout(100);
+
+      if (kept) {
         await finish.promise;
+      } else {
+        monque.resume();
       }
     });
     monque.start();
 
     try {
-      await waitFor(() => released);
-      await waitFor(
-        async () => (await collection.countDocuments({ data: 4, status: JobStatus.PENDING })) === 1,
-      );
-      await expect(collection.findOne({ data: 3 })).resolves.toMatchObject({
-        status: JobStatus.PROCESSING,
-      });
+      await waitFor(() => kept !== undefined);
+      await expect(collection.countDocuments(kept)).resolves.toBeGreaterThan(0);
+      await waitFor(async () => (await collection.countDocuments(kept)) === 0);
+      await expect(collection.countDocuments({ status: JobStatus.PROCESSING })).resolves.toBe(1);
     } finally {
       finish.resolve();
     }

@@ -78,35 +78,36 @@ export class JobDiscovery {
     }
   }
   private async readCollation(signal: AbortSignal): Promise<boolean> {
-    let isExact = false;
-
     try {
       const options = await this.ctx.collection.options({ readPreference: "primary" });
       const collation: unknown = options["collation"];
-      isExact = collation === undefined || collation === null || hasSimpleCollation(collation);
+
+      if (!signal.aborted) {
+        return collation === undefined || collation === null || hasSimpleCollation(collation);
+      }
     } catch (error) {
       if (!signal.aborted) {
+        // Later polls use this answer, also if a listener throws.
+        this.exactNames = Promise.resolve(false);
         this.ctx.emit("job:error", { error: toError(error) });
+
+        return false;
       }
     }
 
     // The collection can be another one when the next run starts.
-    if (signal.aborted) {
-      this.exactNames = null;
+    this.exactNames = null;
 
-      return false;
-    }
-
-    return isExact;
+    return false;
   }
   private async readDueNames(
     names: ReadonlySet<string>,
     signal: AbortSignal,
   ): Promise<ReadonlySet<string>> {
     // The comparison uses the collation of the collection, so it finds the workers of a stored name.
-    const workers = {
-      $filter: { input: { $literal: [...names] }, cond: { $eq: ["$$this", "$_id"] } },
-    };
+    const workers = (await this.matchesNamesExactly(signal))
+      ? ["$_id"]
+      : { $filter: { input: { $literal: [...names] }, cond: { $eq: ["$$this", "$_id"] } } };
 
     const pending = await this.ctx.collection
       .aggregate<{ worker: string; nextRunAt: Date }>(

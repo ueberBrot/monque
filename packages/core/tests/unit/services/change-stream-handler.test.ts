@@ -363,57 +363,34 @@ describe(ChangeStreamHandler, () => {
 
     it.each([
       {
-        label: "named insert",
-        event: { operationType: "insert", fullDocument: { name: "email", nextRunAt: due } },
-        name: "email",
-        date: due,
+        operationType: "insert",
+        fullDocument: { name: "email", nextRunAt: due },
+        call: ["email", due],
       },
       {
-        label: "insert without date",
-        event: { operationType: "insert", fullDocument: { name: "email" } },
-        name: "email",
+        operationType: "update",
+        fullDocument: { name: "retry", nextRunAt: due },
+        call: ["retry", due],
       },
       {
-        label: "insert without name",
-        event: { operationType: "insert", fullDocument: { nextRunAt: due } },
+        operationType: "replace",
+        fullDocument: { name: "edited", nextRunAt: due },
+        call: ["edited", due],
       },
       {
-        label: "pending update without metadata",
-        event: {
-          operationType: "update",
-          fullDocument: { status: JobStatus.PENDING },
-        },
+        operationType: "insert",
+        fullDocument: { name: "scheduled", nextRunAt: future },
+        call: ["scheduled", future],
       },
-      {
-        label: "pending update with metadata",
-        event: {
-          operationType: "update",
-          fullDocument: { status: JobStatus.PENDING, name: "retry", nextRunAt: due },
-        },
-        name: "retry",
-        date: due,
-      },
-      {
-        label: "replacement",
-        event: {
-          operationType: "replace",
-          fullDocument: { status: JobStatus.PENDING, name: "edited", nextRunAt: due },
-        },
-        name: "edited",
-        date: due,
-      },
-      {
-        label: "future insert",
-        event: { operationType: "insert", fullDocument: { name: "scheduled", nextRunAt: future } },
-        name: "scheduled",
-        date: future,
-      },
-    ])("forwards $label synchronously", ({ event, name, date }) => {
+      { operationType: "insert", fullDocument: { name: "email" }, call: ["email", undefined] },
+      { operationType: "insert", fullDocument: { nextRunAt: due }, call: [] },
+    ])("forwards an $operationType of $fullDocument", ({ operationType, fullDocument, call }) => {
       handler.setup();
-      stream.emit("change", event);
-      expect(pendingNotifications.notifyObservedJob.mock.calls).toStrictEqual([
-        name === undefined ? [] : [name, date],
-      ]);
+      stream.emit("change", {
+        operationType,
+        fullDocument: { ...fullDocument, status: JobStatus.PENDING },
+      });
+      expect(pendingNotifications.notifyObservedJob.mock.calls).toStrictEqual([call]);
     });
 
     it.each(["stopped", "processing"])(

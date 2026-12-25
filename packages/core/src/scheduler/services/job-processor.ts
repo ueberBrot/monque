@@ -190,7 +190,7 @@ export class JobProcessor {
     for (const [name, streak] of this.due) {
       const openClaims = this.claimLimits.open - this.openClaims.size;
 
-      if (openClaims <= 0) {
+      if (openClaims <= 0 || this.ctx.admission.isFull()) {
         return;
       }
 
@@ -202,7 +202,8 @@ export class JobProcessor {
         // Often only one job is due, so the first claims come one after the other.
         const count = Math.min(freeSlots, openClaims, streak < 2 ? 1 : freeSlots);
 
-        for (let index = 0; index < count; index += 1) {
+        // Instrumentation of a claim can stop or pause the scheduler, or replace the worker.
+        for (let index = 0; index < count && this.canTakeJob(name); index += 1) {
           this.startClaim(name, streak, 1);
         }
       }
@@ -210,27 +211,44 @@ export class JobProcessor {
   }
   /** The slots for the next claims of a name. A claim for many jobs already asks for all of them. */
   private freeSlots(name: string): number {
-    const { admission, options } = this.ctx;
     const openClaims = [...this.openClaims];
 
     if (openClaims.some((claim) => claim.name === name && claim.slots.length > 1)) {
       return 0;
     }
 
-    const freeSlots = admission.freeSlots(name);
+    const freeSlots = this.ctx.admission.freeSlots(name);
 
-    if (options.instanceConcurrency === undefined) {
+    if (this.ctx.options.instanceConcurrency === undefined) {
       return freeSlots;
     }
 
-    // The names that can take a job share the slots of an instance with a limit.
-    const ready = [...this.due.keys()].filter(
-      (due) => this.canStart(due) && admission.freeSlots(due) > 0,
-    );
+    return Math.ceil(freeSlots / this.countReadyNames(name, freeSlots));
+  }
+  /**
+   * How many names can take a job and share the slots of an instance with a limit. Thousands of names
+   * can be due, so this stops at `limit`.
+   */
+  private countReadyNames(name: string, limit: number): number {
+    const ready = new Set([name]);
 
-    const names = new Set([name, ...ready, ...openClaims.map((claim) => claim.name)]);
+    for (const claim of this.openClaims) {
+      if (this.canTakeJob(claim.name)) {
+        ready.add(claim.name);
+      }
+    }
 
-    return Math.ceil(freeSlots / names.size);
+    for (const due of this.due.keys()) {
+      if (ready.size >= limit) {
+        break;
+      }
+
+      if (this.canTakeJob(due)) {
+        ready.add(due);
+      }
+    }
+
+    return ready.size;
   }
   private startClaim(name: string, streak: number, count: number): void {
     const slots = this.ctx.admission.occupy(name, count);
@@ -248,15 +266,15 @@ export class JobProcessor {
     return [...this.openClaims].some((claim) => claim.name === name);
   }
   private async claim(claim: Claim): Promise<void> {
-    const { admission, clock, emit, notifyPendingJob, observe, options } = this.ctx;
+    const { admission, observe } = this.ctx;
     const { name, slots } = claim;
     let foundLast = false;
 
     try {
       foundLast = await observe("dispatch", async () => await this.claimAndStart(claim));
     } catch (error) {
-      notifyPendingJob(name, new Date(clock.now() + options.pollInterval));
-      emit("job:error", { error: toError(error) });
+      this.tryAgainLater(name);
+      this.ctx.emit("job:error", { error: toError(error) });
     } finally {
       for (const slot of slots) {
         if (!slot.running) {
@@ -370,6 +388,13 @@ export class JobProcessor {
   private canStart(name: string): boolean {
     return !this.signal.aborted && !this.ctx.admission.isPaused(name);
   }
+  private canTakeJob(name: string): boolean {
+    return this.canStart(name) && this.ctx.admission.freeSlots(name) > 0;
+  }
+  private tryAgainLater(name: string): void {
+    const { clock, notifyPendingJob, options } = this.ctx;
+    notifyPendingJob(name, new Date(clock.now() + options.pollInterval));
+  }
   private async release(claimed: readonly ClaimedJob[]): Promise<void> {
     try {
       await this.ctx.ownership.releaseClaims(claimIdsOf(claimed.map(({ slot }) => slot)));
@@ -412,7 +437,11 @@ export class JobProcessor {
     const { job } = claimed;
     const startedAt = clock.monotonicNow();
     emit("job:start", job);
-    await this.runHandler(claimed, worker);
+
+    if (!(await this.runHandler(claimed, worker))) {
+      return;
+    }
+
     const duration = clock.monotonicNow() - startedAt;
     const completed = await ownership.completeOwned(job);
 
@@ -421,7 +450,8 @@ export class JobProcessor {
       emit("job:complete", { job: completed, duration });
     }
   }
-  private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<void> {
+  /** Returns false if the handler did not run, because the job is no longer claimed. */
+  private async runHandler(claimed: ClaimedJob, worker: WorkerRegistration): Promise<boolean> {
     const { observe } = this.ctx;
     const { job } = claimed;
     const { schema } = worker;
@@ -433,16 +463,12 @@ export class JobProcessor {
         ? await observe("validation", async () => await validatePayload(job, schema))
         : job;
 
-      // The handlers of other jobs can run between the validation and this one.
-      if (this.isLate(claimed)) {
-        const owned = await this.confirm(job.name, [claimed]);
-
-        if (owned.length === 0) {
-          return;
+      return await observe("worker", async () => {
+        // The handlers of other jobs and instrumentation can run between the claim and this one.
+        if (this.isLate(claimed) && !(await this.keepClaim(claimed))) {
+          return false;
         }
-      }
 
-      await observe("worker", async () => {
         // The validation can outlast the shutdown timeout.
         controller.signal.throwIfAborted();
 
@@ -452,9 +478,27 @@ export class JobProcessor {
           // A handler that finished must not abort, also if its result is not stored yet.
           this.runningHandlers.delete(controller);
         }
+
+        return true;
       });
     } finally {
       this.runningHandlers.delete(controller);
+    }
+  }
+  /** Renew the late claim of a job. If that fails, give the job back, because it has not run yet. */
+  private async keepClaim(claimed: ClaimedJob): Promise<boolean> {
+    const { job } = claimed;
+
+    try {
+      const owned = await this.confirm(job.name, [claimed]);
+
+      return owned.length > 0;
+    } catch (error) {
+      await this.release([claimed]);
+      this.tryAgainLater(job.name);
+      this.ctx.emit("job:error", { error: toError(error), job });
+
+      return false;
     }
   }
   private async fail(job: PersistedJob, worker: WorkerRegistration, error: Error): Promise<void> {

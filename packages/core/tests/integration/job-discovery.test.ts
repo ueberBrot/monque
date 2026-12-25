@@ -371,6 +371,9 @@ describe("job discovery", () => {
         .collection(collectionName)
         .replaceOne({ _id: job._id }, { ...job, nextRunAt: new Date() });
       await waitForStatus(producer, job._id, JobStatus.COMPLETED);
+      await db
+        .collection(collectionName)
+        .insertOne({ name: "work", status: JobStatus.COMPLETED, nextRunAt: new Date(0) });
       await producer.enqueue("barrier", {}, { runAt: new Date(Date.now() + 60_000) });
       await waitFor(() => events.some((event) => event.fullDocument?.name === "barrier"), {
         timeout: 3000,

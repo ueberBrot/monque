@@ -6,7 +6,7 @@ interface RecoveryThreadData {
   readonly uri: string;
   readonly db: string;
   readonly collection: string;
-  /** The payload of the job that blocks the test, and then 1 when a later job is recovered. */
+  /** The payload of the job that blocks the test, 0 if none does, or -1 after the recovery. */
   readonly state: Int32Array;
 }
 
@@ -17,34 +17,37 @@ const { uri, db, collection, state } = workerData as RecoveryThreadData;
 const client = new MongoClient(uri, { directConnection: true });
 const jobs = client.db(db).collection(collection);
 
-/** Returns whether the claim of a job that waits behind the blocking one had expired. */
-const recoverLateClaim = async (): Promise<boolean> => {
-  const blocking = Atomics.load(state, 0);
+const answer = (value: number): void => {
+  Atomics.store(state, 0, value);
+  Atomics.notify(state, 0);
+};
 
-  if (blocking === 0) {
-    return false;
-  }
+/** Recover a job that waits behind the blocking one, once its lease is over. */
+const recoverLateClaim = async (blocking: number): Promise<void> => {
+  const waiting = { status: "processing", data: { $gt: blocking } };
 
   const { modifiedCount } = await jobs.updateOne(
-    {
-      status: "processing",
-      data: { $gt: blocking },
-      $expr: { $lte: ["$leaseExpiresAt", "$$NOW"] },
-    },
+    { ...waiting, $expr: { $lte: ["$leaseExpiresAt", "$$NOW"] } },
     { $set: { status: "pending" }, $unset: { claimedBy: "", claimId: "", leaseExpiresAt: "" } },
   );
 
-  return modifiedCount === 1;
+  if (modifiedCount === 1) {
+    answer(-1);
+  } else if ((await jobs.countDocuments(waiting)) === 0) {
+    answer(0);
+  }
 };
 
-// oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows the one before.
-while (!(await recoverLateClaim())) {
+while (Atomics.load(state, 0) !== -1) {
+  const blocking = Atomics.load(state, 0);
+
+  if (blocking > 0) {
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows the one before.
+    await recoverLateClaim(blocking);
+  }
+
   // oxlint-disable-next-line eslint/no-await-in-loop -- Each attempt follows the one before.
   await pauseFor(20);
 }
 
 await client.close();
-
-Atomics.store(state, 1, 1);
-
-Atomics.notify(state, 1);

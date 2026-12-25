@@ -215,6 +215,18 @@ describe(JobProcessor, () => {
       );
     });
 
+    it("claims for later polls although a listener throws when the collation is unknown", async () => {
+      register(["work"]);
+      const error = new Error("Listener failed");
+      ctx.mockCollection.options.mockRejectedValue(new Error("Access denied"));
+      ctx.emit.mockImplementationOnce(() => {
+        throw error;
+      });
+      await expect(poll("work")).rejects.toThrow(error);
+      await poll("work");
+      expect(claimedNames()).toStrictEqual(["work"]);
+    });
+
     it("reports a failed read, and then tries every name", async () => {
       register(["work"]);
       const error = new Error("Read unavailable");
@@ -291,6 +303,24 @@ describe(JobProcessor, () => {
         { name: "second", limit: 2 },
       ]);
       claim.resolve([]);
+      handler.resolve();
+      await settle();
+    });
+
+    it("shares the slots of an instance only among names that can take a job", async () => {
+      ctx.options.instanceConcurrency = 10;
+      const handler = createReply();
+      const claim = createReply<null>();
+      register(["full"]);
+      register(["work"], handler.read, 10);
+      const jobs = [createJob("first"), createJob("second")];
+      ctx.mockCollection.findOneAndUpdate.mockImplementation(async ({ name }: Filter<Document>) =>
+        name === "full" ? await claim.read() : (jobs.shift() ?? null),
+      );
+      await poll();
+      await settle();
+      expect(ctx.mockCollection.find.mock.calls[0]?.[1]?.limit).toBe(7);
+      claim.resolve(null);
       handler.resolve();
       await settle();
     });
@@ -380,6 +410,27 @@ describe(JobProcessor, () => {
       expect(drained).toHaveBeenCalledOnce();
     });
 
+    it("sends no more claims once instrumentation of one stops the scheduler", async () => {
+      register(["work"], () => {}, 5);
+      claimsOne(createJob("first"), createJob("second"));
+      let sent = 0;
+      processor = new JobProcessor({
+        ...ctx,
+        observe: async (operation, perform) => {
+          sent += operation === "dispatch" ? 1 : 0;
+
+          if (sent === 3) {
+            run.abort();
+          }
+
+          return await perform();
+        },
+      });
+      await poll("work");
+      await settle();
+      expect(sent).toBe(3);
+    });
+
     it("runs a job with the worker that replaced the one it was claimed for", async () => {
       const handler = vi.fn<Handler>();
       const replacement = vi.fn<Handler>();
@@ -436,24 +487,29 @@ describe(JobProcessor, () => {
     );
 
     it.each([
-      { state: "runs", running: true },
-      { state: "stopped", running: false },
-    ])("reports a failed release only while the scheduler $state", async ({ running }) => {
+      { failures: 1, running: true, reported: false },
+      { failures: 2, running: true, reported: true },
+      { failures: 2, running: false, reported: false },
+    ])("repeats a failed release once: %o", async ({ failures, running, reported }) => {
       ctx.isRunning.mockReturnValue(running);
       register(["email"]);
       const claim = createReply<PersistedJob>();
       const job = JobFactoryHelpers.processing({ name: "email" });
       const error = new Error("Database closed");
       ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
-      ctx.mockCollection.updateMany.mockRejectedValueOnce(error);
+
+      for (let failure = 0; failure < failures; failure += 1) {
+        ctx.mockCollection.updateMany.mockRejectedValueOnce(error);
+      }
+
       await poll("email");
       await claim.requested;
       ctx.admission.pause();
       claim.resolve(job);
       await settle();
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
       expect(ctx.emitHistory).toStrictEqual(
-        running ? [{ event: "job:error", payload: { error, job } }] : [],
+        reported ? [{ event: "job:error", payload: { error, job } }] : [],
       );
     });
 
@@ -582,6 +638,36 @@ describe(JobProcessor, () => {
         ]);
       },
     );
+
+    it("gives back a job if it cannot renew its late claim before the handler", async () => {
+      const handler = vi.fn<Handler>();
+      const validation = createReply<{ value: unknown }>();
+      const error = new Error("Connection closed");
+      const job = createJob("late");
+      ctx.admission.register(job.name, handler, {
+        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
+      });
+      claimsOne(job);
+      ctx.mockCollection.updateMany.mockRejectedValueOnce(error);
+      await poll(job.name);
+      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
+      validation.resolve({ value: job.data });
+      await settle();
+      expect(handler).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+        objectContainingMatcher({ claimId: { $in: [job.claimId] } }),
+        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+      );
+      expect(ctx.emitHistory).toStrictEqual([
+        { event: "job:start", payload: job },
+        { event: "job:error", payload: { error, job } },
+      ]);
+      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(
+        job.name,
+        new Date(Date.now() + ctx.options.pollInterval),
+      );
+      expect(ctx.admission.freeSlots(job.name)).toBeGreaterThan(0);
+    });
 
     it.each([
       { outcome: "retry", status: JobStatus.PENDING, thrown: new Error("Fail"), willRetry: true },

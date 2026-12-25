@@ -35,7 +35,7 @@ A scheduler starts the jobs that it adds itself at once, also without a Change S
 scheduler fills the free slot at once too.
 
 Polling reads only an index. If you create the collection yourself, do not give it a collation. With a
-collation, each poll must try to claim a job for every worker.
+collation, the scheduler must read the names of all due jobs whenever a job arrives.
 
 ## Watch the connection
 

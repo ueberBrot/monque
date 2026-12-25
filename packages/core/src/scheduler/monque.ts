@@ -568,8 +568,8 @@ export class Monque extends EventEmitter {
     this.#initialized.processing.start();
   }
   /**
-   * Stop claiming jobs and wait for the running ones, at most for `shutdownTimeout`. Call `start()`
-   * to continue.
+   * Stop claiming jobs, and wait for open claims and running jobs, at most for `shutdownTimeout`. Call
+   * `start()` to continue.
    *
    * If jobs still run after the timeout, the scheduler emits `job:error` with a
    * `ShutdownTimeoutError` that lists them. They keep running, and only `dispose()` aborts them. If

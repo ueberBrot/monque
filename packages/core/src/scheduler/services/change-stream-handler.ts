@@ -34,7 +34,10 @@ const pipeline = [
   {
     $match: {
       $or: [
-        { operationType: { $in: ["insert", "replace"] } },
+        {
+          operationType: { $in: ["insert", "replace"] },
+          "fullDocument.status": JobStatus.PENDING,
+        },
         {
           operationType: "update",
           $or: [
@@ -241,12 +244,13 @@ export class ChangeStreamHandler {
 
     const document = "fullDocument" in change ? change.fullDocument : undefined;
 
-    if (change.operationType !== "insert" && document?.["status"] !== JobStatus.PENDING) {
+    // An update brings the current document, and another scheduler can have claimed it already.
+    if (document?.["status"] !== JobStatus.PENDING) {
       return;
     }
 
-    const name: unknown = document?.["name"];
-    const nextRunAt: unknown = document?.["nextRunAt"];
+    const name: unknown = document["name"];
+    const nextRunAt: unknown = document["nextRunAt"];
 
     if (isNonEmptyName(name)) {
       this.pendingNotifications.notifyObservedJob(
