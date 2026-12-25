@@ -17,6 +17,7 @@ const renderControls = (
   } = {},
 ) => {
   let paused = options.globallyPaused ?? false;
+  let failure: number | undefined;
 
   const requests: {
     pathname: string;
@@ -24,6 +25,10 @@ const renderControls = (
   }[] = [];
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
+    if (failure !== undefined) {
+      return rpcResponse({ error: "Host rejected the request" }, { status: failure });
+    }
+
     const request = new Request(input, init);
     const data = await rpcInput(request);
     const url = new URL(request.url);
@@ -63,18 +68,24 @@ const renderControls = (
   };
 
   const api = createDashboardManagementApi({ apiBaseUrl: "https://management.test", fetch });
+  const queryClient = createDashboardQueryClient();
   render(
-    <QueryClientProvider client={createDashboardQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <ProcessingControls managementApi={api} name="email" />
     </QueryClientProvider>,
   );
 
-  return requests;
+  const failRefresh = async (status: number) => {
+    failure = status;
+    await queryClient.invalidateQueries();
+  };
+
+  return { requests, failRefresh };
 };
 
 describe("processing controls", () => {
   it("sends the displayed instance and worker, then refreshes the state after pause and resume", async () => {
-    const requests = renderControls();
+    const { requests } = renderControls();
     fireEvent.click(await screen.findByRole("button", { name: "Pause worker" }));
     const resume = await screen.findByRole("button", { name: "Resume worker" });
     await waitFor(() => {
@@ -94,8 +105,27 @@ describe("processing controls", () => {
     ]);
   });
 
+  it("keeps the controls and shows the error if a refresh fails", async () => {
+    const { failRefresh } = renderControls();
+    await screen.findByRole("button", { name: "Pause worker" });
+    await failRefresh(500);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Host rejected the request");
+    expect(screen.getByRole("button", { name: "Pause worker" })).toBeInstanceOf(HTMLElement);
+  });
+
+  it("hides the controls if the host denies a refresh", async () => {
+    const { failRefresh } = renderControls();
+    await screen.findByRole("button", { name: "Pause worker" });
+    await failRefresh(403);
+    await expect(screen.findByText(/Host rejected the request/u)).resolves.toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.queryByRole("button", { name: "Pause worker" })).toBeNull();
+  });
+
   it("explains read-only controls and sends no mutation", async () => {
-    const requests = renderControls({ readOnly: true });
+    const { requests } = renderControls({ readOnly: true });
     const button = await screen.findByRole("button", { name: "Pause worker" });
     expect(button.hasAttribute("disabled")).toBe(true);
     fireEvent.click(button);
@@ -104,7 +134,7 @@ describe("processing controls", () => {
   });
 
   it("explains why a globally paused worker cannot be resumed here", async () => {
-    const requests = renderControls({ globallyPaused: true });
+    const { requests } = renderControls({ globallyPaused: true });
     const button = await screen.findByRole("button", { name: "Resume worker" });
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Instance paused. Resume it from Health.")).toBeInstanceOf(HTMLElement);
@@ -112,7 +142,7 @@ describe("processing controls", () => {
   });
 
   it("shows the instance conflict without retrying a mutation", async () => {
-    const requests = renderControls({ conflict: true });
+    const { requests } = renderControls({ conflict: true });
     fireEvent.click(await screen.findByRole("button", { name: "Pause worker" }));
     const awaitedResult1 = await screen.findByRole("alert");
     expect(awaitedResult1.textContent).toContain("Scheduler instance changed");
