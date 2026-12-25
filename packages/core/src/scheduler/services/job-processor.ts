@@ -453,6 +453,7 @@ export class JobProcessor {
     const { observe } = this.ctx;
     const { job } = claimed;
     const { schema } = worker;
+    let owned = claimed;
     const controller = new AbortController();
     this.runningHandlers.add(controller);
 
@@ -462,9 +463,10 @@ export class JobProcessor {
         : job;
 
       await observe("worker", async () => {
-        // The handlers of other jobs and instrumentation can run between the claim and this one.
-        if (this.isLate(claimed)) {
-          await this.keepClaim(claimed);
+        // Other handlers and instrumentation can block the event loop before this one, also after a renewal.
+        while (this.isLate(owned)) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Each renewal must end before the next check.
+          owned = await this.keepClaim(owned);
         }
 
         // The validation can outlast the shutdown timeout.
@@ -482,19 +484,21 @@ export class JobProcessor {
     }
   }
   /** Renew the late claim of a job, or throw a `LostClaimError`. */
-  private async keepClaim(claimed: ClaimedJob): Promise<void> {
+  private async keepClaim(claimed: ClaimedJob): Promise<ClaimedJob> {
     const { name } = claimed.job;
-    let owned: ClaimedJob[];
+    let owned: ClaimedJob | undefined;
 
     try {
-      owned = await this.confirm(name, [claimed]);
+      [owned] = await this.confirm(name, [claimed]);
     } catch (error) {
       throw new LostClaimError(`Could not renew the claim of a "${name}" job`, { cause: error });
     }
 
-    if (owned.length === 0) {
+    if (!owned) {
       throw new LostClaimError(`Another scheduler recovered a "${name}" job`);
     }
+
+    return owned;
   }
   /** Give back a job whose claim could not be renewed. This uses no attempt. */
   private async giveBack(claimed: ClaimedJob, { cause }: LostClaimError): Promise<void> {

@@ -704,6 +704,46 @@ describe(JobProcessor, () => {
       },
     );
 
+    it("checks its lease again if the event loop was blocked after the renewal", async () => {
+      const { heartbeatInterval, leaseDuration } = ctx.options;
+      const handler = vi.fn<Handler>();
+      const job = createJob("late");
+      let now = 0;
+      let blockedFor = 0;
+      register([job.name], handler);
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
+      ctx.mockCollection.updateMany
+        .mockImplementationOnce(async () => {
+          blockedFor = leaseDuration;
+
+          return await Promise.resolve(updateResult(1));
+        })
+        .mockResolvedValueOnce(updateResult(0));
+      ctx.emit.mockImplementationOnce(() => {
+        now += heartbeatInterval;
+
+        return true;
+      });
+      processor = new JobProcessor({
+        ...ctx,
+        clock: {
+          ...ctx.clock,
+          // The processor reads the time once after the renewal, and then something blocks.
+          monotonicNow: () => {
+            const time = now;
+            now += blockedFor;
+            blockedFor = 0;
+
+            return time;
+          },
+        },
+      });
+      await poll(job.name);
+      await settle();
+      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
+      expect(handler).not.toHaveBeenCalled();
+    });
+
     it.each([
       { outcome: "retry", status: JobStatus.PENDING, thrown: new Error("Fail"), willRetry: true },
       { outcome: "end", status: JobStatus.FAILED, thrown: new Error("Fail"), willRetry: false },
