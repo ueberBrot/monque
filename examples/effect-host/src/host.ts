@@ -111,13 +111,11 @@ const acquireHost = (options: HostOptions) =>
         basePath: options.managementPath as `/${string}`,
         readOnly: options.readOnly ?? false,
         context: () => Identity,
-        authorize:
-          options.authorize ??
-          (({ action, context }) =>
-            Effect.succeed(
-              action === "read" ||
-                (context.role === "operator" && action !== "delete" && action !== "deleteBulk"),
-            )),
+        authorize: ({ action, context }) =>
+          Effect.succeed(
+            action === "read" ||
+              (context.role === "operator" && action !== "delete" && action !== "deleteBulk"),
+          ),
       }),
       createDashboardEffectLayer({
         basePath: options.dashboardPath,

@@ -11,15 +11,15 @@ describe("health route", () => {
   it.each([
     [true, "ok"],
     [false, "unavailable"],
-  ])("reports a scheduler that runs (%s) as %s without authorization", async (healthy, status) => {
+  ])("reports a scheduler that runs (%s) as %s without authorization", async (running, status) => {
     const surface = createManagementSurface({
-      monque: createManagementMonque({ isRunning: () => healthy }),
+      monque: createManagementMonque({ isRunning: () => running }),
       authorize: () => false,
     });
 
     await expectJsonResponse(await handleManagementGet(surface, "/api/v1/health"), 200, {
       status,
-      scheduler: { healthy },
+      scheduler: { running },
     });
   });
 });
