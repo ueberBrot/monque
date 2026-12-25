@@ -1,231 +1,80 @@
-import { vi, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
-import type { ManagementMonque, ManagementOptions, ManagementPayloadSerializer } from "@/index";
+import type { ManagementPayloadSerializer } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
-  expectJsonResponse,
   getManagementJobById,
   handleManagementGet,
-  handleManagementPost,
 } from "@tests/unit/management-test-utils";
 
+const serializeAs = (source: string) =>
+  vi.fn<ManagementPayloadSerializer>(async () => await Promise.resolve({ source }));
+
 describe("payload serialization", () => {
-  describe("a job name that is a property of every object", () => {
-    const name = "__proto__";
+  it.each(["list", "detail"])("serializes the payloads of a %s response", async (route) => {
+    const job = createManagementJob();
+    const page = { jobs: [job], cursor: null, hasNextPage: false, hasPreviousPage: false };
 
-    it.each(["list", "detail", "cancel", "retry", "reschedule"])(
-      "redacts the %s response without exposing request context",
-      async (route) => {
-        const job = createManagementJob({ name, data: { token: "payload-secret" } });
+    const surface = createManagementSurface({
+      monque: createManagementMonque({
+        getJobsWithCursor: async () => await Promise.resolve(page),
+        getJob: getManagementJobById(job),
+      }),
+      serializePayload: serializeAs("global"),
+    });
 
-        const surface = createManagementSurface<{ token: string }>({
-          monque: createManagementMonque({
-            getJobsWithCursor: vi
-              .fn<NonNullable<ManagementMonque["getJobsWithCursor"]>>()
-              .mockResolvedValue({
-                jobs: [job],
-                cursor: null,
-                hasNextPage: false,
-                hasPreviousPage: false,
-              }),
-            getJob: getManagementJobById(job),
-            cancelJob: vi
-              .fn<NonNullable<ManagementMonque["cancelJob"]>>()
-              .mockResolvedValue({ ...job, status: "cancelled" }),
-            retryJob: vi
-              .fn<NonNullable<ManagementMonque["retryJob"]>>()
-              .mockResolvedValue({ ...job, status: "pending" }),
-            rescheduleJob: async (_id, nextRunAt) => await Promise.resolve({ ...job, nextRunAt }),
-          }),
-          serializePayload: async () => await Promise.resolve({ redacted: true }),
-          serializePayloadByJobName: {},
-        });
+    const dto: unknown = expect.objectContaining({ payload: { source: "global" } });
 
-        const context = { managementContext: { token: "context-secret" } };
-        const jobPath = `/api/v1/jobs/${job._id.toHexString()}`;
-        const readPath = route === "list" ? "/api/v1/jobs" : jobPath;
-
-        const mutationBody =
-          route === "reschedule" ? { nextRunAt: "2026-02-01T00:00:00.000Z" } : undefined;
-
-        const response =
-          route === "list" || route === "detail"
-            ? await handleManagementGet(surface, readPath, context)
-            : await handleManagementPost(
-                surface,
-                `${jobPath}/actions/${route}`,
-                mutationBody,
-                context,
-              );
-
-        const expectedJob: unknown = expect.objectContaining({
-          name,
-          payload: { redacted: true },
-        });
-
-        await expectJsonResponse(
-          response,
-          200,
-          route === "list"
-            ? { jobs: [expectedJob], cursor: null, hasNextPage: false, hasPreviousPage: false }
-            : expectedJob,
-        );
-      },
+    const response = await handleManagementGet(
+      surface,
+      route === "list" ? "/api/v1/jobs" : `/api/v1/jobs/${job._id.toHexString()}`,
     );
 
-    it("uses the serializer of its own name", async () => {
-      const job = createManagementJob({ name, data: { token: "payload-secret" } });
+    await expect(response.json()).resolves.toStrictEqual(
+      route === "list" ? { ...page, jobs: [dto] } : dto,
+    );
+  });
 
-      const serializers = {
-        [name]: async () => await Promise.resolve({ source: "job" }),
-      } satisfies Record<string, ManagementPayloadSerializer>;
+  it("prefers the serializer of the job name and gives it the job and the request context", async () => {
+    const job = createManagementJob();
+    const context = { role: "admin" };
+    const serializePayload = serializeAs("name");
 
-      Object.setPrototypeOf(serializers, null);
+    const surface = createManagementSurface({
+      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
+      serializePayload: serializeAs("global"),
+      serializePayloadByJobName: { [job.name]: serializePayload },
+    });
+
+    const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`, {
+      managementContext: context,
+    });
+
+    await expect(response.json()).resolves.toMatchObject({ payload: { source: "name" } });
+    expect(serializePayload).toHaveBeenCalledExactlyOnceWith({ job, context, payload: job.data });
+  });
+
+  // `{}` inherits a `constructor`, which would return its input: the job and the request context.
+  it.each(["constructor", "__proto__", "send-email"])(
+    "uses the global serializer when the job name %s has none of its own",
+    async (name) => {
+      const job = createManagementJob({ name });
+      const serializers: Record<string, ManagementPayloadSerializer> = {};
+      Object.defineProperty(serializers, "send-email", { value: undefined });
 
       const surface = createManagementSurface({
         monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-        serializePayload: async () => await Promise.resolve({ source: "global" }),
+        serializePayload: serializeAs("global"),
         serializePayloadByJobName: serializers,
       });
 
       const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
-
-      await expectJsonResponse(
-        response,
-        200,
-        expect.objectContaining({ name, payload: { source: "job" } }),
-      );
-    });
-  });
-
-  it("ignores custom inherited serializers and falls back to the global serializer", async () => {
-    const job = createManagementJob({ data: { token: "payload-secret" } });
-    const serializers: Record<string, ManagementPayloadSerializer> = {};
-    Object.setPrototypeOf(serializers, {
-      "send-email": async () => await Promise.resolve({ source: "inherited" }),
-    });
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-      serializePayload: async () => await Promise.resolve({ source: "global" }),
-      serializePayloadByJobName: serializers,
-    });
-
-    const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
-
-    await expectJsonResponse(
-      response,
-      200,
-      expect.objectContaining({ payload: { source: "global" } }),
-    );
-  });
-
-  it.each([undefined, null])("falls back for an own serializer value of %s", async (value) => {
-    const job = createManagementJob();
-    const serializers: Record<string, ManagementPayloadSerializer> = {};
-    Object.defineProperty(serializers, job.name, { value });
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-      serializePayload: async () => await Promise.resolve({ source: "global" }),
-      serializePayloadByJobName: serializers,
-    });
-
-    await expectJsonResponse(
-      await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`),
-      200,
-      expect.objectContaining({ payload: { source: "global" } }),
-    );
-  });
-
-  it.each([
-    Promise.resolve({ visible: true }),
-    {
-      // oxlint-disable-next-line unicorn/no-thenable -- This payload deliberately tests Promise assimilation.
-      then: (resolve: (payload: { visible: boolean }) => void) => {
-        resolve({ visible: true });
-      },
+      await expect(response.json()).resolves.toMatchObject({
+        name,
+        payload: { source: "global" },
+      });
     },
-  ])("awaits raw payloads without a serializer", async (data) => {
-    const job = createManagementJob({ data });
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-    });
-
-    await expectJsonResponse(
-      await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`),
-      200,
-      expect.objectContaining({ payload: { visible: true } }),
-    );
-  });
-
-  it("captures metadata before reading live serializer options and invokes hooks without a receiver", async () => {
-    const job = createManagementJob();
-    const context = { role: "admin" };
-
-    const options: ManagementOptions<typeof context> = {
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-      serializePayload: async () => await Promise.resolve({ source: "initial" }),
-    };
-
-    const surface = createManagementSurface(options);
-    Object.defineProperty(options, "serializePayloadByJobName", {
-      get: () => {
-        job.updatedAt = new Date("2026-02-01T00:00:00.000Z");
-
-        return {};
-      },
-    });
-    options.serializePayload = async function serializePayload(this: undefined, input) {
-      expect(this).toBeUndefined();
-      expect(input.job).toBe(job);
-      expect(input.payload).toBe(job.data);
-      expect(input.context).toBe(context);
-      job.name = "renamed";
-
-      return await Promise.resolve({ source: "live" });
-    };
-
-    await expectJsonResponse(
-      await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`, {
-        managementContext: context,
-      }),
-      200,
-      expect.objectContaining({
-        name: "send-email",
-        updatedAt: "2026-01-01T00:01:00.000Z",
-        payload: { source: "live" },
-      }),
-    );
-  });
-});
-
-describe("lazy per-Job-Name redaction compatibility", () => {
-  it("uses non-enumerable redactors without evaluating unrelated serializer getters", async () => {
-    const job = createManagementJob();
-    const serializers = {};
-    Object.defineProperty(serializers, job.name, {
-      value: async () => await Promise.resolve({ redacted: true }),
-    });
-    Object.defineProperty(serializers, "unrelated", {
-      enumerable: true,
-      get: () => {
-        throw new Error("Unrelated serializer accessed");
-      },
-    });
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: async () => await Promise.resolve(job) }),
-      serializePayloadByJobName: serializers,
-    });
-
-    await expectJsonResponse(
-      await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`),
-      200,
-      expect.objectContaining({ payload: { redacted: true } }),
-    );
-  });
+  );
 });

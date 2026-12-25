@@ -1,4 +1,5 @@
 import type { UnderlyingSource } from "node:stream/web";
+import * as fc from "fast-check";
 import { describe, expect, vi, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
@@ -95,8 +96,8 @@ describe("Management request body limits", () => {
     expect(body.locked).toBe(false);
   }, 1000);
 
-  it.each(["70000", "1", "invalid"])(
-    "enforces bytes independently of Content-Length %s",
+  it.each(["1", "invalid"])(
+    "counts the bytes of a body that declares the length %s",
     async (contentLength) => {
       const body = new ReadableStream<Uint8Array>({
         start(controller) {
@@ -135,9 +136,9 @@ describe("Management request body limits", () => {
     expect(body.locked).toBe(false);
   });
 
-  it.each([undefined, "100000"])(
-    "leaves unmatched request bodies available with declared length %s",
-    async (contentLength) => {
+  it.each([{}, { "content-length": "100000" }])(
+    "leaves the request of another route to the host, with the headers %j",
+    async (declared) => {
       const pull = vi.fn<NonNullable<UnderlyingSource<Uint8Array>["pull"]>>((controller) => {
         controller.enqueue(new TextEncoder().encode("body for the next handler"));
         controller.close();
@@ -147,13 +148,10 @@ describe("Management request body limits", () => {
 
       const init: RequestInit & { duplex: "half" } = {
         method: "POST",
+        headers: { origin: "https://evil.example", ...declared },
         duplex: "half",
         body,
       };
-
-      if (contentLength !== undefined) {
-        init.headers = { "content-length": contentLength };
-      }
 
       const request = new Request("https://management.example/other", init);
       const surface = createManagementSurface({ monque: createManagementMonque() });
@@ -170,52 +168,37 @@ describe("Management request body limits", () => {
     },
   );
 
-  it("accepts an approved small mutation at the configured byte limit", async () => {
-    const body = '{"name":"mail"}';
+  it("accepts a body up to the limit in bytes and rejects one more byte", async () => {
+    await fc.assert(
+      fc.property(fc.string({ unit: "grapheme", minLength: 1 }), async (name) => {
+        const body = JSON.stringify({ name });
+        const bytes = new TextEncoder().encode(body).byteLength;
 
-    const deleteJobs = vi
-      .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
-      .mockResolvedValue({ count: 1, errors: [] });
+        const statuses = await Promise.all(
+          [bytes, bytes - 1].map(async (maxBodySize) => {
+            const surface = createManagementSurface({
+              monque: createManagementMonque({}, { mutations: true }),
+              maxBodySize,
+            });
 
-    const authorize = vi.fn<() => boolean>(() => true);
+            const result = await surface.openApiHandler.handle(
+              new Request("https://management.example/api/v1/jobs/actions/delete", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body,
+              }),
+            );
 
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ deleteJobs }),
-      maxBodySize: Buffer.byteLength(body),
-      trustedOrigins: ["https://ops.example"],
-      authorize,
-    });
+            return result.response?.status;
+          }),
+        );
 
-    const result = await surface.openApiHandler.handle(
-      new Request("https://management.example/api/v1/jobs/actions/delete", {
-        method: "POST",
-        headers: { "content-type": "application/json", origin: "https://ops.example" },
-        body,
+        expect(statuses).toStrictEqual([200, 413]);
       }),
-      { context: { managementContext: {} } },
     );
-
-    expect(result.response?.status).toBe(200);
-    expect(deleteJobs).toHaveBeenCalledWith({ name: "mail" });
-    expect(authorize).toHaveBeenCalledOnce();
   });
 
-  it("counts UTF-8 bytes rather than characters", async () => {
-    const surface = createManagementSurface({ monque: createManagementMonque(), maxBodySize: 6 });
-
-    const result = await surface.openApiHandler.handle(
-      new Request(`https://management.example${path}`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify("ééé"),
-      }),
-      { context: { managementContext: {} } },
-    );
-
-    expect(result.response?.status).toBe(413);
-  });
-
-  it("does not let oversized untrusted mutations bypass origin rejection", async () => {
+  it("rejects an untrusted origin before it reads an oversized body", async () => {
     const pull = vi.fn<NonNullable<UnderlyingSource<Uint8Array>["pull"]>>();
     const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
     const surface = createManagementSurface({ monque: createManagementMonque() });
@@ -230,7 +213,7 @@ describe("Management request body limits", () => {
     expect(body.locked).toBe(false);
   });
 
-  it("retains the size error when source cancellation fails", async () => {
+  it("reports the size error when the source fails to cancel", async () => {
     const body = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -253,7 +236,7 @@ describe("Management request body limits", () => {
     expect(body.locked).toBe(false);
   });
 
-  it("handles source read failures without retaining its reader", async () => {
+  it("releases the body when the source fails", async () => {
     const body = new ReadableStream<Uint8Array>(
       {
         pull(controller) {

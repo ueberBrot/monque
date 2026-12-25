@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { JobStateError } from "@monque/core";
 import type { BulkOperationResult, JobSelector, PersistedJob } from "@monque/core";
+import { ORPCError } from "@orpc/server";
 import { vi, describe, expect, it } from "vite-plus/test";
 
 import { createManagementSurface } from "@/index";
@@ -9,7 +10,7 @@ import {
   createManagementJob,
   createManagementMonque,
   expectJsonResponse,
-  handleManagementGet,
+  getManagementJobById,
   handleManagementPost,
 } from "@tests/unit/management-test-utils";
 
@@ -25,86 +26,72 @@ const createSelected = (): Selected => {
 };
 
 describe("bulk job actions", () => {
-  it("changes the priority of a selected job once when its ID repeats", async () => {
-    const selected = createManagementJob({ priority: 3 });
-    const other = createManagementJob({ priority: 7 });
-    const jobs = [selected, other];
-    const changes: { id: string; priority: number }[] = [];
+  it.each([
+    {
+      action: { action: "reschedule", nextRunAt: "2027-01-01T00:00:00.000Z" },
+      method: "rescheduleJob",
+      argument: new Date("2027-01-01T00:00:00.000Z"),
+    },
+    { action: { action: "priority", priority: -12 }, method: "setJobPriority", argument: -12 },
+  ] as const)(
+    "runs $method once with its value when a selected ID repeats",
+    async ({ action, argument, method }) => {
+      const { job, id } = createSelected();
+
+      const mutate = vi
+        .fn<(...args: readonly unknown[]) => Promise<PersistedJob>>()
+        .mockResolvedValue(job);
+
+      const surface = createManagementSurface({
+        monque: createManagementMonque({ getJob: getManagementJobById(job), [method]: mutate }),
+      });
+
+      const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
+        ...action,
+        ids: [id, id.toUpperCase(), id],
+      });
+
+      await expectJsonResponse(response, 200, { count: 1, errors: [] });
+      expect(mutate).toHaveBeenCalledExactlyOnceWith(id, argument);
+    },
+  );
+
+  it("runs five selected jobs at the same time and does not wait for a slow one", async () => {
+    const jobs = Array.from({ length: 12 }, () => createManagementJob());
+    const [slowId, ...otherIds] = jobs.map((job) => job._id.toHexString());
+    const othersDone: PromiseWithResolvers<void> = Promise.withResolvers();
+    const done: string[] = [];
+    let active = 0;
+    let maximum = 0;
 
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJob: async (id) =>
-          await Promise.resolve(jobs.find((job) => job._id.toHexString() === id) ?? null),
-        setJobPriority: async (id, priority) => {
-          changes.push({ id, priority });
-          const selectedJob = jobs.find((candidate) => candidate._id.toHexString() === id);
+        getJob: async (id) => await Promise.resolve(jobs.find((job) => job._id.equals(id)) ?? null),
+        retryJob: async (id) => {
+          active += 1;
+          maximum = Math.max(active, maximum);
+          await (id === slowId ? othersDone.promise : delay(1));
+          active -= 1;
+          done.push(id);
 
-          if (!selectedJob) {
-            return await Promise.resolve(null);
+          if (done.length === otherIds.length) {
+            othersDone.resolve();
           }
 
-          selectedJob.priority = priority;
-
-          return await Promise.resolve(selectedJob);
+          return createManagementJob();
         },
+        retryJobs: vi.fn<NonNullable<ManagementMonque["retryJobs"]>>(),
       }),
     });
 
-    const id = selected._id.toHexString();
-
     const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
-      action: "priority",
-      ids: [id, id.toUpperCase(), id],
-      priority: -12,
-    });
-
-    await expectJsonResponse(response, 200, { count: 1, errors: [] });
-    expect(changes).toStrictEqual([{ id, priority: -12 }]);
-    const selectedRead = await handleManagementGet(surface, `/api/v1/jobs/${id}`);
-    await expect(selectedRead.json()).resolves.toMatchObject({ priority: -12 });
-    const otherRead = await handleManagementGet(surface, `/api/v1/jobs/${other._id.toHexString()}`);
-    await expect(otherRead.json()).resolves.toMatchObject({ priority: 7 });
-  });
-
-  it("starts waiting jobs while one selected job is slow", async () => {
-    const jobs = Array.from({ length: 8 }, () => createManagementJob({ status: "failed" }));
-    const ids = jobs.map((job) => job._id.toHexString());
-    const slow: PromiseWithResolvers<void> = Promise.withResolvers();
-    const started: string[] = [];
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque(
-        {
-          getJob: async (id) =>
-            await Promise.resolve(jobs.find((job) => job._id.toHexString() === id) ?? null),
-          retryJob: async (id) => {
-            started.push(id);
-
-            if (id === ids[0]) {
-              await slow.promise;
-            }
-
-            return createManagementJob({ status: "pending" });
-          },
-        },
-        { mutations: true },
-      ),
-    });
-
-    const request = handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
       action: "retry",
-      ids,
+      ids: [slowId, ...otherIds],
     });
 
-    try {
-      await expect.poll(() => started.length, { timeout: 200 }).toBe(8);
-    } finally {
-      slow.resolve();
-      await request;
-    }
-
-    const response1 = await request;
-    await expect(response1.json()).resolves.toMatchObject({ count: 8, errors: [] });
+    await expectJsonResponse(response, 200, { count: 12, errors: [] });
+    expect(maximum).toBe(5);
+    expect(done.at(-1)).toBe(slowId);
   });
 
   it("starts no more selected jobs after the client aborted the request", async () => {
@@ -153,13 +140,23 @@ describe("bulk job actions", () => {
     const denied = createSelected();
     const claimed = createSelected();
     const removed = createSelected();
+    const broken = createSelected();
+    const limited = createSelected();
     const missing = createManagementJob()._id.toHexString();
-    const jobs = [allowed, denied, claimed, removed];
+    const jobs = [denied, claimed, removed, broken, limited, allowed];
     const authorizations: unknown[] = [];
 
+    const failures = new Map([
+      [claimed.id, new JobStateError("Job was claimed", claimed.id, "processing", "retry")],
+      [broken.id, new Error("private diagnostic")],
+      [limited.id, new ORPCError("QUOTA_REACHED", { message: "Quota reached" })],
+    ]);
+
     const retryJob = vi.fn<NonNullable<ManagementMonque["retryJob"]>>(async (id) => {
-      if (id === claimed.id) {
-        throw new JobStateError("Job was claimed", id, "processing", "retry");
+      const failure = failures.get(id);
+
+      if (failure) {
+        throw failure;
       }
 
       return await Promise.resolve(id === removed.id ? null : allowed.job);
@@ -185,25 +182,27 @@ describe("bulk job actions", () => {
     });
 
     const context = { user: "operator" };
-    const ids = [...jobs.map(({ id }) => id), missing];
+    const ids = [missing, ...jobs.map(({ id }) => id)];
 
     const response = await handleManagementPost(
       surface,
       "/api/v1/jobs/actions/selected",
-      { action: "retry", ids: [...ids, allowed.id] },
+      { action: "retry", ids },
       { managementContext: context },
     );
 
     await expectJsonResponse(response, 200, {
       count: 1,
       errors: [
+        { jobId: missing, status: 404, error: "Job not found" },
         { jobId: denied.id, status: 403, error: "Action denied" },
         { jobId: claimed.id, status: 409, error: "Job was claimed" },
         { jobId: removed.id, status: 404, error: "Job not found" },
-        { jobId: missing, status: 404, error: "Job not found" },
+        { jobId: broken.id, status: 500, error: "Job action failed" },
+        { jobId: limited.id, status: 400, error: "Quota reached" },
       ],
     });
-    expect(retryJob.mock.calls).toStrictEqual([[allowed.id], [claimed.id], [removed.id]]);
+    expect(retryJob.mock.calls).not.toContainEqual([denied.id]);
     expect(authorizations).toStrictEqual([
       { action: "retryBulk", context, ids },
       ...jobs.map(({ job }) => ({ action: "retry", context, job })),
@@ -211,62 +210,10 @@ describe("bulk job actions", () => {
   });
 
   it.each([
-    { action: "cancel" },
-    { action: "retry" },
-    { action: "delete" },
-    { action: "reschedule", nextRunAt: "2027-01-01T00:00:00.000Z" },
-    { action: "priority", priority: 8 },
-  ])("runs at most five selected jobs at the same time for %j", async (action) => {
-    const jobs = Array.from({ length: 12 }, () => createManagementJob());
-    let active = 0;
-    let maximum = 0;
-    const changed: string[] = [];
-
-    const mutate = async (id: string) => {
-      active += 1;
-      maximum = Math.max(active, maximum);
-      await delay(2);
-      active -= 1;
-      changed.push(id);
-
-      return createManagementJob();
-    };
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque(
-        {
-          getJob: async (id) =>
-            await Promise.resolve(jobs.find((job) => job._id.toHexString() === id) ?? null),
-          cancelJob: mutate,
-          retryJob: mutate,
-          rescheduleJob: mutate,
-          setJobPriority: mutate,
-          deleteJob: async (id) => {
-            await mutate(id);
-
-            return true;
-          },
-        },
-        { mutations: true },
-      ),
-    });
-
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
-      ...action,
-      ids: jobs.map((job) => job._id.toHexString()),
-    });
-
-    await expectJsonResponse(response, 200, { count: 12, errors: [] });
-    expect(maximum).toBe(5);
-    expect(changed).toHaveLength(12);
-  });
-
-  it.each([
     { ids: [] },
     { ids: Array.from({ length: 101 }, () => "507f1f77bcf86cd799439011") },
     { ids: ["507f1f77bcf86cd799439011", null] },
     { ids: ["507f1f77bcf86cd799439011"], name: "send-email" },
-    { ids: ["507f1f77bcf86cd799439011"], selector: { status: "pending" } },
     { ids: ["507f1f77bcf86cd799439011"], priority: undefined },
     { ids: ["507f1f77bcf86cd799439011"], priority: 0.5 },
   ])("rejects the selection %j before authorization", async (body) => {

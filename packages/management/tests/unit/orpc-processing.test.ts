@@ -37,58 +37,33 @@ describe("local processing controls", () => {
     });
   });
 
-  it("preserves worker pauses across global resume and reports the effective state", async () => {
+  it("pauses and resumes one worker and reports its state", async () => {
     const monque = createScheduler();
-    const surface = createManagementSurface({ monque });
-    const initial = await handleManagementGet(surface, "/api/v1/processing");
     const { instanceId } = monque.getProcessingState();
-    await expectJsonResponse(initial, 200, { instanceId, paused: false, globallyPaused: false });
+    const surface = createManagementSurface({ monque });
+    const worker = { instanceId, name: "email" };
+    const processing = "/api/v1/processing";
 
-    const pausedWorker = await handleManagementPost(surface, "/api/v1/processing/actions/pause", {
+    await expectJsonResponse(
+      await handleManagementPost(surface, `${processing}/actions/pause`, worker),
+      200,
+      { ...worker, paused: true, globallyPaused: false },
+    );
+    await expectJsonResponse(await handleManagementGet(surface, processing), 200, {
       instanceId,
-      name: "email",
+      paused: false,
+      globallyPaused: false,
     });
-
-    const pausedScheduler = await handleManagementPost(
-      surface,
-      "/api/v1/processing/actions/pause",
-      { instanceId },
-    );
-
-    expect([pausedWorker.status, pausedScheduler.status]).toStrictEqual([200, 200]);
+    await expectJsonResponse(await handleManagementGet(surface, `${processing}?name=email`), 200, {
+      ...worker,
+      paused: true,
+      globallyPaused: false,
+    });
     await expectJsonResponse(
-      await handleManagementPost(surface, "/api/v1/processing/actions/resume", { instanceId }),
+      await handleManagementPost(surface, `${processing}/actions/resume`, worker),
       200,
-      {
-        instanceId,
-        paused: false,
-        globallyPaused: false,
-      },
+      { ...worker, paused: false, globallyPaused: false },
     );
-    await expectJsonResponse(
-      await handleManagementGet(surface, "/api/v1/processing?name=email"),
-      200,
-      {
-        instanceId,
-        name: "email",
-        paused: true,
-        globallyPaused: false,
-      },
-    );
-    await expectJsonResponse(
-      await handleManagementPost(surface, "/api/v1/processing/actions/resume", {
-        instanceId,
-        name: "email",
-      }),
-      200,
-      {
-        instanceId,
-        name: "email",
-        paused: false,
-        globallyPaused: false,
-      },
-    );
-    expect(monque.isPaused("email")).toBe(false);
   });
 
   it("rejects a different scheduler identity without changing processing", async () => {

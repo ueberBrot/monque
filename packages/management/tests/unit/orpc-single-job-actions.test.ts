@@ -149,16 +149,14 @@ describe("single job actions", () => {
   });
 
   it.each([
-    ["not-an-object-id/actions/cancel", undefined, 400, "Invalid job id"],
-    [`${new ObjectId().toHexString()}/actions/cancel`, undefined, 404, "Job not found"],
-  ])("rejects the job ID in %s before the mutation", async (path, body, status, error) => {
+    ["not-an-object-id/actions/cancel", 400, "Invalid job id"],
+    [`${new ObjectId().toHexString()}/actions/cancel`, 404, "Job not found"],
+  ])("rejects the job ID in %s before the mutation", async (path, status, error) => {
     const cancelJob = mutateTo(createManagementJob());
     const surface = createManagementSurface({ monque: createManagementMonque({ cancelJob }) });
-    await expectJsonResponse(
-      await handleManagementPost(surface, `/api/v1/jobs/${path}`, body),
-      status,
-      { error },
-    );
+    await expectJsonResponse(await handleManagementPost(surface, `/api/v1/jobs/${path}`), status, {
+      error,
+    });
     expect(cancelJob).not.toHaveBeenCalled();
   });
 

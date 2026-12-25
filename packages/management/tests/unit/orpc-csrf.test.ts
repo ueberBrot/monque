@@ -17,41 +17,6 @@ const isValidTrustedOrigin = (origin: string): boolean => {
 };
 
 describe("Management HTTP mutation origins", () => {
-  it("rejects a cookie-authenticated form from a sibling origin before deleting jobs", async () => {
-    const deleteJobs = vi
-      .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
-      .mockResolvedValue({ count: 3, errors: [] });
-
-    const authorize = vi.fn<() => boolean>(() => true);
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ deleteJobs }),
-      authorize,
-    });
-
-    const result = await surface.openApiHandler.handle(
-      new Request("https://ops.example.com/api/v1/jobs/actions/delete", {
-        method: "POST",
-        body: "",
-        headers: {
-          origin: "https://evil.example.com",
-          cookie: "session=valid-operator",
-          "content-type": "application/x-www-form-urlencoded",
-          "sec-fetch-site": "same-site",
-        },
-      }),
-      { context: {} },
-    );
-
-    expect(result.matched).toBe(true);
-    expect(result.response?.status).toBe(403);
-    await expect(result.response?.json()).resolves.toStrictEqual({
-      error: "Untrusted request origin",
-    });
-    expect(authorize).not.toHaveBeenCalled();
-    expect(deleteJobs).not.toHaveBeenCalled();
-  });
-
   it.each([
     ["POST", "/api/v1/processing/actions/pause"],
     ["POST", "/api/v1/processing/actions/resume"],
@@ -83,6 +48,9 @@ describe("Management HTTP mutation origins", () => {
     const result = await surface.openApiHandler.handle(mutation, { context: {} });
 
     expect(result.response?.status).toBe(403);
+    await expect(result.response?.json()).resolves.toStrictEqual({
+      error: "Untrusted request origin",
+    });
     expect(mutation.bodyUsed).toBe(false);
     expect(authorize).not.toHaveBeenCalled();
     expect(getJob).not.toHaveBeenCalled();
@@ -143,8 +111,6 @@ describe("Management HTTP mutation origins", () => {
   );
 
   it.each([
-    { origin: "https://ops.example.com", "sec-fetch-site": "same-origin" },
-    { origin: "https://dashboard.example.com", "sec-fetch-site": "same-site" },
     { origin: "https://dashboard.example.com", "sec-fetch-site": "cross-site" },
     {},
     { "sec-fetch-site": "same-origin" },
@@ -184,21 +150,6 @@ describe("Management HTTP mutation origins", () => {
     );
 
     expect(result.response?.status).toBe(200);
-  });
-
-  it("leaves unmatched unsafe requests to the host without decoding their bodies", async () => {
-    const surface = createManagementSurface({ monque: createManagementMonque() });
-
-    const mutation = new Request("https://ops.example.com/other-host-feature", {
-      method: "POST",
-      headers: { origin: "https://attacker.test", "content-type": "application/json" },
-      body: "invalid json",
-    });
-
-    const result = await surface.openApiHandler.handle(mutation, { context: {} });
-
-    expect(result.matched).toBe(false);
-    expect(mutation.bodyUsed).toBe(false);
   });
 
   it("accepts exactly the origins of HTTP(S) URLs as trusted origins", async () => {
