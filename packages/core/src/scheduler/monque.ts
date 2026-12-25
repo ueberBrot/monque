@@ -738,16 +738,19 @@ export class Monque extends EventEmitter {
     const listeners = this.rawListeners(event);
 
     for (const listener of listeners) {
-      void this.#deliver(event, async () => {
-        await listener.call(this, payload);
-      });
+      void this.#deliver(event, payload, listener);
     }
 
     return listeners.length > 0;
   }
-  async #deliver(event: keyof MonqueEventMap, callListener: () => Promise<void>): Promise<void> {
+  /** The listener runs, and the error that it throws is reported, before this method returns. */
+  async #deliver<K extends keyof MonqueEventMap>(
+    event: K,
+    payload: MonqueEventMap[K],
+    listener: ReturnType<EventEmitter["rawListeners"]>[number],
+  ): Promise<void> {
     try {
-      await callListener();
+      await listener.call(this, payload);
     } catch (error) {
       if (event !== "scheduler:error" && this.listenerCount("scheduler:error") > 0) {
         reportError(this.emit.bind(this), error);

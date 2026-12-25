@@ -34,9 +34,10 @@ describe("a listener that fails", () => {
   });
 
   it.each([
-    { name: "throws", listener: fail },
+    { name: "throws", reportsAtOnce: 1, listener: fail },
     {
       name: "rejects",
+      reportsAtOnce: 0,
       listener: async () => {
         await yieldImmediate();
         fail();
@@ -44,14 +45,16 @@ describe("a listener that fails", () => {
     },
   ])(
     "is reported by scheduler:error if it $name, and stops no other listener",
-    async ({ listener }) => {
+    async ({ listener, reportsAtOnce }) => {
       const onError = vi.fn<(payload: MonqueEventMap["scheduler:error"]) => void>();
       const next = vi.fn<(payload: typeof event) => void>();
       // oxlint-disable-next-line typescript/no-misused-promises, typescript/strict-void-return -- Applications pass async listeners too.
       monque.once("changestream:fallback", listener);
       monque.on("changestream:fallback", next);
       monque.on("scheduler:error", onError);
-      expect(monque.emit("changestream:fallback", event)).toBe(true);
+      const delivered = monque.emit("changestream:fallback", event);
+      const reports = onError.mock.calls.length;
+      expect({ delivered, reports }).toStrictEqual({ delivered: true, reports: reportsAtOnce });
       expect(next).toHaveBeenCalledExactlyOnceWith(event);
       await vi.waitFor(() => {
         expect(onError).toHaveBeenCalledExactlyOnceWith({ error });
