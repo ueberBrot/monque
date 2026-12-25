@@ -262,7 +262,8 @@ If you pass your own scheduler object instead of a `Monque` instance:
 - Implement `getJobSummariesWithCursor()`. The jobs list uses it.
 - Rename `isHealthy()` to `isRunning()`.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
-- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views.
+- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views. `maxAttempts` is at
+  least 1.
 - Await `isRunning()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
   type `ManagementMonque`. They can return a promise now.
 
@@ -279,7 +280,8 @@ The `authorize` hook receives the selector of a bulk request with the new names 
 With `@monque/management-effect`:
 
 - Replace `createManagementEffectRoutes` with `createManagementEffectLayer`.
-- Rename the `prefix` option to `basePath`.
+- Rename the `prefix` option to `basePath`. An old `prefix` is ignored, and the API is then at the root,
+  where a rule for the old path does not protect it.
 - Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
 - Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`.
   `ManagementEffectOptions` replaces `NativeManagementOptions` of `@monque/management`. The functions

@@ -107,7 +107,8 @@ selector matches every job.
   another job uses the `uniqueKey` of a job, that job stays as it is, and `errors` reports it.
 - `deleteJobs()` deletes jobs with every status.
 
-Invalid names, statuses and dates throw an `InvalidJobQueryError`.
+Invalid names, statuses and dates throw an `InvalidJobQueryError`. So do an unknown key and a key without a
+value, such as `{ name: undefined }`.
 
 ## Queue statistics
 
