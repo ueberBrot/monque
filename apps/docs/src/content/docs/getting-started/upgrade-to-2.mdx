@@ -325,7 +325,8 @@ With `@monque/management-effect`:
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
 - Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
-  `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. See
+  `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. In a test that waits for a job,
+  run it after `PlatformTest.create()`. See
   [Start and stop](/monque/integrations/tsed/#start-and-stop).
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
