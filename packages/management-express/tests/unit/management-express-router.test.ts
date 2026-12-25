@@ -292,8 +292,10 @@ describe("Express Management Adapter", () => {
         }),
       ).rejects.toThrow("aborted");
       await disconnected.promise;
+      const started = getJob.mock.calls.length;
       await setTimeout(20);
-      expect(getJob).toHaveBeenCalledTimes(5);
+      expect(getJob).toHaveBeenCalledTimes(started);
+      expect(started).toBeLessThan(ids.length);
     } finally {
       await server[Symbol.asyncDispose]();
     }

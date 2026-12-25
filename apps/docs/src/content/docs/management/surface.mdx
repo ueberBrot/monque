@@ -98,11 +98,12 @@ these texts, so add `serializeText` if they must stay hidden:
 const management = createManagementSurface({
   monque,
   serializePayload: async () => null,
-  serializeText: async ({ field, text }) => (field === "uniqueKey" ? null : text.slice(0, 80)),
+  serializeText: async ({ field, text }) => (field === "uniqueKey" ? text : null),
 });
 ```
 
-`field` is `failureReason` or `uniqueKey`. `null` leaves the text out.
+`field` is `failureReason` or `uniqueKey`. `null` leaves the text out, so this example shows only the unique
+keys.
 
 ## Browser mutation protection
 
