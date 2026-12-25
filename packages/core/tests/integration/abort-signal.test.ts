@@ -97,35 +97,42 @@ describe("abort signal", () => {
     await expect(collection.findOne()).resolves.toMatchObject({ status: JobStatus.COMPLETED });
   });
 
-  it("does not start a handler when dispose() aborts during payload validation", async () => {
-    const { monque, collection, passShutdownTimeout } = await createScheduler();
-    const validating: PromiseWithResolvers<void> = Promise.withResolvers();
-    const validated: PromiseWithResolvers<void> = Promise.withResolvers();
-    const handler = vi.fn<() => void>();
-    monque.register("work", handler, {
-      schema: z.object({}).refine(async () => {
-        validating.resolve();
-        await validated.promise;
+  it.each([
+    { validation: "accepts", isValid: true },
+    { validation: "rejects", isValid: false },
+  ])(
+    "uses no attempt if the validation $validation the payload after dispose()",
+    async ({ isValid }) => {
+      const { monque, collection, passShutdownTimeout } = await createScheduler();
+      const validating: PromiseWithResolvers<void> = Promise.withResolvers();
+      const validated: PromiseWithResolvers<void> = Promise.withResolvers();
+      const handler = vi.fn<() => void>();
+      monque.register("work", handler, {
+        schema: z.object({}).refine(async () => {
+          validating.resolve();
+          await validated.promise;
 
-        return true;
-      }),
-    });
-    await monque.enqueue("work", {});
-    monque.start();
-    await validating.promise;
+          return isValid;
+        }),
+        maxRetries: 1,
+      });
+      await monque.enqueue("work", {});
+      monque.start();
+      await validating.promise;
 
-    const disposing = monque.dispose();
-    await passShutdownTimeout();
-    await nextTurn();
-    validated.resolve();
-    await disposing;
+      const disposing = monque.dispose();
+      await passShutdownTimeout();
+      await nextTurn();
+      validated.resolve();
+      await disposing;
 
-    expect(handler).not.toHaveBeenCalled();
-    await expect(collection.findOne()).resolves.toMatchObject({
-      status: JobStatus.PENDING,
-      failCount: 0,
-    });
-  });
+      expect(handler).not.toHaveBeenCalled();
+      await expect(collection.findOne()).resolves.toMatchObject({
+        status: JobStatus.PENDING,
+        failCount: 0,
+      });
+    },
+  );
 
   it("does not abort a handler that finished while its result is still being stored", async () => {
     const { monque, collection, passShutdownTimeout } = await createScheduler();

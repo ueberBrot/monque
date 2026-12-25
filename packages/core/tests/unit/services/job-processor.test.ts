@@ -399,6 +399,27 @@ describe(JobProcessor, () => {
       },
     );
 
+    it("starts no other job of a claim after a handler paused the worker", async () => {
+      const last = createJob("fourth");
+
+      const handler = vi.fn<Handler>(({ data }) => {
+        if (data === "third") {
+          ctx.admission.pause("work");
+        }
+      });
+
+      register(["work"], handler, 5);
+      claimsOne(createJob("first"), createJob("second"));
+      claimsMany([createJob("third"), last]);
+      await poll("work");
+      await settle();
+      expect(handler).toHaveBeenCalledTimes(3);
+      expect(ctx.mockCollection.updateMany).toHaveBeenLastCalledWith(
+        objectContainingMatcher({ claimId: { $in: [last.claimId] } }),
+        objectContainingMatcher({ $set: objectContainingMatcher({ status: JobStatus.PENDING }) }),
+      );
+    });
+
     it("claims at most 100 jobs at once, whatever the concurrency is", async () => {
       register(["work"], () => {}, Number.MAX_SAFE_INTEGER);
       claimsOne(createJob("first"), createJob("second"));

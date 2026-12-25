@@ -71,6 +71,9 @@ const validatePayload = async (
   return { ...job, data: result.value };
 };
 
+const disposedBefore = ({ name }: PersistedJob): UnstartedJobError =>
+  new UnstartedJobError(`The scheduler was disposed before a "${name}" job ran`);
+
 const claimIdsOf = (slots: readonly Slot[]): string[] => slots.map(({ claimId }) => claimId);
 
 const waitForAll = async (operations: readonly (Claim | Execution)[]): Promise<void> => {
@@ -461,9 +464,8 @@ export class JobProcessor {
     this.runningHandlers.add(controller);
 
     try {
-      const input = schema
-        ? await observe("validation", async () => await validatePayload(job, schema))
-        : job;
+      // Without a schema, the handler starts at once, so it can pause the scheduler before the next job.
+      const input = schema ? await this.validate(job, schema, controller.signal) : job;
 
       await observe("worker", async () => {
         // Other handlers and instrumentation can block the event loop before this one, also after a renewal.
@@ -474,7 +476,7 @@ export class JobProcessor {
 
         // The validation and a renewal can outlast the shutdown timeout.
         if (controller.signal.aborted) {
-          throw new UnstartedJobError(`The scheduler was disposed before a "${job.name}" job ran`);
+          throw disposedBefore(job);
         }
 
         try {
@@ -486,6 +488,18 @@ export class JobProcessor {
       });
     } finally {
       this.runningHandlers.delete(controller);
+    }
+  }
+  /** Validate the payload. After a shutdown, a validator can fail only because its services are gone. */
+  private async validate(
+    job: PersistedJob,
+    schema: StandardSchemaV1,
+    signal: AbortSignal,
+  ): Promise<PersistedJob> {
+    try {
+      return await this.ctx.observe("validation", async () => await validatePayload(job, schema));
+    } catch (error) {
+      throw signal.aborted ? disposedBefore(job) : error;
     }
   }
   /** Renew the late claim of a job, or throw an `UnstartedJobError`. */
