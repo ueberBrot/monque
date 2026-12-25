@@ -69,6 +69,32 @@ describe("Dashboard Express Adapter", () => {
     expect(response).toMatchObject({ status: 404, body: { host: true } });
   });
 
+  it("lets only its own origin and the given origins embed the page", async () => {
+    const page = await request(createDashboardApp()).get("/dashboard").expect(200);
+    const app = createDashboardApp({ frameAncestors: ["https://portal.example.com"] });
+    const embedded = await request(app).get("/dashboard").expect(200);
+
+    expect(page.headers["content-security-policy"]).toBe("frame-ancestors 'self'");
+    expect(embedded.headers["content-security-policy"]).toBe(
+      "frame-ancestors 'self' https://portal.example.com",
+    );
+  });
+
+  it("keeps the Content-Security-Policy of the host", async () => {
+    const app = express();
+    app.use((_req, res, next) => {
+      res.setHeader("Content-Security-Policy", "default-src 'self'");
+      next();
+    });
+    app.use(createDashboardApp());
+
+    const response = await request(app).get("/dashboard").expect(200);
+
+    expect(response.headers["content-security-policy"]).toBe(
+      "default-src 'self', frame-ancestors 'self'",
+    );
+  });
+
   it("resolves the API base URL for each request", async () => {
     const app = createDashboardApp(
       { apiBaseUrl: ({ req }) => req.get("x-api-base-url") ?? "/ops" },

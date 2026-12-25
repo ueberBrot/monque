@@ -1,7 +1,6 @@
 import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
 import { ResponseError } from "@orpc/client";
 
-import { toDateTimeLocalValue } from "@/lib/dates";
 import type { DashboardManagementApi } from "@/management-client";
 import { readManagementError } from "@/management-errors";
 
@@ -46,7 +45,8 @@ interface JobActionDialogState {
   readonly action: JobActionKey;
   readonly jobIds: readonly string[];
   readonly jobName?: string;
-  readonly nextRunAt: string;
+  /** Current run time in UTC. */
+  readonly nextRunAt: string | undefined;
   readonly priority?: string;
   readonly scope: JobActionScope;
 }
@@ -69,7 +69,7 @@ const prepareSingleJobAction = (
       action,
       jobIds,
       jobName: job.name,
-      nextRunAt: toDateTimeLocalValue(job.nextRunAt),
+      nextRunAt: job.nextRunAt,
       priority: String(job.priority),
       scope: "single",
     },

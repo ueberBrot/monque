@@ -5,7 +5,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { getDashboardAssetDirectory, parseDashboardRuntimeConfig } from "@monque/dashboard";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { Etag, HttpPlatform, HttpRouter, HttpServerRequest } from "effect/http";
+import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
@@ -19,6 +19,7 @@ const makeClient = (
   options: Partial<
     DashboardEffectOptions<never, Identity | HttpServerRequest.HttpServerRequest>
   > = {},
+  middleware: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
 ) => {
   const app = HttpRouter.toWebHandler(
     createDashboardEffectLayer({ basePath: "/ops/ui", apiBaseUrl: "/control", ...options }).pipe(
@@ -30,6 +31,7 @@ const makeClient = (
           Layer.succeed(Identity, "operator"),
         ),
       ),
+      Layer.provide(middleware),
     ),
   );
 
@@ -96,6 +98,35 @@ describe("Dashboard Effect", () => {
 
     expect(response.status).toBe(404);
     await expect(response.text()).resolves.toBe("");
+  });
+
+  it("lets only its own origin and the given origins embed the page", async () => {
+    const page = await makeClient()("/ops/ui");
+
+    const embedded = await makeClient({ frameAncestors: ["https://portal.example.com"] })(
+      "/ops/ui",
+    );
+
+    expect(page.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");
+    expect(embedded.headers.get("content-security-policy")).toBe(
+      "frame-ancestors 'self' https://portal.example.com",
+    );
+  });
+
+  it("adds its policy to the Content-Security-Policy that a middleware of the host sets", async () => {
+    const send = makeClient(
+      {},
+      HttpRouter.middleware(
+        Effect.map(HttpServerResponse.setHeader("content-security-policy", "default-src 'self'")),
+        { global: true },
+      ),
+    );
+
+    const response = await send("/ops/ui");
+
+    expect(response.headers.get("content-security-policy")).toBe(
+      "default-src 'self', frame-ancestors 'self'",
+    );
   });
 
   it("resolves the API base URL with the services and the headers of each request", async () => {

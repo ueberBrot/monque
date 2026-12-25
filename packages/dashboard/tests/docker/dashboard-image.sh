@@ -106,6 +106,7 @@ for mount in / /ops/dashboard/ /ops.dashboard/; do
     grep --fixed-strings --quiet "\"basePath\":\"$base_path\"" "$scratch/html"
     grep --fixed-strings --quiet '"pollingIntervalMs":15000' "$scratch/html"
     grep --extended-regexp --ignore-case --quiet '^cache-control:.*no-store' "$scratch/headers"
+    grep --fixed-strings --ignore-case --quiet "content-security-policy: frame-ancestors 'self'" "$scratch/headers"
     expect_status 200 "$origin$prefix$route" --head
   done
 

@@ -14,7 +14,7 @@ import {
   isEmptyPayload,
   serializePayloadForClipboard,
 } from "@/lib/job-detail";
-import { isObject } from "@/lib/type-guards";
+import { isJsonContainer } from "@/lib/type-guards";
 import { cn } from "@/lib/utils";
 
 import { JobStatusBadge } from "./job-status-badge.js";
@@ -145,7 +145,7 @@ const renderPayload = (payload: JobDto["payload"]): ReactElement => {
     );
   }
 
-  if (isObject(payload)) {
+  if (isJsonContainer(payload)) {
     return (
       <div className="max-w-full overflow-x-auto rounded-lg border border-border bg-background/70 p-3">
         <JsonView

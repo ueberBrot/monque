@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   getDashboardAssetDirectory,
+  getDashboardContentSecurityPolicy,
   getDashboardHtmlEntrypointPath,
   parseDashboardRuntimeConfig,
   renderDashboardHtml,
@@ -24,6 +25,7 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
   const router = Router();
   const assetDirectory = getDashboardAssetDirectory();
   const htmlTemplate = readFileSync(getDashboardHtmlEntrypointPath(), "utf-8");
+  const contentSecurityPolicy = getDashboardContentSecurityPolicy(options.frameAncestors);
 
   router.use(
     "/assets",
@@ -50,6 +52,7 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
     });
 
     res.setHeader("Cache-Control", "no-store");
+    res.append("Content-Security-Policy", contentSecurityPolicy);
     res.type("html").send(renderDashboardHtml(htmlTemplate, runtimeConfig));
   });
 

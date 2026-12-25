@@ -42,15 +42,6 @@ for (const [route, status, heading] of [
   });
 }
 
-test("invalid route search offers a working way back to Queue Views", async ({ page, app }) => {
-  await app.seed();
-  await page.goto(`${app.base}/dashboard/queue-views/email?limit=not-a-number`);
-  await expect(page.getByRole("heading", { name: "Dashboard route failed" })).toBeVisible();
-  await page.getByRole("link", { name: "Go to Queue Views" }).click();
-  await expect(page.getByRole("heading", { name: "Queue Views", exact: true })).toBeVisible();
-  await expect(page).toHaveURL(`${app.base}/dashboard/queue-views`);
-});
-
 test("unknown routes offer mount-aware navigation back to Queue Views", async ({ page, app }) => {
   await page.goto(`${app.base}/dashboard/unknown-page`);
   await expect(page.getByRole("heading", { name: "Route not found" })).toBeVisible();

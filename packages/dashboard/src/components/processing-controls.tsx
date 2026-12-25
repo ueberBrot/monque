@@ -9,6 +9,7 @@ import { useId } from "react";
 
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import type { DashboardManagementApi } from "@/management-client";
+import { resolveDashboardReadState } from "@/management-errors";
 
 import { Badge } from "./ui/badge.js";
 import { Button } from "./ui/button.js";
@@ -82,14 +83,23 @@ export const ProcessingControls = ({
     },
   });
 
-  const error = stateQuery.error ?? capabilitiesQuery.error;
+  const state = stateQuery.data;
+  const capabilities = capabilitiesQuery.data;
 
-  if (error) {
+  const { error, showContent } = resolveDashboardReadState({
+    errors: [stateQuery.error, capabilitiesQuery.error],
+    hasData: state !== undefined && capabilities !== undefined,
+    resource: "health",
+    failureTitle: "The processing state failed to load",
+    refreshFailureTitle: "The processing state could not be refreshed",
+  });
+
+  if (error && !showContent) {
     return (
       <section className="grid gap-2 rounded-lg border border-border p-4">
         <h2 className="text-sm font-semibold">Processing</h2>
         <p className="text-sm text-muted-foreground">
-          Could not load processing controls. {error.message}
+          {error.title}. {error.description}
         </p>
         <Button
           variant="outline"
@@ -104,9 +114,6 @@ export const ProcessingControls = ({
       </section>
     );
   }
-
-  const state = stateQuery.data;
-  const capabilities = capabilitiesQuery.data;
 
   if (!state || !capabilities) {
     return <Skeleton className="h-28 w-full" aria-label="Loading processing state" />;
@@ -144,6 +151,11 @@ export const ProcessingControls = ({
         {reason ?? "This instance only. Active jobs keep running."}
         {name === undefined && state.paused ? " Worker pauses stay in place." : ""}
       </p>
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error.title}. {error.description}
+        </p>
+      ) : null}
       {mutation.error ? (
         <p role="alert" className="text-sm text-destructive">
           {mutation.error.message}

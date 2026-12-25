@@ -36,9 +36,10 @@ import { JobsFilters } from "@/features/jobs/jobs-filters";
 import { JobsTable } from "@/features/jobs/jobs-table";
 import type { JobsColumnsOptions } from "@/features/jobs/jobs-table";
 import { useJobsActionMutation } from "@/features/jobs/use-jobs-action-mutation";
-import { getOperatorTimeZoneLabel, toDateTimeLocalValue } from "@/lib/dates";
+import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
-import { resolveDashboardApiErrorState } from "@/management-errors";
+import { resolveDashboardReadState } from "@/management-errors";
+import type { resolveDashboardApiErrorState } from "@/management-errors";
 
 const routeApi = getRouteApi("/jobs");
 
@@ -191,26 +192,6 @@ const JobsErrorPanel = ({
     ) : null}
   </DashboardState>
 );
-
-const resolveJobsReadState = (
-  errors: readonly unknown[],
-  hasJobs: boolean,
-  hasCapabilities: boolean,
-) => {
-  const heading = hasJobs ? "Jobs could not be refreshed" : undefined;
-
-  const readErrors = errors.flatMap((failure) =>
-    failure === null ? [] : [resolveDashboardApiErrorState(failure, "jobs", heading)],
-  );
-
-  // A transient failure must not mask revoked access from the other query.
-  const error = readErrors.find((state) => state.code !== "error") ?? readErrors[0];
-
-  return {
-    error,
-    showContent: hasJobs && hasCapabilities && (!error || error.code === "error"),
-  };
-};
 
 const JobsPageHeader = ({
   updatedAt,
@@ -401,7 +382,7 @@ const JobsListRoute = () => {
     setDialogState({
       action,
       jobIds: selectedJobs.map((job) => job.id),
-      nextRunAt: toDateTimeLocalValue(selectedJobs[0]?.nextRunAt),
+      nextRunAt: selectedJobs[0]?.nextRunAt,
       scope: "bulk",
     });
   };
@@ -416,11 +397,12 @@ const JobsListRoute = () => {
     return <JobsPending />;
   }
 
-  const readState = resolveJobsReadState(
-    [jobsQuery.error, capabilitiesQuery.error],
-    jobsPage !== undefined,
-    capabilitiesQuery.data !== undefined,
-  );
+  const readState = resolveDashboardReadState({
+    errors: [jobsQuery.error, capabilitiesQuery.error],
+    hasData: jobsPage !== undefined && capabilitiesQuery.data !== undefined,
+    resource: "jobs",
+    refreshFailureTitle: "Jobs could not be refreshed",
+  });
 
   const errorPanel = readState.error ? (
     <JobsErrorPanel

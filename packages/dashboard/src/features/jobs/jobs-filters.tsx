@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useAppForm } from "@/forms";
-import { fromDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
+import { fromEditedDateTimeLocalValue, toDateTimeLocalValue } from "@/lib/dates";
 import { useMediaQuery } from "@/lib/use-media-query";
 
 import type { JobsRouteSearch } from "./job-list-search.js";
@@ -162,7 +162,10 @@ const JobsFilters = ({
                       onChange: ({ value }) => {
                         updateSearch((current) => ({
                           ...current,
-                          [filter.field]: fromDateTimeLocalValue(value),
+                          [filter.field]: fromEditedDateTimeLocalValue(
+                            value,
+                            current[filter.field],
+                          ),
                         }));
                       },
                     }}

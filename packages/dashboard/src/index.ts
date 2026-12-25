@@ -7,4 +7,8 @@ export {
 
 export { type DashboardRuntimeConfig, parseDashboardRuntimeConfig } from "./runtime-config.js";
 
-export { renderDashboardHtml, shouldServeDashboardHtml } from "./serving.js";
+export {
+  getDashboardContentSecurityPolicy,
+  renderDashboardHtml,
+  shouldServeDashboardHtml,
+} from "./serving.js";
