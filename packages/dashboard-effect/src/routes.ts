@@ -22,11 +22,11 @@ const ASSETS_PREFIX = "/assets/";
  * It does not serve the Management API and does not authenticate requests. Provide `FileSystem`,
  * `Path` and `HttpPlatform` for each request.
  */
-export const createDashboardEffectLayer = <E = never, R = never>({
-  frameAncestors,
-  ...options
-}: DashboardEffectOptions<E, R>) => {
-  const config = parseDashboardRuntimeConfig({ ...options, apiBaseUrl: "/" });
+export const createDashboardEffectLayer = <E = never, R = never>(
+  options: DashboardEffectOptions<E, R>,
+) => {
+  const { frameAncestors, ...pageOptions } = options;
+  const config = parseDashboardRuntimeConfig({ ...pageOptions, apiBaseUrl: "/" });
   const contentSecurityPolicy = getDashboardContentSecurityPolicy(frameAncestors);
 
   const handler = Effect.gen(function* serveDashboard() {
