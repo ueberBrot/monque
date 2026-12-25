@@ -1,6 +1,5 @@
 ---
 "@monque/core": major
-"@monque/dashboard-effect": major
 "@monque/effect": major
 "@monque/management": major
 "@monque/management-effect": major

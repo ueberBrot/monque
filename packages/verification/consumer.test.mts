@@ -259,6 +259,12 @@ describe("isolated package consumption", () => {
           [],
           "Only the Effect packages may install Effect",
         );
+        // npm does not install Mongoose here, because it is an optional peer.
+        await run(
+          "node",
+          ["--input-type=module", "--eval", 'await import("@monque/tsed")'],
+          directory,
+        );
       };
 
       // The consumer app upgrades this collection.

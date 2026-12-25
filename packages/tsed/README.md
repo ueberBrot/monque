@@ -10,8 +10,8 @@ bun add @monque/tsed @monque/core mongodb@7
 ```
 
 Install the same version of every Monque package. Use `@tsed/core` and `@tsed/di` in the `^8.41.2` range
-and `mongodb` in the `^7.9.0` range. If you use Mongoose, install `@tsed/mongoose` in the
-`^8.41.2` range too, and a `mongodb` version with the same major version as the driver of Mongoose.
+and `mongodb` in the `^7.9.0` range. If you use Mongoose, you need version 9.13 or a
+later 9.x version of it, and `@tsed/mongoose` in the `^8.41.2` range.
 
 ## Configure the database
 
