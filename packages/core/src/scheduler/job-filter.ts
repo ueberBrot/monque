@@ -98,8 +98,9 @@ const dateRange = (limits: readonly DateLimit[]): DateRange => {
     }
   }
 
+  // A bulk retry sends several commands, and the caller can change its dates in between.
   return Object.fromEntries(
-    limits.flatMap(({ operator, date }) => (date ? [[operator, date]] : [])),
+    limits.flatMap(({ operator, date }) => (date ? [[operator, new Date(date)]] : [])),
   );
 };
 

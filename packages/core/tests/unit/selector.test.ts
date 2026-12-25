@@ -84,6 +84,13 @@ describe(buildSelectorQuery, () => {
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
   });
 
+  it("does not change when the caller changes a date later", () => {
+    const createdBefore = new Date(1);
+    const query = buildSelectorQuery({ createdBefore });
+    createdBefore.setTime(2);
+    expect(query).toStrictEqual({ createdAt: { $lt: new Date(1) } });
+  });
+
   it("rejects a built-in key", () => {
     const selector = fromAny<JobSelector, unknown>({ constructor: "work" });
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "constructor"');

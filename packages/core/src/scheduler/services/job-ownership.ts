@@ -36,6 +36,9 @@ const STORED_RESULT = { returnDocument: "after", projection: { data: 0 } } as co
 /** Claims of more bytes than this run in parallel parts, because MongoDB rewrites whole documents. */
 const CLAIM_PART_SIZE = 4 * 1024 * 1024;
 
+/** Heartbeats and results need connections of the pool too. */
+const PARALLEL_PARTS = 5;
+
 /** A due job and the claim ID that it gets. */
 interface Selection {
   readonly _id: ObjectId;
@@ -89,9 +92,13 @@ export class JobOwnership {
   }
   /**
    * Claim a due job for each claim ID, those with the highest priority first. The IDs lead back to
-   * the jobs if the response gets lost.
+   * the jobs if the response gets lost. After an abort, a claim sends no further updates.
    */
-  async claim(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+  async claim(
+    name: string,
+    claimIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ClaimedJobs> {
     const [claimId] = claimIds;
 
     return await this.ctx.observe(
@@ -99,7 +106,7 @@ export class JobOwnership {
       async () =>
         await (claimId !== undefined && claimIds.length === 1
           ? this.claimOne(name, claimId)
-          : this.claimMany(name, claimIds)),
+          : this.claimMany(name, claimIds, signal)),
     );
   }
   /** Give back the jobs of these claims. */
@@ -125,13 +132,16 @@ export class JobOwnership {
       }
     });
   }
-  /** The jobs that these claims still own, in the order in which they run. */
-  async findClaimed(claimIds: readonly string[]): Promise<PersistedJob[]> {
+  /** The claims that still own their jobs. */
+  async findOwned(claimIds: readonly string[]): Promise<string[]> {
     const documents = await this.ctx.collection
-      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .find<{ claimId: string }>(this.claimFilter(claimIds), {
+        ...PRIMARY_READ,
+        projection: { _id: 0, claimId: 1 },
+      })
       .toArray();
 
-    return documents.map((document) => documentToPersistedJob(document));
+    return documents.map(({ claimId }) => claimId);
   }
   /** Complete an owned job, or schedule the next run of a recurring one. */
   async completeOwned(job: PersistedJob): Promise<PersistedJob | null> {
@@ -287,7 +297,11 @@ export class JobOwnership {
    * MongoDB can only change many documents in no particular order, so this selects the jobs first.
    * Parallel claims of single jobs compete for the same document and are several times slower.
    */
-  private async claimMany(name: string, claimIds: readonly string[]): Promise<ClaimedJobs> {
+  private async claimMany(
+    name: string,
+    claimIds: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ClaimedJobs> {
     const filter = this.dueFilter(name);
 
     const found = await this.ctx.collection
@@ -305,21 +319,28 @@ export class JobOwnership {
       return job ? [{ ...job, claimId }] : [];
     });
 
-    const parts = await Promise.allSettled(
-      splitBySize(selected).map(async (part) => await this.claimSelected(filter, part)),
-    );
+    const parts = splitBySize(selected);
+    const jobs: PersistedJob[] = [];
 
-    // The caller releases all claims after an error, so no part can still run then.
-    const failed = parts.find((part) => part.status === "rejected");
+    for (let index = 0; index < parts.length && !signal.aborted; index += PARALLEL_PARTS) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Waiting here is what limits the updates.
+      const results = await Promise.allSettled(
+        parts
+          .slice(index, index + PARALLEL_PARTS)
+          .map(async (part) => await this.claimSelected(filter, part)),
+      );
 
-    if (failed) {
-      throw failed.reason;
+      // The caller releases all claims after an error, so no part can still run then.
+      for (const result of results) {
+        if (result.status === "rejected") {
+          throw result.reason;
+        }
+
+        jobs.push(...result.value);
+      }
     }
 
-    return {
-      jobs: parts.flatMap((part) => (part.status === "fulfilled" ? part.value : [])),
-      foundLast: found.length < claimIds.length,
-    };
+    return { jobs, foundLast: found.length < claimIds.length };
   }
   /** Claim these jobs, without those that another scheduler took in the meantime. */
   private async claimSelected(
@@ -335,7 +356,15 @@ export class JobOwnership {
       this.claimUpdate({ $arrayElemAt: [{ $literal: claimIds }, position] }),
     );
 
-    return modifiedCount > 0 ? await this.findClaimed(claimIds) : [];
+    if (modifiedCount === 0) {
+      return [];
+    }
+
+    const documents = await this.ctx.collection
+      .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
+      .toArray();
+
+    return documents.map((document) => documentToPersistedJob(document));
   }
   private dueFilter(name: string): Filter<Document> {
     return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };

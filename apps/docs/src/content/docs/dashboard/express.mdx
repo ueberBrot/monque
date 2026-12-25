@@ -22,7 +22,7 @@ You need Node.js 22.12 or later and Express in the `^5.2.1` range.
 The Dashboard needs the Management API, so mount both routers:
 
 ```typescript
-import { Monque } from "@monque/core";
+import { defineJob, Monque } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
 import express from "express";
@@ -31,13 +31,15 @@ import { MongoClient } from "mongodb";
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
 
-monque.register<{ message: string }>("print-message", async (job) => {
+const printMessage = defineJob<{ message: string }>("print-message");
+
+monque.register(printMessage, async (job) => {
   console.log(job.data.message);
 });
 
 await monque.initialize();
 monque.start();
-await monque.now("print-message", { message: "Hello from Monque" });
+await monque.now(printMessage, { message: "Hello from Monque" });
 
 const app = express();
 app.use("/ops", createManagementExpressRouter({ monque }));
