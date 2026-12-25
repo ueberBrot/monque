@@ -10,7 +10,7 @@ describe("job retention", () => {
 
   it("deletes finished jobs once they are older than the retention of their status", async () => {
     const { clock, advance } = createManualClock(Date.now());
-    const jobRetention = { completed: 60_000, cancelled: 0, interval: 1000 };
+    const jobRetention = { completed: 60_000, cancelled: 0, interval: 1 };
     const { monque, collection } = await suite.create({ clock, jobRetention });
 
     const jobs = Object.values(JobStatus).flatMap((status) =>
@@ -33,8 +33,12 @@ describe("job retention", () => {
     monque.start();
     await waitFor(isClean);
     await collection.insertOne(JobFactory.build({ status: "completed", updatedAt: new Date(0) }));
-    advance(1000);
-    await waitFor(isClean);
+    // A cleanup does nothing while the response of the previous one is on its way.
+    await waitFor(async () => {
+      advance(1);
+
+      return await isClean();
+    });
 
     await expect(collection.distinct("name")).resolves.toStrictEqual(kept.toSorted());
   });
