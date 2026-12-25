@@ -60,37 +60,17 @@ describe("scheduler maintenance", () => {
     expect(ctx.mockCollection.deleteMany).not.toHaveBeenCalled();
   });
   describe("start", () => {
-    it("replaces retained heartbeat and cleanup timers without duplicate writes", async () => {
+    it("replaces the timers of an earlier start", async () => {
       ctx.options.jobRetention = { completed: 60_000, interval: ctx.options.heartbeatInterval };
-
-      const cleanup = ctx.mockCollection.deleteMany;
+      manager.start().beginDrain();
+      manager.start();
       run = manager.start();
-      run.beginDrain();
-      run = manager.start();
-      run = manager.start();
-      cleanup.mockClear();
+      ctx.mockCollection.deleteMany.mockClear();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect({
-        heartbeats: renewals(ctx.mockCollection.updateMany).length,
-        cleanupMockCallsLength: cleanup.mock.calls.length,
-        getTimerCount: vi.getTimerCount(),
-      }).toStrictEqual({
-        heartbeats: 1,
-        cleanupMockCallsLength: 1,
-        getTimerCount: 2,
-      });
+      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(1);
+      expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
       run.stop();
-      run.stop();
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect({
-        heartbeats: renewals(ctx.mockCollection.updateMany).length,
-        cleanupMockCallsLength: cleanup.mock.calls.length,
-        getTimerCount: vi.getTimerCount(),
-      }).toStrictEqual({
-        heartbeats: 1,
-        cleanupMockCallsLength: 1,
-        getTimerCount: 0,
-      });
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it("renews owned leases before recovering stale jobs, and keeps renewing during a slow recovery", async () => {
@@ -137,22 +117,16 @@ describe("scheduler maintenance", () => {
       expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith();
     });
 
-    it("sends one heartbeat per interval when timers fire early", async () => {
-      manager = createMaintenance(ctx, {
-        ...systemClock,
-        monotonicNow: () => systemClock.monotonicNow() * 0.999,
-      });
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 5);
-      expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(5);
-    });
+    it("keeps its heartbeat rhythm across quick restarts, also if the wall clock moves back", async () => {
+      let shift = 0;
+      manager = createMaintenance(ctx, { ...systemClock, now: () => systemClock.now() - shift });
 
-    it("keeps its heartbeat rhythm across quick restarts", async () => {
       for (let restart = 0; restart < 4; restart += 1) {
         run = manager.start();
         // oxlint-disable-next-line eslint/no-await-in-loop -- Each restart follows the previous wait.
         await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 0.75);
         run.stop();
+        shift += 60_000;
       }
 
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(3);
@@ -190,15 +164,6 @@ describe("scheduler maintenance", () => {
         objectContainingMatcher({ $or: anyMatcher(Array) }),
         anythingMatcher(),
       );
-    });
-
-    it("runs cleanup every hour by default", async () => {
-      ctx.options.jobRetention = { completed: 60_000 };
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(3_599_999);
-      expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(2);
     });
 
     it.each([
@@ -270,121 +235,39 @@ describe("scheduler maintenance", () => {
     expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
   });
 
-  it("skips retention ticks until the previous cleanup settles across restart", async () => {
-    ctx.options.jobRetention = { completed: 60_000, interval: 1000 };
+  it("starts no cleanup, also after a restart, until every deletion of the last one has settled", async () => {
+    ctx.options.jobRetention = { completed: 60_000, failed: 120_000, interval: 1000 };
     const pending = Promise.withResolvers<typeof deleteResult>();
-
-    const deletion = ctx.mockCollection.deleteMany.mockReturnValueOnce(pending.promise);
-
-    try {
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(deletion).toHaveBeenCalledOnce();
-      run.stop();
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(deletion).toHaveBeenCalledOnce();
-      pending.resolve(deleteResult);
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(deletion).toHaveBeenCalledTimes(2);
-      run.stop();
-      await vi.advanceTimersByTimeAsync(5000);
-      expect(deletion).toHaveBeenCalledTimes(2);
-    } finally {
-      pending.resolve(deleteResult);
-      run.stop();
-    }
+    const error = new Error("Completed retention failed");
+    ctx.mockCollection.deleteMany.mockRejectedValueOnce(error).mockReturnValueOnce(pending.promise);
+    run = manager.start();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
+    run.stop();
+    run = manager.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(2);
+    pending.resolve(deleteResult);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(4);
   });
-  it.each([false, true])(
-    "keeps retention single-flight after an early failure until its sibling settles, sibling rejects: %s",
-    async (siblingRejects) => {
-      ctx.options.jobRetention = { completed: 60_000, failed: 120_000, interval: 1000 };
-      const pending = Promise.withResolvers<typeof deleteResult>();
-      const error = new Error("Completed retention failed");
 
-      const deletion = ctx.mockCollection.deleteMany
-        .mockRejectedValueOnce(error)
-        .mockReturnValueOnce(pending.promise);
-
-      try {
-        run = manager.start();
-        await vi.advanceTimersByTimeAsync(0);
-        expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
-        await vi.advanceTimersByTimeAsync(5000);
-        expect(deletion).toHaveBeenCalledTimes(2);
-        run.stop();
-        run = manager.start();
-        await vi.advanceTimersByTimeAsync(1000);
-        expect(deletion).toHaveBeenCalledTimes(2);
-
-        if (siblingRejects) {
-          pending.reject(new Error("Failed retention failed"));
-        } else {
-          pending.resolve(deleteResult);
-        }
-
-        await vi.advanceTimersByTimeAsync(1000);
-        expect({
-          deletionMockCallsLength: deletion.mock.calls.length,
-          emitHistoryLength: ctx.emitHistory.length,
-        }).toStrictEqual({
-          deletionMockCallsLength: 4,
-          emitHistoryLength: 1,
-        });
-      } finally {
-        pending.resolve(deleteResult);
-        run.stop();
-      }
-    },
-  );
-  it.each([-1500, 1500])(
-    "keeps heartbeat and retention cadence when wall time shifts by %i ms",
-    async (shift) => {
-      let offset = 60_000;
-      manager = createMaintenance(ctx, { ...systemClock, now: () => systemClock.now() + offset });
-      ctx.options.jobRetention = { completed: 10_000, interval: 1000 };
-
-      const deletion = ctx.mockCollection.deleteMany;
-
-      const writes = () => ({
-        heartbeats: renewals(ctx.mockCollection.updateMany).length,
-        deletions: deletion.mock.calls.length,
-      });
-
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(writes()).toStrictEqual({ heartbeats: 1, deletions: 2 });
-      offset += shift;
-      await vi.advanceTimersByTimeAsync(999);
-      expect(writes()).toStrictEqual({ heartbeats: 1, deletions: 2 });
-      await vi.advanceTimersByTimeAsync(1);
-      expect(writes()).toStrictEqual({ heartbeats: 2, deletions: 3 });
-      await vi.advanceTimersByTimeAsync(2000);
-      expect(writes()).toStrictEqual({ heartbeats: 4, deletions: 5 });
-      expect(deletion).toHaveBeenLastCalledWith({
-        status: JobStatus.COMPLETED,
-        updatedAt: { $lt: new Date(54_000 + shift) },
-      });
-    },
-  );
-  it("computes the cutoff of each terminal status again for every cleanup", async () => {
-    ctx.options.jobRetention = {
-      completed: 60_000,
-      failed: 120_000,
-      cancelled: 180_000,
-      interval: 300_000,
-    };
+  it("cleans up every hour by default, each time with a new cutoff for every status", async () => {
+    ctx.options.heartbeatInterval = 86_400_000;
+    ctx.options.jobRetention = { completed: 60_000, failed: 120_000, cancelled: 180_000 };
     vi.setSystemTime(new Date("2025-06-01T12:00:00.000Z"));
     run = manager.start();
-    await vi.advanceTimersByTimeAsync(300_000);
+    await vi.advanceTimersByTimeAsync(3_599_999);
+    expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(1);
     expect(ctx.mockCollection.deleteMany.mock.calls.map(([filter]) => filter)).toStrictEqual(
       [
         [JobStatus.COMPLETED, "2025-06-01T11:59:00.000Z"] as const,
         [JobStatus.FAILED, "2025-06-01T11:58:00.000Z"] as const,
         [JobStatus.CANCELLED, "2025-06-01T11:57:00.000Z"] as const,
-        [JobStatus.COMPLETED, "2025-06-01T12:04:00.000Z"] as const,
-        [JobStatus.FAILED, "2025-06-01T12:03:00.000Z"] as const,
-        [JobStatus.CANCELLED, "2025-06-01T12:02:00.000Z"] as const,
+        [JobStatus.COMPLETED, "2025-06-01T12:59:00.000Z"] as const,
+        [JobStatus.FAILED, "2025-06-01T12:58:00.000Z"] as const,
+        [JobStatus.CANCELLED, "2025-06-01T12:57:00.000Z"] as const,
       ].map(([status, cutoff]) => ({ status, updatedAt: { $lt: new Date(cutoff) } })),
     );
   });

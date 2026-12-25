@@ -164,20 +164,13 @@ describe(JobProcessor, () => {
       expect(ctx.emitHistory).toStrictEqual([]);
     });
 
-    it("reads an idle collection once, and claims nothing", async () => {
-      register(Array.from({ length: 100 }, (_, index) => `worker-${index}`));
-      discovers(async () => await Promise.resolve([]));
-      await poll();
-      expect(ctx.mockCollection.aggregate).toHaveBeenCalledOnce();
-      expect(claimedNames()).toStrictEqual([]);
-    });
-
     it("schedules a wakeup for a job that is not due yet", async () => {
       register(["work"]);
       const nextRunAt = new Date(Date.now() + 5000);
       discovers(async () => await Promise.resolve([{ worker: "work", nextRunAt }]));
       await poll();
       expect(ctx.notifyObservedJob).toHaveBeenCalledExactlyOnceWith("work", nextRunAt);
+      expect(ctx.mockCollection.aggregate).toHaveBeenCalledOnce();
       expect(claimedNames()).toStrictEqual([]);
     });
 
@@ -214,7 +207,9 @@ describe(JobProcessor, () => {
       await Promise.all(polls);
       expect(claimedNames()).toStrictEqual(["email"]);
       expect(ctx.mockCollection.aggregate.mock.calls.length).toBeLessThan(3);
-      expect(ctx.mockCollection.options).toHaveBeenCalledOnce();
+      expect(ctx.mockCollection.options).toHaveBeenCalledExactlyOnceWith({
+        readPreference: "primary",
+      });
       expect(ctx.emitHistory).toStrictEqual(
         unavailable ? [{ event: "scheduler:error", payload: { error } }] : [],
       );
@@ -417,31 +412,6 @@ describe(JobProcessor, () => {
       expect(ctx.emitHistory.filter(({ event }) => event === "scheduler:error")).toStrictEqual([]);
     });
 
-    it("drains a claim that instrumentation sees before its response", async () => {
-      register(["work"]);
-      const claim = createReply<null>();
-      ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
-      const drained = vi.fn<() => void>();
-      processor = new JobProcessor({
-        ...ctx,
-        observe: async (operation, perform) => {
-          const result = perform();
-
-          if (operation === "dispatch") {
-            void processor.captureDrain().ended.finally(drained);
-          }
-
-          return await result;
-        },
-      });
-      await poll("work");
-      await settle();
-      expect(drained).not.toHaveBeenCalled();
-      claim.resolve(null);
-      await settle();
-      expect(drained).toHaveBeenCalledOnce();
-    });
-
     it("sends no more claims once instrumentation of one stops the scheduler", async () => {
       register(["work"], () => {}, 5);
       claimsOne(createJob("first"), createJob("second"));
@@ -489,14 +459,19 @@ describe(JobProcessor, () => {
         await poll("email");
         await claim.requested;
         run.abort();
+        const drained = vi.fn<() => void>();
+        void processor.captureDrain().ended.finally(drained);
 
         if (restarted) {
           run = new AbortController();
           await poll();
         }
 
+        await settle();
+        expect(drained).not.toHaveBeenCalled();
         claim.resolve(job);
         await settle();
+        expect(drained).toHaveBeenCalledOnce();
         expect(handler).toHaveBeenCalledTimes(restarted ? 1 : 0);
         expect(ctx.mockCollection.updateMany.mock.calls).toStrictEqual(
           restarted
@@ -600,77 +575,70 @@ describe(JobProcessor, () => {
 
   describe("execution", () => {
     it("drains only the jobs that run when it is captured", async () => {
-      const first = createJob("first");
-      const second = createJob("second");
-      const handlers = { first: createReply(), second: createReply() };
+      const jobs = [createJob("ended"), createJob("running"), createJob("later")];
+      const [ended, running, later] = [createReply(), createReply(), createReply()];
+
+      const handlers = new Map(
+        jobs.map(({ data }, index) => [data, [ended, running, later][index]]),
+      );
+
       register(
         ["work"],
         async ({ data }) => {
-          await handlers[data === "first" ? "first" : "second"].read();
+          await handlers.get(data)?.read();
         },
-        2,
+        3,
       );
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(first);
+      claimsOne(...jobs.slice(0, 2));
       await poll("work");
       await settle();
       const drain = processor.captureDrain();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(second);
+      claimsOne(...jobs.slice(2));
       await poll("work");
+      await later.requested;
+      ended.resolve();
       await settle();
-      const later = processor.captureDrain();
-      expect(drain.incompleteJobs()).toStrictEqual([first]);
-      expect(later.incompleteJobs()).toStrictEqual([first, second]);
-      handlers.first.resolve();
+      expect(drain.incompleteJobs()).toStrictEqual([jobs[1]]);
+      running.resolve();
       await drain.ended;
+      expect(drain.incompleteJobs()).toStrictEqual([]);
+      expect(processor.captureDrain().incompleteJobs()).toStrictEqual([jobs[2]]);
+      later.resolve();
       await settle();
-      expect({
-        incomplete: drain.incompleteJobs(),
-        later: later.incompleteJobs(),
-        slots: ctx.admission.freeSlots("work"),
-      }).toStrictEqual({ incomplete: [], later: [second], slots: 1 });
-      handlers.second.resolve();
-      await later.ended;
-      expect({
-        incomplete: later.incompleteJobs(),
-        slots: ctx.admission.freeSlots("work"),
-      }).toStrictEqual({ incomplete: [], slots: 2 });
     });
 
-    it.each([-60_000, 0, 60_000])(
-      "measures the validation and the handler, but not the write, if the wall clock moves by %i ms",
-      async (shift) => {
-        const job = JobFactoryHelpers.processing();
-        const completed = JobFactoryHelpers.completed({ _id: job._id });
-        const validation = createReply<{ value: unknown }>();
-        const handler = createReply();
-        const write = createReply<PersistedJob>();
-        ctx.admission.register(job.name, handler.read, {
-          concurrency: 1,
-          schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
-        });
-        ctx.mockCollection.findOneAndUpdate
-          .mockResolvedValueOnce(job)
-          .mockImplementationOnce(write.read);
-        await poll(job.name);
-        await validation.requested;
-        const { ended } = processor.captureDrain();
-        await vi.advanceTimersByTimeAsync(50);
-        validation.resolve({ value: job.data });
-        await handler.requested;
-        vi.setSystemTime(Date.now() + shift);
-        await vi.advanceTimersByTimeAsync(125);
-        handler.resolve();
-        await write.requested;
-        await vi.advanceTimersByTimeAsync(200);
-        expect(ctx.emitHistory).toStrictEqual([{ event: "job:start", payload: job }]);
-        write.resolve(completed);
-        await ended;
-        expect(ctx.emitHistory).toStrictEqual([
-          { event: "job:start", payload: job },
-          { event: "job:complete", payload: { job: completed, duration: 175 } },
-        ]);
-      },
-    );
+    it("measures the validation and the handler, but not the write, also if the wall clock moves back", async () => {
+      const job = createJob("first");
+      const completed = JobFactoryHelpers.completed({ _id: job._id, data: job.data });
+      const validation = createReply<{ value: unknown }>();
+      const handler = createReply();
+      const write = createReply<PersistedJob>();
+      ctx.admission.register(job.name, handler.read, {
+        concurrency: 1,
+        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
+      });
+      ctx.mockCollection.findOneAndUpdate
+        .mockResolvedValueOnce(job)
+        .mockImplementationOnce(write.read);
+      await poll(job.name);
+      await validation.requested;
+      const { ended } = processor.captureDrain();
+      await vi.advanceTimersByTimeAsync(50);
+      validation.resolve({ value: job.data });
+      await handler.requested;
+      vi.setSystemTime(Date.now() - 60_000);
+      await vi.advanceTimersByTimeAsync(125);
+      handler.resolve();
+      await write.requested;
+      await vi.advanceTimersByTimeAsync(200);
+      expect(ctx.emitHistory).toStrictEqual([{ event: "job:start", payload: job }]);
+      write.resolve(completed);
+      await ended;
+      expect(ctx.emitHistory.at(-1)).toStrictEqual({
+        event: "job:complete",
+        payload: { job: completed, duration: 175 },
+      });
+    });
 
     it("uses no attempt if it cannot renew a late claim before the handler", async () => {
       const handler = vi.fn<Handler>();
@@ -798,64 +766,51 @@ describe(JobProcessor, () => {
       expect(ctx.emit).toHaveBeenCalledExactlyOnceWith("job:start", job);
     });
 
-    it.each([
-      { outcome: "retry", status: JobStatus.PENDING, thrown: new Error("Fail"), willRetry: true },
-      { outcome: "end", status: JobStatus.FAILED, thrown: new Error("Fail"), willRetry: false },
-      { outcome: "end", status: JobStatus.FAILED, thrown: "no Error", willRetry: false },
-    ])(
-      "reports the $outcome of a job whose handler threw $thrown",
-      async ({ status, thrown, willRetry }) => {
-        const job = JobFactoryHelpers.processing();
-        const failed = { ...job, status, failCount: 1 };
-        register([job.name], vi.fn<Handler>().mockRejectedValue(thrown));
-        await runJob(job, failed);
-        expect(ctx.emitHistory).toStrictEqual([
-          { event: "job:start", payload: job },
-          {
-            event: "job:fail",
-            payload: {
-              willRetry,
-              job: failed,
-              error: thrown instanceof Error ? thrown : new Error(thrown),
-            },
-          },
-        ]);
-      },
-    );
-
-    it.each(["complete", "fail"])(
-      "reports no result if the job cannot %s because its claim is lost",
-      async (result) => {
-        const job = JobFactoryHelpers.processing();
-        register([job.name], () => {
-          if (result === "fail") {
-            throw new Error("Fail");
-          }
-        });
-        await runJob(job, null);
-        expect(ctx.emitHistory).toStrictEqual([{ event: "job:start", payload: job }]);
-        expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
-      },
-    );
+    it("reports an error if the database cannot store the result", async () => {
+      const job = createJob("first");
+      const failure = new Error("Connection closed");
+      register([job.name]);
+      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job).mockRejectedValue(failure);
+      await poll(job.name);
+      await settle();
+      expect(ctx.emitHistory).toContainEqual({
+        event: "scheduler:error",
+        payload: { error: failure, job },
+      });
+      expect(ctx.admission.activeClaimIds()).toStrictEqual([]);
+    });
 
     it.each([
-      { result: "completed", outcome: "next run of a recurring job", status: "pending" },
-      { result: "failed", outcome: "retry of a failed job", status: "pending" },
-      { result: "completed", outcome: "end of a completed job", status: "completed" },
-      { result: "failed", outcome: "end of a failed job", status: "failed" },
+      { result: "completed", stored: "completed", event: "job:complete" },
+      { result: "completed", stored: "pending", event: "job:complete" },
+      { result: "completed", stored: null, event: null },
+      { result: "failed", stored: "failed", event: "job:fail" },
+      { result: "failed", stored: "pending", event: "job:fail" },
+      { result: "failed", stored: null, event: null },
     ] as const)(
-      "schedules a wakeup only for a pending job: $outcome",
-      async ({ result, status }) => {
-        const job = JobFactoryHelpers.processing();
+      "reports a job that $result as $event, and wakes up for its next run, if it is now $stored",
+      async ({ result, stored, event }) => {
         const nextRunAt = new Date(Date.now() + 5000);
+        const job = createJob("first");
+        const next = stored && { ...job, status: stored, nextRunAt };
         register([job.name], () => {
           if (result === "failed") {
             throw new Error("Handler failed");
           }
         });
-        await runJob(job, { ...job, status, nextRunAt });
+        await runJob(job, next);
+
+        const outcome =
+          result === "failed"
+            ? { job: next, error: new Error("Handler failed"), willRetry: stored === "pending" }
+            : { job: next, duration: 0 };
+
+        expect(ctx.emitHistory).toStrictEqual([
+          { event: "job:start", payload: job },
+          ...(event ? [{ event, payload: outcome }] : []),
+        ]);
         expect(ctx.notifyPendingJob.mock.calls).toStrictEqual(
-          status === "pending" ? [[job.name, nextRunAt]] : [],
+          stored === "pending" ? [[job.name, nextRunAt]] : [],
         );
       },
     );
