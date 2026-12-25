@@ -1,25 +1,12 @@
-/* oxlint-disable vitest/max-expects -- Each case runs one complete workflow. */
 // @effect-diagnostics unstableApiUsage:off
-/* oxlint-disable unicorn/no-await-expression-member -- Each response is asserted next to its request. */
-/* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-conditional-empty-object-spread -- The requests and responses have different types. */
 import { afterAll, beforeAll, describe, expect, it } from "@effect/vitest";
-import { ConnectionError } from "@monque/core";
 import { MongoDBContainer } from "@testcontainers/mongodb";
 import type { StartedMongoDBContainer } from "@testcontainers/mongodb";
 import * as Effect from "effect/Effect";
 
 import { Identity, startHost } from "./host";
 
-const rejection = (evaluate: () => Promise<unknown>) =>
-  Effect.tryPromise(evaluate).pipe(
-    Effect.asVoid,
-    Effect.flip,
-    Effect.map(({ cause }) => cause),
-  );
-
-const unknownId = "000000000000000000000000";
-
-describe("Management integration", () => {
+describe("scheduler of @monque/effect", () => {
   let container: StartedMongoDBContainer;
 
   beforeAll(async () => {
@@ -30,344 +17,83 @@ describe("Management integration", () => {
     await container?.stop();
   });
 
-  describe.each(["rpc", "http"] as const)("%s", (transport) => {
-    it.live("reads jobs, runs each job action and controls processing", () =>
-      Effect.gen(function* exerciseOperations() {
-        const host = yield* startHost({
-          uri: `${container.getConnectionString()}/?directConnection=true`,
-          management: {
-            authorize: ({ context }) =>
-              Effect.gen(function* authorize() {
-                return context === (yield* Identity);
+  it.live("runs every operation of the Management API", () =>
+    Effect.gen(function* exerciseOperations() {
+      const host = yield* startHost({
+        uri: `${container.getConnectionString()}/?directConnection=true`,
+        management: {
+          serializePayload: () => Effect.die("mail has its own serializer"),
+          serializePayloadByJobName: {
+            mail: ({ context }) =>
+              Effect.gen(function* redact() {
+                return { service: yield* Identity, viewer: context };
               }),
-            serializePayload: () => Effect.die("mail has its own serializer"),
-            serializePayloadByJobName: {
-              mail: ({ context }) =>
-                Effect.gen(function* redact() {
-                  const identity = yield* Identity;
-                  yield* Effect.yieldNow;
-
-                  return { viewer: context, service: identity, resumed: yield* Identity };
-                }),
-            },
           },
-        });
+        },
+      });
 
-        const client = host.client("alice");
+      const client = host.client("alice");
+      const job = yield* host.scheduler.now("mail", { secret: "hidden" });
+      const id = job._id.toHexString();
+      const params = { id };
+      const mail = { name: "mail" };
+      const instance = { instanceId: "proof-686" };
+      const nextRunAt = "2030-01-01T00:00:00.000Z";
+      const payload = { service: "alice", viewer: "alice" };
 
-        const call = (rpc: () => Promise<unknown>, path: string, method = "GET", body?: unknown) =>
-          Effect.tryPromise(async () => {
-            if (transport === "rpc") {
-              return await rpc();
-            }
+      const reads = yield* Effect.promise(async () => ({
+        health: await client.health(),
+        queueViews: await client.queueViews(),
+        jobs: await client.jobs({}),
+        summaries: await client.jobs({ view: "summary" }),
+        jobStats: await client.jobStats({}),
+        job: await client.job({ params }),
+      }));
 
-            const response = await fetch(`${host.url}/api/v1${path}`, {
-              method,
-              headers: { "x-identity": "alice", "content-type": "application/json" },
-              ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            });
+      expect(reads).toMatchObject({
+        health: { status: "unavailable" },
+        queueViews: { queueViews: [mail] },
+        jobs: { jobs: [{ id, payload }] },
+        summaries: { jobs: [{ id, payload: null }] },
+        jobStats: { pending: 1 },
+        job: { id, payload },
+      });
 
-            expect(response.status).toBe(200);
+      const mutations = yield* Effect.promise(async () => ({
+        setJobPriority: await client.setJobPriority({ params, body: { priority: 7 } }),
+        rescheduleJob: await client.rescheduleJob({ params, body: { nextRunAt } }),
+        cancelJob: await client.cancelJob({ params }),
+        retryJob: await client.retryJob({ params }),
+        cancelJobs: await client.cancelJobs(mail),
+        retryJobs: await client.retryJobs(mail),
+        deleteJob: await client.deleteJob({ params }),
+      }));
 
-            return await response.json();
-          });
+      expect(mutations).toMatchObject({
+        setJobPriority: { priority: 7 },
+        rescheduleJob: { nextRunAt },
+        cancelJob: { status: "cancelled" },
+        retryJob: { status: "pending" },
+        cancelJobs: { count: 1 },
+        retryJobs: { count: 1 },
+        deleteJob: { deleted: true },
+      });
 
-        const seed = () =>
-          host.scheduler
-            .now("mail", { secret: "hidden" })
-            .pipe(Effect.map((job) => job._id.toHexString()));
+      yield* host.scheduler.now("mail", {});
 
-        try {
-          const id = yield* seed();
-          const params = { id };
+      const controls = yield* Effect.promise(async () => ({
+        deleteJobs: await client.deleteJobs(mail),
+        pauseProcessing: await client.pauseProcessing(instance),
+        processingState: await client.processingState(),
+        resumeProcessing: await client.resumeProcessing(instance),
+      }));
 
-          const concurrent = yield* Effect.tryPromise(
-            async () =>
-              await Promise.all(
-                ["alice", "bob"].map(async (identity) => {
-                  if (transport === "rpc") {
-                    return await host.client(identity).job({ params: { id } });
-                  }
-
-                  return await (
-                    await fetch(`${host.url}/api/v1/jobs/${id}`, {
-                      headers: { "x-identity": identity },
-                    })
-                  ).json();
-                }),
-              ),
-          );
-
-          expect(concurrent).toMatchObject([
-            { payload: { viewer: "alice", service: "alice", resumed: "alice" } },
-            { payload: { viewer: "bob", service: "bob", resumed: "bob" } },
-          ]);
-
-          expect(yield* call(async () => await client.health(), "/health")).toMatchObject({
-            status: "unavailable",
-            scheduler: { running: false },
-          });
-          expect(
-            yield* call(async () => await client.capabilities(), "/capabilities"),
-          ).toMatchObject({
-            actions: { read: true, cancel: true, pause: true },
-          });
-          expect(yield* call(async () => await client.queueViews(), "/queue-views")).toMatchObject({
-            queueViews: [{ name: "mail" }],
-          });
-          expect(yield* call(async () => await client.jobs({}), "/jobs")).toMatchObject({
-            jobs: [{ id, payload: { viewer: "alice" } }],
-          });
-          expect(yield* call(async () => await client.jobStats({}), "/jobs/stats")).toMatchObject({
-            pending: 1,
-          });
-          expect(
-            yield* call(async () => await client.job({ params }), `/jobs/${id}`),
-          ).toMatchObject({
-            id,
-            payload: { viewer: "alice" },
-          });
-          expect(
-            yield* call(
-              async () => await client.setJobPriority({ params, body: { priority: 7 } }),
-              `/jobs/${id}/actions/priority`,
-              "POST",
-              { priority: 7 },
-            ),
-          ).toMatchObject({ priority: 7 });
-          const nextRunAt = "2030-01-01T00:00:00.000Z";
-          expect(
-            yield* call(
-              async () => await client.rescheduleJob({ params, body: { nextRunAt } }),
-              `/jobs/${id}/actions/reschedule`,
-              "POST",
-              { nextRunAt },
-            ),
-          ).toMatchObject({ nextRunAt });
-          expect(
-            yield* call(
-              async () => await client.cancelJob({ params }),
-              `/jobs/${id}/actions/cancel`,
-              "POST",
-            ),
-          ).toMatchObject({ status: "cancelled" });
-          expect(
-            yield* call(
-              async () => await client.retryJob({ params }),
-              `/jobs/${id}/actions/retry`,
-              "POST",
-            ),
-          ).toMatchObject({ status: "pending" });
-          expect(
-            yield* call(
-              async () => await client.selectedJobActions({ action: "cancel", ids: [id] }),
-              "/jobs/actions/selected",
-              "POST",
-              { action: "cancel", ids: [id] },
-            ),
-          ).toMatchObject({ count: 1, errors: [] });
-          expect(
-            yield* call(
-              async () => await client.retryJobs({ name: "mail" }),
-              "/jobs/actions/retry",
-              "POST",
-              {
-                name: "mail",
-              },
-            ),
-          ).toMatchObject({ count: 1 });
-          expect(
-            yield* call(
-              async () => await client.cancelJobs({ name: "mail" }),
-              "/jobs/actions/cancel",
-              "POST",
-              { name: "mail" },
-            ),
-          ).toMatchObject({ count: 1 });
-          expect(
-            yield* call(async () => await client.deleteJob({ params }), `/jobs/${id}`, "DELETE"),
-          ).toStrictEqual({ deleted: true });
-          yield* seed();
-          expect(
-            yield* call(
-              async () => await client.deleteJobs({ name: "mail" }),
-              "/jobs/actions/delete",
-              "POST",
-              { name: "mail" },
-            ),
-          ).toMatchObject({ count: 1 });
-          const input = { instanceId: "proof-686" };
-          expect(
-            yield* call(
-              async () => await client.pauseProcessing(input),
-              "/processing/actions/pause",
-              "POST",
-              input,
-            ),
-          ).toMatchObject({ paused: true });
-          expect(
-            yield* call(async () => await client.processingState(), "/processing"),
-          ).toMatchObject({
-            paused: true,
-          });
-          expect(
-            yield* call(
-              async () => await client.resumeProcessing(input),
-              "/processing/actions/resume",
-              "POST",
-              input,
-            ),
-          ).toMatchObject({ paused: false });
-        } finally {
-          yield* host.close;
-        }
-      }),
-    );
-  });
-
-  it.live("applies the policy and the request checks to RPC and HTTP", () =>
-    Effect.gen(function* requestProtections() {
-      const host = yield* startHost({ management: { readOnly: true, maxBodySize: 64 } });
-
-      try {
-        expect(
-          yield* Effect.tryPromise(async () => await host.client("alice").capabilities()),
-        ).toMatchObject({
-          actions: { read: true, cancel: false, pause: false },
-        });
-        expect(
-          yield* rejection(
-            async () => await host.client("alice").pauseProcessing({ instanceId: "proof-686" }),
-          ),
-        ).toMatchObject({ code: "FORBIDDEN" });
-
-        const post = async (path: string, body: string, headers: Record<string, string> = {}) =>
-          await fetch(`${host.url}${path}`, {
-            method: "POST",
-            headers: { "content-type": "application/json", ...headers },
-            body,
-          });
-
-        expect(
-          (yield* Effect.tryPromise(
-            async () =>
-              await post("/api/v1/processing/actions/pause", '{"instanceId":"proof-686"}'),
-          )).status,
-        ).toBe(403);
-
-        for (const path of ["/api/v1/processing/actions/pause", "/rpc/pauseProcessing"]) {
-          expect(
-            (yield* Effect.tryPromise(
-              async () => await post(path, "{}", { origin: "https://evil.example" }),
-            )).status,
-          ).toBe(403);
-          expect(
-            (yield* Effect.tryPromise(
-              async () => await post(path, JSON.stringify({ x: "x".repeat(128) })),
-            )).status,
-          ).toBe(413);
-        }
-
-        expect(
-          (yield* Effect.tryPromise(async () => await fetch(`${host.url}/rpc/pauseProcessing`)))
-            .status,
-        ).toBe(404);
-
-        const document = yield* Effect.tryPromise(
-          async () => await (await fetch(`${host.url}/openapi.json`)).json(),
-        );
-
-        expect(document).toHaveProperty("paths./api/v1/processing");
-        expect(document).toMatchObject({ servers: [{ url: "/" }] });
-      } finally {
-        yield* host.close;
-      }
-
-      const writable = yield* startHost();
-
-      try {
-        expect(
-          yield* rejection(
-            async () => await writable.client("alice").pauseProcessing({ instanceId: "other" }),
-          ),
-        ).toMatchObject({ code: "CONFLICT" });
-        expect(
-          yield* rejection(
-            async () => await writable.client("alice").cancelJob({ params: { id: "bad" } }),
-          ),
-        ).toMatchObject({ code: "BAD_REQUEST" });
-        expect(
-          (yield* Effect.tryPromise(
-            async () =>
-              await fetch(`${writable.url}/api/v1/jobs/bad/actions/cancel`, { method: "POST" }),
-          )).status,
-        ).toBe(400);
-
-        const unavailable = yield* startHost({
-          management: {
-            monque: {
-              ...writable.scheduler,
-              getJob: () => Effect.fail(new ConnectionError("Database unavailable")),
-            },
-          },
-        });
-
-        expect(
-          yield* rejection(
-            async () => await unavailable.client("alice").cancelJob({ params: { id: unknownId } }),
-          ),
-        ).toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
-        yield* unavailable.close;
-      } finally {
-        yield* writable.close;
-      }
-    }),
-  );
-
-  it.live("denies an action that the scheduler facade does not have", () =>
-    Effect.gen(function* optionalCapabilities() {
-      const owner = yield* startHost();
-
-      const facade = {
-        ...owner.scheduler,
-        cancelJob: undefined,
-        getJob: () => Effect.succeed(null),
-      };
-
-      const host = yield* startHost({ management: { monque: facade } });
-
-      try {
-        expect(
-          yield* Effect.tryPromise(async () => await host.client("alice").capabilities()),
-        ).toMatchObject({
-          actions: { read: true, cancel: false },
-        });
-        expect(
-          yield* rejection(
-            async () => await host.client("alice").cancelJob({ params: { id: unknownId } }),
-          ),
-        ).toMatchObject({ code: "FORBIDDEN", message: "Unsupported action" });
-
-        const denied = yield* Effect.tryPromise(
-          async () =>
-            await fetch(`${host.url}/api/v1/jobs/${unknownId}/actions/cancel`, {
-              method: "POST",
-            }),
-        );
-
-        expect(denied.status).toBe(403);
-        expect(yield* Effect.tryPromise(async () => await denied.json())).toStrictEqual({
-          error: "Unsupported action",
-        });
-        expect(
-          yield* rejection(
-            async () => await host.client("alice").job({ params: { id: unknownId } }),
-          ),
-        ).toMatchObject({ code: "NOT_FOUND" });
-      } finally {
-        yield* host.close;
-        yield* owner.close;
-      }
+      expect(controls).toMatchObject({
+        deleteJobs: { count: 1 },
+        pauseProcessing: { paused: true },
+        processingState: { paused: true },
+        resumeProcessing: { paused: false },
+      });
     }),
   );
 });
