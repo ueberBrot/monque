@@ -9,9 +9,9 @@ import type {
   EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
-  Job,
   JobDefinition,
   JobHandler,
+  JobPayload,
   JobSelector,
   JobSummaryPage,
   JobWriteOptions,
@@ -230,9 +230,9 @@ export class Monque extends EventEmitter {
    * result is the existing one. The key is free again when that job ends.
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job, or the one that holds the unique key
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {MonqueError} If `runAt` is not a valid date
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
@@ -251,18 +251,11 @@ export class Monque extends EventEmitter {
    * await monque.enqueue('sync-user', { userId: '123' }, { uniqueKey: 'sync-user-123' });
    * ```
    */
-  async enqueue<T>(name: string, data: T, options?: EnqueueOptions): Promise<PersistedJob<T>>;
-  /** Store a job of this definition. */
-  async enqueue<Input>(
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: EnqueueOptions,
-  ): Promise<PersistedJob<Input>>;
-  async enqueue(
-    job: string | JobDefinition,
-    data: Job["data"],
+  async enqueue<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
     options: EnqueueOptions = {},
-  ): Promise<PersistedJob> {
+  ): Promise<PersistedJob<T>> {
     return await this.#run(
       async ({ intake }) => await intake.enqueue(toDefinition(job).name, data, options),
     );
@@ -293,9 +286,9 @@ export class Monque extends EventEmitter {
    * Store a job that runs now. This is `enqueue()` without `runAt` and `uniqueKey`.
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job
-   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {InvalidJobIdentifierError} If the name is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
@@ -306,18 +299,11 @@ export class Monque extends EventEmitter {
    * await monque.now('send-email', { to: 'admin@example.com' }, { priority: 10 });
    * ```
    */
-  async now<T>(name: string, data: T, options?: NowOptions): Promise<PersistedJob<T>>;
-  /** Store a job of this definition that runs now. */
-  async now<Input>(
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: NowOptions,
-  ): Promise<PersistedJob<Input>>;
-  async now(
-    job: string | JobDefinition,
-    data: Job["data"],
+  async now<T>(
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
     options: NowOptions = {},
-  ): Promise<PersistedJob> {
+  ): Promise<PersistedJob<T>> {
     return await this.#run(
       async ({ intake }) => await intake.now(toDefinition(job).name, data, options),
     );
@@ -332,9 +318,9 @@ export class Monque extends EventEmitter {
    * @template T - Type of the payload, which can be any value that MongoDB stores
    * @param cron - Five fields (minute, hour, day of month, month, day of week), or an expression
    * such as `@daily`. The dates use `timezone`, or else the timezone of the server
-   * @param name - Selects the worker that runs the job
+   * @param job - A definition or a name. It selects the worker that runs the job
    * @returns The stored job, or the one that holds the unique key
-   * @throws {InvalidJobIdentifierError} If `name` or `uniqueKey` is not valid
+   * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidCronError} If the cron expression or the timezone is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
@@ -351,23 +337,10 @@ export class Monque extends EventEmitter {
    */
   async schedule<T>(
     cron: string,
-    name: string,
-    data: T,
-    options?: ScheduleOptions,
-  ): Promise<PersistedJob<T>>;
-  /** Store a recurring job of this definition. */
-  async schedule<Input>(
-    cron: string,
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: ScheduleOptions,
-  ): Promise<PersistedJob<Input>>;
-  async schedule(
-    cron: string,
-    job: string | JobDefinition,
-    data: Job["data"],
+    job: string | JobDefinition<T, unknown>,
+    data: JobPayload<T>,
     options: ScheduleOptions = {},
-  ): Promise<PersistedJob> {
+  ): Promise<PersistedJob<T>> {
     return await this.#run(
       async ({ intake }) => await intake.schedule(cron, toDefinition(job).name, data, options),
     );
@@ -580,7 +553,8 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   /**
-   * Register the worker that runs the jobs with this name, before or after `start()`.
+   * Register the worker that runs the jobs with this name, before or after `start()`. If you pass a
+   * definition, its schema applies and not the one of the options.
    *
    * If the handler throws, the job runs again after an exponential delay, until it reaches
    * `maxAttempts`. Throw a `NonRetryableError` to fail the job at once.
@@ -591,7 +565,7 @@ export class Monque extends EventEmitter {
    * @param options - Concurrency, retry options and schema of this worker. Omitted values come from
    * the scheduler options
    * @throws {SchedulerStateError} If the scheduler is disposed
-   * @throws {InvalidJobIdentifierError} If `name` is not valid
+   * @throws {InvalidJobIdentifierError} If the name is not valid
    * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
    *
    * @example
@@ -605,17 +579,14 @@ export class Monque extends EventEmitter {
    * );
    * ```
    */
-  register<T>(name: string, handler: JobHandler<T>, options?: WorkerOptions<T>): void;
-  /** Register the worker of this definition. The definition has the schema. */
-  register<Output>(
-    job: JobDefinition<unknown, Output>,
-    handler: JobHandler<NoInfer<Output>>,
-    options?: Omit<WorkerOptions, "schema">,
-  ): void;
-  register(job: string | JobDefinition, handler: JobHandler, options: WorkerOptions = {}): void {
+  register<T>(
+    job: string | JobDefinition<unknown, T>,
+    handler: JobHandler<T>,
+    options: WorkerOptions<T> = {},
+  ): void {
     this.#assertLive();
-    const { name, ...definition } = toDefinition(job);
-    this.#admission.register(name, handler, { ...options, ...definition });
+    const { name, schema = options.schema } = toDefinition(job);
+    this.#admission.register(name, handler, { ...options, ...(schema && { schema }) });
     this.#initialized?.processing.notifyPendingJob(name);
   }
   /**

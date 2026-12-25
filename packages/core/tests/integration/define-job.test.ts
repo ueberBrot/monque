@@ -5,6 +5,8 @@ import { defineJob, InvalidJobIdentifierError, PayloadValidationError } from "@/
 import type { JobOf } from "@/index";
 import { useSchedulers, waitFor } from "@test-utils/test-utils";
 
+const handleEmail = () => {};
+
 describe(defineJob, () => {
   const suite = useSchedulers("define-job");
 
@@ -83,6 +85,8 @@ describe(defineJob, () => {
       async () => await monque.now(sendEmail, { to: "a", cc: "b" }),
       // @ts-expect-error -- The schema expects a string.
       async () => await monque.schedule("@daily", resize, { width: 1 }),
+      // @ts-expect-error -- A function has a name too, but is no definition.
+      async () => await monque.enqueue(handleEmail, { to: "a" }),
       async () =>
         await monque.enqueueMany([
           { job: resize, data: { width: "1" } },
@@ -98,7 +102,7 @@ describe(defineJob, () => {
         await monque.enqueueMany(addresses.map((to) => ({ job: sendEmail, data: { to } }))),
     ];
 
-    expect(calls).toHaveLength(7);
+    expect(calls).toHaveLength(8);
     monque.register(sendEmail, ({ data }) => {
       // @ts-expect-error -- There is no `cc`.
       expect(data.cc).toBeUndefined();

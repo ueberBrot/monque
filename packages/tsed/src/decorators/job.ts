@@ -12,15 +12,26 @@ const toMetadata = (
     return { name: job, opts: options };
   }
 
-  const { name, ...definition } = job;
+  const { name, schema } = job;
 
-  return { name, defined: true, opts: { ...options, ...definition } };
+  return { name, defined: true, opts: { ...options, ...(schema && { schema }) } };
 };
+
+type MethodOf<Definition> =
+  Definition extends JobDefinition<unknown, infer Output>
+    ? <Method extends JobHandler<Output>>(
+        target: JobDecoratorTarget,
+        propertyKey: string | symbol,
+        descriptor: TypedPropertyDescriptor<Method>,
+      ) => void
+    : MethodDecorator;
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
  *
- * @param name - Job name. If the controller has a namespace, the full name is `<namespace>.<name>`.
+ * @param job - A job name, or a definition from `defineJob()`. The full name is
+ * `<namespace>.<name>` if the controller has a namespace. A definition already has the full name, and
+ * TypeScript checks the payload type of the method
  * @param options - Worker options, for example `concurrency`
  *
  * @example
@@ -34,13 +45,8 @@ const toMetadata = (
  *   }
  * }
  * ```
- */
-export function Job(name: string, options?: JobDecoratorOptions): MethodDecorator;
-/**
- * Registers a method as the worker of a job definition. TypeScript checks the payload type of the
- * method. The name of the definition is the full name, also if the controller has a namespace.
  *
- * @example
+ * @example With a definition
  * ```typescript
  * const sendPush = defineJob("notifications.push", { schema: pushSchema });
  *
@@ -53,14 +59,10 @@ export function Job(name: string, options?: JobDecoratorOptions): MethodDecorato
  * }
  * ```
  */
-export function Job<Output>(
-  job: JobDefinition<unknown, Output>,
-  options?: Omit<JobDecoratorOptions, "schema">,
-): <Method extends JobHandler<Output>>(
-  target: JobDecoratorTarget,
-  propertyKey: string | symbol,
-  descriptor: TypedPropertyDescriptor<Method>,
-) => void;
+export function Job<Definition extends string | JobDefinition>(
+  job: Definition,
+  options?: JobDecoratorOptions,
+): MethodOf<Definition>;
 export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
   const metadata = toMetadata(job, options);
 

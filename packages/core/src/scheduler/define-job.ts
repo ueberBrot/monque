@@ -8,7 +8,8 @@ import { validateJobName } from "@/shared";
  * wherever you enqueue the job and in its handler.
  *
  * The schema can come from any library that supports Standard Schema, such as Zod or Valibot. The
- * worker checks each payload with it. `enqueue()` only checks the types.
+ * worker checks each payload with it. `enqueue()` only checks the types. Without a schema, pass the
+ * type of the payload, because `defineJob('send-email')` alone accepts every payload.
  *
  * @throws {InvalidJobIdentifierError} If `name` is not valid
  *
@@ -40,9 +41,11 @@ export function defineJob(
 ): JobDefinition {
   validateJobName(name);
 
-  return { name, ...(schema && { schema }) };
+  return { kind: "job", name, ...(schema && { schema }) };
 }
 
-export const toDefinition = (job: string | JobDefinition): JobDefinition =>
+export const toDefinition = <Input, Output>(
+  job: string | JobDefinition<Input, Output>,
+): JobDefinition<Input, Output> =>
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A job is a name or a definition, and only this tells them apart.
-  typeof job === "string" ? { name: job } : job;
+  typeof job === "string" ? { kind: "job", name: job } : job;

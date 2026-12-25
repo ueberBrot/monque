@@ -33,6 +33,7 @@ export {
   type JobHandler,
   type JobHandlerContext,
   type JobOf,
+  type JobPayload,
   type JobSelector,
   JobStatus,
   type JobStatusType,

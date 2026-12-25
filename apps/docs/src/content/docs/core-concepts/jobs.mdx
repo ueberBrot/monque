@@ -54,7 +54,8 @@ await monque.enqueue(
 Both return the stored job. You can add jobs before a worker for the name exists.
 
 TypeScript checks the payload against the [definition](/monque/core-concepts/workers/#register-a-worker). You can also
-pass the name, for example `now("send-email", data)`. Then nothing checks the payload.
+pass the name, for example `now("send-email", data)`. TypeScript then accepts every
+payload.
 
 `priority` decides which due job of a name runs first. See
 [Job priority](/monque/core-concepts/scheduling/#job-priority). For jobs that repeat, use

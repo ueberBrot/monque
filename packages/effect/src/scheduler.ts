@@ -2,8 +2,8 @@ import type {
   CursorOptions,
   EnqueueBatch,
   EnqueueOptions,
-  Job,
   JobDefinition,
+  JobPayload,
   JobSelector,
   JobWriteOptions,
   Monque,
@@ -15,7 +15,6 @@ import type {
 } from "@monque/core";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import * as Predicate from "effect/Predicate";
 import type * as Scope from "effect/Scope";
 import type { ObjectId } from "mongodb";
 
@@ -28,11 +27,6 @@ const control = <A, F extends MonqueError>(
   operation: () => A,
   classify: (error: Error) => F,
 ): Effect.Effect<A, F> => Effect.try(operation).pipe(classifyWith(classify));
-
-const toDefinition = (job: string | JobDefinition): JobDefinition =>
-  Predicate.isString(job) ? { name: job } : job;
-
-type Failure<Operation extends keyof typeof failure> = ReturnType<(typeof failure)[Operation]>;
 
 /** A worker as an Effect. Each attempt has its own scope. */
 type Worker<T, E, R> = (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>;
@@ -52,95 +46,35 @@ export const makeScheduler = (
       Effect.tryPromise(async () => await telemetry.runCall(caller, operation)),
     ).pipe(classifyWith(classify), Effect.uninterruptible);
 
-  function enqueue<T>(
-    name: string,
-    data: T,
-    options?: EnqueueOptions,
-  ): Effect.Effect<PersistedJob<T>, Failure<"enqueue">>;
-  function enqueue<Input>(
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: EnqueueOptions,
-  ): Effect.Effect<PersistedJob<Input>, Failure<"enqueue">>;
-  function enqueue(job: string | JobDefinition, data: Job["data"], options?: EnqueueOptions) {
-    const { name } = toDefinition(job);
-
-    return call(async () => await monque.enqueue(name, data, options), failure.enqueue);
-  }
-
-  function now<T>(
-    name: string,
-    data: T,
-    options?: NowOptions,
-  ): Effect.Effect<PersistedJob<T>, Failure<"intake">>;
-  function now<Input>(
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: NowOptions,
-  ): Effect.Effect<PersistedJob<Input>, Failure<"intake">>;
-  function now(job: string | JobDefinition, data: Job["data"], options?: NowOptions) {
-    const { name } = toDefinition(job);
-
-    return call(async () => await monque.now(name, data, options), failure.intake);
-  }
-
-  function schedule<T>(
-    cron: string,
-    name: string,
-    data: T,
-    options?: ScheduleOptions,
-  ): Effect.Effect<PersistedJob<T>, Failure<"schedule">>;
-  function schedule<Input>(
-    cron: string,
-    job: JobDefinition<Input, unknown>,
-    data: NoInfer<Input>,
-    options?: ScheduleOptions,
-  ): Effect.Effect<PersistedJob<Input>, Failure<"schedule">>;
-  function schedule(
-    cron: string,
-    job: string | JobDefinition,
-    data: Job["data"],
-    options?: ScheduleOptions,
-  ) {
-    const { name } = toDefinition(job);
-
-    return call(async () => await monque.schedule(cron, name, data, options), failure.schedule);
-  }
-
-  /**
-   * Register an Effect worker. It uses the services of the fiber that registers it, and each
-   * attempt has its own scope. Disposal interrupts it after `shutdownTimeout`.
-   */
-  function register<T, E, R>(
-    name: string,
-    worker: Worker<T, E, R>,
-    options?: WorkerOptions<T>,
-  ): Effect.Effect<void, Failure<"registration">, R>;
-  function register<Output, E, R>(
-    job: JobDefinition<unknown, Output>,
-    worker: Worker<NoInfer<Output>, E, R>,
-    options?: Omit<WorkerOptions, "schema">,
-  ): Effect.Effect<void, Failure<"registration">, R>;
-  function register<E, R>(
-    job: string | JobDefinition,
-    worker: Worker<unknown, E, R>,
-    options?: WorkerOptions,
-  ) {
-    const { name, ...definition } = toDefinition(job);
-
-    return Effect.contextWith((services: Context.Context<R>) =>
-      control(() => {
-        const handler = toJobHandler(worker, services, telemetry.currentSpan);
-        monque.register(name, handler, { ...options, ...definition });
-      }, failure.registration),
-    );
-  }
-
   return {
-    enqueue,
-    now,
-    schedule,
-    register,
+    enqueue: <T>(
+      job: string | JobDefinition<T, unknown>,
+      data: JobPayload<T>,
+      options?: EnqueueOptions,
+    ) => call(async () => await monque.enqueue<T>(job, data, options), failure.enqueue),
+    now: <T>(job: string | JobDefinition<T, unknown>, data: JobPayload<T>, options?: NowOptions) =>
+      call(async () => await monque.now<T>(job, data, options), failure.intake),
+    schedule: <T>(
+      cron: string,
+      job: string | JobDefinition<T, unknown>,
+      data: JobPayload<T>,
+      options?: ScheduleOptions,
+    ) => call(async () => await monque.schedule<T>(cron, job, data, options), failure.schedule),
+    /**
+     * Register an Effect worker. It uses the services of the fiber that registers it, and each
+     * attempt has its own scope. Disposal interrupts it after `shutdownTimeout`.
+     */
+    register: <T, E, R>(
+      job: string | JobDefinition<unknown, T>,
+      worker: Worker<T, E, R>,
+      options?: WorkerOptions<T>,
+    ) =>
+      Effect.contextWith((services: Context.Context<R>) =>
+        control(() => {
+          const handler = toJobHandler(worker, services, telemetry.currentSpan);
+          monque.register(job, handler, options);
+        }, failure.registration),
+      ),
     enqueueMany: <Definitions extends readonly unknown[]>(
       jobs: EnqueueBatch<Definitions>,
       options?: JobWriteOptions,

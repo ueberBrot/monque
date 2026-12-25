@@ -127,10 +127,18 @@ export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session">
  * @template Output - The payload that the handler gets. A schema can change it
  */
 export interface JobDefinition<Input = unknown, Output = Input> {
+  /** Without it, every function would be a definition, because functions have a name too. */
+  readonly kind: "job";
   readonly name: string;
   /** Checks the stored payload before each run. */
   readonly schema?: StandardSchemaV1<Input, Output>;
 }
+
+/**
+ * The payload of a job that you add. TypeScript takes the type from the definition, or from the value
+ * if you pass a name, because an intersection such as `NonNullable<T>` is its second choice.
+ */
+export type JobPayload<T> = NoInfer<T> | NonNullable<T>;
 
 /**
  * The job that the handler of a definition gets.

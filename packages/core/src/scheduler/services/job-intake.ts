@@ -123,7 +123,7 @@ export class JobIntake {
   ): Promise<EnqueueManyResult> {
     return await this.ctx.observe("intake.batch", async () => {
       const jobs = inputs.map((input) =>
-        this.createJob(input.job ? input.job.name : input.name, input.data, input),
+        this.createJob(input.name ?? input.job.name, input.data, input),
       );
 
       return jobs.length === 0
