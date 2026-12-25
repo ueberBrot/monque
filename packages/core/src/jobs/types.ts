@@ -117,6 +117,7 @@ export type NowOptions = Pick<EnqueueOptions, "priority" | "session">;
 export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
   name: string;
   data: T;
+  job?: never;
 }
 
 /**
@@ -145,20 +146,30 @@ export type JobOf<Definition extends JobDefinition> =
   Definition extends JobDefinition<unknown, infer Output> ? PersistedJob<Output> : never;
 
 /** One job of `enqueueMany()` with a definition instead of a name. */
-export interface EnqueueDefinedJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
-  job: JobDefinition<T, unknown>;
-  data: NoInfer<T>;
+export interface EnqueueDefinedJob<Definition = JobDefinition, Input = unknown> extends Omit<
+  EnqueueOptions,
+  "session"
+> {
+  job: Definition;
+  data: Input;
+  name?: never;
 }
+
+/** Combines each definition of a union only with its own payload. */
+type DefinedJobOf<Definition> =
+  Definition extends JobDefinition<infer Input, unknown>
+    ? EnqueueDefinedJob<Definition, Input>
+    : never;
 
 /**
  * The jobs of one `enqueueMany()`, each with a name or a definition.
  *
- * @template Payloads - The payload type of each job, in order
+ * @template Definitions - The definition of each job, in order
  */
-export type EnqueueBatch<Payloads extends readonly unknown[] = readonly unknown[]> = {
-  readonly [Index in keyof Payloads]:
-    | EnqueueJob<Payloads[Index]>
-    | EnqueueDefinedJob<Payloads[Index]>;
+export type EnqueueBatch<Definitions extends readonly unknown[]> = {
+  readonly [Index in keyof Definitions]:
+    | EnqueueJob
+    | ({ job: Definitions[Index] } & DefinedJobOf<Definitions[Index]>);
 };
 
 /** How many jobs `enqueueMany()` stored, and how many already existed with their unique key. */

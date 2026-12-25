@@ -36,11 +36,11 @@ export function defineJob<Schema extends StandardSchemaV1>(
 export function defineJob<Payload>(name: string): JobDefinition<Payload>;
 export function defineJob(
   name: string,
-  options: Pick<JobDefinition, "schema"> = {},
+  { schema }: Pick<JobDefinition, "schema"> = {},
 ): JobDefinition {
   validateJobName(name);
 
-  return { name, ...options };
+  return { name, ...(schema && { schema }) };
 }
 
 export const toDefinition = (job: string | JobDefinition): JobDefinition =>

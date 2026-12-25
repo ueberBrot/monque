@@ -283,8 +283,8 @@ export class Monque extends EventEmitter {
    * ]);
    * ```
    */
-  async enqueueMany<Payloads extends readonly unknown[]>(
-    jobs: EnqueueBatch<Payloads>,
+  async enqueueMany<Definitions extends readonly unknown[]>(
+    jobs: EnqueueBatch<Definitions>,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));

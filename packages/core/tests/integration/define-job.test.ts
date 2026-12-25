@@ -56,13 +56,25 @@ describe(defineJob, () => {
     expect(errors[0]).toBeInstanceOf(PayloadValidationError);
   });
 
-  it("rejects an invalid name", () => {
+  it("checks and keeps the name", () => {
+    const options = { name: "other", schema: z.string() };
+    expect(defineJob("work", options).name).toBe("work");
     expect(() => defineJob(" ")).toThrow(InvalidJobIdentifierError);
   });
 
   it("reports wrong payloads as type errors", async () => {
     const { monque } = await suite.create();
     const addresses = ["a", "b"];
+
+    const batch = [
+      { job: resize, data: { width: "1" } },
+      { job: sendEmail, data: { to: "a" } },
+    ];
+
+    const swapped = [
+      { job: resize, data: { to: "a" } },
+      { job: sendEmail, data: { width: "1" } },
+    ];
 
     const calls = [
       // @ts-expect-error -- `to` is missing.
@@ -76,12 +88,17 @@ describe(defineJob, () => {
           { job: resize, data: { width: "1" } },
           // @ts-expect-error -- `to` is a string.
           { job: sendEmail, data: { to: 1 } },
+          // @ts-expect-error -- A job has a name or a definition.
+          { name: "send-email", job: sendEmail, data: { to: "a" } },
         ]),
+      async () => await monque.enqueueMany(batch),
+      // @ts-expect-error -- Each job has the payload of the other one.
+      async () => await monque.enqueueMany(swapped),
       async () =>
         await monque.enqueueMany(addresses.map((to) => ({ job: sendEmail, data: { to } }))),
     ];
 
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(7);
     monque.register(sendEmail, ({ data }) => {
       // @ts-expect-error -- There is no `cc`.
       expect(data.cc).toBeUndefined();

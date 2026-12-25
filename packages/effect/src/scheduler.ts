@@ -141,8 +141,8 @@ export const makeScheduler = (
     now,
     schedule,
     register,
-    enqueueMany: <Payloads extends readonly unknown[]>(
-      jobs: EnqueueBatch<Payloads>,
+    enqueueMany: <Definitions extends readonly unknown[]>(
+      jobs: EnqueueBatch<Definitions>,
       options?: JobWriteOptions,
     ) => call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),
     cancelJob: (jobId: string) => call(async () => await monque.cancelJob(jobId), failure.state),

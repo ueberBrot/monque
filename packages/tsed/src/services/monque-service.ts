@@ -86,8 +86,8 @@ export class MonqueService {
   }
 
   /** Add several jobs with one write. */
-  async enqueueMany<Payloads extends readonly unknown[]>(
-    jobs: EnqueueBatch<Payloads>,
+  async enqueueMany<Definitions extends readonly unknown[]>(
+    jobs: EnqueueBatch<Definitions>,
     options?: JobWriteOptions,
   ): Promise<EnqueueManyResult> {
     return await this.monque.enqueueMany(jobs, options);
