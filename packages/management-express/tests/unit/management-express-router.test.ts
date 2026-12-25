@@ -168,7 +168,7 @@ describe("Express Management Adapter", () => {
     const response = await request(app)
       .post("/api/v1/jobs/actions/cancel")
       .set("Content-Type", "application/json")
-      .send(`{}${" ".repeat(70_000)}`);
+      .send(`{"name":"mail"}${" ".repeat(70_000)}`);
 
     expect(response.status).toBe(200);
   });
