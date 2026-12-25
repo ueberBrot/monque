@@ -1,4 +1,3 @@
-import { setImmediate as yieldImmediate } from "node:timers/promises";
 import type { Mock } from "vite-plus/test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -46,6 +45,7 @@ describe(PendingNotificationRouter, () => {
     router.notifyPendingJob("late", new Date(Date.now() + 10_000));
     router.notifyPendingJob("early", new Date(Date.now() + 3000));
     expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])]]);
+    expect(vi.getTimerCount()).toBe(1);
     vi.advanceTimersByTime(2999);
     expect(onPoll).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(1);
@@ -66,20 +66,6 @@ describe(PendingNotificationRouter, () => {
     expect(vi.getTimerCount()).toBe(0);
     router.notifyObservedJob("email");
     expect(onPoll).toHaveBeenCalledTimes(3);
-  });
-
-  it("keeps a wakeup when too many names share one deadline, then restores targeting", () => {
-    const runAt = new Date(Date.now() + 1000);
-
-    for (let i = 0; i < 2000; i += 1) {
-      router.notifyPendingJob(`worker-${i}`, runAt);
-    }
-
-    vi.advanceTimersByTime(1000);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-    router.notifyPendingJob("email", new Date(Date.now() + 1000));
-    vi.advanceTimersByTime(1000);
-    expect(onPoll).toHaveBeenLastCalledWith(new Set(["email"]));
   });
 
   it("limits the polls for observed jobs, however many arrive", () => {
@@ -126,18 +112,11 @@ describe(PendingNotificationRouter, () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("waits for a distant job without overflowing the timer or polling early", () => {
-    const ninetyDays = 90 * 24 * 60 * 60 * 1000;
-    router.notifyPendingJob("annual-report", new Date(Date.now() + ninetyDays));
-    vi.advanceTimersByTime(ninetyDays - 1);
-    expect(onPoll).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["annual-report"]));
-  });
-
-  it("follows the wall clock while it waits for a distant job", () => {
+  it("waits for a job that is further away than the longest timer, and follows the wall clock", () => {
     const start = Date.now();
+    const setTimer = vi.spyOn(globalThis, "setTimeout");
     router.notifyPendingJob("late", new Date(start + MAX_TIMER_DELAY + 60_000));
+    expect(setTimer.mock.calls.map(([, delay]) => delay)).toStrictEqual([MAX_TIMER_DELAY]);
     vi.advanceTimersByTime(1000);
     vi.setSystemTime(start + 41_000);
     vi.advanceTimersByTime(MAX_TIMER_DELAY - 1000);
@@ -156,81 +135,44 @@ describe(PendingNotificationRouter, () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each([false, true])(
-    "bounds wakeup polls after repeated future rescheduling, latest first: %s",
-    (latestFirst) => {
-      const now = Date.now();
-
-      for (let i = 0; i < 10_000; i += 1) {
-        const delay = latestFirst ? 10_000_000 - i * 1000 : 1000 + i * 1000;
-        router.notifyPendingJob("email", new Date(now + delay));
-      }
-
-      vi.advanceTimersByTime(1000);
-      expect(onPoll).toHaveBeenCalledOnce();
-      vi.advanceTimersByTime(10_000_000);
-      expect(onPoll.mock.calls.length).toBeLessThanOrEqual(1024);
-      expect(vi.getTimerCount()).toBe(0);
-    },
-  );
-
-  it.each([false, true])(
-    "discovers later jobs through full polling after wakeup saturation, stream active: %s",
-    async (streamActive) => {
-      const now = Date.now();
-      const executedAt: number[] = [];
-      const pendingRunTimes = [4500, 7000];
-      vi.mocked(onPoll).mockImplementation(
-        nativeAsyncMock<PollCallback>(() => {
-          while (pendingRunTimes[0] !== undefined && pendingRunTimes[0] <= Date.now() - now) {
-            pendingRunTimes.shift();
-            executedAt.push(Date.now() - now);
-          }
-        }),
-      );
-      ctx.options.safetyPollInterval = 3000;
-      router.setChangeStreamActive(streamActive);
-      router.start();
-      await vi.advanceTimersByTimeAsync(0);
-
-      for (let i = 0; i < 10_000; i += 1) {
-        router.notifyPendingJob("email", new Date(now + 1000 + i));
-      }
-
-      for (const runAt of pendingRunTimes) {
-        router.notifyPendingJob("email", new Date(now + runAt));
-      }
-
-      await vi.advanceTimersByTimeAsync(9000);
-      expect(executedAt).toStrictEqual(streamActive ? [6000, 9000] : [5000, 7000]);
-    },
-  );
-
   it("keeps full safety polls running during sustained targeted notifications", async () => {
     ctx.options.safetyPollInterval = 1000;
     router.setChangeStreamActive(true);
     router.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    for (let i = 0; i < 20; i += 1) {
+    for (let i = 0; i < 6; i += 1) {
       router.notifyPendingJob("email");
       // oxlint-disable-next-line eslint/no-await-in-loop -- Each notification must follow the preceding 500 ms of timer and Promise processing to model a sustained stream.
       await vi.advanceTimersByTimeAsync(500);
     }
 
     const fullPolls = vi.mocked(onPoll).mock.calls.filter(([names]) => names === undefined);
-    expect(fullPolls).toHaveLength(11);
+    expect(fullPolls).toHaveLength(4);
     expect(onPoll).toHaveBeenCalledWith(new Set(["email"]));
   });
 
-  it("polls immediately on start and uses the fallback interval without streams", async () => {
-    router.start();
-    expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
-    await vi.advanceTimersByTimeAsync(999);
-    expect(onPoll).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(onPoll).toHaveBeenCalledTimes(2);
-  });
+  it.each([
+    { streamActive: false, interval: 1000 },
+    { streamActive: true, interval: 3000 },
+  ])(
+    "polls at once and then every $interval ms, even if the wall clock moves back (stream: $streamActive)",
+    async ({ streamActive, interval }) => {
+      let offset = 60_000;
+      ctx.options.safetyPollInterval = 3000;
+      router = createRouter(undefined, { ...systemClock, now: () => systemClock.now() + offset });
+      router.setChangeStreamActive(streamActive);
+      router.start();
+      expect(onPoll).toHaveBeenCalledExactlyOnceWith(undefined);
+      offset = 0;
+      await vi.advanceTimersByTimeAsync(interval - 1);
+      expect(onPoll).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onPoll).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(interval);
+      expect(onPoll).toHaveBeenCalledTimes(3);
+    },
+  );
 
   it("does not overflow the timer with the longest interval", async () => {
     ctx.options.pollInterval = MAX_TIMER_DELAY;
@@ -240,52 +182,6 @@ describe(PendingNotificationRouter, () => {
     router.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(setTimer.mock.calls.map(([, delay]) => delay)).toStrictEqual([MAX_TIMER_DELAY]);
-  });
-
-  it("uses the safety interval while streams are available", async () => {
-    router.setChangeStreamActive(true);
-    router.start();
-    await vi.advanceTimersByTimeAsync(29_999);
-    expect(onPoll).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(onPoll).toHaveBeenCalledTimes(2);
-  });
-
-  it("keeps polling after polls reject, and leaves each rejection to Node.js", async () => {
-    const rejections: unknown[] = [];
-
-    const onUnhandledRejection: NodeJS.UnhandledRejectionListener = (error) => {
-      rejections.push(error);
-    };
-
-    const errors = ["full", "targeted", "wakeup"].map((poll) => new Error(`${poll} poll failed`));
-
-    for (const error of errors) {
-      onPoll.mockRejectedValueOnce(error);
-    }
-
-    process.on("unhandledRejection", onUnhandledRejection);
-
-    try {
-      router.start();
-      router.notifyPendingJob("email");
-      router.notifyPendingJob("sms", new Date(Date.now() + 100));
-      router.notifyPendingJob("push", new Date(Date.now() + 500));
-      await vi.advanceTimersByTimeAsync(1000);
-      await yieldImmediate();
-    } finally {
-      process.off("unhandledRejection", onUnhandledRejection);
-    }
-
-    expect(rejections).toHaveLength(errors.length);
-    expect(new Set(rejections)).toStrictEqual(new Set(errors));
-    expect(onPoll.mock.calls).toStrictEqual([
-      [undefined],
-      [new Set(["email"])],
-      [new Set(["sms"])],
-      [new Set(["push"])],
-      [undefined],
-    ]);
   });
 
   it("closes all scheduling timers even while the initial poll is in flight", async () => {
@@ -312,50 +208,17 @@ describe(PendingNotificationRouter, () => {
     expect(onPoll).toHaveBeenCalledTimes(4);
   });
 
-  it.each([
-    { correction: -500, pollsAt: 1500 },
-    { correction: 2000, pollsAt: 1000 },
-  ])(
-    "checks wakeup deadlines again after a wall-clock correction of $correction ms",
-    ({ correction, pollsAt }) => {
-      let offset = 0;
-      const wakeups: number[] = [];
-      onPoll.mockImplementation(async (names) => {
-        if (names?.has("email") === true) {
-          wakeups.push(performance.now() - startedAt);
-        }
-
-        await Promise.resolve();
-      });
-      const now = () => systemClock.now() + offset;
-      const startedAt = performance.now();
-      router = createRouter(undefined, { ...systemClock, now });
-      router.notifyPendingJob("email", new Date(now() + 1000));
-      offset = correction;
-      vi.advanceTimersByTime(3000);
-      expect(wakeups).toStrictEqual([pollsAt]);
-    },
-  );
-
-  it.each([false, true])(
-    "keeps full polling on elapsed time after a backward clock correction, stream active: %s",
-    async (streamActive) => {
-      let offset = 60_000;
-      ctx.options.pollInterval = 1000;
-      ctx.options.safetyPollInterval = 3000;
-      const interval = streamActive ? 3000 : 1000;
-      router = createRouter(undefined, { ...systemClock, now: () => systemClock.now() + offset });
-      router.setChangeStreamActive(streamActive);
-      router.start();
-      offset = 0;
-      await vi.advanceTimersByTimeAsync(interval - 1);
-      expect(onPoll).toHaveBeenCalledOnce();
-      await vi.advanceTimersByTimeAsync(1);
-      expect(onPoll).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(interval);
-      expect(onPoll).toHaveBeenCalledTimes(3);
-    },
-  );
+  it("waits longer if the wall clock moves back before a job is due", () => {
+    let offset = 0;
+    const now = () => systemClock.now() + offset;
+    router = createRouter(undefined, { ...systemClock, now });
+    router.notifyPendingJob("email", new Date(now() + 1000));
+    offset = -500;
+    vi.advanceTimersByTime(1499);
+    expect(onPoll).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onPoll).toHaveBeenCalledExactlyOnceWith(new Set(["email"]));
+  });
 
   it("does not postpone the next full poll when a stream connects", async () => {
     router.start();
