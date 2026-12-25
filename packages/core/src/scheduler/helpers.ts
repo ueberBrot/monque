@@ -132,19 +132,32 @@ const jobConditions = (
   return conditions;
 };
 
-/** Build the MongoDB filter of a bulk action. */
+/**
+ * Build the MongoDB filter of a bulk action.
+ *
+ * A key without a value is an error, so `deleteJobs({ name: undefined })` cannot delete every job.
+ */
 export const buildSelectorQuery = (selector: JobSelector): Filter<Document> => {
-  const query = jobConditions(parseFilter(selector, SELECTOR_KEYS), selector.status);
+  parseFilter(selector, SELECTOR_KEYS);
 
-  // A range without a date matches no job, so `{ createdBefore: undefined }` cannot select them all.
-  if ("createdBefore" in selector || "createdAfter" in selector) {
-    query["createdAt"] = dateRange([
-      { operator: "$lt", option: "createdBefore", date: selector.createdBefore },
-      { operator: "$gt", option: "createdAfter", date: selector.createdAfter },
-    ]);
+  const { name, status, createdBefore, createdAfter } = selector;
+
+  const emptyKey = Object.entries({ name, status, createdBefore, createdAfter }).find(
+    ([key, value]) => key in selector && value === undefined,
+  )?.[0];
+
+  if (emptyKey !== undefined) {
+    throw new InvalidJobQueryError(`Job filter "${emptyKey}" has no value`);
   }
 
-  return query;
+  const query = jobConditions(name, status);
+
+  const createdAt = dateRange([
+    { operator: "$lt", option: "createdBefore", date: createdBefore },
+    { operator: "$gt", option: "createdAfter", date: createdAfter },
+  ]);
+
+  return Object.keys(createdAt).length > 0 ? { ...query, createdAt } : query;
 };
 
 /** Build the MongoDB filter of a listing. */

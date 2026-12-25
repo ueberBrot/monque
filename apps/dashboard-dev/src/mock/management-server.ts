@@ -428,7 +428,7 @@ const createMockManagementHandler = () => {
     health: managementImplementer.health.handler(({ context }) => {
       getReadableScenario(context);
 
-      return { status: "ok", scheduler: { healthy: true } };
+      return { status: "ok", scheduler: { running: true } };
     }),
     capabilities: managementImplementer.capabilities.handler(({ context }) =>
       createCapabilities(getReadableScenario(context)),

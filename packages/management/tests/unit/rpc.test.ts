@@ -52,7 +52,7 @@ describe("Management RPC transport", () => {
     const { surface, client } = connect({ monque: createManagementMonque() });
     await expect(client.health()).resolves.toStrictEqual({
       status: "ok",
-      scheduler: { healthy: true },
+      scheduler: { running: true },
     });
 
     const result = await surface.openApiHandler.handle(
@@ -67,7 +67,7 @@ describe("Management RPC transport", () => {
 
     await expect(result.response.json()).resolves.toStrictEqual({
       status: "ok",
-      scheduler: { healthy: true },
+      scheduler: { running: true },
     });
   });
 

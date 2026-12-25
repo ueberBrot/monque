@@ -114,7 +114,7 @@ describe("abort signal", () => {
 
           return isValid;
         }),
-        maxRetries: 1,
+        maxAttempts: 1,
       });
       await monque.enqueue("work", {});
       monque.start();

@@ -538,6 +538,7 @@ export class Monque extends EventEmitter {
    * the handler still runs after `shutdownTimeout`
    * @param options - Concurrency, retry options and schema of this worker. Omitted values come from
    * the scheduler options
+   * @throws {SchedulerStateError} If the scheduler is disposed
    * @throws {InvalidJobIdentifierError} If `name` is not valid
    * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
    *
@@ -557,12 +558,20 @@ export class Monque extends EventEmitter {
     this.#admission.register(name, handler, options);
     this.#initialized?.processing.notifyPendingJob(name);
   }
-  /** Stop claiming jobs on this scheduler, for one job name or for all. Running jobs continue. */
+  /**
+   * Stop claiming jobs on this scheduler, for one job name or for all. Running jobs continue.
+   *
+   * @throws {SchedulerStateError} If the scheduler is disposed
+   */
   pause(name?: string): void {
     this.#assertLive();
     this.#admission.pause(name);
   }
-  /** Claim jobs again. Without a name, workers that were paused by name stay paused. */
+  /**
+   * Claim jobs again. Without a name, workers that were paused by name stay paused.
+   *
+   * @throws {SchedulerStateError} If the scheduler is disposed
+   */
   resume(name?: string): void {
     this.#assertLive();
     this.#admission.resume(name);

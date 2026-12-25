@@ -387,9 +387,9 @@ export const createManagementOperations = function createManagementOperations<TC
   };
 
   const health = async (): Promise<SchedulerHealthDto> => {
-    const healthy = await options.monque.isRunning();
+    const running = await options.monque.isRunning();
 
-    return { status: healthy ? "ok" : "unavailable", scheduler: { healthy } };
+    return { status: running ? "ok" : "unavailable", scheduler: { running } };
   };
 
   return {

@@ -162,7 +162,7 @@ describe("Express Management Adapter", () => {
     const mounted = await request(app).get("/monque/api/v1/health");
     const outside = await request(app).get("/api/v1/health");
 
-    expect(mounted.body).toStrictEqual({ status: "unavailable", scheduler: { healthy: false } });
+    expect(mounted.body).toStrictEqual({ status: "unavailable", scheduler: { running: false } });
     expect(mounted.headers["content-type"]).toContain("json");
     expect(outside.status).toBe(404);
   });

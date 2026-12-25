@@ -4,4 +4,4 @@
 "@monque/management": major
 ---
 
-Bulk actions select jobs with `createdBefore` and `createdAfter` instead of `olderThan` and `newerThan`. This also applies to requests to the Management API. A filter with an unknown key now throws an `InvalidJobQueryError` instead of matching every job.
+Bulk actions select jobs with `createdBefore` and `createdAfter` instead of `olderThan` and `newerThan`. This also applies to requests to the Management API. A bulk action with an unknown key or a key without a value now throws an `InvalidJobQueryError` instead of matching every job.

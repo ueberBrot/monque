@@ -18,7 +18,7 @@ describe("oRPC Management health route", () => {
     await expectJsonResponse(response, 200, {
       status: "unavailable",
       scheduler: {
-        healthy: false,
+        running: false,
       },
     });
   });
@@ -34,7 +34,7 @@ describe("oRPC Management health route", () => {
     await expectJsonResponse(response, 200, {
       status: "ok",
       scheduler: {
-        healthy: true,
+        running: true,
       },
     });
   });

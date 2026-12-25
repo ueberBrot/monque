@@ -57,13 +57,13 @@ describe("live development proxy", () => {
       const api = createDashboardManagementApi({ apiBaseUrl: "/api", origin });
       await expect(api.client.health()).resolves.toStrictEqual({
         status: "ok",
-        scheduler: { healthy: true },
+        scheduler: { running: true },
       });
       const response = await fetch(new URL("/api/v1/health", origin));
       expect(response.status).toBe(200);
       await expect(response.json()).resolves.toStrictEqual({
         status: "ok",
-        scheduler: { healthy: true },
+        scheduler: { running: true },
       });
     } finally {
       vi.unstubAllEnvs();

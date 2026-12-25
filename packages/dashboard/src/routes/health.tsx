@@ -63,7 +63,7 @@ const HealthRoutePendingState = () => (
 );
 
 const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCardProps =>
-  scheduler.healthy
+  scheduler.running
     ? {
         title: "Scheduler",
         heading: "Scheduler running",

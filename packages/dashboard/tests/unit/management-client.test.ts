@@ -50,7 +50,7 @@ describe(createDashboardManagementApi, () => {
       fetch: async (request) => {
         url = new URL(request instanceof Request ? request.url : String(request));
 
-        return await Promise.resolve(rpcResponse({ status: "ok", scheduler: { healthy: true } }));
+        return await Promise.resolve(rpcResponse({ status: "ok", scheduler: { running: true } }));
       },
     });
 
@@ -85,7 +85,7 @@ describe(createDashboardManagementApi, () => {
 
         return await Promise.resolve(
           rpcResponse(
-            { status: "ok", scheduler: { healthy: true } },
+            { status: "ok", scheduler: { running: true } },
             {
               status: 200,
               headers: { "content-type": "application/json" },

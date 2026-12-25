@@ -36,6 +36,7 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
         finished.resolve(undefined);
       }
     });
+    // A 1.x build emits `job:error` instead, so its scheduler errors do not stop this benchmark.
     monque.on("scheduler:error", ({ error }) => {
       finished.reject(error);
     });

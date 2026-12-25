@@ -73,9 +73,11 @@ default. A lease no longer limits how long a job can run.
 | Event `job:error`                                                               | `scheduler:error`                  |
 | `olderThan` and `newerThan` in `cancelJobs()`, `retryJobs()` and `deleteJobs()` | `createdBefore` and `createdAfter` |
 | `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`            |
+| `worker.maxRetries` from `getQueueViewSummaries()`                              | `worker.maxAttempts`               |
 
 All methods with a filter throw an `InvalidJobQueryError` for an unknown key, so an old name cannot select
-every job. TypeScript reports the other old names.
+every job. `cancelJobs()`, `retryJobs()` and `deleteJobs()` also throw it for a key without a value, such as
+`{ name: undefined }`. TypeScript reports the other old names.
 
 A scheduler that is not initialized or is disposed now throws a `SchedulerStateError`. It was a
 `ConnectionError`. The same applies to `initialize()`, if an
@@ -258,6 +260,8 @@ If you pass your own scheduler object instead of a `Monque` instance:
 
 - Implement `getJobSummariesWithCursor()`. The jobs list uses it.
 - Rename `isHealthy()` to `isRunning()`.
+- Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
+- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views.
 - Await `isRunning()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
   type `ManagementMonque`. They can return a promise now.
 
@@ -266,6 +270,9 @@ The API uses the new names of core, so change your own clients:
 - Bulk requests take `createdBefore` and `createdAfter`.
 - Counts contain `avgTimeToCompletionMs`.
 - `worker` in a queue view contains `maxAttempts`.
+- The health response contains `scheduler.running` instead of `scheduler.healthy`.
+
+The `authorize` hook receives the selector of a bulk request with the new names too.
 
 With `@monque/management-effect`:
 

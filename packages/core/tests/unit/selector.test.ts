@@ -75,10 +75,13 @@ describe.each(builders)("query of a $name", ({ build, limits }) => {
 });
 
 describe(buildSelectorQuery, () => {
-  it("selects no job if a limit has no date", () => {
-    const selector = fromAny<JobSelector, unknown>({ createdBefore: undefined });
-    expect(buildSelectorQuery(selector)).toStrictEqual({ createdAt: {} });
-  });
+  it.each(["name", "status", "createdBefore", "createdAfter"])(
+    "rejects %s without a value instead of selecting every job",
+    (key) => {
+      const selector = fromAny<JobSelector, unknown>({ [key]: undefined });
+      expect(() => buildSelectorQuery(selector)).toThrow(`Job filter "${key}" has no value`);
+    },
+  );
 
   it("rejects the date limits of a listing instead of selecting every job", () => {
     const selector = fromAny<JobSelector, unknown>({ createdAtFrom: undefined });
