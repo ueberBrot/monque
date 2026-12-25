@@ -6,11 +6,10 @@ import type { BulkOperationResult, JobSelector } from "@monque/core";
 import type { ManagementMonque } from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
 import express from "express";
-import type { ErrorRequestHandler, Express, Request } from "express";
+import type { ErrorRequestHandler, Express, RequestHandler } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createRequest } from "@/http";
 import { createManagementExpressRouter } from "@/index";
 import type { ManagementExpressRouterOptions } from "@/index";
 
@@ -37,18 +36,6 @@ const createManagementApp = function createManagementApp<TContext>(
   return app;
 };
 
-const createFetchRequest = (overrides: Partial<Request>) =>
-  createRequest(
-    fromPartial<Request>({
-      get: () => "example.test",
-      headers: {},
-      method: "POST",
-      protocol: "https",
-      url: "/api/v1/jobs/actions/cancel",
-      ...overrides,
-    }),
-  );
-
 const failHostCallback = (): never => {
   throw new Error("Host callback failed");
 };
@@ -56,35 +43,6 @@ const failHostCallback = (): never => {
 const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
   res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
-
-describe("Fetch request", () => {
-  it("has the absolute URL and joins repeated headers", () => {
-    const fetchRequest = createFetchRequest({
-      headers: { "x-forwarded-host": ["ops.example.test", "fallback.example.test"] },
-    });
-
-    expect(fetchRequest.url).toBe("https://example.test/api/v1/jobs/actions/cancel");
-    expect(fetchRequest.headers.get("x-forwarded-host")).toBe(
-      "ops.example.test, fallback.example.test",
-    );
-  });
-
-  it.each([
-    ["a string", "plain body", "plain body"],
-    ["a buffer", Buffer.from("buffer body"), "buffer body"],
-    [
-      "a form",
-      new URLSearchParams({ name: "send-email", status: "pending" }),
-      "name=send-email&status=pending",
-    ],
-    ["an object", { name: "send-email" }, '{"name":"send-email"}'],
-  ])("sends %s that middleware already parsed", async (_, body, expected) => {
-    const fetchRequest = createFetchRequest({ body, headers: { "content-length": "999" } });
-
-    expect(fetchRequest.headers.has("content-length")).toBe(false);
-    await expect(fetchRequest.text()).resolves.toBe(expected);
-  });
-});
 
 describe("Express Management Adapter", () => {
   it.each(["HTTP", "RPC"] as const)(
@@ -123,10 +81,11 @@ describe("Express Management Adapter", () => {
   );
 
   it.each([
-    ["http://ops.example.com", 200],
-    ["https://dashboard.example.com", 200],
-    ["http://evil.example.com", 403],
-  ])("answers a mutation from the origin %s with %i", async (origin, status) => {
+    ["http", "http://ops.example.com", 200],
+    ["https", "https://ops.example.com", 200],
+    ["https", "https://dashboard.example.com", 200],
+    ["http", "http://evil.example.com", 403],
+  ])("answers a mutation over %s from the origin %s with %i", async (protocol, origin, status) => {
     const deleteJobs = createBulkAction();
 
     const app = createManagementApp({
@@ -134,9 +93,12 @@ describe("Express Management Adapter", () => {
       trustedOrigins: ["https://dashboard.example.com"],
     });
 
+    app.set("trust proxy", true);
+
     await request(app)
       .post("/monque/api/v1/jobs/actions/delete")
       .set("Host", "ops.example.com")
+      .set("X-Forwarded-Proto", protocol)
       .set("Origin", origin)
       .send({ name: "mail" })
       .expect(status);
@@ -167,19 +129,18 @@ describe("Express Management Adapter", () => {
     expect(outside.status).toBe(404);
   });
 
-  it.each([
-    ["reads the request body itself", false],
-    ["uses the body that express.json() parsed", true],
-  ])("%s", async (_, parsed) => {
+  it.each<[string, RequestHandler[]]>([
+    ["that no middleware read", []],
+    ["that express.json() parsed", [express.json({ limit: "1mb" })]],
+    ["that express.text() parsed", [express.text({ limit: "1mb", type: "*/*" })]],
+    ["that express.raw() parsed", [express.raw({ limit: "1mb", type: "*/*" })]],
+  ])("reads and limits a body %s", async (_, parsers) => {
     const cancelJobs = createBulkAction();
     const app = express();
 
-    if (parsed) {
-      app.use(express.json({ limit: "1mb" }));
-    }
-
     app.use(
       "/monque",
+      ...parsers,
       createManagementExpressRouter({ monque: createManagementMonque({ cancelJobs }) }),
     );
 
@@ -198,20 +159,18 @@ describe("Express Management Adapter", () => {
     });
   });
 
-  it("uses the configured body limit", async () => {
+  it("measures a parsed body instead of its declared length", async () => {
     const cancelJobs = createBulkAction();
+    const app = express();
+    app.use(express.json({ limit: "1mb" }));
+    app.use(createManagementExpressRouter({ monque: createManagementMonque({ cancelJobs }) }));
 
-    const app = createManagementApp({
-      monque: createManagementMonque({ cancelJobs }),
-      maxBodySize: 32,
-    });
+    const response = await request(app)
+      .post("/api/v1/jobs/actions/cancel")
+      .set("Content-Type", "application/json")
+      .send(`{}${" ".repeat(70_000)}`);
 
-    const cancel = (name: string) =>
-      request(app).post("/monque/api/v1/jobs/actions/cancel").send({ name });
-
-    await cancel("send-email").expect(200);
-    await cancel("x".repeat(32)).expect(413, { error: "Payload Too Large" });
-    expect(cancelJobs).toHaveBeenCalledOnce();
+    expect(response.status).toBe(200);
   });
 
   it("rejects an oversized chunked upload before it ends", async () => {
