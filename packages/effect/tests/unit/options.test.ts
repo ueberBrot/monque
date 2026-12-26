@@ -15,7 +15,7 @@ describe("scheduler options", () => {
   it.effect("can be a class with getters", () =>
     Effect.gen(function* readGetters() {
       class Options implements MonqueSchedulerOptions {
-        readonly #values = { attempts: 3, concurrency: 4, instanceId: "reader" };
+        readonly #values = { attempts: 3, concurrency: 4, instanceId: "" };
         readonly skipIndexCreation = true;
         get maxAttempts() {
           return this.#values.attempts;
@@ -42,7 +42,7 @@ describe("scheduler options", () => {
         instanceId,
         attempts: summary?.worker?.maxAttempts,
         concurrency: summary?.worker?.concurrency,
-      }).toStrictEqual({ attempts: 3, concurrency: 4, instanceId: "reader" });
+      }).toStrictEqual({ attempts: 3, concurrency: 4, instanceId: "" });
     }),
   );
 
