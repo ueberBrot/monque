@@ -4,17 +4,6 @@ import * as Schema from "effect/Schema";
 
 import { HostError } from "./host-error.js";
 
-export interface HostOptions {
-  readonly mongoUri: string;
-  readonly databaseName: string;
-  readonly operatorPassword: string;
-  readonly viewerPassword: string;
-  readonly managementPath: string;
-  readonly dashboardPath: string;
-  readonly port: number;
-  readonly readOnly?: boolean;
-}
-
 export const configuration = Config.all({
   mongoUri: Config.String("MONGO_URI").pipe(
     Config.withDefault("mongodb://127.0.0.1:27017/?directConnection=true"),
@@ -28,6 +17,8 @@ export const configuration = Config.all({
   readOnly: Config.Boolean("READ_ONLY").pipe(Config.withDefault(false)),
   tracing: Config.Boolean("MONQUE_TRACING").pipe(Config.withDefault(false)),
 });
+
+export type HostOptions = Omit<Config.Success<typeof configuration>, "tracing">;
 
 const mountPath = Schema.String.check(Schema.isPattern(/^\/(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+$/u));
 
