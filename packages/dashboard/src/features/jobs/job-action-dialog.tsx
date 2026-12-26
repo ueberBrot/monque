@@ -87,10 +87,6 @@ const JobActionDialogForm = ({
       priority: state.priority ?? "",
     },
     onSubmit: ({ value }) => {
-      if (busy) {
-        return;
-      }
-
       if (state.action === "reschedule") {
         const nextRunAt = fromEditedDateTimeLocalValue(value.nextRunAt, state.nextRunAt);
 

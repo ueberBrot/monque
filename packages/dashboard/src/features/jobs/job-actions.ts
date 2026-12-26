@@ -123,14 +123,12 @@ const runJobActions = async (
     ids: [...jobIds],
   });
 
-  const errorsById = new Map(errors.map((error) => [error.jobId, error]));
-  const failures = jobIds.flatMap((id) => errorsById.get(id) ?? []);
-  const [first] = failures;
+  const [first] = errors;
 
   return {
     count,
     jobs: [],
-    failed: failures.map(({ jobId }) => jobId),
+    failed: errors.map(({ jobId }) => jobId),
     firstError: first
       ? new ResponseError({
           message: first.error,

@@ -44,7 +44,7 @@ describe(jobActionMutationOptions, () => {
     client.clear();
   });
 
-  it("sends selected ids in one request and preserves failure selection order", async () => {
+  it("sends selected ids in one request and reports the first failure", async () => {
     const ids = [
       "000000000000000000000001",
       "000000000000000000000002",
@@ -59,8 +59,8 @@ describe(jobActionMutationOptions, () => {
       return rpcResponse({
         count: 1,
         errors: [
-          { jobId: ids[2], error: "Denied", status: 403 },
           { jobId: ids[1], error: "Changed", status: 409 },
+          { jobId: ids[2], error: "Denied", status: 403 },
         ],
       });
     });

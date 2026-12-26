@@ -4,9 +4,15 @@ import { describe, expect, it } from "vite-plus/test";
 import { getActionErrorFeedback } from "@/features/jobs/job-actions";
 import { readManagementError, resolveDashboardApiErrorState } from "@/management-errors";
 
+const rpcError = (status: number, options?: { message?: string; data?: unknown }) =>
+  new ORPCError("HOST_ERROR", {
+    ...options,
+    cause: new ResponseError({ response: { status, headers: {}, body: {} } }),
+  });
+
 describe(resolveDashboardApiErrorState, () => {
   it.each([
-    new ORPCError("FORBIDDEN", { message: "Forbidden", data: { error: "Session has expired." } }),
+    rpcError(403, { message: "Forbidden", data: { error: "Session has expired." } }),
     new ResponseError({
       message: "Session has expired.",
       response: { status: 403, headers: {}, body: { error: "Session has expired." } },
@@ -28,7 +34,7 @@ describe(resolveDashboardApiErrorState, () => {
   });
 
   it("retains error status when the host sends malformed optional details", () => {
-    const failure = new ORPCError("UNAUTHORIZED", { data: { error: 42 }, message: "" });
+    const failure = rpcError(401, { data: { error: 42 }, message: "" });
     expect(readManagementError(failure).status).toBe(401);
     expect(resolveDashboardApiErrorState(failure, "job").code).toBe("unauthorized");
     expect(readManagementError(failure).message).toBeUndefined();
@@ -44,15 +50,15 @@ describe(resolveDashboardApiErrorState, () => {
   );
 
   it.each([
-    ["health", "UNAUTHORIZED", "unauthorized", "Sign in required"],
-    ["health", "FORBIDDEN", "forbidden", "Access denied"],
-    ["health", "NOT_FOUND", "error", "Loading failed"],
-    ["jobs", "NOT_FOUND", "error", "Loading failed"],
-    ["job", "NOT_FOUND", "not-found", "Job not found"],
-    ["job", "INTERNAL_SERVER_ERROR", "error", "Loading failed"],
-  ] as const)("presents %s with %s as %s: %s", (resource, status, code, title) => {
+    ["health", 401, "unauthorized", "Sign in required"],
+    ["health", 403, "forbidden", "Access denied"],
+    ["health", 404, "error", "Loading failed"],
+    ["jobs", 404, "error", "Loading failed"],
+    ["job", 404, "not-found", "Job not found"],
+    ["job", 500, "error", "Loading failed"],
+  ] as const)("presents %s with %i as %s: %s", (resource, status, code, title) => {
     expect(
-      resolveDashboardApiErrorState(new ORPCError(status), resource, "Loading failed"),
+      resolveDashboardApiErrorState(rpcError(status), resource, "Loading failed"),
     ).toMatchObject({ code, title });
   });
 

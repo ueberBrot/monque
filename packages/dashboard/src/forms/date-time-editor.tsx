@@ -97,9 +97,7 @@ export const DateTimeEditor = ({
           className="ml-auto"
           disabled={!draft}
           onClick={() => {
-            if (draft) {
-              onApply(format(draft, "yyyy-MM-dd'T'HH:mm"));
-            }
+            onApply(`${date}T${time}`);
           }}
         >
           Apply

@@ -296,7 +296,6 @@ const JobsTable = ({
     data: jobs,
     columns: JOB_COLUMNS,
     getRowId: (row) => row.id,
-    manualPagination: true,
     state: {
       rowSelection,
       columnVisibility: {
@@ -326,9 +325,7 @@ const JobsTable = ({
                       )}
                       className={COLUMN_CLASS_NAMES.get(header.column.id)}
                     >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
+                      {flexRender(header.column.columnDef.header, header.getContext())}
                     </TableHead>
                   ))}
                 </TableRow>

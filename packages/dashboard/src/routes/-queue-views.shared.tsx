@@ -131,14 +131,14 @@ const QueueViewsErrorState = ({
   </DashboardState>
 );
 
-const getWorkerSummary = (view: QueueViewSummaryDto): string => {
-  if (!view.hasRegisteredWorker) {
+const getWorkerSummary = ({ worker }: QueueViewSummaryDto): string => {
+  if (!worker) {
     return "No registered worker";
   }
 
-  const paused = view.worker?.paused === true ? "Paused · " : "";
+  const paused = worker.paused === true ? "Paused · " : "";
 
-  return `${paused}${view.worker?.activeCount ?? 0} active · Concurrency ${view.worker?.concurrency ?? 0}`;
+  return `${paused}${worker.activeCount} active · Concurrency ${worker.concurrency}`;
 };
 
 const QueueViewsOverview = ({
