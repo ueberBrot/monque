@@ -9,6 +9,8 @@ if (!packageJson) {
 
 export default defineConfig({
   recursive: true,
+  // Bun refuses younger releases, see bunfig.toml.
+  maturityPeriod: 3,
   packageMode: {
     // The oRPC 2 beta is newer than the registry's stable tag.
     "@orpc/*": "minor",

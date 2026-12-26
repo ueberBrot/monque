@@ -6,7 +6,8 @@
     ":rebaseStalePrs",
     ":semanticCommitsDisabled",
     "group:monorepos",
-    "helpers:pinGitHubActionDigests"
+    "helpers:pinGitHubActionDigests",
+    "security:minimumReleaseAgeNpm"
   ],
   "enabledManagers": ["bun", "github-actions", "docker-compose"],
   "timezone": "Europe/Berlin",
@@ -37,12 +38,11 @@
       "platformAutomerge": true
     },
     {
-      "description": "Group & automerge GitHub Actions digest updates",
+      "description": "Group GitHub Actions digest updates (manual, because a digest changes when somebody moves a tag)",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["digest"],
       "groupName": "github-actions",
-      "automerge": true,
-      "platformAutomerge": true
+      "automerge": false
     },
     {
       "description": "Group docs-site dependency updates",

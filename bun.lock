@@ -5,7 +5,6 @@
     "": {
       "name": "monque",
       "devDependencies": {
-        "@ai-hero/sandcastle": "^0.20.0",
         "@arethetypeswrong/cli": "^0.18.6",
         "@changesets/changelog-github": "^2.0.1",
         "@changesets/cli": "^3.2.0",
@@ -502,8 +501,6 @@
     },
   },
   "packages": {
-    "@ai-hero/sandcastle": ["@ai-hero/sandcastle@0.20.0", "", { "dependencies": { "@clack/prompts": "^1.1.0", "@standard-schema/spec": "^1.1.0" }, "peerDependencies": { "@daytona/sdk": ">=0.164.0 <1.0.0", "@fly/sprites": ">=0.2.4 <1.0.0", "@vercel/sandbox": ">=2.0.0 <6.0.0", "e2b": ">=2.62.0 <3.0.0", "modal": ">=0.11.0 <1.0.0" }, "optionalPeers": ["@daytona/sdk", "@fly/sprites", "@vercel/sandbox", "e2b", "modal"], "bin": { "sandcastle": "dist/main.js" } }, "sha512-/psl70UeYzQTD6qYWFOwnLop/2DeDNNKHLkmuJDk1sKyrWjM7+RYu+YcrEyRJcF8qfntK8DVJZubBZ8O+k4bNA=="],
-
     "@andrewbranch/untar.js": ["@andrewbranch/untar.js@1.0.4", "", {}, "sha512-pVXSwPsLuw8IGLo2Di0EaOfsk+ntVvpkk942J/sHYIkwvtKUakEcPh7HBgZ6tuimgzKSEHgCvO4XgQ05DEbwDw=="],
 
     "@antfu/install-pkg": ["@antfu/install-pkg@2.1.0", "", { "dependencies": { "package-manager-detector": "^1.8.0", "tinyexec": "^1.3.1" } }, "sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw=="],

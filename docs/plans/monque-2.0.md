@@ -81,7 +81,7 @@ T1, V2, V3 and V11 can run at the same time after V1. V5, V6, V8 and V10 can run
 
 - Merge release PR #726 before V2, so that 1.x ends cleanly.
 - `main` holds 2.0 work from V2 onwards. Do not merge the automatic "chore: update versions" PR until V13.
-- If 1.x needs a fix, branch `1.x` from the last tag and add that branch to `publish.yml`. Do not create it in advance.
+- If 1.x needs a fix, use the branch `release/1.x`. It has its own `publish.yml`.
 
 ## Boxes that apply to every PR
 

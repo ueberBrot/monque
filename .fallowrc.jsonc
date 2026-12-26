@@ -32,8 +32,6 @@
     // Loaded by loadConfigFromFile or copied into isolated consumer installs.
     "apps/dashboard-dev/vite.plugins.config.ts",
   ],
-  // Fallow cannot traverse hidden source directories; this is agent tooling, not a package.
-  "ignorePatterns": [".sandcastle/**"],
   // Starlight CSS strings, Vite external config, and Astro's image service.
   "ignoreDependencies": ["@fontsource/quicksand", "satteri", "sharp"],
   "framework": [
@@ -166,7 +164,6 @@
         "**/*.config.*",
         "scripts/**",
         "packages/verification/**",
-        ".sandcastle/**",
       ],
     },
   },
