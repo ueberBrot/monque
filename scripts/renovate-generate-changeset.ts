@@ -5,88 +5,21 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 import { z } from "zod";
 
-interface DependencyVersions {
-  [name: string]: string;
-}
+const versionsSchema = z.record(z.string(), z.string()).default({});
 
-interface Catalogs {
-  [name: string]: DependencyVersions;
-}
-
-interface WorkspaceCatalogs {
-  catalog?: DependencyVersions;
-  catalogs?: Catalogs;
-}
-
-interface PackageManifest extends WorkspaceCatalogs {
-  name?: string;
-  private: boolean;
-  dependencies: DependencyVersions;
-  optionalDependencies: DependencyVersions;
-  peerDependencies: DependencyVersions;
-  engines: DependencyVersions;
-  workspaces: WorkspaceCatalogs;
-}
-
-const isJsonObject = (value: unknown): value is object =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const isString = (value: unknown): value is string => typeof value === "string";
-
-const dependencyVersionsSchema = z.unknown().transform((input): DependencyVersions => {
-  const entries: [string, unknown][] = isJsonObject(input) ? Object.entries(input) : [];
-  const strings = entries.filter((entry): entry is [string, string] => isString(entry[1]));
-
-  return Object.fromEntries(strings);
+const packageManifestSchema = z.object({
+  name: z.string().optional(),
+  private: z.boolean().default(false),
+  dependencies: versionsSchema,
+  optionalDependencies: versionsSchema,
+  peerDependencies: versionsSchema,
+  engines: versionsSchema,
+  workspaces: z
+    .object({ catalog: versionsSchema, catalogs: z.record(z.string(), versionsSchema).default({}) })
+    .prefault({}),
 });
 
-const catalogsSchema = z.unknown().transform((input): Catalogs => {
-  const entries: [string, unknown][] = isJsonObject(input) ? Object.entries(input) : [];
-
-  return Object.fromEntries(
-    entries.map(([name, catalog]) => [name, dependencyVersionsSchema.parse(catalog)]),
-  );
-});
-
-const workspaceCatalogsSchema = z.unknown().transform((input): WorkspaceCatalogs => {
-  if (!isJsonObject(input)) {
-    return {};
-  }
-
-  return {
-    catalog:
-      "catalog" in input && input.catalog !== null && input.catalog !== undefined
-        ? dependencyVersionsSchema.parse(input.catalog)
-        : undefined,
-    catalogs:
-      "catalogs" in input && input.catalogs !== null && input.catalogs !== undefined
-        ? catalogsSchema.parse(input.catalogs)
-        : undefined,
-  };
-});
-
-const packageManifestSchema = z.unknown().transform((input): PackageManifest | null => {
-  if (!isJsonObject(input)) {
-    return null;
-  }
-
-  return {
-    ...workspaceCatalogsSchema.parse(input),
-    name: "name" in input && isString(input.name) ? input.name : undefined,
-    private: "private" in input && input.private === true,
-    dependencies: dependencyVersionsSchema.parse(
-      "dependencies" in input ? input.dependencies : undefined,
-    ),
-    optionalDependencies: dependencyVersionsSchema.parse(
-      "optionalDependencies" in input ? input.optionalDependencies : undefined,
-    ),
-    peerDependencies: dependencyVersionsSchema.parse(
-      "peerDependencies" in input ? input.peerDependencies : undefined,
-    ),
-    engines: dependencyVersionsSchema.parse("engines" in input ? input.engines : undefined),
-    workspaces: workspaceCatalogsSchema.parse("workspaces" in input ? input.workspaces : undefined),
-  };
-});
+type PackageManifest = z.output<typeof packageManifestSchema>;
 
 const git = (args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}): string =>
   execFileSync("git", args, { encoding: "utf-8", ...options }).trim();
@@ -108,14 +41,10 @@ const resolveVersion = (
     return version;
   }
 
-  const catalogName = version.slice("catalog:".length);
+  const group = version.slice("catalog:".length);
+  const { catalog, catalogs } = rootPkg.workspaces;
 
-  const catalog =
-    catalogName.length === 0
-      ? (rootPkg.catalog ?? rootPkg.workspaces.catalog)
-      : (rootPkg.catalogs ?? rootPkg.workspaces.catalogs)?.[catalogName];
-
-  return catalog?.[depName] ?? version;
+  return (group ? catalogs[group] : catalog)?.[depName] ?? version;
 };
 
 const hasDependencyUpdates = (
