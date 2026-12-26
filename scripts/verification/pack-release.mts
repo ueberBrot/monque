@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { existsSync, globSync } from "node:fs";
+import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 
@@ -36,22 +36,25 @@ const readCatalogs = async (root: string) => {
     .parse(JSON.parse(await readFile(path.join(root, manifestFile), "utf-8"))).workspaces;
 };
 
-const readVersions = async (packages: string) => {
-  const entries = await readdir(packages, { withFileTypes: true });
-  const directories = entries.filter((entry) => entry.isDirectory());
+export const listPackages = (root: string) =>
+  globSync(`packages/*/${manifestFile}`, { cwd: root }).map((file) =>
+    path.basename(path.dirname(file)),
+  );
 
-  return new Map(
+const readVersions = async (root: string) =>
+  new Map(
     await Promise.all(
-      directories.map(async ({ name }) => {
+      listPackages(root).map(async (name) => {
         const manifest = z
           .object({ name: z.string(), version: z.string() })
-          .parse(JSON.parse(await readFile(path.join(packages, name, manifestFile), "utf-8")));
+          .parse(
+            JSON.parse(await readFile(path.join(root, "packages", name, manifestFile), "utf-8")),
+          );
 
         return [manifest.name, manifest.version] as const;
       }),
     ),
   );
-};
 
 const resolveRange = (
   name: string,
@@ -61,7 +64,7 @@ const resolveRange = (
 ) => {
   if (range.startsWith("catalog:")) {
     const group = range.slice("catalog:".length);
-    const resolved = (group ? workspace.catalogs?.[group] : workspace.catalog)?.[name];
+    const resolved = (group ? workspace.catalogs[group] : workspace.catalog)?.[name];
 
     if (resolved === undefined) {
       throw new Error(`Missing ${name} in ${range}`);
@@ -92,7 +95,7 @@ export const stagePackages = async (
   releases: { name: string; newVersion: string }[] = [],
 ) => {
   const workspace = await readCatalogs(root);
-  const versions = await readVersions(path.join(root, "packages"));
+  const versions = await readVersions(root);
 
   for (const release of releases) {
     versions.set(release.name, release.newVersion);
