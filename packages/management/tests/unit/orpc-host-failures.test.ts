@@ -12,36 +12,50 @@ import {
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
-const failures = [
-  undefined,
-  new Error("Hook failed"),
-  new ORPCError("FORBIDDEN", { message: "Access revoked" }),
-];
+const seams = ["authorize", "getJob", "serializePayload"] as const;
+
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Host code can reject with any value.
+const readJobWithFailure = async (seam: (typeof seams)[number], failure: unknown) => {
+  const job = createManagementJob();
+
+  const failAt = async <T>(current: typeof seam, result: T): Promise<T> => {
+    if (current === seam) {
+      // oxlint-disable-next-line typescript/only-throw-error -- Host code can reject with any value.
+      throw failure;
+    }
+
+    return await Promise.resolve(result);
+  };
+
+  const client = createRouterClient(
+    createManagementRouter({
+      monque: createManagementMonque({ getJob: async () => await failAt("getJob", job) }),
+      authorize: async () => await failAt("authorize", true),
+      serializePayload: async ({ payload }) => await failAt("serializePayload", payload),
+    }),
+    { context: { managementContext: {} } },
+  );
+
+  return await client.job({ params: { id: job._id.toHexString() } });
+};
 
 describe("failures of host code", () => {
-  describe.each(["authorize", "getJob", "serializePayload"] as const)("%s", (seam) => {
-    it.each(failures)("passes on the rejection %s", async (failure) => {
-      const job = createManagementJob();
+  describe.each(seams)("%s", (seam) => {
+    it.each([undefined, new Error("Hook failed")])(
+      "passes on the rejection %s",
+      async (failure) => {
+        await expect(readJobWithFailure(seam, failure)).rejects.toBe(failure);
+      },
+    );
 
-      const failAt = async <T>(current: typeof seam, result: T): Promise<T> => {
-        if (current === seam) {
-          // oxlint-disable-next-line typescript/only-throw-error -- Host code can reject with any value.
-          throw failure;
-        }
+    it("passes on an ORPCError as a defined error", async () => {
+      const failure = new ORPCError("FORBIDDEN", { message: "Access revoked" });
 
-        return await Promise.resolve(result);
-      };
-
-      const client = createRouterClient(
-        createManagementRouter({
-          monque: createManagementMonque({ getJob: async () => await failAt("getJob", job) }),
-          authorize: async () => await failAt("authorize", true),
-          serializePayload: async ({ payload }) => await failAt("serializePayload", payload),
-        }),
-        { context: { managementContext: {} } },
-      );
-
-      await expect(client.job({ params: { id: job._id.toHexString() } })).rejects.toBe(failure);
+      await expect(readJobWithFailure(seam, failure)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "Access revoked",
+        defined: true,
+      });
     });
   });
 
