@@ -11,17 +11,12 @@ import {
   SimpleSpanProcessor,
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
-import { fromPartial } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
-import type { Db } from "mongodb";
 
-import { Monque } from "@/scheduler/monque.js";
 import type {
   MonqueInstrumentation,
   MonqueOperation,
   MonqueOperationResult,
 } from "@/scheduler/types.js";
-import { createMockContext } from "@tests/factories";
 
 interface RecordedOperation {
   readonly operation: MonqueOperation;
@@ -29,19 +24,6 @@ interface RecordedOperation {
   readonly parent: string | undefined;
   result?: MonqueOperationResult;
 }
-
-/** A scheduler on a mocked collection that reports its operations. */
-export const makeScheduler = (instrumentation: MonqueInstrumentation) => {
-  const { collection, mockCollection } = createMockContext();
-  mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
-
-  const scheduler = new Monque(fromPartial<Db>({ collection: () => collection }), {
-    skipIndexCreation: true,
-    instrumentation,
-  });
-
-  return { scheduler, mockCollection };
-};
 
 /** Record every operation, and the operation or caller that surrounds it. */
 export const recordOperations = () => {

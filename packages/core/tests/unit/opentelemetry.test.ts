@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { openTelemetry } from "@/opentelemetry.js";
 import type { MonqueInstrumentation, MonqueOperationResult } from "@/scheduler/types.js";
-import { makeScheduler, makeTelemetryHost } from "@tests/setup/telemetry.js";
+import { makeScheduler } from "@tests/factories";
+import { makeTelemetryHost } from "@tests/setup/telemetry.js";
 
 const insertResult = { acknowledged: true, insertedId: new ObjectId() };
 

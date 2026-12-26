@@ -2,8 +2,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { JobHandler } from "@/jobs";
 import type { MonqueInstrumentation, MonqueOperation, WorkerOptions } from "@/scheduler/types.js";
-import { fakeCursor, JobFactoryHelpers } from "@tests/factories";
-import { makeScheduler, recordOperations } from "@tests/setup/telemetry.js";
+import { fakeCursor, JobFactoryHelpers, makeScheduler } from "@tests/factories";
+import { recordOperations } from "@tests/setup/telemetry.js";
 
 const NAME = "email";
 
