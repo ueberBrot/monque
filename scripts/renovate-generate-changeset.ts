@@ -24,10 +24,14 @@ type PackageManifest = z.output<typeof packageManifestSchema>;
 const git = (args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}): string =>
   execFileSync("git", args, { encoding: "utf-8", ...options }).trim();
 
-const readManifestAt = (ref: string, filePath: string): PackageManifest | null =>
-  git(["ls-tree", ref, "--", filePath]) === ""
-    ? null
-    : packageManifestSchema.parse(JSON.parse(git(["show", `${ref}:${filePath}`])));
+const readFileAt = (ref: string, filePath: string): string | null =>
+  git(["ls-tree", ref, "--", filePath]) === "" ? null : git(["show", `${ref}:${filePath}`]);
+
+const readManifestAt = (ref: string, filePath: string): PackageManifest | null => {
+  const text = readFileAt(ref, filePath);
+
+  return text === null ? null : packageManifestSchema.parse(JSON.parse(text));
+};
 
 const resolveVersion = (
   depName: string,
@@ -106,8 +110,8 @@ const dashboardDockerfile = "packages/dashboard/Dockerfile";
 
 /** The last stage is the published image. Changes of the other stages only affect its build. */
 const readRuntimeImageAt = (ref: string): string | undefined =>
-  git(["show", `${ref}:${dashboardDockerfile}`])
-    .split("\n")
+  readFileAt(ref, dashboardDockerfile)
+    ?.split("\n")
     .findLast((line) => line.startsWith("FROM "));
 
 const main = async (): Promise<void> => {
