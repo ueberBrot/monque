@@ -65,10 +65,6 @@ const config = defineConfig(({ mode }) => {
         ),
       },
     },
-    build: {
-      outDir: "dist",
-      emptyOutDir: true,
-    },
     server:
       environment.mode === "live" && liveApiBaseUrl !== undefined
         ? {
@@ -82,24 +78,23 @@ const config = defineConfig(({ mode }) => {
             },
           }
         : { port: 3400 },
-    plugins:
-      lazyPlugins(async () => {
-        if (process.env["VITEST"] !== undefined && process.env["VITEST"].length > 0) {
-          return [viteReact()];
-        }
+    plugins: lazyPlugins(async () => {
+      if (process.env["VITEST"] !== undefined && process.env["VITEST"].length > 0) {
+        return [viteReact()];
+      }
 
-        // Defer workspace runtime imports until builds have produced their entrypoints.
-        const loaded = await loadConfigFromFile(
-          { command: "serve", mode },
-          fileURLToPath(new URL("vite.plugins.config.ts", import.meta.url)),
-        );
+      // Defer workspace runtime imports until builds have produced their entrypoints.
+      const loaded = await loadConfigFromFile(
+        { command: "serve", mode },
+        fileURLToPath(new URL("vite.plugins.config.ts", import.meta.url)),
+      );
 
-        if (!loaded) {
-          throw new Error("Could not load dashboard development plugins");
-        }
+      if (!loaded) {
+        throw new Error("Could not load dashboard development plugins");
+      }
 
-        return loaded.config.plugins ?? [];
-      }) ?? [],
+      return loaded.config.plugins ?? [];
+    }),
   };
 });
 

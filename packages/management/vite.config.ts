@@ -1,13 +1,8 @@
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
-import { z } from "zod";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
-
-const packageJson = z
-  .object({ version: z.string() })
-  .parse(JSON.parse(readFileSync(new URL("package.json", import.meta.url), "utf-8")));
+import packageJson from "./package.json" with { type: "json" };
 
 export default defineConfig({
   run: { tasks: packageTasks() },

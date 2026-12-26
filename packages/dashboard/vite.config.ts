@@ -57,11 +57,7 @@ const config = defineConfig({
   pack: {
     ...packagePack,
     clean: false,
-    hooks: {
-      "build:done": async () => {
-        await buildDashboardClient();
-      },
-    },
+    hooks: { "build:done": buildDashboardClient },
   },
 
   base: "./",
@@ -76,36 +72,13 @@ const config = defineConfig({
   build: {
     manifest: true,
     outDir: "dist/client",
-    emptyOutDir: true,
   },
-  plugins:
-    lazyPlugins(() => [
-      devtools({
-        consolePiping: {
-          enabled: true,
-          levels: ["log", "warn", "error"],
-        },
-        enhancedLogs: {
-          enabled: true,
-        },
-        eventBusConfig: {
-          debug: false,
-          enabled: true,
-          port: 4206,
-        },
-        injectSource: {
-          enabled: true,
-          ignore: {
-            files: [/\.test\.(?:ts|tsx)$/u],
-          },
-        },
-        logging: true,
-        removeDevtoolsOnBuild: true,
-      }),
-      tailwindcss(),
-      tanstackRouter({ target: "react", autoCodeSplitting: true }),
-      viteReact({ compiler: { target: "19" } }),
-    ]) ?? [],
+  plugins: lazyPlugins(() => [
+    devtools({ consolePiping: { levels: ["log", "warn", "error"] } }),
+    tailwindcss(),
+    tanstackRouter({ target: "react", autoCodeSplitting: true }),
+    viteReact({ compiler: { target: "19" } }),
+  ]),
 });
 
 export default config;
