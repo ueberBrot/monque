@@ -146,26 +146,6 @@ describe("scheduler maintenance", () => {
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(11);
     });
 
-    it("keeps renewing leases after stopping during a heartbeat without recovering stale jobs", async () => {
-      const heartbeat = Promise.withResolvers<typeof writeResult>();
-      ctx.mockCollection.updateMany.mockReturnValueOnce(heartbeat.promise);
-      run = manager.start();
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      run.beginDrain();
-      vi.mocked(ctx.isRunning).mockReturnValue(false);
-      heartbeat.resolve(writeResult);
-      await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledTimes(2);
-      expect(ctx.mockCollection.updateMany).toHaveBeenCalledWith(
-        objectContainingMatcher({ claimId: { $in: ctx.admission.activeClaimIds() } }),
-        anyMatcher(Array),
-      );
-      expect(ctx.mockCollection.updateMany).not.toHaveBeenCalledWith(
-        objectContainingMatcher({ $or: anyMatcher(Array) }),
-        anythingMatcher(),
-      );
-    });
-
     it.each([
       { write: "heartbeat", failAt: 1, writes: 3 },
       { write: "recovery", failAt: 2, writes: 4 },

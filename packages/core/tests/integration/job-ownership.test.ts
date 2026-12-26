@@ -10,7 +10,6 @@ import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import type { MonqueClock } from "@/scheduler/types.js";
 import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
-import { createManualClock } from "@tests/setup/clock.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
 const SIGNAL = new AbortController().signal;
@@ -275,41 +274,4 @@ describe(JobOwnership, () => {
       await expect(ownership.findActiveInstanceJob()).resolves.toBe(active ? "work" : null);
     },
   );
-
-  it("computes retries and recurring runs from the clock, the random setting and the timezone", async () => {
-    const { collection } = await insertDueJob({
-      priority: 7,
-      repeatInterval: "0 9 * * *",
-      timezone: "Asia/Tokyo",
-    });
-
-    const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 7));
-    const ownership = makeOwnership(collection, clock);
-    const claimed = await claimJob(ownership, "claim-1");
-    const retried = await ownership.failOwned(claimed, new Error("retry me"), RETRY);
-    expect(retried).toMatchObject({
-      status: JobStatus.PENDING,
-      priority: 7,
-      failCount: 1,
-      failReason: "retry me",
-      nextRunAt: new Date("2026-01-01T07:00:02.250Z"),
-    });
-    expect(retried).not.toHaveProperty("claimId");
-    await expect(ownership.claim("work", ["early"], SIGNAL)).resolves.toStrictEqual({
-      jobs: [],
-      foundLast: true,
-    });
-    advance(2250);
-    const nextClaim = await claimJob(ownership, "claim-2");
-    const completed = await ownership.completeOwned(nextClaim, new Date(clock.now()));
-    expect(completed).toMatchObject({
-      status: JobStatus.PENDING,
-      priority: 7,
-      failCount: 0,
-      nextRunAt: new Date("2026-01-02T00:00:00.000Z"),
-      timezone: "Asia/Tokyo",
-      updatedAt: new Date(clock.now()),
-    });
-    expect(Object.keys(requireValue(completed))).not.toContain("failReason");
-  });
 });

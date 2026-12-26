@@ -59,28 +59,32 @@ describe("management of one job", () => {
   });
 
   it.each([
-    { operation: "cancelJob", run: cancel, status: PENDING },
-    { operation: "retryJob", run: retry, status: FAILED },
-    { operation: "rescheduleJob", run: reschedule, status: PENDING },
-    { operation: "setJobPriority", run: setPriority, status: PENDING },
-  ])("$operation keeps a job that a scheduler claims just before", async ({ run, status }) => {
-    const { monque, collection } = await suite.create();
-    const job = JobFactory.build({ status });
-    await collection.insertOne(job);
-    const write = vi.spyOn(Collection.prototype, "findOneAndUpdate");
-    write.mockImplementationOnce(async function claimFirst(this: Collection, ...args) {
-      write.mockRestore();
-      await collection.updateOne({ _id: job._id }, { $set: { status: PROCESSING } });
+    { operation: "cancelJob", verb: "cancel", run: cancel, status: PENDING },
+    { operation: "retryJob", verb: "retry", run: retry, status: FAILED },
+    { operation: "rescheduleJob", verb: "reschedule", run: reschedule, status: PENDING },
+    { operation: "setJobPriority", verb: "change priority of", run: setPriority, status: PENDING },
+  ])(
+    "$operation keeps a job that a scheduler claims just before",
+    async ({ verb, run, status }) => {
+      const { monque, collection } = await suite.create();
+      const job = JobFactory.build({ status });
+      await collection.insertOne(job);
+      const write = vi.spyOn(Collection.prototype, "findOneAndUpdate");
+      write.mockImplementationOnce(async function claimFirst(this: Collection, ...args) {
+        write.mockRestore();
+        await collection.updateOne({ _id: job._id }, { $set: { status: PROCESSING } });
 
-      return await this.findOneAndUpdate(...args);
-    });
+        return await this.findOneAndUpdate(...args);
+      });
 
-    await expect(run(monque, job._id.toHexString())).rejects.toMatchObject({
-      name: "JobStateError",
-      currentStatus: PROCESSING,
-    });
-    await expect(collection.findOne()).resolves.toStrictEqual({ ...job, status: PROCESSING });
-  });
+      await expect(run(monque, job._id.toHexString())).rejects.toMatchObject({
+        name: "JobStateError",
+        message: `Cannot ${verb} job in status 'processing'`,
+        currentStatus: PROCESSING,
+      });
+      await expect(collection.findOne()).resolves.toStrictEqual({ ...job, status: PROCESSING });
+    },
+  );
 
   it.each([
     { operation: "cancelJob", run: cancel, change: { status: CANCELLED } },
@@ -123,7 +127,16 @@ describe("management of one job", () => {
       priority: 3,
     });
 
-    const claim = { claimId: "old", claimedBy: "old", leaseExpiresAt: new Date(0) };
+    const old = new Date(0);
+
+    const claim = {
+      claimId: "old",
+      claimedBy: "old",
+      lockedAt: old,
+      lastHeartbeat: old,
+      leaseExpiresAt: old,
+    };
+
     const other = JobFactoryHelpers.failed();
     await collection.insertMany([other, { ...job, ...claim, failReason: "Failed" }]);
     const before = Date.now();

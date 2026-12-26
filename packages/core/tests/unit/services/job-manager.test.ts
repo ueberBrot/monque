@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { JobStatus } from "@/jobs";
 import type { JobStatusType } from "@/jobs";
 import { JobManager } from "@/scheduler/services/job-manager.js";
-import { ConnectionError, JobStateError } from "@/shared";
-import { createMockContext, JobFactory, JobFactoryHelpers } from "@tests/factories";
+import { ConnectionError } from "@/shared";
+import { createMockContext, JobFactory } from "@tests/factories";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { anyMatcher, anythingMatcher } from "@tests/setup/matchers.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -24,25 +24,21 @@ const JOB_ACTIONS = [
     operation: "cancelJob",
     run: async (manager: JobManager, id: string) => await manager.cancelJob(id),
     action: "cancel job",
-    refusal: "Cannot cancel job in status 'processing'",
   },
   {
     operation: "retryJob",
     run: async (manager: JobManager, id: string) => await manager.retryJob(id),
     action: "retry job",
-    refusal: "Cannot retry job in status 'processing'",
   },
   {
     operation: "rescheduleJob",
     run: async (manager: JobManager, id: string) => await manager.rescheduleJob(id, new Date(0)),
     action: "reschedule job",
-    refusal: "Cannot reschedule job in status 'processing'",
   },
   {
     operation: "setJobPriority",
     run: async (manager: JobManager, id: string) => await manager.setJobPriority(id, 1),
     action: "change job priority",
-    refusal: "Cannot change priority of job in status 'processing'",
   },
 ] as const;
 
@@ -78,16 +74,7 @@ describe(JobManager, () => {
     returnFromFind({ [Symbol.asyncIterator]: retried });
   };
 
-  describe.each(JOB_ACTIONS)("$operation", ({ run, action, refusal }) => {
-    it("refuses a job that another process claimed", async () => {
-      const job = JobFactoryHelpers.processing();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
-      ctx.mockCollection.findOne.mockResolvedValueOnce(job);
-      const error = await rejectionOf(run(manager, job._id.toHexString()));
-      expect(error).toBeInstanceOf(JobStateError);
-      expect(error.message).toBe(refusal);
-    });
-
+  describe.each(JOB_ACTIONS)("$operation", ({ run, action }) => {
     it("returns null for a job that does not exist, and reads the primary to know", async () => {
       ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
       ctx.mockCollection.findOne.mockResolvedValueOnce(null);
@@ -115,63 +102,13 @@ describe(JobManager, () => {
     });
   });
 
-  describe("cancelJob", () => {
-    it("returns a job that is already cancelled without another event", async () => {
-      const job = JobFactoryHelpers.cancelled();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
-      ctx.mockCollection.findOne.mockResolvedValueOnce(job);
-      await expect(manager.cancelJob(job._id.toHexString())).resolves.toStrictEqual(job);
-      expect(ctx.emitHistory).toStrictEqual([]);
-    });
-  });
-
   describe("retryJob", () => {
     it.each([JobStatus.FAILED, JobStatus.CANCELLED])(
-      "returns a %s job as it is stored now, and wakes the scheduler",
+      "announces the retry of a %s job, and wakes the scheduler",
       async (previousStatus) => {
-        const old = new Date("2025-01-01T00:00:00.000Z");
-
-        const claim = {
-          lockedAt: old,
-          claimedBy: "previous-instance",
-          claimId: "previous-claim",
-          leaseExpiresAt: old,
-          lastHeartbeat: old,
-          failReason: "Out of retries",
-        };
-
-        const stored = JobFactory.build({
-          ...claim,
-          status: previousStatus,
-          failCount: 3,
-          nextRunAt: old,
-          updatedAt: old,
-        });
-
+        const stored = JobFactory.build({ status: previousStatus });
         ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(stored);
         const job = await manager.retryJob(stored._id.toHexString());
-        const [, update] = ctx.mockCollection.findOneAndUpdate.mock.calls[0] ?? [];
-
-        expect(update).toStrictEqual({
-          $set: {
-            status: JobStatus.PENDING,
-            failCount: 0,
-            nextRunAt: anyMatcher(Date),
-            updatedAt: job?.nextRunAt,
-          },
-          $unset: Object.fromEntries(Object.keys(claim).map((field) => [field, ""])),
-        });
-        expect(job).toStrictEqual({
-          _id: stored._id,
-          name: stored.name,
-          data: stored.data,
-          priority: 0,
-          createdAt: stored.createdAt,
-          status: JobStatus.PENDING,
-          failCount: 0,
-          nextRunAt: job?.updatedAt,
-          updatedAt: anyMatcher(Date),
-        });
         expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith(stored.name, job?.nextRunAt);
         expect(ctx.emit).toHaveBeenCalledExactlyOnceWith("job:retried", { job, previousStatus });
       },

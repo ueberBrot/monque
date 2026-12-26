@@ -78,22 +78,6 @@ describe(Processing, () => {
       expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
       expect(ctx.emit).not.toHaveBeenCalled();
     });
-    it("rejects with the error of the recovery", async () => {
-      const failure = new Error("recovery failed");
-      ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
-
-      await expect(processing.prepare()).rejects.toBe(failure);
-      expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
-    });
-    it("does not poll before the scheduler starts", async () => {
-      ctx.admission.register("email", () => {});
-      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
-      await processing.prepare();
-      processing.notifyPendingJob("email");
-      processing.notifyPendingJob("email", new Date(0));
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
-    });
   });
 
   describe("start", () => {

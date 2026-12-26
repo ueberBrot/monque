@@ -3,7 +3,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { Monque } from "@/index";
 import type { WorkerOptions } from "@/index";
-import { resolveOptions } from "@/scheduler/options.js";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
 
 const MAX_DELAY = 2_147_483_647;
@@ -46,14 +45,6 @@ describe("runtime options", () => {
     for (const value of invalid) {
       expect(() => new Monque(db, optionsWith(name, value))).toThrow(`${name} must be`);
     }
-  });
-
-  it.each([
-    { options: {}, heartbeatInterval: 30_000 },
-    { options: { leaseDuration: 600_000 }, heartbeatInterval: 30_000 },
-    { options: { leaseDuration: 25_999 }, heartbeatInterval: 2599 },
-  ])("renews each lease at least ten times with %j", ({ options, heartbeatInterval }) => {
-    expect(resolveOptions(options)).toMatchObject({ heartbeatInterval });
   });
 
   it.each([

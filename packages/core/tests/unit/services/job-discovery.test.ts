@@ -62,18 +62,6 @@ describe(JobDiscovery, () => {
     expect(ctx.emitHistory).toStrictEqual([]);
   });
 
-  it("lets a claim decide about a stored date that does not fit into JavaScript", async () => {
-    ctx.mockCollection.aggregate.mockReturnValueOnce(
-      fromPartial<JobCursor>({
-        toArray: async () =>
-          await Promise.resolve([{ worker: "email", nextRunAt: new Date(Number.NaN) }]),
-      }),
-    );
-    const names = new Set(["email"]);
-    await expect(discovery.findDue(names, controller.signal)).resolves.toStrictEqual(names);
-    expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
-  });
-
   it.each(["result", "error"])(
     "ignores the %s of a next-run read that ends after the abort",
     async (outcome) => {

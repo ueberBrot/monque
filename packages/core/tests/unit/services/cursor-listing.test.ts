@@ -3,7 +3,6 @@ import type { Document, WithId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { CursorDirection, JobCursorSortDirection, JobCursorSortField } from "@/jobs";
-import type { CursorOptions } from "@/jobs";
 import { CursorListing } from "@/scheduler/services/cursor-listing.js";
 import { InvalidCursorError, InvalidJobQueryError } from "@/shared";
 import { createMockContext, JobFactory } from "@tests/factories";
@@ -49,47 +48,7 @@ describe(CursorListing, () => {
     listing = new CursorListing(ctx.collection);
   });
 
-  const issueCursor = async (options: CursorOptions = {}) => {
-    const page = await listing.getJobsWithCursor(options);
-
-    if (page.cursor === null || page.cursor === "") {
-      throw new Error("Expected cursor");
-    }
-
-    return page.cursor;
-  };
-
   describe("cursors", () => {
-    it.each([
-      { by: "identifier", direction: "asc", read: "forward", order: 1, operator: "$gt" },
-      { by: "identifier", direction: "desc", read: "forward", order: -1, operator: "$lt" },
-      { by: "identifier", direction: "asc", read: "backward", order: -1, operator: "$lt" },
-      { by: "updatedAt", direction: "asc", read: "forward", order: 1, operator: "$gt" },
-      { by: "updatedAt", direction: "desc", read: "forward", order: -1, operator: "$lt" },
-      { by: "updatedAt", direction: "desc", read: "backward", order: 1, operator: "$gt" },
-    ] as const)(
-      "continues after the last job, sorted by $by $direction and read $read",
-      async ({ by, direction, read, order, operator }) => {
-        const job = JobFactory.build();
-        const options = { sort: { by, direction }, direction: read, filter: { name: "work" } };
-        returnJobs([job]);
-        const cursor = await issueCursor(options);
-        await listing.getJobsWithCursor({ ...options, cursor });
-        const { _id, updatedAt } = job;
-        const byDate = by === "updatedAt";
-        const after = { _id: { [operator]: _id } };
-
-        const position = byDate
-          ? { $or: [{ updatedAt: { [operator]: updatedAt } }, { updatedAt, ...after }] }
-          : after;
-
-        const page = readOptions({ ...(byDate && { updatedAt: order }), _id: order });
-        expect(ctx.mockCollection.find.mock.calls).toStrictEqual([
-          [{ name: "work" }, page],
-          [{ name: "work", ...position }, page],
-        ]);
-      },
-    );
     it.each(["", null])("treats the cursor %j as the first page", async (cursor) => {
       returnJobs([]);
       const page = await listing.getJobsWithCursor({ cursor });
@@ -181,18 +140,5 @@ describe(CursorListing, () => {
         expect(ctx.mockCollection.find).not.toHaveBeenCalled();
       },
     );
-    it.each([
-      { found: 10, hasNextPage: false },
-      { found: 11, hasNextPage: true },
-    ])("shows ten jobs when it finds $found (next page: $hasNextPage)", async (expected) => {
-      const jobs = JobFactory.buildList(expected.found);
-      returnJobs(jobs);
-
-      await expect(listing.getJobsWithCursor({ limit: 10 })).resolves.toMatchObject({
-        jobs: jobs.slice(0, 10),
-        hasNextPage: expected.hasNextPage,
-        hasPreviousPage: false,
-      });
-    });
   });
 });

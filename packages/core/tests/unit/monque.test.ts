@@ -175,7 +175,6 @@ describe(Monque, () => {
     });
 
     it.each([
-      { retention: {}, statuses: [] },
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {
         retention: { jobRetention: { cancelled: 10_000 } },

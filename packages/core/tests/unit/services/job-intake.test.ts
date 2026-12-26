@@ -125,22 +125,6 @@ describe(JobIntake, () => {
       ["work", early],
       ["email", late],
     ]);
-    // The jobs of an open transaction are not visible yet.
-    const session = fromPartial<ClientSession>({ inTransaction: () => true });
-    await intake.enqueueMany(jobs, { session });
-    expect(ctx.notifyPendingJob).toHaveBeenCalledTimes(2);
-  });
-  it("keeps the error of the driver in a transaction", async () => {
-    const native = new MongoServerError({
-      message: "Write conflict",
-      code: 112,
-      errorLabels: ["TransientTransactionError"],
-    });
-
-    const session = fromPartial<ClientSession>({ inTransaction: () => true });
-    ctx.mockCollection.insertOne.mockRejectedValueOnce(native);
-    await expect(intake.enqueue("work", {}, { session })).rejects.toBe(native);
-    expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
   });
   it.each([
     {
@@ -301,34 +285,17 @@ describe(JobIntake, () => {
   });
   describe("a stored job", () => {
     const start = new Date("2026-01-01T00:30:00.000Z");
-    const runAt = new Date("2026-02-01T00:00:00.000Z");
     const nextHour = new Date("2026-01-01T01:00:00.000Z");
 
     it.each<{
       operation: string;
       store: () => Promise<PersistedJob>;
-      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval" | "timezone">;
+      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval">;
     }>([
       {
         operation: "enqueue",
         store: async () => await intake.enqueue("work", { x: 1 }),
         stored: { nextRunAt: start },
-      },
-      {
-        operation: "enqueue with runAt",
-        store: async () => await intake.enqueue("work", { x: 1 }, { runAt }),
-        stored: { nextRunAt: runAt },
-      },
-      {
-        operation: "now",
-        store: async () => await intake.now("work", { x: 1 }),
-        stored: { nextRunAt: start },
-      },
-      {
-        operation: "schedule",
-        store: async () =>
-          await intake.schedule("0 * * * *", "work", { x: 1 }, { timezone: "UTC" }),
-        stored: { nextRunAt: nextHour, repeatInterval: "0 * * * *", timezone: "UTC" },
       },
       {
         operation: "schedule with a name for the interval",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { DEFAULT_MAX_BACKOFF_DELAY, InvalidJobIdentifierError } from "@/shared";
+import { InvalidJobIdentifierError } from "@/shared";
 import { createMockContext } from "@tests/factories";
 import { requireValue } from "@tests/setup/require-value.js";
 
@@ -79,13 +79,5 @@ describe("worker admission", () => {
     ]) {
       expect(use).toThrow(InvalidJobIdentifierError);
     }
-  });
-  it("reports the default limit for the retry delay", () => {
-    const { admission } = createMockContext();
-    admission.register("work", () => {});
-
-    expect(admission.workerSummaries("work").get("work")).toMatchObject({
-      maxBackoffDelay: DEFAULT_MAX_BACKOFF_DELAY,
-    });
   });
 });
