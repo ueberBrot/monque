@@ -4,7 +4,11 @@ import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Monque } from "@monque/core";
 import type { JobSelector, PersistedJob } from "@monque/core";
-import type { ManagementAuthorize, ManagementMonque } from "@monque/management";
+import type {
+  ManagementAuthorizationInput,
+  ManagementAuthorize,
+  ManagementMonque,
+} from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
 import express from "express";
 import type { Express, NextFunction, Request, Response } from "express";
@@ -109,6 +113,93 @@ const listen = async (app: Express) => {
 };
 
 describe("Express Management Adapter", () => {
+  it("uses the options that a class instance inherits", async () => {
+    const deleteJobs = vi.fn<NonNullable<ManagementMonque["deleteJobs"]>>();
+
+    const job = fromPartial<PersistedJob>({
+      _id: new ObjectId(),
+      name: "mail",
+      data: { token: "secret" },
+      status: "pending",
+      nextRunAt: new Date(),
+      failCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    class Options implements ManagementExpressRouterOptions<string> {
+      public readonly monque = createManagementMonque({
+        deleteJobs,
+        getJob: vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(job),
+      });
+
+      private readonly role = "operator";
+
+      context() {
+        return this.role;
+      }
+
+      authorize({ action, context }: ManagementAuthorizationInput<string>) {
+        return action === "read" && context === this.role;
+      }
+
+      async serializePayload() {
+        return await Promise.resolve({ readBy: this.role });
+      }
+    }
+
+    const app = createManagementApp(new Options());
+
+    const response = await request(app).get(`/monque/api/v1/jobs/${job._id.toHexString()}`);
+
+    expect(response).toMatchObject({ status: 200, body: { payload: { readBy: "operator" } } });
+    await request(app)
+      .post("/monque/api/v1/jobs/actions/delete")
+      .send({ name: "mail" })
+      .expect(403, { error: "Action denied" });
+    expect(deleteJobs).not.toHaveBeenCalled();
+  });
+
+  it.each(["authorize", "serializePayload"])("does not start with null as %s", (hook) => {
+    const options = fromPartial<ManagementExpressRouterOptions>({
+      monque: createManagementMonque(),
+      [hook]: null,
+    });
+
+    expect(() => createManagementExpressRouter(options)).toThrow(TypeError);
+  });
+
+  it.each([
+    ["/monque/api/v1/health", 200],
+    ["/monque/api/v1/jobs", 401],
+    ["/monque/api/v1/health/../jobs", 404],
+    ["/monque/api/v1/health/%2e%2e/jobs", 404],
+    ["/monque/api/v1/%6Aobs", 404],
+    ["/monque/api/v1/jobs/", 404],
+    ["/monque/api/v1/health/..\\jobs", 404],
+  ])("answers %s with %i if the host protects only the job list", async (path, status) => {
+    const app = express();
+    app.enable("strict routing");
+    app.all("/monque/api/v1/jobs", (_req, res) => {
+      res.sendStatus(401);
+    });
+    app.use("/monque", createManagementExpressRouter({ monque: createManagementMonque() }));
+    const { server, port } = await listen(app);
+
+    try {
+      const received: PromiseWithResolvers<IncomingMessage> = Promise.withResolvers();
+      httpRequest({ host: "127.0.0.1", path, port }, received.resolve)
+        .on("error", received.reject)
+        .end();
+      const incoming = await received.promise;
+      incoming.resume();
+
+      expect(incoming.statusCode).toBe(status);
+    } finally {
+      await server[Symbol.asyncDispose]();
+    }
+  });
+
   it.each(["HTTP", "RPC"] as const)(
     "applies host authentication and request context to %s",
     async (transport) => {
@@ -410,6 +501,7 @@ describe("Express Management Adapter", () => {
 
   it("preserves array headers while skipping undefined headers", () => {
     const fetchRequest = createRequest(
+      new URL("https://example.test/api/v1/jobs/actions/cancel"),
       createRequestMock({
         body: { name: "send-email" },
         headers: {
@@ -443,7 +535,11 @@ describe("Express Management Adapter", () => {
 
     await Promise.all(
       cases.map(async ({ body, expected }) => {
-        const fetchRequest = createRequest(createRequestMock({ body }));
+        const fetchRequest = createRequest(
+          new URL("https://example.test/api/v1/jobs/actions/cancel"),
+          createRequestMock({ body }),
+        );
+
         await expect(fetchRequest.text()).resolves.toBe(expected);
       }),
     );
