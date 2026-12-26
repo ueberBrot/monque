@@ -55,12 +55,21 @@ export const createDashboardEffectLayer = <E = never, R = never>(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
+      const isBelow = (relative: string): boolean =>
+        relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+
       return yield* Effect.gen(function* serveAsset() {
         const root = yield* fs.realPath(path.join(getDashboardAssetDirectory(), "assets"));
-        const target = yield* fs.realPath(path.join(root, pathname.slice(ASSETS_PREFIX.length)));
-        const relative = path.relative(root, target);
+        const file = path.join(root, pathname.slice(ASSETS_PREFIX.length));
 
-        if (relative.startsWith("..") || path.isAbsolute(relative) || relative === "") {
+        // The file system can fail for a path outside, so the status must not depend on it.
+        if (!isBelow(path.relative(root, file))) {
+          return HttpServerResponse.empty({ status: 404 });
+        }
+
+        const target = yield* fs.realPath(file);
+
+        if (!isBelow(path.relative(root, target))) {
           return HttpServerResponse.empty({ status: 404 });
         }
 

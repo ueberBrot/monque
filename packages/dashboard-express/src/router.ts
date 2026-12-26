@@ -42,11 +42,13 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
       return;
     }
 
+    const { apiBaseUrl } = options;
+
     const runtimeConfig = parseDashboardRuntimeConfig({
       // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The option is a typed string or resolver, not unparsed input.
-      apiBaseUrl: await (typeof options.apiBaseUrl === "string"
-        ? options.apiBaseUrl
-        : options.apiBaseUrl({ req, res })),
+      apiBaseUrl: await (typeof apiBaseUrl === "string"
+        ? apiBaseUrl
+        : apiBaseUrl.call(options, { req, res })),
       basePath: req.baseUrl || "/",
       pollingIntervalMs: options.pollingIntervalMs,
     });

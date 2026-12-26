@@ -121,16 +121,20 @@ describe("Dashboard Effect", () => {
         {},
         Layer.empty,
         FileSystem.layerNoop({
-          realPath: () =>
-            Effect.fail(
-              PlatformError.systemError({ _tag, module: "FileSystem", method: "realPath" }),
-            ),
+          realPath: (file) =>
+            file.endsWith("/assets")
+              ? Effect.succeed(file)
+              : Effect.fail(
+                  PlatformError.systemError({ _tag, module: "FileSystem", method: "realPath" }),
+                ),
         }),
       );
 
       const response = await send("/ops/ui/assets/index.js");
+      const outside = await send("/ops/ui/assets/..%2f..%2fprivate");
 
       expect(response.status).toBe(500);
+      expect(outside.status).toBe(404);
     },
   );
 
