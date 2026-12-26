@@ -6,7 +6,11 @@ export default defineConfig({
   run: {
     tasks: {
       ...packageTasks("vp test run tests/unit"),
-      "lint:effect": { command: "effect-tsgo tsrs --noEmit --project tsconfig.json", cache: false },
+      "lint:effect": {
+        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
+        dependsOn: ["build"],
+        cache: false,
+      },
       "test:integration": {
         command: "vp test run tests/integration",
         dependsOn: ["type-check"],
