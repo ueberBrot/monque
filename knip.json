@@ -1,7 +1,6 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "ignore": [".agents/**"],
-  "ignoreBinaries": [],
   "ignoreDependencies": [
     "@arethetypeswrong/cli",
     "@fontsource/quicksand",
@@ -22,7 +21,10 @@
         "@monque/tsed",
         "satteri",
         "@monque/dashboard",
-        "@monque/dashboard-express"
+        "@monque/dashboard-express",
+        "@monque/effect",
+        "@monque/management-effect",
+        "@monque/dashboard-effect"
       ]
     },
     "packages/*": {
@@ -34,10 +36,14 @@
     },
     "packages/tsed": {
       "ignoreDependencies": ["cookie"],
-      "entry": ["src/index.ts", "vite*.config.ts"]
+      "entry": ["vite*.config.ts"]
+    },
+    "packages/verification": {
+      "entry": ["vite*.config.ts"],
+      "project": ["tests/**/*.ts"],
+      "ignoreDependencies": ["@monque/dashboard-effect", "@monque/management-effect"]
     },
     "packages/dashboard": {
-      "entry": ["src/index.ts", "vite.config.ts"],
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx}"],
       "ignore": ["src/components/ui/**"]
     }
