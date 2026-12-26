@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -36,9 +36,9 @@ describe("isolated package consumption", () => {
           },
         }),
       );
-      await writeFile(
+      await copyFile(
+        path.join(import.meta.dirname, "consumer.test.mts"),
         path.join(directory, "consumer.test.mts"),
-        await readFile(new URL("consumer.test.mts", import.meta.url), "utf-8"),
       );
       await exec("bun", ["install", "--ignore-scripts"], { cwd: directory });
 

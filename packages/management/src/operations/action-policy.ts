@@ -72,7 +72,7 @@ export const createManagementActionPolicy = function createManagementActionPolic
   const getActionDenial = async (
     action: ManagementAction,
     context: TContext,
-    target: ManagementActionTarget = {},
+    target: ManagementActionTarget,
     supported = true,
   ): Promise<string | undefined> => {
     const denial = getSupportDenial(action, supported);

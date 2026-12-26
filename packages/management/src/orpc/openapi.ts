@@ -43,16 +43,6 @@ const generateDocument = async (): Promise<OpenAPI.OpenAPIObject> => {
 export const generateManagementOpenApiDocument =
   async function generateManagementOpenApiDocument(): Promise<OpenAPI.OpenAPIObject> {
     cachedDocument ??= generateDocument();
-    const document = cachedDocument;
 
-    try {
-      return await document;
-    } catch (error) {
-      // The next call tries again.
-      if (cachedDocument === document) {
-        cachedDocument = null;
-      }
-
-      throw error;
-    }
+    return await cachedDocument;
   };
