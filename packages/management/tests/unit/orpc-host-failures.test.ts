@@ -49,12 +49,18 @@ describe("failures of host code", () => {
     );
 
     it("passes on an ORPCError as a defined error", async () => {
-      const failure = new ORPCError("FORBIDDEN", { message: "Access revoked" });
+      const details = {
+        message: "Access revoked",
+        data: { team: "billing" },
+        cause: new Error("Session expired"),
+      };
+
+      const failure = new ORPCError("FORBIDDEN", details);
 
       await expect(readJobWithFailure(seam, failure)).rejects.toMatchObject({
         code: "FORBIDDEN",
-        message: "Access revoked",
         defined: true,
+        ...details,
       });
     });
   });

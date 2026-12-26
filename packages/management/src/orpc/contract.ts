@@ -26,11 +26,9 @@ import {
 /** Every route can return these. An adapter answers 400 to an invalid `Host` header, also for `/health`. */
 const CommonErrors = { BAD_REQUEST: {}, FORBIDDEN: {}, INTERNAL_SERVER_ERROR: {} };
 
-const ActionErrors = { PAYLOAD_TOO_LARGE: {} };
+const ActionErrors = { PAYLOAD_TOO_LARGE: {}, CONFLICT: {} };
 
-const ProcessingActionErrors = { ...ActionErrors, CONFLICT: {} };
-
-const JobActionErrors = { ...ActionErrors, NOT_FOUND: {}, CONFLICT: {} };
+const JobActionErrors = { ...ActionErrors, NOT_FOUND: {} };
 
 /** A route with an ID in its path takes `{ params, body }` as input, and every other route a flat object. */
 const route = (
@@ -66,11 +64,11 @@ export const managementContract = {
     .output(ProcessingStateDtoSchema),
   pauseProcessing: route("POST", "/api/v1/processing/actions/pause", "pauseProcessing")
     .input(ProcessingActionDtoSchema)
-    .errors(ProcessingActionErrors)
+    .errors(ActionErrors)
     .output(ProcessingStateDtoSchema),
   resumeProcessing: route("POST", "/api/v1/processing/actions/resume", "resumeProcessing")
     .input(ProcessingActionDtoSchema)
-    .errors(ProcessingActionErrors)
+    .errors(ActionErrors)
     .output(ProcessingStateDtoSchema),
   selectedJobActions: route(
     "POST",
@@ -79,7 +77,7 @@ export const managementContract = {
     "Per-job action outcomes",
   )
     .input(SelectedJobActionsDtoSchema)
-    .errors(ActionErrors)
+    .errors({ PAYLOAD_TOO_LARGE: {} })
     .output(BulkActionResultDtoSchema),
   health: route("GET", "/api/v1/health", "getSchedulerHealth").output(SchedulerHealthDtoSchema),
   capabilities: route("GET", "/api/v1/capabilities", "getCapabilities")

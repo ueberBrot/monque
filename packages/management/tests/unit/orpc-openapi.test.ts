@@ -10,8 +10,7 @@ const reference = (schema: string) => ({
 });
 
 const readErrors = ["400", "403", "500"];
-const actionErrors = ["400", "403", "413", "500"];
-const processingErrors = ["400", "403", "409", "413", "500"];
+const actionErrors = ["400", "403", "409", "413", "500"];
 const jobErrors = ["400", "403", "404", "409", "413", "500"];
 
 const id = "0".repeat(24);
@@ -28,7 +27,7 @@ const routes = [
     "/processing/actions/pause",
     "pauseProcessing",
     "ProcessingState",
-    processingErrors,
+    actionErrors,
     processing,
   ],
   [
@@ -36,7 +35,7 @@ const routes = [
     "/processing/actions/resume",
     "resumeProcessing",
     "ProcessingState",
-    processingErrors,
+    actionErrors,
     processing,
   ],
   ["get", "/queue-views", "listQueueViews", "QueueViewSummaryList", readErrors, undefined],
@@ -56,7 +55,7 @@ const routes = [
     "/jobs/actions/selected",
     "selectedJobActions",
     "BulkActionResult",
-    actionErrors,
+    ["400", "403", "413", "500"],
     { action: "cancel", ids: [id] },
   ],
 ] as const;
@@ -94,6 +93,9 @@ const failures: readonly [Partial<ManagementOptions>, { search?: string; body?: 
         retryJob: refuse,
         rescheduleJob: refuse,
         deleteJob: refuse,
+        cancelJobs: refuse,
+        retryJobs: refuse,
+        deleteJobs: refuse,
       }),
     },
     {},
