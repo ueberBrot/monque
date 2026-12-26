@@ -1,5 +1,6 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
+import * as fc from "fast-check";
 import type { AggregationCursor, Collection, Db, FindCursor } from "mongodb";
 import { MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -17,6 +18,7 @@ import {
 } from "@/shared";
 import { createMockContext, fakeCursor, JobFactoryHelpers } from "@tests/factories";
 import { everyNameIsDue } from "@tests/setup/claims.js";
+import { inherited } from "@tests/setup/inherited.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -121,6 +123,28 @@ describe(Monque, () => {
     ]);
   });
 
+  it("reads worker options from a class instance", async () => {
+    await monque.initialize();
+    mockCollection.aggregate.mockReturnValue(fakeCursor([]));
+
+    const schema = z.string();
+
+    const values = fc.record({
+      concurrency: fc.nat(),
+      maxAttempts: fc.integer({ min: 1 }),
+      baseRetryInterval: fc.nat(),
+      maxBackoffDelay: fc.nat(),
+    });
+
+    await fc.assert(
+      fc.property(values, async (expected) => {
+        monque.register("work", () => {}, inherited({ ...expected, schema, replace: true }));
+        const [summary] = await monque.getQueueViewSummaries();
+        expect(summary?.worker).toMatchObject({ ...expected, hasSchema: true });
+      }),
+    );
+  });
+
   describe("initialize", () => {
     it("runs once, also for calls at the same time", async () => {
       await Promise.all([monque.initialize(), monque.initialize()]);
@@ -179,16 +203,8 @@ describe(Monque, () => {
       expect(indexes.map(({ name }) => name)).not.toContain("monque_cancelled_retention");
     });
 
-    it("uses the retention of a class with getters", async () => {
-      class Retention {
-        readonly #age = 10_000;
-
-        get cancelled() {
-          return this.#age;
-        }
-      }
-
-      await createMonque({ jobRetention: new Retention() }).initialize();
+    it("uses the retention of a class instance", async () => {
+      await createMonque({ jobRetention: inherited({ cancelled: 10_000 }) }).initialize();
       const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
       expect(indexes.map(({ name }) => name)).toContain("monque_cancelled_retention");
     });

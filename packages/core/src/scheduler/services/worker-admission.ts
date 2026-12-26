@@ -56,7 +56,12 @@ export class WorkerAdmission {
   get workers(): ReadonlyMap<string, WorkerRegistration> {
     return this.registrations;
   }
-  register<T>(name: string, handler: JobHandler<T>, options: WorkerOptions<T> = {}): void {
+  register<T>(
+    name: string,
+    handler: JobHandler<T>,
+    options: WorkerOptions<T> = {},
+    schema = options.schema,
+  ): void {
     validateJobName(name);
     const concurrency = options.concurrency ?? this.options.defaultWorkerConcurrency;
     validateIntegerOption("concurrency", concurrency);
@@ -84,7 +89,7 @@ export class WorkerAdmission {
       handler,
       concurrency,
       retryOptions,
-      ...(options.schema && { schema: options.schema }),
+      ...(schema && { schema }),
       slots: previous?.slots ?? new Set(),
     } as WorkerRegistration;
 

@@ -598,7 +598,7 @@ export class Monque extends EventEmitter {
   ): void {
     this.#assertLive();
     const { name, schema = options.schema } = toDefinition(job);
-    this.#admission.register(name, handler, { ...options, ...(schema && { schema }) });
+    this.#admission.register(name, handler, options, schema);
     this.#initialized?.processing.notifyPendingJob(name);
   }
   /**
