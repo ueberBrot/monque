@@ -68,9 +68,7 @@ describe("live development proxy", () => {
     } finally {
       vi.unstubAllEnvs();
       await vite?.close();
-      const closed = once(upstream, "close");
-      upstream.close();
-      await closed;
+      await upstream[Symbol.asyncDispose]();
     }
   });
 });

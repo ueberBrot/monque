@@ -206,15 +206,7 @@ const createApp = async () => {
       await development.close();
       await monque.stop();
       server.closeAllConnections();
-      const closed: PromiseWithResolvers<void> = Promise.withResolvers();
-      server.close((failure) => {
-        if (failure) {
-          closed.reject(failure);
-        } else {
-          closed.resolve();
-        }
-      });
-      await closed.promise;
+      await server[Symbol.asyncDispose]();
       // This fixture owns this randomly named database, never the development database.
       await client.connect();
       await db.dropDatabase();

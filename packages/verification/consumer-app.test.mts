@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
-import { promisify } from "node:util";
 import { Monque } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
@@ -362,18 +361,8 @@ describe("isolated package consumption", () => {
         await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
       }
     } finally {
-      const serverToClose = server;
-
       try {
-        await Promise.all([
-          resetTsed?.(),
-          monque?.stop(),
-          serverToClose === undefined
-            ? undefined
-            : promisify((onClosed: (error?: Error) => void) => {
-                serverToClose.close(onClosed);
-              })(),
-        ]);
+        await Promise.all([resetTsed?.(), monque?.stop(), server?.[Symbol.asyncDispose]()]);
       } finally {
         await client.close();
       }
