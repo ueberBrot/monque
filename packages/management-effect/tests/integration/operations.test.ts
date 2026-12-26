@@ -11,7 +11,7 @@ describe("scheduler of @monque/effect", () => {
 
   beforeAll(async () => {
     container = await new MongoDBContainer("mongo:8").start();
-  }, 120_000);
+  });
 
   afterAll(async () => {
     await container?.stop();
