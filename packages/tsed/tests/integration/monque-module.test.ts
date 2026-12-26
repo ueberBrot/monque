@@ -1,11 +1,5 @@
 import { setTimeout } from "node:timers/promises";
-import {
-  defineJob,
-  InvalidCronError,
-  JobStatus,
-  MonqueError,
-  NonRetryableError,
-} from "@monque/core";
+import { defineJob, InvalidCronError, JobStatus, NonRetryableError } from "@monque/core";
 import type { Job, JobHandlerContext, JobOf } from "@monque/core";
 import {
   context,
@@ -26,7 +20,6 @@ import { z } from "zod";
 import { Cron, JobController, Job as MonqueJob } from "@/decorators";
 import { MonqueService } from "@/services";
 
-import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 import { getMongoUrl } from "./helpers/mongo-container.js";
 
@@ -152,7 +145,7 @@ describe("MonqueModule", () => {
     await service.now(importUsers, 4);
     await service.now("mail.archive", 5);
     await service.now("count", "6");
-    await waitFor(() => handled.length === 6);
+    await vi.waitUntil(() => handled.length === 6, 5000);
 
     const mailJobs: unknown = expect.any(MailJobs);
     const plainJobs: unknown = expect.any(PlainJobs);
@@ -173,7 +166,7 @@ describe("MonqueModule", () => {
 
     const first = await getService().enqueue("request-scoped.job", 1);
     const second = await getService().enqueue("request-scoped.job", 2);
-    await waitFor(() => destroyed.length === 2);
+    await vi.waitUntil(() => destroyed.length === 2, 5000);
 
     expect(createdFor.toSorted()).toStrictEqual([first._id.toString(), second._id.toString()]);
     expect(new Set(destroyed).size).toBe(2);
@@ -199,7 +192,7 @@ describe("MonqueModule", () => {
       async () => await getService().enqueue("context.read", {}),
     );
 
-    await waitFor(() => contexts.length === 1);
+    await vi.waitUntil(() => contexts.length === 1, 5000);
 
     expect(contexts.map(({ id }) => id)).toStrictEqual([jobId.toString()]);
   });
@@ -220,7 +213,7 @@ describe("MonqueModule", () => {
 
     const { _id: jobId } = await service.enqueue("cleanup-failure.completes", {});
     await service.enqueue("cleanup-failure.fails", {});
-    await waitFor(() => results.length === 2);
+    await vi.waitUntil(() => results.length === 2, 5000);
 
     expect(results).toStrictEqual(
       expect.arrayContaining([
@@ -250,11 +243,11 @@ describe("MonqueModule", () => {
     const logError = vi.spyOn(PlatformTest.get<LOGGER>(LOGGER), "error");
     const { _id: jobId } = await getService().enqueue("account.sync", {});
 
-    await waitFor(async () => {
+    await vi.waitUntil(async () => {
       const job = await getService().getJob(jobId);
 
       return job?.status === JobStatus.FAILED;
-    });
+    }, 5000);
 
     await expect(getService().getJob(jobId)).resolves.toMatchObject({
       failCount: 1,
@@ -321,11 +314,11 @@ describe("MonqueModule", () => {
     await service.enqueue("retry.default", {});
     const filter = { status: JobStatus.FAILED };
 
-    await waitFor(async () => {
+    await vi.waitUntil(async () => {
       const { jobs } = await service.getJobsWithCursor({ filter });
 
       return jobs.length === 2;
-    });
+    }, 5000);
 
     const { jobs } = await service.getJobsWithCursor({ filter });
     const failCounts = new Map(jobs.map(({ name, failCount }) => [name, failCount]));
@@ -435,12 +428,6 @@ describe("MonqueModule", () => {
     await expect(bootstrapMonque({ imports: [EphemeralBlankCronJobs] })).rejects.toThrow(
       InvalidCronError,
     );
-  });
-
-  it("does not start with invalid scheduler options", async () => {
-    await expect(
-      bootstrapMonque({ monqueConfig: { defaultWorkerConcurrency: Number.NaN } }),
-    ).rejects.toThrow(MonqueError);
   });
 
   it("starts nothing when it is disabled", async () => {

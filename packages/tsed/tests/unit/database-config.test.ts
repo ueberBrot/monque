@@ -16,12 +16,10 @@ interface Startup {
 
 const initialize = async ({ config, resolved }: Startup): Promise<void> => {
   const module = new MonqueModule(
-    fromPartial<InjectorService>({
-      get: vi.fn<InjectorService["get"]>().mockReturnValue(resolved),
-    }),
+    fromPartial<InjectorService>({ get: () => resolved }),
     new MonqueService(),
-    fromPartial<LOGGER>({ error: vi.fn<LOGGER["error"]>() }),
-    fromPartial<Configuration>({ get: vi.fn<Configuration["get"]>().mockReturnValue(config) }),
+    fromPartial<LOGGER>({ error: () => {} }),
+    fromPartial<Configuration>({ get: () => config }),
   );
 
   await module.$onInit();

@@ -11,10 +11,6 @@ import { MonqueModule } from "@/monque-module";
 import { getMongoUrl } from "./mongo-container.js";
 import { Server } from "./test-server.js";
 
-interface MongoosePlatformOptions {
-  mongoose?: { id: string; url: string; connectionOptions: { directConnection: boolean } }[];
-}
-
 type ConnectionStrategy = "dbFactory" | "db" | "mongoose";
 
 interface MonqueTestOptions {
@@ -26,10 +22,6 @@ interface MonqueTestOptions {
 let client: MongoClient | null = null;
 let db: Db | null = null;
 
-const uniqueDbName = function uniqueDbName(): string {
-  return `test_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-};
-
 export const bootstrapMonque = async function bootstrapMonque(
   options: MonqueTestOptions = {},
 ): Promise<void> {
@@ -37,10 +29,10 @@ export const bootstrapMonque = async function bootstrapMonque(
 
   const { imports = [], monqueConfig = {}, connectionStrategy = "dbFactory" } = options;
 
-  const dbName = uniqueDbName();
+  const dbName = `test_${crypto.randomUUID()}`;
   let dbConfig: Partial<MonqueTsedConfig> = {};
   const extraImports: unknown[] = [];
-  const platformOptions: MongoosePlatformOptions = {};
+  const platformOptions: Partial<Pick<TsED.Configuration, "mongoose">> = {};
 
   switch (connectionStrategy) {
     case "dbFactory": {
@@ -86,8 +78,6 @@ export const bootstrapMonque = async function bootstrapMonque(
     ...platformOptions,
     imports: [MonqueModule, ...extraImports, ...imports],
     monque: {
-      enabled: true,
-      // Fast safety poll for tests.
       safetyPollInterval: 500,
       ...dbConfig,
       ...monqueConfig,
@@ -98,7 +88,6 @@ export const bootstrapMonque = async function bootstrapMonque(
 };
 
 export const resetMonque = async function resetMonque(): Promise<void> {
-  // Drop the unique db to clean up test data before closing the connection
   if (db) {
     await db.dropDatabase();
   }
