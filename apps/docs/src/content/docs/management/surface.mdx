@@ -69,8 +69,9 @@ have no `job`, `ids` or `selector`.
 If a job does not exist, the API calls the hook without `job` before it answers `404`. If the hook denies the
 action in this case too, the user gets `403` for every job ID and does not learn which jobs exist.
 
-The result of an action on one job is the changed job. If the hook denies `read` to this user, the result
-has no payload, failure reason or unique key.
+The result of an action on one job is the changed job. The API therefore also calls the hook for `read`,
+before it changes the job. If the hook denies `read` with `false`, `FORBIDDEN` or `UNAUTHORIZED`, the result
+has no payload, failure reason or unique key. If the hook throws a different error, the job does not change.
 
 A `read` is allowed or denied as a whole. You cannot hide single jobs or job names with the hook.
 

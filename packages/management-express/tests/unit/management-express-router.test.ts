@@ -12,7 +12,7 @@ import request from "supertest";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementExpressRouter } from "@/index";
-import type { ManagementExpressRouterOptions } from "@/index";
+import type { ManagementExpressOpenApiOptions, ManagementExpressRouterOptions } from "@/index";
 
 const createManagementMonque = (overrides: Partial<ManagementMonque> = {}) =>
   fromPartial<ManagementMonque>({
@@ -447,6 +447,23 @@ describe("Express Management Adapter", () => {
       .expect("x-openapi-server-source", "resolver");
 
     expect(response.body).toHaveProperty("servers", [{ url: "https://ops.example.test/monque" }]);
+  });
+
+  it("calls the server URL resolver as a method of its options", async () => {
+    const openApi: ManagementExpressOpenApiOptions = {
+      path: "/docs.json",
+      serverUrl() {
+        return `https://ops.example.test${this.path ?? ""}`;
+      },
+    };
+
+    const app = createManagementApp({ monque: createManagementMonque(), openApi });
+
+    const response = await request(app).get("/monque/docs.json").expect(200);
+
+    expect(response.body).toHaveProperty("servers", [
+      { url: "https://ops.example.test/docs.json" },
+    ]);
   });
 
   it("serves no OpenAPI document when it is disabled", async () => {
