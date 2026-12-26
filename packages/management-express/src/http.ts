@@ -28,8 +28,8 @@ const isFetchRequestBody = function isFetchRequestBody(value: unknown): value is
 
 /**
  * Returns `undefined` for a path that the URL or the API handler reads differently than the host, for
- * example `/health/../jobs` or `/%6Aobs`. The host already decided with the original path whether the
- * client can send this request. No route of the API needs `%`.
+ * example `/health/../jobs`, `/%6Aobs` or `/jobs/`. The host already decided with the original path
+ * whether the client can send this request. No route of the API contains `%` or ends with `/`.
  */
 export const createUrl = function createUrl(req: Request): URL | undefined {
   // As a relative URL, a path that starts with `//` would replace the host.
@@ -37,7 +37,7 @@ export const createUrl = function createUrl(req: Request): URL | undefined {
   const query = req.url.indexOf("?");
   url.pathname = req.path;
 
-  if (url.pathname !== req.path || req.path.includes("%")) {
+  if (url.pathname !== req.path || req.path.includes("%") || req.path.endsWith("/")) {
     return undefined;
   }
 

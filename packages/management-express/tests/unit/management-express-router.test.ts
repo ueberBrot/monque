@@ -116,8 +116,22 @@ describe("Express Management Adapter", () => {
   it("uses the options that a class instance inherits", async () => {
     const deleteJobs = vi.fn<NonNullable<ManagementMonque["deleteJobs"]>>();
 
+    const job = fromPartial<PersistedJob>({
+      _id: new ObjectId(),
+      name: "mail",
+      data: { token: "secret" },
+      status: "pending",
+      nextRunAt: new Date(),
+      failCount: 0,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
     class Options implements ManagementExpressRouterOptions<string> {
-      public readonly monque = createManagementMonque({ deleteJobs });
+      public readonly monque = createManagementMonque({
+        deleteJobs,
+        getJob: vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(job),
+      });
 
       private readonly role = "operator";
 
@@ -128,11 +142,17 @@ describe("Express Management Adapter", () => {
       authorize({ action, context }: ManagementAuthorizationInput<string>) {
         return action === "read" && context === this.role;
       }
+
+      async serializePayload() {
+        return await Promise.resolve({ readBy: this.role });
+      }
     }
 
     const app = createManagementApp(new Options());
 
-    await request(app).get("/monque/api/v1/jobs").expect(200);
+    const response = await request(app).get(`/monque/api/v1/jobs/${job._id.toHexString()}`);
+
+    expect(response).toMatchObject({ status: 200, body: { payload: { readBy: "operator" } } });
     await request(app)
       .post("/monque/api/v1/jobs/actions/delete")
       .send({ name: "mail" })
@@ -146,9 +166,11 @@ describe("Express Management Adapter", () => {
     ["/monque/api/v1/health/../jobs", 404],
     ["/monque/api/v1/health/%2e%2e/jobs", 404],
     ["/monque/api/v1/%6Aobs", 404],
+    ["/monque/api/v1/jobs/", 404],
     ["/monque/api/v1/health/..\\jobs", 404],
-  ])("answers %s behind a sign-in for all other paths with %i", async (path, status) => {
+  ])("answers %s with %i if the host protects only the job list", async (path, status) => {
     const app = express();
+    app.enable("strict routing");
     app.all("/monque/api/v1/jobs", (_req, res) => {
       res.sendStatus(401);
     });

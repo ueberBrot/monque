@@ -1,10 +1,36 @@
 import { createManagementSurface } from "@monque/management";
+import type { ManagementOptions } from "@monque/management";
 import { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 
 import { createRequest, createUrl, sendResponse } from "./http.js";
 import { mountOpenApiRoute } from "./openapi.js";
 import type { ManagementExpressRouterOptions } from "./types.js";
+
+/** Object rest and spread would lose the options that a class instance inherits, for example `authorize`. */
+const copyManagementOptions = function copyManagementOptions<TContext>(
+  options: ManagementOptions<TContext>,
+): ManagementOptions<TContext> {
+  const {
+    monque,
+    maxBodySize,
+    trustedOrigins,
+    readOnly,
+    parallelCapabilityChecks,
+    serializePayloadByJobName,
+  } = options;
+
+  return {
+    monque,
+    ...(maxBodySize !== undefined && { maxBodySize }),
+    ...(trustedOrigins && { trustedOrigins }),
+    ...(readOnly !== undefined && { readOnly }),
+    ...(parallelCapabilityChecks !== undefined && { parallelCapabilityChecks }),
+    ...(serializePayloadByJobName && { serializePayloadByJobName }),
+    ...(options.authorize && { authorize: options.authorize.bind(options) }),
+    ...(options.serializePayload && { serializePayload: options.serializePayload.bind(options) }),
+  };
+};
 
 /**
  * Creates an Express router for the Monque Management Surface.
@@ -72,8 +98,8 @@ export const createManagementExpressRouter = function createManagementExpressRou
   TContext = unknown,
 >(options: ManagementExpressRouterOptions<TContext>): Router {
   const router = Router();
-  // A copy would lose the options that a class instance inherits, for example `authorize`.
-  const surface = createManagementSurface(options);
+  const surface = createManagementSurface(copyManagementOptions(options));
+  const context = options.context?.bind(options);
   mountOpenApiRoute(router, options.openApi);
 
   // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 supports Promise-returning handlers.
@@ -87,9 +113,7 @@ export const createManagementExpressRouter = function createManagementExpressRou
         url &&
         (await handler.handle(createRequest(url, req), {
           prefix: rpc ? "/rpc" : undefined,
-          context: options.context
-            ? { managementContext: await options.context({ req, res }) }
-            : {},
+          context: context ? { managementContext: await context({ req, res }) } : {},
         }));
 
       if (result?.matched !== true) {
