@@ -57,15 +57,10 @@ export interface JobIntakeDependencies {
   readonly observe: ObserveOperation;
 }
 
-interface JobSettings {
-  readonly priority?: number | undefined;
-  readonly uniqueKey?: string | undefined;
-}
-
 const newJob = <T>(
   name: string,
   data: T,
-  { priority = 0, uniqueKey }: JobSettings,
+  { priority = 0, uniqueKey }: EnqueueOptions,
   now: Date,
 ): Omit<NewJob<T>, "nextRunAt"> => ({
   name,
@@ -101,7 +96,7 @@ export class JobIntake {
   }
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
     return await this.ctx.observe("intake.enqueue", async () => {
-      const job = this.createJob(name, data, options, options.runAt);
+      const job = this.createJob(name, data, options);
 
       return await this.persist("enqueue", job, options.session);
     });
@@ -109,13 +104,9 @@ export class JobIntake {
   async now<T>(
     name: string,
     data: T,
-    { priority, session }: NowOptions = {},
+    { priority = 0, session }: NowOptions = {},
   ): Promise<PersistedJob<T>> {
-    return await this.ctx.observe("intake.enqueue", async () => {
-      const job = this.createJob(name, data, { priority });
-
-      return await this.persist("enqueue", job, session);
-    });
+    return await this.enqueue(name, data, { priority, ...(session && { session }) });
   }
   async schedule<T>(
     cron: string,
@@ -146,7 +137,7 @@ export class JobIntake {
   ): Promise<EnqueueManyResult> {
     return await this.ctx.observe("intake.batch", async () => {
       const jobs = inputs.map((input) =>
-        this.createJob(input.name ?? input.job.name, input.data, input, input.runAt),
+        this.createJob(input.name ?? input.job.name, input.data, input),
       );
 
       return jobs.length === 0
@@ -154,8 +145,8 @@ export class JobIntake {
         : await this.persistMany(jobs, options.session);
     });
   }
-  /** Without `runAt`, the job runs now. */
-  private createJob<T>(name: string, data: T, options: JobSettings, runAt?: Date): NewJob<T> {
+  private createJob<T>(name: string, data: T, options: EnqueueOptions): NewJob<T> {
+    const { runAt } = options;
     this.validate(name, data, options);
 
     if (runAt !== undefined) {
@@ -166,7 +157,7 @@ export class JobIntake {
 
     return { ...newJob(name, data, options, now), nextRunAt: runAt ?? now };
   }
-  private validate(name: string, data: Job["data"], options: JobSettings): void {
+  private validate(name: string, data: Job["data"], options: EnqueueOptions): void {
     validateJobName(name);
 
     if (options.uniqueKey !== undefined) {

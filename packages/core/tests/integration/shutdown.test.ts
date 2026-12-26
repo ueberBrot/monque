@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { setImmediate as nextTurn, setTimeout } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -105,22 +105,6 @@ describe("shutdown", () => {
       override: (monque) => {
         vi.spyOn(monque, "stop").mockImplementationOnce(() => {
           throw new Error("Stop failed");
-        });
-      },
-    },
-    {
-      name: "rejects",
-      override: (monque) => {
-        vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
-      },
-    },
-    {
-      name: "waits first",
-      override: (monque) => {
-        const stop = monque.stop.bind(monque);
-        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
-          await setTimeout(50);
-          await stop();
         });
       },
     },

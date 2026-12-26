@@ -7,7 +7,7 @@ import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { createDashboardQueryClient } from "@/query-client";
 
 import { createJobDetail } from "../setup/job-detail";
-import { renderDashboardRoute } from "../setup/render-route";
+import { refetchQueries, renderDashboardRoute } from "../setup/render-route";
 import { rpcInput, rpcResponse } from "../setup/rpc";
 
 const createJobDetailFetch =
@@ -41,7 +41,12 @@ const createJobDetailFetch =
 const notEnabled = "Your host application has not enabled this action for you.";
 const notLoaded = "Your permissions have not loaded yet.";
 
-const renderWithCapabilities = async (answerCapabilities: typeof fetch) => {
+type Answers = Record<string, () => Promise<Response> | Response>;
+
+const failWith = (status: number) => () => rpcResponse({ error: "Request failed." }, { status });
+
+/** Opens a job. The answers, which a test can change later, replace the default ones. */
+const openJob = async (answers: Answers = {}) => {
   const job = createJobDetail();
   const queryClient = createDashboardQueryClient();
   await renderDashboardRoute({
@@ -49,40 +54,23 @@ const renderWithCapabilities = async (answerCapabilities: typeof fetch) => {
     path: `/jobs/${job.id}`,
     fetch: async (input, init) => {
       const request = new Request(input, init);
+      const answer = answers[new URL(request.url).pathname];
 
-      return new URL(request.url).pathname === "/rpc/capabilities"
-        ? await answerCapabilities(request)
-        : await createJobDetailFetch(job)(request);
+      return await (answer ? answer() : createJobDetailFetch(job)(request));
     },
   });
   await screen.findByRole("heading", { name: job.name });
 
-  return { job, queryClient };
+  return { job, queryClient, answers };
 };
 
 /** Opens the delete confirmation, then refreshes the page while the read of the job fails. */
 const refreshWithOpenConfirmation = async (failRead: () => Response) => {
-  const job = createJobDetail();
-  const queryClient = createDashboardQueryClient();
-  let failReads = false;
-  await renderDashboardRoute({
-    queryClient,
-    path: `/jobs/${job.id}`,
-    fetch: async (input, init) => {
-      const request = new Request(input, init);
-
-      return failReads && new URL(request.url).pathname === "/rpc/job"
-        ? failRead()
-        : await createJobDetailFetch(job)(request);
-    },
-  });
-  await screen.findByRole("heading", { name: job.name });
+  const { job, queryClient, answers } = await openJob();
   fireEvent.click(screen.getByRole("button", { name: "Delete job" }));
   await screen.findByRole("dialog");
-  failReads = true;
-  await act(async () => {
-    await queryClient.refetchQueries();
-  });
+  answers["/rpc/job"] = failRead;
+  await refetchQueries(queryClient);
 
   return job;
 };
@@ -147,9 +135,7 @@ describe("Job detail route", () => {
   ])(
     "hides the cached job and its confirmation when a refresh fails with %i",
     async (status, heading) => {
-      const job = await refreshWithOpenConfirmation(() =>
-        rpcResponse({ error: "Host rejected the request." }, { status }),
-      );
+      const job = await refreshWithOpenConfirmation(failWith(status));
 
       await screen.findByRole("heading", { name: heading });
       expect(screen.queryByRole("heading", { name: job.name })).toBeNull();
@@ -195,7 +181,7 @@ describe("Job detail route", () => {
   describe("permissions", () => {
     it("are not reported as missing while they load", async () => {
       const pending = Promise.withResolvers<Response>();
-      await renderWithCapabilities(async () => await pending.promise);
+      await openJob({ "/rpc/capabilities": async () => await pending.promise });
 
       expect(cancelButton()).toMatchObject({ disabled: true, title: notLoaded });
       fireEvent.click(screen.getByRole("button", { name: "Why are actions unavailable?" }));
@@ -204,19 +190,16 @@ describe("Job detail route", () => {
     });
 
     it("can be requested again after the first request failed", async () => {
-      let failing = true;
-      await renderWithCapabilities(async (input) => {
-        if (failing) {
+      const { answers } = await openJob({
+        "/rpc/capabilities": () => {
           throw new TypeError("Failed to fetch");
-        }
-
-        return await createJobDetailFetch(createJobDetail())(input);
+        },
       });
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Your permissions could not be loaded");
       expect(cancelButton()).toMatchObject({ disabled: true, title: notLoaded });
-      failing = false;
+      delete answers["/rpc/capabilities"];
       const panel = within(alert.closest("section") ?? alert);
       fireEvent.click(panel.getByRole("button", { name: "Retry" }));
       await waitFor(() => {
@@ -226,21 +209,12 @@ describe("Job detail route", () => {
     });
 
     it.each([500, 404])("stay in use when a refresh fails with %i", async (status) => {
-      let failing = false;
-
-      const { job, queryClient } = await renderWithCapabilities(async (input) =>
-        failing
-          ? rpcResponse({ error: "Request failed." }, { status })
-          : await createJobDetailFetch(createJobDetail())(input),
-      );
-
+      const { job, queryClient, answers } = await openJob();
       await waitFor(() => {
         expect(cancelButton().disabled).toBe(false);
       });
-      failing = true;
-      await act(async () => {
-        await queryClient.refetchQueries();
-      });
+      answers["/rpc/capabilities"] = failWith(status);
+      await refetchQueries(queryClient);
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain("Your permissions could not be refreshed");
       expect(screen.getByRole("heading", { name: job.name })).toBeInstanceOf(HTMLElement);
@@ -254,28 +228,13 @@ describe("Job detail route", () => {
   ])(
     "shows the error that matters when the job fails with %d and the permissions with %d",
     async (jobStatus, permissionStatus, message, showsJob) => {
-      const job = createJobDetail();
-      const queryClient = createDashboardQueryClient();
-      const failures = new Map<string, number>();
-      await renderDashboardRoute({
-        queryClient,
-        path: `/jobs/${job.id}`,
-        fetch: async (input, init) => {
-          const request = new Request(input, init);
-          const status = failures.get(new URL(request.url).pathname);
-
-          return status === undefined
-            ? await createJobDetailFetch(job)(request)
-            : rpcResponse({ error: "Request failed." }, { status });
-        },
-      });
+      const { job, queryClient, answers } = await openJob();
       await waitFor(() => {
         expect(cancelButton().disabled).toBe(false);
       });
-      failures.set("/rpc/job", jobStatus).set("/rpc/capabilities", permissionStatus);
-      await act(async () => {
-        await queryClient.refetchQueries();
-      });
+      answers["/rpc/job"] = failWith(jobStatus);
+      answers["/rpc/capabilities"] = failWith(permissionStatus);
+      await refetchQueries(queryClient);
 
       const alert = await screen.findByRole("alert");
       expect(alert.textContent).toContain(message);

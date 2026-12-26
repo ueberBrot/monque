@@ -161,7 +161,6 @@ const createApp = async () => {
     db,
     jobs,
     monque,
-    sessions,
     deniedPriorityJobIds,
     development,
     async reset() {

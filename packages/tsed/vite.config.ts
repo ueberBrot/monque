@@ -1,16 +1,12 @@
 import { defineConfig } from "vite-plus";
 
-import { packagePack, packageTasks } from "../shared.config.ts";
+import { integrationTest, packagePack, packageTasks } from "../shared.config.ts";
 
 export default defineConfig({
   run: {
     tasks: {
       ...packageTasks("vp test run --config vite.unit.config.ts"),
-      "test:integration": {
-        command: "vp test run tests/integration",
-        dependsOn: ["type-check"],
-        cache: false,
-      },
+      "test:integration": integrationTest,
     },
   },
   pack: {

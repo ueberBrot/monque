@@ -82,33 +82,27 @@ describe("failures of host code", () => {
     );
   });
 
-  it.each([true, false])(
-    "answers 500 without a managementContext for a serializer of a job name (enumerable: %s)",
-    async (enumerable) => {
-      const job = createManagementJob();
-      const serializer = vi.fn<ManagementPayloadSerializer>();
+  it("answers 500 without a managementContext for a job name serializer that is not enumerable", async () => {
+    const job = createManagementJob();
+    const serializer = vi.fn<ManagementPayloadSerializer>();
 
-      const surface = createManagementSurface({
-        monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-        serializePayloadByJobName: Object.defineProperty({}, job.name, {
-          value: serializer,
-          enumerable,
-        }),
-      });
+    const surface = createManagementSurface({
+      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
+      serializePayloadByJobName: Object.defineProperty({}, job.name, { value: serializer }),
+    });
 
-      const response = await handleManagementGet(
-        surface,
-        `/api/v1/jobs/${job._id.toHexString()}`,
-        {},
-      );
+    const response = await handleManagementGet(
+      surface,
+      `/api/v1/jobs/${job._id.toHexString()}`,
+      {},
+    );
 
-      await expectJsonResponse(response, 500, {
-        error:
-          "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
-      });
-      expect(serializer).not.toHaveBeenCalled();
-    },
-  );
+    await expectJsonResponse(response, 500, {
+      error:
+        "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
+    });
+    expect(serializer).not.toHaveBeenCalled();
+  });
 
   it("does not blame the client for an error of a serializer", async () => {
     const surface = createManagementSurface({

@@ -1,6 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-import { packagePack, packageTasks } from "../shared.config.ts";
+import { effectLint, packagePack, packageTasks } from "../shared.config.ts";
 
 export default defineConfig({
   run: {
@@ -11,11 +11,7 @@ export default defineConfig({
         dependsOn: ["build"],
         cache: false,
       },
-      "lint:effect": {
-        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
-        dependsOn: ["build"],
-        cache: false,
-      },
+      "lint:effect": effectLint,
     },
   },
   pack: packagePack,

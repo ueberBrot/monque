@@ -37,7 +37,7 @@ const parsePayload = (cursor: string) => {
     const payload: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf-8"));
 
     if (!isCursorPayload(payload)) {
-      throw new TypeError("The payload must contain a job ID and a sort");
+      throw new TypeError("The payload must contain a job ID and a date");
     }
 
     return { ...payload, date: payload.date === null ? null : Long.fromStringStrict(payload.date) };

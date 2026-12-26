@@ -31,6 +31,18 @@ export const packageTasks = (unitTest = "vp test run") => ({
   },
 });
 
+export const effectLint = {
+  command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
+  dependsOn: ["build"],
+  cache: false,
+};
+
+export const integrationTest = {
+  command: "vp test run tests/integration",
+  dependsOn: typeCheck,
+  cache: false,
+};
+
 export const packagePack = {
   entry: ["src/index.ts"],
   format: ["esm", "cjs"],

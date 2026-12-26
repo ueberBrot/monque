@@ -339,7 +339,6 @@
         "@monque/core": "workspace:*",
         "@monque/management": "workspace:*",
         "@total-typescript/shoehorn": "catalog:",
-        "@total-typescript/ts-reset": "catalog:",
         "@types/express": "catalog:",
         "@types/node": "catalog:",
         "@types/supertest": "catalog:",

@@ -1,5 +1,6 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 
 import { createDashboardManagementApi } from "@/management-client";
 import { DashboardProviders } from "@/providers";
@@ -15,7 +16,7 @@ export const renderDashboardRoute = async ({
 }: {
   readonly path: string;
   readonly fetch: typeof globalThis.fetch;
-  readonly queryClient?: ReturnType<typeof createDashboardQueryClient>;
+  readonly queryClient?: QueryClient;
   readonly apiBaseUrl?: string;
   readonly pollingIntervalMs?: number | undefined;
 }): Promise<ReturnType<typeof getRouter>> => {
@@ -34,4 +35,10 @@ export const renderDashboardRoute = async ({
   render(<DashboardProviders queryClient={queryClient} router={router} />);
 
   return router;
+};
+
+export const refetchQueries = async (queryClient: QueryClient) => {
+  await act(async () => {
+    await queryClient.refetchQueries();
+  });
 };

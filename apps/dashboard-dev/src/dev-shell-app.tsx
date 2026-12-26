@@ -49,10 +49,7 @@ const DashboardDevOverlay = ({
   const form = useAppForm({ defaultValues: { scenario: scenarioId } });
 
   return (
-    <Collapsible
-      data-testid="dashboard-dev-shell"
-      className="max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/50 px-4 py-2 text-xs"
-    >
+    <Collapsible className="max-h-[40dvh] shrink-0 overflow-y-auto border-b border-border bg-muted/50 px-4 py-2 text-xs">
       <CollapsibleTrigger
         render={<Button variant="ghost" size="sm" className="text-muted-foreground" />}
       >
