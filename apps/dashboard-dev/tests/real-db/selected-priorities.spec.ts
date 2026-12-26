@@ -33,8 +33,8 @@ test("selected priority confirmation changes only the selected pending Jobs", as
   );
 
   await confirm.click();
-  const awaitedResult3 = await response;
-  expect(await awaitedResult3.json()).toEqual({ json: { count: 2, errors: [] } });
+  const answer = await response;
+  expect(await answer.json()).toEqual({ json: { count: 2, errors: [] } });
   await expect(page.getByText("Job priorities changed", { exact: true })).toBeVisible();
   await forEachSequential([first, second], async (job) => {
     const row = page
@@ -101,8 +101,8 @@ test("selected priority reports stale and denied Jobs and preserves failed and n
       .getByRole("checkbox", { name: `Select job row untouched ${String(untouched._id)}` })
       .check();
     release.resolve();
-    const awaitedResult5 = await response;
-    expect(z.object({ json: z.unknown() }).parse(await awaitedResult5.json()).json).toEqual({
+    const answer = await response;
+    expect(z.object({ json: z.unknown() }).parse(await answer.json()).json).toEqual({
       count: 1,
       errors: expect.arrayContaining([
         expect.objectContaining({ jobId: stale._id.toHexString(), status: 409 }),

@@ -13,20 +13,20 @@ test("host login rejects bad credentials, protects assets, and logout invalidate
       data: { username: "operator", password },
     });
 
-  const awaitedResult4 = await login("incorrect");
-  expect(awaitedResult4.status()).toBe(401);
+  const rejectedLogin = await login("incorrect");
+  expect(rejectedLogin.status()).toBe(401);
   expect(await context.cookies()).toEqual([]);
   await forEachSequential(
     ["/private/dashboard/jobs", "/private/api/v1/jobs", "/private/openapi.json"],
     async (path) => {
-      const awaitedResult1 = await context.request.get(`${app.origin}${path}`);
-      expect(awaitedResult1.status()).toBe(401);
+      const signedOutResponse = await context.request.get(`${app.origin}${path}`);
+      expect(signedOutResponse.status()).toBe(401);
     },
   );
-  const awaitedResult5 = await login("fixture-password");
-  expect(awaitedResult5.status()).toBe(204);
-  const awaitedResult6 = await context.cookies();
-  const cookie = awaitedResult6.find((currentCookie1) => currentCookie1.name === "session");
+  const acceptedLogin = await login("fixture-password");
+  expect(acceptedLogin.status()).toBe(204);
+  const cookies = await context.cookies();
+  const cookie = cookies.find((entry) => entry.name === "session");
 
   if (!cookie) {
     throw new Error("Login did not set session cookie");
@@ -42,24 +42,24 @@ test("host login rejects bad credentials, protects assets, and logout invalidate
   }
 
   const assetUrl = new URL(asset, page.url()).href;
-  const awaitedResult7 = await context.request.get(assetUrl);
-  expect(awaitedResult7.status()).toBe(200);
+  const assetResponse = await context.request.get(assetUrl);
+  expect(assetResponse.status()).toBe(200);
   const secondTab = await context.newPage();
   await secondTab.goto(`${app.origin}/private/dashboard/health`);
   await expect(secondTab.getByRole("heading", { name: "Health", exact: true })).toBeVisible();
-  const awaitedResult8 = await context.request.post(`${app.origin}/auth/logout`);
-  expect(awaitedResult8.status()).toBe(204);
+  const logout = await context.request.post(`${app.origin}/auth/logout`);
+  expect(logout.status()).toBe(204);
   await expect(page.getByRole("heading", { name: "Sign in required" })).toBeVisible();
   await expect(secondTab.getByRole("heading", { name: "Sign in required" })).toBeVisible();
   await forEachSequential([cookie.value, `${cookie.value}-tampered`], async (value) => {
     await context.addCookies([{ ...cookie, value }]);
-    const awaitedResult2 = await context.request.get(assetUrl);
-    expect(awaitedResult2.status()).toBe(401);
-    const awaitedResult3 = await context.request.get(`${app.origin}/private/api/v1/jobs`);
-    expect(awaitedResult3.status()).toBe(401);
+    const assetAfterLogout = await context.request.get(assetUrl);
+    expect(assetAfterLogout.status()).toBe(401);
+    const jobsAfterLogout = await context.request.get(`${app.origin}/private/api/v1/jobs`);
+    expect(jobsAfterLogout.status()).toBe(401);
   });
-  const awaitedResult9 = await login("fixture-password");
-  expect(awaitedResult9.status()).toBe(204);
+  const secondLogin = await login("fixture-password");
+  expect(secondLogin.status()).toBe(204);
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(page.locator("tbody tr")).toHaveCount(45);
   await secondTab.getByRole("button", { name: "Retry", exact: true }).click();
@@ -110,6 +110,6 @@ test("viewer login disables every action and revoked read permission produces ac
   });
   session.role = "blocked";
   await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
-  const awaitedResult18 = await context.request.get(`${app.origin}/private/api/v1/jobs`);
-  expect(awaitedResult18.status()).toBe(403);
+  const blockedResponse = await context.request.get(`${app.origin}/private/api/v1/jobs`);
+  expect(blockedResponse.status()).toBe(403);
 });

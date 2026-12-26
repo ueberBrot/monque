@@ -37,8 +37,8 @@ test("Job tables and details display signed and legacy priorities without list p
   });
 
   await page.goto(`${app.base}/dashboard/jobs`);
-  const awaitedResult1 = await listResponse;
-  const list = z.object({ json: JobCursorPageDtoSchema }).parse(await awaitedResult1.json()).json;
+  const answer = await listResponse;
+  const list = z.object({ json: JobCursorPageDtoSchema }).parse(await answer.json()).json;
   expect(list.jobs).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: urgent._id.toHexString(), priority: 12, payload: null }),

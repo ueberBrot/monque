@@ -144,8 +144,8 @@ describe("processing controls", () => {
   it("shows the instance conflict without retrying a mutation", async () => {
     const { requests } = renderControls({ conflict: true });
     fireEvent.click(await screen.findByRole("button", { name: "Pause worker" }));
-    const awaitedResult1 = await screen.findByRole("alert");
-    expect(awaitedResult1.textContent).toContain("Scheduler instance changed");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Scheduler instance changed");
     expect(requests).toHaveLength(1);
   });
 });
