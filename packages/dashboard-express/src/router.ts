@@ -9,7 +9,6 @@ import {
   shouldServeDashboardHtml,
 } from "@monque/dashboard";
 import { Router, static as serveStatic } from "express";
-import type { NextFunction, Request, Response } from "express";
 
 import type { DashboardExpressRouterOptions } from "./types.js";
 
@@ -35,7 +34,7 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
       maxAge: "1y",
     }),
   );
-  router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  router.use(async (req, res, next) => {
     if ((req.method !== "GET" && req.method !== "HEAD") || !shouldServeDashboardHtml(req.path)) {
       next();
 
