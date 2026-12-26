@@ -7,7 +7,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
-const typeCheckTask = "type-check";
+import { dependencyBuilds, packagePack, packageTasks } from "../shared.config.ts";
 
 const dashboardPackageDirectory = import.meta.dirname;
 
@@ -37,71 +37,15 @@ const buildDashboardClient = async (): Promise<void> => {
 const config = defineConfig({
   run: {
     tasks: {
+      ...packageTasks(),
       dev: {
         command: "vp dev --port 3000",
         cache: false,
-        dependsOn: [
-          {
-            task: "build",
-            from: ["dependencies", "devDependencies"],
-          },
-        ],
-      },
-      build: {
-        command: "vp pack",
-        dependsOn: [
-          {
-            task: "build",
-            from: ["dependencies", "devDependencies"],
-          },
-        ],
-        cache: {
-          env: ["NODE_ENV", "MONQUE_DASHBOARD_*"],
-          output: ["dist/**"],
-        },
-      },
-      "check:exports": {
-        command: "publint && attw --pack .",
-        dependsOn: ["build"],
-        cache: {
-          output: [],
-        },
-      },
-      clean: {
-        command: "rimraf dist",
-        cache: false,
+        dependsOn: dependencyBuilds,
       },
       preview: {
         command: "vp preview",
         cache: false,
-      },
-      "type-check": {
-        command: "effect-tsgo vp lint",
-        dependsOn: [
-          {
-            task: "build",
-            from: ["dependencies", "devDependencies"],
-          },
-        ],
-        cache: { output: [] },
-      },
-      test: {
-        command: "vp test run",
-        dependsOn: [typeCheckTask],
-        cache: false,
-      },
-      "test:unit:incremental": {
-        command: "vp test run --since-last-run",
-        dependsOn: [typeCheckTask],
-        cache: false,
-      },
-      "test:unit": {
-        command: "vp test run",
-        dependsOn: [typeCheckTask],
-        cache: {
-          env: ["PROPERTY_SEED", "CI", "TZ"],
-          output: [],
-        },
       },
     },
   },
@@ -111,26 +55,12 @@ const config = defineConfig({
     setupFiles: ["../core/tests/setup/property-seed.ts", "./tests/setup/browser.ts"],
   },
   pack: {
-    entry: ["src/index.ts"],
-    format: ["esm", "cjs"],
-    dts: { generator: "tsrs" },
+    ...packagePack,
     clean: false,
-    sourcemap: true,
-    target: "node22",
-    outDir: "dist",
-    deps: {
-      neverBundle: ["@monque/management"],
-    },
     hooks: {
       "build:done": async () => {
         await buildDashboardClient();
       },
-    },
-    publint: true,
-    attw: {
-      // Validate both ESM and CommonJS consumers.
-      profile: "strict",
-      level: "error",
     },
   },
 

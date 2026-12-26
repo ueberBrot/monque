@@ -8,6 +8,7 @@ on:
       - "packages/management/**"
       - "packages/core/**"
       - "packages/*/package.json"
+      - "packages/shared.config.ts"
       - "apps/*/package.json"
       - "examples/*/package.json"
       - "package.json"

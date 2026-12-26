@@ -2,12 +2,8 @@ import { fileURLToPath } from "node:url";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins, loadConfigFromFile, loadEnv } from "vite-plus";
 
+import { dependencyBuilds, packageTasks } from "../../packages/shared.config.ts";
 import { readDashboardDevServerEnvironment } from "./src/environment.js";
-
-const typeCheckTask = "type-check";
-
-const expressBuilds = ["@monque/dashboard-express#build", "@monque/management-express#build"];
-const effectBuilds = ["@monque/dashboard-effect#build", "@monque/management-effect#build"];
 
 const config = defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "MONQUE_DASHBOARD_");
@@ -16,34 +12,20 @@ const config = defineConfig(({ mode }) => {
   return {
     run: {
       tasks: {
+        ...packageTasks(),
         dev: {
           command: "vp dev",
           cache: false,
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
         },
         "dev:db": {
           command: "MONQUE_DASHBOARD_DEV_MODE=db vp dev",
           cache: false,
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
         },
         build: {
           command: "vp build",
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
           cache: {
             env: ["NODE_ENV", "MONQUE_DASHBOARD_*"],
             output: ["dist/**"],
@@ -53,46 +35,14 @@ const config = defineConfig(({ mode }) => {
           command: "vp preview",
           cache: false,
         },
-        "type-check": {
-          command: "effect-tsgo vp lint",
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
-          cache: { output: [] },
-        },
-        test: {
-          command: "vp test run",
-          dependsOn: [typeCheckTask],
-          cache: false,
-        },
-        "test:unit:incremental": {
-          command: "vp test run --since-last-run",
-          dependsOn: [typeCheckTask],
-          cache: false,
-        },
-        "test:unit": {
-          command: "vp test run",
-          dependsOn: [typeCheckTask],
-          cache: {
-            env: ["CI", "TZ"],
-            output: [],
-          },
-        },
         "test:e2e": {
           command: "playwright test",
-          dependsOn: expressBuilds,
+          dependsOn: ["@monque/dashboard-express#build", "@monque/management-express#build"],
           cache: false,
         },
         "start:effect": {
           command: "bun ../../examples/effect-host/src/main.ts",
-          dependsOn: effectBuilds,
-          cache: false,
-        },
-        clean: {
-          command: "rimraf dist",
+          dependsOn: ["@monque/dashboard-effect#build", "@monque/management-effect#build"],
           cache: false,
         },
       },
