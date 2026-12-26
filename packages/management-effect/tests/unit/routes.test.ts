@@ -53,6 +53,7 @@ describe("management routes", () => {
         servers: [{ url: "https://ops.example.test" }],
       });
       expect(posted.status).toBe(405);
+      expect(posted.headers.get("allow")).toBe("GET, HEAD");
     }),
   );
 
@@ -103,6 +104,24 @@ describe("management handler", () => {
       );
 
       expect(response.status).toBe(status);
+    }),
+  );
+
+  it.effect.each([
+    "a b",
+    "localhost:99999",
+    "user@localhost",
+    ":secret@localhost",
+    "localhost/path",
+    "localhost?query",
+    "",
+  ])("answers 400 to the invalid Host header '%s'", (host) =>
+    Effect.gen(function* invalidHost() {
+      const send = yield* mount({ allowedHosts: ["localhost"] });
+      const response = yield* send("/api/v1/health", { headers: { host } });
+
+      expect(response.status).toBe(400);
+      expect(yield* readJson(response)).toStrictEqual({ error: "Invalid request URL" });
     }),
   );
 

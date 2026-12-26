@@ -18,15 +18,29 @@ import { createEffectSurface } from "./surface.js";
 const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
   !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
 
+/** `toURL` also accepts credentials, a path or a query in the header. */
+const isHost = (header: string): boolean => {
+  const url = URL.parse(`http://${header}`);
+
+  return url?.href === `${url?.origin}/`;
+};
+
 /** Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. */
-const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
-  HttpServerRequest.toURL(
-    request.headers["host"] === undefined && request.source instanceof Request
+const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> => {
+  const { host } = request.headers;
+
+  if (host !== undefined) {
+    return isHost(host) ? HttpServerRequest.toURL(request) : Option.none();
+  }
+
+  return HttpServerRequest.toURL(
+    request.source instanceof Request
       ? request.modify({
           headers: Headers.set(request.headers, "host", new URL(request.source.url).host),
         })
       : request,
   );
+};
 
 const isBelow = (basePath: string | undefined, pathname: string): boolean =>
   basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
@@ -53,7 +67,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const url = readUrl(request);
 
     if (Option.isNone(url)) {
-      return yield* new ManagementTransportError({ cause: new Error("Invalid request URL") });
+      return HttpServerResponse.jsonUnsafe({ error: "Invalid request URL" }, { status: 400 });
     }
 
     const effectiveUrl = url.value;
@@ -65,7 +79,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
     if (discovery !== undefined && pathname === `${basePath ?? ""}${discovery}`) {
       if (request.method !== "GET" && request.method !== "HEAD") {
-        return HttpServerResponse.empty({ status: 405 });
+        return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, HEAD" } });
       }
 
       const document = yield* Effect.tryPromise({
