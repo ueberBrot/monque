@@ -31,7 +31,7 @@ import { getMongoUrl } from "./helpers/mongo-container.js";
 
 const handled: { method: string; data: unknown; controller: object }[] = [];
 
-const importUsers = defineJob<number>("users.import");
+const importUsers = defineJob("users.import", { schema: z.string().transform(Number) });
 
 const archive = Symbol("archive");
 
@@ -148,7 +148,7 @@ describe("MonqueModule", () => {
     await service.now("mail.send", 1);
     await service.now("mail.report", 2);
     await service.now("cleanup", 3);
-    await service.now(importUsers, 4);
+    await service.now(importUsers, "4");
     await service.now("mail.archive", 5);
     await service.now("count", "6");
     await vi.waitUntil(() => handled.length === 6, 5000);

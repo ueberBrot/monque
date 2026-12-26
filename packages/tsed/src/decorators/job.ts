@@ -3,19 +3,9 @@ import type { DefinedWorkerOptions, JobDefinition, JobHandler } from "@monque/co
 import { appendJobMetadata } from "./append-job-metadata.js";
 import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./types.js";
 
-const toMetadata = (
-  job: string | JobDefinition,
-  options: JobDecoratorOptions,
-): Omit<JobMetadata, "method"> => {
+const nameOf = (job: string | JobDefinition): Pick<JobMetadata, "name" | "definition"> =>
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A job is a name or a definition, and only this tells them apart.
-  if (typeof job === "string") {
-    return { name: job, opts: options };
-  }
-
-  const { name, schema } = job;
-
-  return { name, defined: true, opts: { ...options, ...(schema && { schema }) } };
-};
+  typeof job === "string" ? { name: job } : { name: job.name, definition: job };
 
 type MethodOf<Definition> =
   Definition extends JobDefinition<unknown, infer Output>
@@ -70,9 +60,7 @@ export function Job<Definition extends string | JobDefinition>(
   options?: OptionsOf<Definition>,
 ): MethodOf<Definition>;
 export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
-  const metadata = toMetadata(job, options);
-
   return (target: JobDecoratorTarget, method: string | symbol): void => {
-    appendJobMetadata(target, { ...metadata, method });
+    appendJobMetadata(target, { ...nameOf(job), method, opts: options });
   };
 }

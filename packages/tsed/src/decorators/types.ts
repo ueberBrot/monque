@@ -1,4 +1,4 @@
-import type { ScheduleOptions, WorkerOptions } from "@monque/core";
+import type { JobDefinition, ScheduleOptions, WorkerOptions } from "@monque/core";
 
 /** Options of `@Job`. */
 export type JobDecoratorOptions = WorkerOptions;
@@ -8,8 +8,8 @@ export interface JobMetadata {
   /** Job name without the namespace of the controller. */
   name: string;
 
-  /** True if `name` comes from a job definition. The namespace of the controller does not apply then. */
-  defined?: true;
+  /** The definition of the job, if it has one. The namespace of the controller does not apply then. */
+  definition?: JobDefinition;
 
   /** Name of the method. */
   method: string | symbol;

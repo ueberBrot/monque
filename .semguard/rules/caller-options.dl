@@ -1,0 +1,8 @@
+% Read the options of a caller one by one. A spread and a rest element lose the getters of a class instance, so its settings are ignored without an error.
+package(File) :- ts:file(File), matchesRegex(File, "^packages/[^/]+/src/").
+options(Value) :- ts:expr(Value, _, Kind, Name, _, _), matchesRegex(Kind, "^(name|member)$"),
+matchesRegex(Name, "(^o|O)pt(ion)?s$").
+copy(File, Line) :- ts:spread(Copy, Value), options(Value), ts:expr(Copy, _, object, _, File, Line).
+copy(File, Line) :- ts:node(Rest, "BindingRestElement", Line, _, _), ts:parent(Rest, Pattern), ts:parent(Pattern, Declaration),
+ts:parent(Source, Declaration), ts:expr_node(Value, Source), options(Value), ts:expr(Value, _, _, _, File, _).
+package(File), copy(File, Line)

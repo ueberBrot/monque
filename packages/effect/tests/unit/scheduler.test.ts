@@ -18,6 +18,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Scheduler from "effect/Scheduler";
+import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { TestClock } from "effect/testing";
@@ -31,6 +32,11 @@ import { toMonqueClock } from "@/time.js";
 import { claimOnce, fakeCollection, fakeDb, processingJob } from "@tests/setup/fake-db.js";
 
 const jobId = "000000000000000000000001";
+
+/** The longest delay that core asks a clock for. */
+const MAX_DELAY = 2_147_483_647;
+
+const Milliseconds = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: MAX_DELAY }));
 
 const observe = (scheduler: MonqueScheduler["Service"], onEvent: (event: MonqueEvent) => void) =>
   scheduler.events.pipe(
@@ -678,6 +684,43 @@ describe("operations", () => {
 });
 
 describe("time", () => {
+  it.effect.prop(
+    "runs each timer once and at its time, unless it is cancelled before",
+    {
+      timers: Schema.Array(Schema.Struct({ delay: Milliseconds, cancelled: Schema.Boolean })),
+      cancelAt: Milliseconds,
+    },
+    ({ timers, cancelAt }) =>
+      Effect.gen(function* advanceTimers() {
+        const clock = toMonqueClock(yield* Clock.Clock);
+        const start = clock.monotonicNow();
+
+        const running = timers.map(({ delay, cancelled }) => {
+          const runs: number[] = [];
+
+          const cancel = clock.setTimer(() => {
+            runs.push(clock.monotonicNow() - start);
+          }, delay);
+
+          return { delay, runs, cancelled, cancel };
+        });
+
+        yield* TestClock.adjust(cancelAt);
+
+        for (const { cancelled, cancel } of running) {
+          if (cancelled) {
+            cancel();
+          }
+        }
+
+        yield* TestClock.adjust(MAX_DELAY);
+        expect(running.map(({ runs }) => runs)).toStrictEqual(
+          timers.map(({ delay, cancelled }) => (cancelled && delay > cancelAt ? [] : [delay])),
+        );
+      }),
+    { arbitrary: { seed: 42 } },
+  );
+
   it("reports a failing timer to the process", async () => {
     const microtasks = vi.spyOn(globalThis, "queueMicrotask").mockReturnValue(undefined);
     const problem = new Error("timer failed");
