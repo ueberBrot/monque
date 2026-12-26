@@ -1,7 +1,7 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { AggregationCursor, Collection, Db, FindCursor } from "mongodb";
-import { MongoServerError, ObjectId } from "mongodb";
+import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -23,6 +23,9 @@ import { rejectionOf } from "@tests/setup/rejection.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
 const invalidDate = new Date(Number.NaN);
+
+const connect = (writeConcern: number) => () =>
+  new Monque(new MongoClient(`mongodb://localhost:27017/jobs?w=${writeConcern}`).db());
 
 describe(Monque, () => {
   let mockCollection: ReturnType<typeof createMockContext>["mockCollection"];
@@ -261,6 +264,11 @@ describe(Monque, () => {
         expect([first.total, cached.total, after.total]).toStrictEqual([1, 1, 2]);
       },
     );
+  });
+
+  it("needs a database with acknowledged writes", () => {
+    expect(connect(1)).not.toThrow();
+    expect(connect(0)).toThrow(MonqueError);
   });
 
   describe("dispose", () => {

@@ -24,7 +24,7 @@ import type {
   QueueViewSummary,
   ScheduleOptions,
 } from "@/jobs";
-import { SchedulerStateError, toConnectionError } from "@/shared";
+import { MonqueError, SchedulerStateError, toConnectionError } from "@/shared";
 
 import { toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
@@ -105,8 +105,20 @@ export class Monque extends EventEmitter {
   #disposal: Promise<void> | null = null;
   readonly #stops = new Set<Promise<unknown>>();
   readonly #pendingPromises = new Set<Promise<unknown>>();
+  /**
+   * @param db - Database of the jobs. Its writes must be acknowledged, so `w: 0` does not work
+   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range
+   */
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
+
+    if (db.writeConcern?.w === 0) {
+      throw new MonqueError(
+        "Monque needs acknowledged writes, but the write concern of its database is `w: 0`. " +
+          'Pass another one, for example `client.db("jobs", { writeConcern: { w: "majority" } })`.',
+      );
+    }
+
     this.setMaxListeners(20);
     this.db = db;
     this.#clock = options.clock ?? systemClock;
