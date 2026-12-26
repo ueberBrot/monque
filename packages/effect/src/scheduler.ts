@@ -12,6 +12,7 @@ import type {
   MonqueError,
   NowOptions,
   PersistedJob,
+  RetryJobOptions,
   ScheduleOptions,
   WorkerOptions,
 } from "@monque/core";
@@ -100,7 +101,8 @@ export const makeScheduler = (
       options?: JobWriteOptions,
     ) => call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),
     cancelJob: (jobId: string) => call(async () => await monque.cancelJob(jobId), failure.state),
-    retryJob: (jobId: string) => call(async () => await monque.retryJob(jobId), failure.state),
+    retryJob: (jobId: string, options?: RetryJobOptions) =>
+      call(async () => await monque.retryJob(jobId, options), failure.state),
     rescheduleJob: (jobId: string, runAt: Date) =>
       call(async () => await monque.rescheduleJob(jobId, runAt), failure.reschedule),
     setJobPriority: (jobId: string, priority: number) =>

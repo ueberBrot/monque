@@ -52,6 +52,7 @@ describe("scheduler with MongoDB", () => {
       const { _id } = yield* scheduler.enqueue("mail", { subject: "Hello" });
       const id = _id.toHexString();
       const cancelled = yield* scheduler.cancelJob(id);
+      const refused = yield* Effect.flip(scheduler.retryJob(id, { status: JobStatus.FAILED }));
       const retried = yield* scheduler.retryJob(id);
       const stored = yield* scheduler.getJob<{ subject: string }>(id);
       const { jobs } = yield* scheduler.getJobsWithCursor();
@@ -59,6 +60,7 @@ describe("scheduler with MongoDB", () => {
         JobStatus.CANCELLED,
         JobStatus.PENDING,
       ]);
+      expect(refused).toMatchObject({ _tag: "JobStateError", currentStatus: JobStatus.CANCELLED });
       expect(jobs).toStrictEqual([stored]);
     }).pipe(Effect.provide(MonqueScheduler.layer(db, { collectionName: newCollection() }))),
   );

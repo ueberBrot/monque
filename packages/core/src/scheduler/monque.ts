@@ -19,6 +19,7 @@ import type {
   JobWriteOptions,
   NowOptions,
   PersistedJob,
+  RetryJobOptions,
   QueueStats,
   QueueViewSummary,
   ScheduleOptions,
@@ -365,13 +366,13 @@ export class Monque extends EventEmitter {
    * Run a failed or cancelled job again now, with a failure count of zero. Emits `job:retried`.
    *
    * @returns The pending job, or null if no job has this ID
-   * @throws {JobStateError} If the job is not failed or cancelled, or if another pending or
-   * processing job has the same unique key
+   * @throws {JobStateError} If the job is not failed or cancelled, if you pass a `status` and the
+   * job has another one, or if another pending or processing job has the same unique key
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async retryJob(jobId: string): Promise<PersistedJob | null> {
-    return await this.#run(async ({ manager }) => await manager.retryJob(jobId));
+  async retryJob(jobId: string, options?: RetryJobOptions): Promise<PersistedJob | null> {
+    return await this.#run(async ({ manager }) => await manager.retryJob(jobId, options));
   }
   /**
    * Change the date on which a pending job runs.
@@ -494,7 +495,7 @@ export class Monque extends EventEmitter {
    *
    * @template T - Expected type of the payload. Monque does not check it
    * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
-   * @throws {InvalidJobQueryError} If the limit or the filter is not valid
+   * @throws {InvalidJobQueryError} If the limit, the filter or the sort is not valid
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    *

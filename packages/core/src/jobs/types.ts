@@ -96,6 +96,12 @@ export interface DeleteJobOptions {
   status?: JobStatusType;
 }
 
+/** Options of `retryJob()`. */
+export interface RetryJobOptions {
+  /** Retry the job only if it has this status. */
+  status?: JobStatusType;
+}
+
 /**
  * Options of `enqueue()`.
  *

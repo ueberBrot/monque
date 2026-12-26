@@ -19,7 +19,7 @@ const calls: SchedulerCall = {
   now: ["now", "mail", { to: "a" }, { priority: 5 }],
   schedule: ["schedule", "0 9 * * *", "mail", { to: "a" }, { timezone: "Europe/Berlin" }],
   cancelJob: ["cancelJob", id.toHexString()],
-  retryJob: ["retryJob", id.toHexString()],
+  retryJob: ["retryJob", id.toHexString(), { status: "failed" }],
   rescheduleJob: ["rescheduleJob", id.toHexString(), new Date(0)],
   setJobPriority: ["setJobPriority", id.toHexString(), -5],
   deleteJob: ["deleteJob", id.toHexString(), { status: "failed" }],

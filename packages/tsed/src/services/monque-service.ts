@@ -14,6 +14,7 @@ import type {
   Monque,
   NowOptions,
   PersistedJob,
+  RetryJobOptions,
   ProcessingState,
   QueueStats,
   QueueViewSummary,
@@ -114,8 +115,8 @@ export class MonqueService {
   }
 
   /** Run a failed or cancelled job again. Returns `null` if the job does not exist. */
-  async retryJob(jobId: string): Promise<PersistedJob | null> {
-    return await this.monque.retryJob(jobId);
+  async retryJob(jobId: string, options?: RetryJobOptions): Promise<PersistedJob | null> {
+    return await this.monque.retryJob(jobId, options);
   }
 
   /** Change the date of a pending job. Returns `null` if the job does not exist. */

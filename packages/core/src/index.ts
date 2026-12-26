@@ -42,6 +42,7 @@ export {
   type QueueStats,
   type QueueViewSummary,
   type QueueViewWorkerSummary,
+  type RetryJobOptions,
   type ScheduleOptions,
 } from "@/jobs";
 

@@ -185,6 +185,33 @@ describe("management of one job", () => {
     await expect(monque.deleteJob(jobId, { status: PROCESSING })).resolves.toBe(false);
   });
 
+  it.each([
+    { expected: FAILED, status: CANCELLED },
+    { expected: PENDING, status: PENDING },
+  ])(
+    "keeps a $status job when a retry expects the status $expected",
+    async ({ expected, status }) => {
+      const { monque, collection } = await suite.create();
+      const job = JobFactory.build({ status });
+      await collection.insertOne(job);
+
+      await expect(
+        monque.retryJob(job._id.toHexString(), { status: expected }),
+      ).rejects.toMatchObject({ name: "JobStateError", currentStatus: status });
+      await expect(collection.findOne()).resolves.toStrictEqual(job);
+    },
+  );
+
+  it("retries a job that still has the expected status", async () => {
+    const { monque, collection } = await suite.create();
+    const job = JobFactory.build({ status: CANCELLED });
+    await collection.insertOne(job);
+
+    await expect(
+      monque.retryJob(job._id.toHexString(), { status: CANCELLED }),
+    ).resolves.toMatchObject({ status: PENDING });
+  });
+
   it("announces each change once", async () => {
     const { monque } = await suite.create();
     const { _id } = await monque.enqueue("work", {});
