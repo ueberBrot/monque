@@ -473,6 +473,29 @@ describe(Monque, () => {
         await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
       });
 
+      it("starts no job that MongoDB hands out after a stop() that throws at once", async () => {
+        const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
+        const read = Promise.withResolvers<null>();
+        const lateHandler = vi.fn<() => void>();
+        monque.register("late", lateHandler);
+        mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
+        await vi.advanceTimersByTimeAsync(1000);
+        mockCollection.findOne.mockReturnValueOnce(read.promise);
+        const reading = monque.getJob(new ObjectId());
+
+        vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+          throw new Error("Stop failed");
+        });
+        const disposing = Promise.allSettled([monque.dispose()]);
+        await vi.advanceTimersByTimeAsync(10);
+        claim.resolve(JobFactoryHelpers.processing({ name: "late" }));
+        await vi.advanceTimersByTimeAsync(10);
+        read.resolve(null);
+        release();
+        await Promise.all([reading, disposing]);
+        expect(lateHandler).not.toHaveBeenCalled();
+      });
+
       it("waits for it in every call of stop()", async () => {
         const stopping = monque.stop();
         const stoppedAgain = vi.fn<() => void>();

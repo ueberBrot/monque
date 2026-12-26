@@ -14,7 +14,7 @@ import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
 import { SchedulerStateError } from "@/shared";
-import { createMockContext, JobFactoryHelpers, updateResult } from "@tests/factories";
+import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { readClaimIds } from "@tests/setup/claims.js";
 import { createManualClock } from "@tests/setup/clock.js";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
@@ -447,16 +447,21 @@ const afterTwoClaims = (jobs: number) => [
 
 const prepareInitialization = async () => {
   const { collection, mockCollection } = createMockContext();
-  let recovery: PromiseWithResolvers<ReturnType<typeof updateResult>> | null = null;
+  let lastCommand: PromiseWithResolvers<null> | null = null;
   let disposeDuringStart = false;
   let ready = false;
   let disposed = false;
   let openDisposals = 0;
 
-  mockCollection.updateMany.mockImplementation(async () => {
-    recovery = Promise.withResolvers();
+  // The initialization ends with a search for jobs of another scheduler with the same ID.
+  mockCollection.findOne.mockImplementation(async (filter) => {
+    if (!("claimedBy" in filter)) {
+      return null;
+    }
 
-    return await recovery.promise;
+    lastCommand = Promise.withResolvers();
+
+    return await lastCommand.promise;
   });
 
   const track = async (disposal: Promise<void>) => {
@@ -502,13 +507,13 @@ const prepareInitialization = async () => {
     return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
   };
 
-  const endRecovery = async (step: string, end: (open: NonNullable<typeof recovery>) => void) => {
-    if (!recovery) {
+  const endCommand = async (step: string, end: (open: NonNullable<typeof lastCommand>) => void) => {
+    if (!lastCommand) {
       return null;
     }
 
-    end(recovery);
-    recovery = null;
+    end(lastCommand);
+    lastCommand = null;
     await yieldImmediate();
 
     return step;
@@ -519,12 +524,17 @@ const prepareInitialization = async () => {
       const [read] = await Promise.allSettled([monque.getJob(new ObjectId())]);
       ready = read.status === "fulfilled";
 
-      return { ready, disposed, open: recovery !== null, closed: disposed && openDisposals === 0 };
+      return {
+        ready,
+        disposed,
+        open: lastCommand !== null,
+        closed: disposed && openDisposals === 0,
+      };
     },
     perform: {
       initialize: async () => await initialize("initialize"),
       initializeAndDispose: async () => {
-        if (disposed || ready || recovery) {
+        if (disposed || ready || lastCommand) {
           return null;
         }
 
@@ -533,11 +543,11 @@ const prepareInitialization = async () => {
         return await initialize("initialize_and_dispose");
       },
       finish: async () =>
-        await endRecovery("finish", ({ resolve }) => {
-          resolve(updateResult(0));
+        await endCommand("finish", ({ resolve }) => {
+          resolve(null);
         }),
       fail: async () =>
-        await endRecovery("fail", ({ reject }) => {
+        await endCommand("fail", ({ reject }) => {
           reject(new Error("offline"));
         }),
       dispose: async () => {
@@ -548,7 +558,7 @@ const prepareInitialization = async () => {
       },
     },
     cleanup: async () => {
-      recovery?.resolve(updateResult(0));
+      lastCommand?.resolve(null);
       await monque.dispose();
     },
   });

@@ -148,18 +148,18 @@ export class Processing {
       });
     }
   }
-  /** Abort the signal of every running handler. */
-  abortRunning(): void {
+  /** Start no more jobs, and abort the signal of every running handler. */
+  abort(): void {
+    // A subclass can override `stop()` and fail before it stops the processing.
+    this.run = null;
+    this.notifications.close();
     this.processor.abortRunning();
   }
   notifyPendingJob(name?: string, nextRunAt?: Date): void {
     this.notifications.notifyPendingJob(name, nextRunAt);
   }
-  /** After `stop()`: wait for every handler and for every command that was sent. */
+  /** After `abort()`: wait for every handler and for every command that was sent. */
   async dispose(): Promise<void> {
-    // A subclass can override `stop()` and fail before it stops the processing.
-    this.run = null;
-
     const endMaintenance = async () => {
       await this.processor.captureDrain().ended;
       await this.maintenance.dispose();

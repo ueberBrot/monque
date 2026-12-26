@@ -723,7 +723,7 @@ export class Monque extends EventEmitter {
     // Only a failed stop rejects the disposal, and it must not skip the steps in between.
     await Promise.allSettled([this.#initialization, stopping]);
     const initialized = this.#initialized;
-    initialized?.processing.abortRunning();
+    initialized?.processing.abort();
     // Keep admitted reads and writes alive until their native results settle.
     await Promise.allSettled(this.#pendingPromises);
     await initialized?.processing.dispose();
