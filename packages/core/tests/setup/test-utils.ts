@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Db, ObjectId } from "mongodb";
-import { afterAll, afterEach, beforeAll } from "vite-plus/test";
+import { afterAll, afterEach, beforeAll, vi } from "vite-plus/test";
 
 import type { Job, JobCursorFilter, JobStatusType, PersistedJob } from "@/jobs";
 import { Monque } from "@/scheduler";
@@ -8,21 +8,10 @@ import type { MonqueOptions } from "@/scheduler";
 import { getMongoClient } from "@tests/setup/mongodb.js";
 
 /** A new database for this suite, also if other suites use the same name. */
-export const getTestDb = async (testName: string): Promise<Db> => {
-  const client = await getMongoClient();
+export const getTestDb = (testName: string): Db =>
+  getMongoClient().db(`monque_${testName.slice(0, 20)}_${randomUUID().replaceAll("-", "")}`);
 
-  return client.db(`monque_${testName.slice(0, 20)}_${randomUUID().replaceAll("-", "")}`);
-};
-
-export const cleanupTestDb = async (db: Db): Promise<void> => {
-  await db.dropDatabase();
-};
-
-export const uniqueCollectionName = (baseName: string): string => {
-  const suffix = Math.random().toString(36).slice(2, 8);
-
-  return `${baseName}_${suffix}`;
-};
+export const uniqueCollectionName = (baseName: string): string => `${baseName}_${randomUUID()}`;
 
 /** Polls until the condition is true, and throws after the timeout. */
 export const waitFor = async (
@@ -50,21 +39,9 @@ export const waitFor = async (
   throw new Error(`The condition was not met within ${timeout} ms`);
 };
 
-/** Stops all schedulers, and empties the array. */
-export const stopMonqueInstances = async (
-  instances: { stop: () => Promise<void> }[],
-): Promise<void> => {
-  await Promise.all(
-    instances.map(async (instance) => {
-      await instance.stop();
-    }),
-  );
-  instances.length = 0;
-};
-
 /**
- * Create schedulers in a database of this suite. They stop after each test, and the database is
- * dropped after the last one.
+ * Create schedulers in a database of this suite. Each test ends with a restore of its mocks and a stop
+ * of its schedulers. The database is dropped after the last test.
  */
 export const useSchedulers = (suite: string) => {
   const instances: Monque[] = [];
@@ -78,14 +55,20 @@ export const useSchedulers = (suite: string) => {
     return database;
   };
 
-  beforeAll(async () => {
-    database = await getTestDb(suite);
+  beforeAll(() => {
+    database = getTestDb(suite);
   });
   afterEach(async () => {
-    await stopMonqueInstances(instances);
+    vi.restoreAllMocks();
+    await Promise.all(
+      instances.map(async (instance) => {
+        await instance.stop();
+      }),
+    );
+    instances.length = 0;
   });
   afterAll(async () => {
-    await cleanupTestDb(db());
+    await db().dropDatabase();
   });
 
   const track = (...monques: Monque[]): void => {

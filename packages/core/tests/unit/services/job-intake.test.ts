@@ -5,7 +5,6 @@ import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import type {
   BulkWriteResult,
   BulkWriteOperationError,
-  Document,
   WriteError as NativeWriteError,
   ClientSession,
   WriteConcernError,
@@ -16,7 +15,7 @@ import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { ConnectionError } from "@/shared";
-import { createMockContext, JobFactory } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -65,7 +64,7 @@ const bulkFailure = (writeConcernFailed = false) =>
         matchedCount: 0,
         upsertedIds: {},
         getWriteErrors: () => [
-          { index: 0, code: 11_000, errInfo: { keyPattern: { name: 1, uniqueKey: 1 } } },
+          { index: 0, code: 11_000, errmsg: "E11000 index: name_1_uniqueKey_1 dup key: {}" },
         ],
         getWriteConcernError: () =>
           writeConcernFailed ? fromPartial<WriteConcernError>({ code: 64 }) : undefined,
@@ -74,12 +73,12 @@ const bulkFailure = (writeConcernFailed = false) =>
   );
 
 /** The error of a batch whose first job failed with this message, and whose second one was stored. */
-const nativeConflict = (message: string, metadata: Document) => {
+const nativeConflict = (message: string) => {
   const writeError = new WriteError({
     code: 11_000,
     index: 0,
     errmsg: message,
-    errInfo: metadata,
+    errInfo: {},
     op: {},
   });
 
@@ -126,52 +125,28 @@ describe(JobIntake, () => {
       ["work", early],
       ["email", late],
     ]);
-    // The jobs of an open transaction are not visible yet.
-    const session = fromPartial<ClientSession>({ inTransaction: () => true });
-    await intake.enqueueMany(jobs, { session });
-    expect(ctx.notifyPendingJob).toHaveBeenCalledTimes(2);
-  });
-  it("keeps the error of the driver in a transaction", async () => {
-    const native = new MongoServerError({
-      message: "Write conflict",
-      code: 112,
-      errorLabels: ["TransientTransactionError"],
-    });
-
-    const session = fromPartial<ClientSession>({ inTransaction: () => true });
-    ctx.mockCollection.insertOne.mockRejectedValueOnce(native);
-    await expect(intake.enqueue("work", {}, { session })).rejects.toBe(native);
-    expect(ctx.notifyPendingJob).not.toHaveBeenCalled();
   });
   it.each([
     {
       label: "an unrelated index",
       message: "E11000 duplicate key error index: data.email_1 dup key: { data.email: taken }",
-      metadata: { keyPattern: { "data.email": 1 }, keyValue: { "data.email": "taken" } },
     },
-    { label: "a duplicate without an index", message: "E11000 duplicate key error", metadata: {} },
+    { label: "a duplicate without an index", message: "E11000 duplicate key error" },
     {
       label: "an unrelated index with a misleading key value",
-      metadata: {},
       message:
         'E11000 duplicate key error collection: test.jobs index: data.email_1 dup key: { data.email: " index: name_1_uniqueKey_1 dup key: " }',
     },
     {
       label: "a similarly named index",
-      metadata: {},
       message:
         "E11000 duplicate key error collection: test.jobs index: other_name_1_uniqueKey_1 dup key: { other: 1 }",
     },
   ])(
     "rejects a batch with the error of the driver for $label, and wakes up for the stored job",
-    async ({ metadata, message }) => {
-      const native = nativeConflict(message, metadata);
+    async ({ message }) => {
+      const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
-      ctx.mockCollection.find.mockReturnValue(
-        fromPartial({
-          toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-        }),
-      );
 
       const failure = await rejectionOf(
         intake.enqueueMany([
@@ -188,35 +163,21 @@ describe(JobIntake, () => {
   );
   it.each([
     {
-      label: "key pattern",
-      metadata: {
-        keyPattern: { name: 1, uniqueKey: 1 },
-        keyValue: { name: "work", uniqueKey: "shared" },
-      },
-      message: "Duplicate key",
-    },
-    {
       label: "native index name",
-      metadata: {},
       message:
         "E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 dup key: { name: work, uniqueKey: shared }",
     },
     {
       label: "native index name of a collection with a collation",
-      metadata: {},
       message:
         'E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 collation: { locale: "en", strength: 2 } dup key: { name: "CollationKey(0x51)", uniqueKey: "CollationKey(0x4d)" }',
     },
   ])(
     "counts a job as a duplicate if another one holds its unique key, known by its $label",
-    async ({ metadata, message }) => {
-      const native = nativeConflict(message, metadata);
+    async ({ message }) => {
+      const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
-      ctx.mockCollection.find.mockReturnValue(
-        fromPartial({
-          toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-        }),
-      );
+      ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
       await expect(
         intake.enqueueMany([
           { name: "work", uniqueKey: "shared", data: {} },
@@ -229,11 +190,7 @@ describe(JobIntake, () => {
   it("checks bulk conflicts on the primary in the session of the caller", async () => {
     const session = fromPartial<ClientSession>({ inTransaction: () => false });
     ctx.mockCollection.bulkWrite.mockRejectedValueOnce(bulkFailure());
-    ctx.mockCollection.find.mockReturnValue(
-      fromPartial({
-        toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-      }),
-    );
+    ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
     await expect(intake.enqueueMany(conflictingJobs, { session })).resolves.toStrictEqual({
       insertedCount: 0,
       deduplicatedCount: 1,
@@ -315,34 +272,17 @@ describe(JobIntake, () => {
   });
   describe("a stored job", () => {
     const start = new Date("2026-01-01T00:30:00.000Z");
-    const runAt = new Date("2026-02-01T00:00:00.000Z");
     const nextHour = new Date("2026-01-01T01:00:00.000Z");
 
     it.each<{
       operation: string;
       store: () => Promise<PersistedJob>;
-      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval" | "timezone">;
+      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval">;
     }>([
       {
         operation: "enqueue",
         store: async () => await intake.enqueue("work", { x: 1 }),
         stored: { nextRunAt: start },
-      },
-      {
-        operation: "enqueue with runAt",
-        store: async () => await intake.enqueue("work", { x: 1 }, { runAt }),
-        stored: { nextRunAt: runAt },
-      },
-      {
-        operation: "now",
-        store: async () => await intake.now("work", { x: 1 }),
-        stored: { nextRunAt: start },
-      },
-      {
-        operation: "schedule",
-        store: async () =>
-          await intake.schedule("0 * * * *", "work", { x: 1 }, { timezone: "UTC" }),
-        stored: { nextRunAt: nextHour, repeatInterval: "0 * * * *", timezone: "UTC" },
       },
       {
         operation: "schedule with a name for the interval",

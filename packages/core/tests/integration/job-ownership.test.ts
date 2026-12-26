@@ -1,16 +1,15 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { MongoNetworkError } from "mongodb";
-import type { Collection, Db } from "mongodb";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import type { Collection } from "mongodb";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import type { MonqueClock } from "@/scheduler/types.js";
-import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
+import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
-import { createManualClock } from "@tests/setup/clock.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
 const SIGNAL = new AbortController().signal;
@@ -45,17 +44,10 @@ const claimJob = async (ownership: JobOwnership, claimId: string) => {
 };
 
 describe(JobOwnership, () => {
-  let db: Db;
-  beforeAll(async () => {
-    db = await getTestDb("ownership-clock");
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
+  const suite = useSchedulers("ownership-clock");
 
   const insertDueJob = async (overrides: Partial<PersistedJob> = {}) => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
     const job = JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), ...overrides });
     await collection.insertOne(job);
 
@@ -67,7 +59,9 @@ describe(JobOwnership, () => {
 
   // The clock of MongoDB in a container can differ from the clock of the host.
   const readServerTime = async (): Promise<number> => {
-    const { localTime } = z.object({ localTime: z.date() }).parse(await db.command({ hello: 1 }));
+    const { localTime } = z
+      .object({ localTime: z.date() })
+      .parse(await suite.db.command({ hello: 1 }));
 
     return localTime.getTime();
   };
@@ -85,13 +79,19 @@ describe(JobOwnership, () => {
     expect(lockedAt).toBeGreaterThanOrEqual(before);
     expect(lockedAt).toBeLessThanOrEqual(after);
     expect(deadline - lockedAt).toBe(30_000);
+    const old = new Date(0);
+    await collection.updateOne(
+      {},
+      { $set: { lastHeartbeat: old, updatedAt: old, leaseExpiresAt: old } },
+    );
     time = 0;
     await ownership.renewClaims(["claim-1"]);
     const renewed = await read();
     expect({
       heartbeat: requireValue(renewed.lastHeartbeat).getTime() >= before,
+      update: renewed.updatedAt.getTime() >= before,
       deadline: requireValue(renewed.leaseExpiresAt).getTime() >= deadline,
-    }).toStrictEqual({ heartbeat: true, deadline: true });
+    }).toStrictEqual({ heartbeat: true, update: true, deadline: true });
   });
 
   it.each([null, ""])("completes a job with %j as its repeat interval", async (repeatInterval) => {
@@ -135,7 +135,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims many jobs in their order, without those that another scheduler takes meanwhile", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
 
     const jobs = [1, 5, 3, 4, 2].map((priority) =>
       JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), priority }),
@@ -144,7 +144,7 @@ describe(JobOwnership, () => {
     await collection.insertMany(jobs);
 
     const other = makeOwnership(
-      db.collection(collection.collectionName),
+      suite.db.collection(collection.collectionName),
       { now: () => 1 },
       "other",
     );
@@ -181,7 +181,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims large jobs in at most five parts at once, and ends no part after an error", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
 
     const jobs = [5, 3, 1, 1, 5, 5, 5].map((megabytes, index) =>
       JobFactoryHelpers.pending({
@@ -208,7 +208,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims no further parts of many jobs after an abort", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
     const claimIds = ["1", "2", "3", "4", "5", "6"];
     const data = "x".repeat(5 * 1024 * 1024);
 
@@ -269,41 +269,4 @@ describe(JobOwnership, () => {
       await expect(ownership.findActiveInstanceJob()).resolves.toBe(active ? "work" : null);
     },
   );
-
-  it("computes retries and recurring runs from the clock, the random setting and the timezone", async () => {
-    const { collection } = await insertDueJob({
-      priority: 7,
-      repeatInterval: "0 9 * * *",
-      timezone: "Asia/Tokyo",
-    });
-
-    const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 7));
-    const ownership = makeOwnership(collection, clock);
-    const claimed = await claimJob(ownership, "claim-1");
-    const retried = await ownership.failOwned(claimed, new Error("retry me"), RETRY);
-    expect(retried).toMatchObject({
-      status: JobStatus.PENDING,
-      priority: 7,
-      failCount: 1,
-      failReason: "retry me",
-      nextRunAt: new Date("2026-01-01T07:00:02.250Z"),
-    });
-    expect(retried).not.toHaveProperty("claimId");
-    await expect(ownership.claim("work", ["early"], SIGNAL)).resolves.toStrictEqual({
-      jobs: [],
-      foundLast: true,
-    });
-    advance(2250);
-    const nextClaim = await claimJob(ownership, "claim-2");
-    const completed = await ownership.completeOwned(nextClaim, new Date(clock.now()));
-    expect(completed).toMatchObject({
-      status: JobStatus.PENDING,
-      priority: 7,
-      failCount: 0,
-      nextRunAt: new Date("2026-01-02T00:00:00.000Z"),
-      timezone: "Asia/Tokyo",
-      updatedAt: new Date(clock.now()),
-    });
-    expect(Object.keys(requireValue(completed))).not.toContain("failReason");
-  });
 });

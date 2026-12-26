@@ -1,6 +1,6 @@
 import type { ChangeStream, ChangeStreamDocument } from "mongodb";
 import { Long } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
@@ -35,9 +35,6 @@ const start = async (monque: Monque) => {
 
 describe("job discovery", () => {
   const suite = useSchedulers("job-discovery");
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it("reads an idle collection once, and claims nothing, whatever the number of workers", async () => {
     const collectionName = uniqueCollectionName("idle");
