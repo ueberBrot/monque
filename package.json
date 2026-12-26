@@ -99,8 +99,6 @@
     "check": "vp run type-check && vp fmt --check",
     "clean": "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' clean && rimraf node_modules/.vite/task-cache",
     "check:exports": "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' check:exports",
-    "fmt:fix": "vp fmt",
-    "fmt:check": "vp fmt --check",
     "deps:check": "taze latest --include-locked",
     "deps:update": "taze --include-locked --interactive --write --install"
   },
