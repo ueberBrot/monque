@@ -109,16 +109,17 @@ describe(JobIntake, () => {
     ctx = createMockContext();
     intake = new JobIntake(ctx);
   });
-  it("reads the options of now() from a class instance", async () => {
+  it("reads only the options of now() from a class instance", async () => {
     const session = fromPartial<ClientSession>({ inTransaction: () => false });
 
     ctx.mockCollection.insertOne.mockResolvedValueOnce({
       acknowledged: true,
       insertedId: new ObjectId(),
     });
-    await intake.now("work", {}, inherited({ priority: 5, session }));
+    await intake.now("work", {}, inherited({ session, priority: 5, uniqueKey: "shared" }));
     const [job, options] = ctx.mockCollection.insertOne.mock.lastCall ?? [];
     expect(job).toMatchObject({ priority: 5 });
+    expect(job).not.toHaveProperty("uniqueKey");
     expect(options?.session).toBe(session);
   });
 
