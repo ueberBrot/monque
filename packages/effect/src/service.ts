@@ -15,12 +15,19 @@ import { makeTelemetry } from "./telemetry.js";
 import { toMonqueClock } from "./time.js";
 
 /**
- * Core options as a plain object, not a class instance with getters. The scheduler always uses the
- * `Clock`, `Random`, `Tracer` and metric registry of the Effect that makes it.
+ * Core options. The scheduler always uses the `Clock`, `Random`, `Tracer` and metric registry of the
+ * Effect that makes it.
  */
 export type MonqueSchedulerOptions = Omit<MonqueOptions, "clock" | "random" | "instrumentation">;
 
 const liveClock = Context.get(Context.empty(), Clock.Clock);
+
+/** Reads each option when core asks for it, because a copy would lose the getters of a class. */
+const withRuntime = (options: MonqueOptions, runtime: MonqueOptions): MonqueOptions =>
+  new Proxy<MonqueOptions>(
+    {},
+    { get: (_target, key: keyof MonqueOptions) => (key in runtime ? runtime : options)[key] },
+  );
 
 const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   db: Db,
@@ -30,21 +37,17 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   const random = yield* Random.Random;
   const telemetry = makeTelemetry(yield* Effect.context());
 
-  const { monque, shutdownTimeout } = yield* Effect.try(() => {
-    const { shutdownTimeout: timeout = 30_000, ...settings } = options;
+  const runtime: MonqueOptions = {
+    // The timers of the live clock keep the process running. Those of the scheduler do not.
+    ...(clock !== liveClock && { clock: toMonqueClock(clock) }),
+    random: () => random.nextDoubleUnsafe(),
+    instrumentation: telemetry.instrumentation,
+  };
 
-    return {
-      shutdownTimeout: timeout,
-      monque: new Monque(db, {
-        ...settings,
-        shutdownTimeout: timeout,
-        // The timers of the live clock keep the process running. Those of the scheduler do not.
-        ...(clock !== liveClock && { clock: toMonqueClock(clock) }),
-        random: () => random.nextDoubleUnsafe(),
-        instrumentation: telemetry.instrumentation,
-      }),
-    };
-  }).pipe(classifyWith(failure.base));
+  const { monque, shutdownTimeout } = yield* Effect.try(() => ({
+    monque: new Monque(db, withRuntime(options, runtime)),
+    shutdownTimeout: options.shutdownTimeout ?? 30_000,
+  })).pipe(classifyWith(failure.base));
 
   const events = makeEvents(monque);
   const scheduler = makeScheduler(monque, events, telemetry);
