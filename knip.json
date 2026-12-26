@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "ignore": [".agents/**"],
-  "ignoreDependencies": ["@fontsource/quicksand", "sharp", "vite", "vitest", "unplugin-unused"],
+  "ignoreDependencies": ["@fontsource/quicksand", "vite", "vitest", "unplugin-unused"],
   "workspaces": {
     "apps/docs": {
       "entry": [],
@@ -30,6 +30,11 @@
     "packages/tsed": {
       "ignoreDependencies": ["cookie"],
       "entry": ["vite*.config.ts"]
+    },
+    "packages/verification": {
+      "entry": ["vite*.config.ts"],
+      "project": ["tests/**/*.ts"],
+      "ignoreDependencies": ["@monque/dashboard-effect", "@monque/management-effect"]
     },
     "packages/dashboard": {
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx}"],

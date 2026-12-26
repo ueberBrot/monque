@@ -47,8 +47,8 @@
       "automerge": true
     },
     {
-      "description": "Wait three days before a base image or Node.js update, as security:minimumReleaseAgeNpm does for packages",
-      "matchManagers": ["dockerfile", "nodenv"],
+      "description": "Wait three days before an image or Node.js update, as security:minimumReleaseAgeNpm does for packages",
+      "matchManagers": ["dockerfile", "docker-compose", "nodenv"],
       "minimumReleaseAge": "3 days",
       "internalChecksFilter": "strict"
     },
