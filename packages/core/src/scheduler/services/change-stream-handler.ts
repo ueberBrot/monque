@@ -71,14 +71,13 @@ export class ChangeStreamHandler {
   private readonly pendingNotifications: PendingNotificationSink;
   private lifetime: StreamLifetime | null = null;
   private readonly closings = new Set<Promise<void>>();
-  private disposed = false;
   constructor(ctx: StreamDependencies, pendingNotifications: PendingNotificationSink) {
     this.ctx = ctx;
     this.pendingNotifications = pendingNotifications;
   }
   /** Open a stream. It replaces the current one. */
   setup(): void {
-    if (this.disposed || !this.ctx.isRunning()) {
+    if (!this.ctx.isRunning()) {
       return;
     }
 
@@ -105,10 +104,8 @@ export class ChangeStreamHandler {
       await this.track(this.finish(lifetime));
     }
   }
-  /** Close the stream for good, and wait for every cursor that still closes. */
+  /** Close the stream, and wait for every cursor that still closes. */
   async dispose(): Promise<void> {
-    this.disposed = true;
-
     try {
       await this.close();
     } finally {
