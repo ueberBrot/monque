@@ -105,7 +105,6 @@
     "deps:update": "taze --include-locked --interactive --write --install"
   },
   "devDependencies": {
-    "@ai-hero/sandcastle": "^0.20.0",
     "@arethetypeswrong/cli": "^0.18.6",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",

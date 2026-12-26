@@ -265,7 +265,6 @@ export default defineConfig({
         command: "vp run deepsec process --diff origin/main...HEAD --concurrency 4",
         cache: false,
       },
-      sandcastle: { command: "bun .sandcastle/main.ts", cache: false },
       reset: {
         command: "rimraf --glob '**/node_modules' '**/dist' '**/.astro' '**/.vitest'",
         cache: false,
