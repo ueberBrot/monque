@@ -102,6 +102,13 @@ const hasCompatibilityUpdates = (
 };
 
 const rootManifestPath = "package.json";
+const dashboardDockerfile = "packages/dashboard/Dockerfile";
+
+/** The last stage is the published image. Changes of the other stages only affect its build. */
+const readRuntimeImageAt = (ref: string): string | undefined =>
+  git(["show", `${ref}:${dashboardDockerfile}`])
+    .split("\n")
+    .findLast((line) => line.startsWith("FROM "));
 
 const main = async (): Promise<void> => {
   const targetSha = process.env.BASE_SHA;
@@ -156,6 +163,13 @@ const main = async (): Promise<void> => {
     if (hasDependencyUpdates(before, after, rootBefore, rootAfter)) {
       updatedPackages.add(after.name);
     }
+  }
+
+  if (
+    changedFiles.includes(dashboardDockerfile) &&
+    readRuntimeImageAt(baseSha) !== readRuntimeImageAt(headSha)
+  ) {
+    updatedPackages.add("@monque/dashboard");
   }
 
   if (compatibilityUpdates.size > 0) {

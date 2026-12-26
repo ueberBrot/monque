@@ -156,6 +156,29 @@ describe("Renovate changesets", () => {
     );
   });
 
+  it.each([
+    { image: "runtime", build: "24.1.0", runtime: "1.31.0", releases: true },
+    { image: "build", build: "24.2.0", runtime: "1.30.0", releases: false },
+  ])("releases the Dashboard for a new $image image: $releases", ({ build, runtime, releases }) => {
+    const { git, writeText, commit, generate } = repository();
+
+    const update = (node: string, nginx: string) => {
+      writeText(
+        "packages/dashboard/Dockerfile",
+        `FROM node:${node} AS build\nRUN build\n\nFROM nginx:${nginx} AS runtime\nCOPY --from=build /app /app\n`,
+      );
+
+      return commit();
+    };
+
+    const base = update("24.1.0", "1.30.0");
+    const { result, generated } = generate(base, update(build, runtime));
+    expect(result.status, result.stderr).toBe(0);
+
+    const changes = generated === null ? "" : git("show", "--format=", generated);
+    expect(changes.includes('+"@monque/dashboard": minor')).toBe(releases);
+  });
+
   it.each<{ name: string; before: Files; after: Files }>([
     {
       name: "only a development dependency changes",
