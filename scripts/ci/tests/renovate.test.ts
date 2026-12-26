@@ -157,9 +157,14 @@ describe("Renovate changesets", () => {
   });
 
   it.each([
-    { image: "runtime", build: "24.1.0", runtime: "1.31.0", releases: true },
-    { image: "build", build: "24.2.0", runtime: "1.30.0", releases: false },
-  ])("releases the Dashboard for a new $image image: $releases", ({ build, runtime, releases }) => {
+    {
+      image: "runtime",
+      build: "24.1.0",
+      runtime: "1.31.0",
+      release: '+"@monque/dashboard": minor',
+    },
+    { image: "build", build: "24.2.0", runtime: "1.30.0", release: null },
+  ])("adds $release for a new $image image of the Dashboard", (updated) => {
     const { git, writeText, commit, generate } = repository();
 
     const update = (node: string, nginx: string) => {
@@ -172,11 +177,17 @@ describe("Renovate changesets", () => {
     };
 
     const base = update("24.1.0", "1.30.0");
-    const { result, generated } = generate(base, update(build, runtime));
+    const { result, generated } = generate(base, update(updated.build, updated.runtime));
     expect(result.status, result.stderr).toBe(0);
 
-    const changes = generated === null ? "" : git("show", "--format=", generated);
-    expect(changes.includes('+"@monque/dashboard": minor')).toBe(releases);
+    const release =
+      generated === null
+        ? null
+        : git("show", "--format=", generated)
+            .split("\n")
+            .find((line) => line.startsWith('+"'));
+
+    expect(release).toBe(updated.release);
   });
 
   it.each<{ name: string; before: Files; after: Files }>([
