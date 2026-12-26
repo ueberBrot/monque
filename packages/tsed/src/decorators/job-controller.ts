@@ -19,7 +19,6 @@ export const JobController = function JobController(namespace?: string): ClassDe
     const existing = store.get<JobStore | undefined>(MONQUE);
 
     store.set(MONQUE, {
-      type: "controller",
       ...(namespace !== undefined && { namespace }),
       jobs: existing?.jobs ?? [],
       cronJobs: existing?.cronJobs ?? [],

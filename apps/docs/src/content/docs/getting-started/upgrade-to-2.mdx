@@ -355,4 +355,5 @@ With `@monque/management-effect`:
 - You can no longer add properties to `JobDecoratorOptions` with declaration merging.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.
+- `JobStore` no longer has the field `type`. It was always `"controller"`, so remove the code that reads it.
 - `ProviderTypes.CRON` and the type `ProviderType` are gone. No provider had this type.
