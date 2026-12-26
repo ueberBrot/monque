@@ -180,15 +180,26 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     return <JobDetailPending />;
   }
 
-  const { error: readError, showContent } = resolveDashboardReadState({
-    errors: [jobQuery.error, capabilitiesQuery.error],
+  const jobState = resolveDashboardReadState({
+    errors: [jobQuery.error],
     hasData: jobQuery.data !== undefined,
-    // A 404 means that the job is missing only if the job request failed.
-    resource: jobQuery.isError ? "job" : "health",
+    resource: "job",
+    refreshFailureTitle: "Job detail could not be refreshed",
+  });
+
+  const permissionState = resolveDashboardReadState({
+    errors: [capabilitiesQuery.error],
+    // The page also shows the job without the permissions, but not if the host denies access.
+    hasData: true,
+    resource: "health",
     refreshFailureTitle: capabilitiesQuery.isLoadingError
       ? "Your permissions could not be loaded"
-      : "Job detail could not be refreshed",
+      : "Your permissions could not be refreshed",
   });
+
+  const readError = permissionState.showContent
+    ? (jobState.error ?? permissionState.error)
+    : permissionState.error;
 
   const errorPanel = readError ? (
     <DashboardState {...readError}>
@@ -208,7 +219,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     </DashboardState>
   ) : null;
 
-  if (!showContent || !jobQuery.data) {
+  if (!jobState.showContent || !permissionState.showContent || !jobQuery.data) {
     return errorPanel;
   }
 

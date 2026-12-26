@@ -264,11 +264,46 @@ describe("Job detail route", () => {
         await queryClient.refetchQueries();
       });
       const alert = await screen.findByRole("alert");
-      expect(alert.textContent).toContain("Job detail could not be refreshed");
+      expect(alert.textContent).toContain("Your permissions could not be refreshed");
       expect(screen.getByRole("heading", { name: job.name })).toBeInstanceOf(HTMLElement);
       expect(cancelButton().disabled).toBe(false);
     });
   });
+
+  it.each([
+    [500, 404, "Job detail could not be refreshed", true],
+    [404, 403, "Access denied", false],
+  ])(
+    "shows the error that matters when the job fails with %d and the permissions with %d",
+    async (jobStatus, permissionStatus, message, showsJob) => {
+      const job = createJobDetail();
+      const queryClient = createDashboardQueryClient();
+      const failures = new Map<string, number>();
+      await renderDashboardRoute({
+        queryClient,
+        path: `/jobs/${job.id}`,
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const status = failures.get(new URL(request.url).pathname);
+
+          return status === undefined
+            ? await createJobDetailFetch(job)(request)
+            : rpcResponse({ error: "Request failed." }, { status });
+        },
+      });
+      await waitFor(() => {
+        expect(cancelButton().disabled).toBe(false);
+      });
+      failures.set("/rpc/job", jobStatus).set("/rpc/capabilities", permissionStatus);
+      await act(async () => {
+        await queryClient.refetchQueries();
+      });
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(message);
+      expect(screen.queryByRole("heading", { name: job.name }) !== null).toBe(showsJob);
+    },
+  );
 
   it.each(["queueLimit=many", "queueLimit=500", "queueCursor=123"])(
     "opens the job when the address has the invalid parameter %s",
