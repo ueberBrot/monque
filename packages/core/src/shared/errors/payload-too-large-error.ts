@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -26,6 +25,5 @@ export class PayloadTooLargeError extends MonqueError {
     this.actualSize = actualSize;
     this.maxSize = maxSize;
     this.name = "PayloadTooLargeError";
-    captureErrorStack(this, PayloadTooLargeError);
   }
 }

@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -21,6 +20,5 @@ export class ConnectionError extends MonqueError {
   constructor(message: string, options?: { cause?: Error }) {
     super(message, options);
     this.name = "ConnectionError";
-    captureErrorStack(this, ConnectionError);
   }
 }

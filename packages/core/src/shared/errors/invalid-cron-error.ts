@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -22,6 +21,5 @@ export class InvalidCronError extends MonqueError {
     super(message, options);
     this.expression = expression;
     this.name = "InvalidCronError";
-    captureErrorStack(this, InvalidCronError);
   }
 }

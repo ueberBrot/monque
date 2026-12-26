@@ -1,6 +1,5 @@
 import type { Job } from "@/jobs";
 
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -22,6 +21,5 @@ export class ShutdownTimeoutError extends MonqueError {
     super(message);
     this.incompleteJobs = incompleteJobs;
     this.name = "ShutdownTimeoutError";
-    captureErrorStack(this, ShutdownTimeoutError);
   }
 }
