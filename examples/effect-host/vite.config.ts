@@ -13,11 +13,6 @@ export default defineConfig({
         dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
         cache: false,
       },
-      "lint:effect": {
-        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
-        dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
-        cache: false,
-      },
     },
   },
   test: {
