@@ -16,17 +16,21 @@ import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { createDashboardEffectLayer } from "../../src/index";
 import type { DashboardEffectOptions } from "../../src/index";
 
-class Identity extends Context.Service<Identity, string>()("test/Identity") {}
+interface IdentityService {
+  readonly service: "Identity";
+}
 
-const makeClient = (
-  options: Partial<
-    DashboardEffectOptions<never, Identity | HttpServerRequest.HttpServerRequest>
-  > = {},
+const Identity = Context.Service<IdentityService, string>("test/Identity");
+
+type Options = DashboardEffectOptions<never, IdentityService | HttpServerRequest.HttpServerRequest>;
+
+const serve = (
+  options: Options,
   middleware: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
   fileSystem: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) => {
   const app = HttpRouter.toWebHandler(
-    createDashboardEffectLayer({ basePath: "/ops/ui", apiBaseUrl: "/control", ...options }).pipe(
+    createDashboardEffectLayer(options).pipe(
       HttpRouter.provideRequest(
         Layer.mergeAll(
           HttpPlatform.layer.pipe(Layer.provide([fileSystem, Etag.layerWeak])),
@@ -46,6 +50,11 @@ const makeClient = (
   return async (url: string, init?: RequestInit) =>
     await app.handler(new Request(`http://localhost${url}`, init));
 };
+
+const makeClient = (
+  options: Partial<Options> = {},
+  ...layers: [middleware?: Parameters<typeof serve>[1], fileSystem?: Parameters<typeof serve>[2]]
+) => serve({ basePath: "/ops/ui", apiBaseUrl: "/control", ...options }, ...layers);
 
 const readRuntimeConfig = (html: string) =>
   parseDashboardRuntimeConfig(
@@ -71,6 +80,20 @@ describe("Dashboard Effect", () => {
       await expect(head.text()).resolves.toBe("");
     },
   );
+
+  it("reads its options from a class with getters", async () => {
+    class Settings implements Options {
+      readonly basePath = "/ops/ui";
+      readonly apiBaseUrl = "/control";
+      readonly #interval = 15_000;
+      get pollingIntervalMs() {
+        return this.#interval;
+      }
+    }
+
+    const page = await serve(new Settings())("/ops/ui");
+    expect(readRuntimeConfig(await page.text()).pollingIntervalMs).toBe(15_000);
+  });
 
   it.each(["/", "/ops/ui"])(
     "serves immutable assets for a page mounted at %s",

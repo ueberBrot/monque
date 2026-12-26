@@ -29,8 +29,8 @@ const WRONG_PATH_REASONS = new Set<string>(["NotFound", "BadArgument", "BadResou
 export const createDashboardEffectLayer = <E = never, R = never>(
   options: DashboardEffectOptions<E, R>,
 ) => {
-  const { frameAncestors, ...pageOptions } = options;
-  const config = parseDashboardRuntimeConfig({ ...pageOptions, apiBaseUrl: "/" });
+  const { basePath, frameAncestors, pollingIntervalMs } = options;
+  const config = parseDashboardRuntimeConfig({ apiBaseUrl: "/", basePath, pollingIntervalMs });
   const contentSecurityPolicy = getDashboardContentSecurityPolicy(frameAncestors);
 
   const handler = Effect.gen(function* serveDashboard() {
