@@ -2,12 +2,8 @@ import { fileURLToPath } from "node:url";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins, loadConfigFromFile, loadEnv } from "vite-plus";
 
+import { dependencyBuilds, packageTasks } from "../../packages/shared.config.ts";
 import { readDashboardDevServerEnvironment } from "./src/environment.js";
-
-const typeCheckTask = "type-check";
-
-const expressBuilds = ["@monque/dashboard-express#build", "@monque/management-express#build"];
-const effectBuilds = ["@monque/dashboard-effect#build", "@monque/management-effect#build"];
 
 const config = defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "MONQUE_DASHBOARD_");
@@ -16,34 +12,20 @@ const config = defineConfig(({ mode }) => {
   return {
     run: {
       tasks: {
+        ...packageTasks(),
         dev: {
           command: "vp dev",
           cache: false,
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
         },
         "dev:db": {
           command: "MONQUE_DASHBOARD_DEV_MODE=db vp dev",
           cache: false,
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
         },
         build: {
           command: "vp build",
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
+          dependsOn: dependencyBuilds,
           cache: {
             env: ["NODE_ENV", "MONQUE_DASHBOARD_*"],
             output: ["dist/**"],
@@ -53,52 +35,19 @@ const config = defineConfig(({ mode }) => {
           command: "vp preview",
           cache: false,
         },
-        "type-check": {
-          command: "effect-tsgo vp lint",
-          dependsOn: [
-            {
-              task: "build",
-              from: ["dependencies", "devDependencies"],
-            },
-          ],
-          cache: { output: [] },
-        },
-        test: {
-          command: "vp test run",
-          dependsOn: [typeCheckTask],
-          cache: false,
-        },
-        "test:unit:incremental": {
-          command: "vp test run --since-last-run",
-          dependsOn: [typeCheckTask],
-          cache: false,
-        },
-        "test:unit": {
-          command: "vp test run",
-          dependsOn: [typeCheckTask],
-          cache: {
-            env: ["CI", "TZ"],
-            output: [],
-          },
-        },
         "test:e2e": {
           command: "playwright test",
-          dependsOn: expressBuilds,
+          dependsOn: ["@monque/dashboard-express#build", "@monque/management-express#build"],
           cache: false,
         },
         "start:effect": {
           command: "bun ../../examples/effect-host/src/main.ts",
-          dependsOn: effectBuilds,
-          cache: false,
-        },
-        clean: {
-          command: "rimraf dist",
+          dependsOn: ["@monque/dashboard-effect#build", "@monque/management-effect#build"],
           cache: false,
         },
       },
     },
     test: {
-      environment: "node",
       include: ["tests/unit/**/*.test.{ts,tsx}"],
       setupFiles: ["../../packages/dashboard/tests/setup/browser.ts"],
     },
@@ -107,17 +56,12 @@ const config = defineConfig(({ mode }) => {
       "import.meta.env.MONQUE_DASHBOARD_DEV_CONFIG": JSON.stringify(environment),
     },
     resolve: {
+      tsconfigPaths: true,
       alias: {
-        "@": fileURLToPath(new URL("../../packages/dashboard/src", import.meta.url)),
-        "@dashboard-dev": fileURLToPath(new URL("src", import.meta.url)),
         "@monque/management/contract": fileURLToPath(
           new URL("../../packages/management/src/contract.ts", import.meta.url),
         ),
       },
-    },
-    build: {
-      outDir: "dist",
-      emptyOutDir: true,
     },
     server:
       environment.mode === "live" && liveApiBaseUrl !== undefined
@@ -132,24 +76,23 @@ const config = defineConfig(({ mode }) => {
             },
           }
         : { port: 3400 },
-    plugins:
-      lazyPlugins(async () => {
-        if (process.env["VITEST"] !== undefined && process.env["VITEST"].length > 0) {
-          return [viteReact()];
-        }
+    plugins: lazyPlugins(async () => {
+      if (process.env["VITEST"] !== undefined && process.env["VITEST"].length > 0) {
+        return [viteReact()];
+      }
 
-        // Defer workspace runtime imports until builds have produced their entrypoints.
-        const loaded = await loadConfigFromFile(
-          { command: "serve", mode },
-          fileURLToPath(new URL("vite.plugins.config.ts", import.meta.url)),
-        );
+      // Defer workspace runtime imports until builds have produced their entrypoints.
+      const loaded = await loadConfigFromFile(
+        { command: "serve", mode },
+        fileURLToPath(new URL("vite.plugins.config.ts", import.meta.url)),
+      );
 
-        if (!loaded) {
-          throw new Error("Could not load dashboard development plugins");
-        }
+      if (!loaded) {
+        throw new Error("Could not load dashboard development plugins");
+      }
 
-        return loaded.config.plugins ?? [];
-      }) ?? [],
+      return loaded.config.plugins ?? [];
+    }),
   };
 });
 
