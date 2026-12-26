@@ -101,7 +101,7 @@ try {
   const coreDirectory = path.join(directory, "core");
 
   const coreInstallMb = await install(coreDirectory, {
-    [core]: archives[core] ?? "",
+    [core]: archives[core],
     mongodb,
   });
 
