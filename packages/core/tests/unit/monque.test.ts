@@ -476,6 +476,24 @@ describe(Monque, () => {
         await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
       });
 
+      it("aborts it after the shutdown timeout if stop() waits for it", async () => {
+        const stop = monque.stop.bind(monque);
+        const ended = Promise.withResolvers<null>();
+        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
+          await ended.promise;
+          await stop();
+        });
+        signal?.addEventListener("abort", () => {
+          release();
+          ended.resolve(null);
+        });
+        const disposed = vi.fn<() => void>();
+        const disposing = monque.dispose().then(disposed);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(disposed).toHaveBeenCalledOnce();
+        await disposing;
+      });
+
       it("starts no job that MongoDB hands out after a stop() that throws at once", async () => {
         const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
         const read = Promise.withResolvers<null>();

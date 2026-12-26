@@ -723,16 +723,18 @@ export class Monque extends EventEmitter {
     };
 
     const stopping = callStop();
-    // Such a method can also fail or wait before it stops the processing.
+    // Such a method can also fail, or wait for the handlers before it stops the processing.
     const processingStopped = this.#stopProcessing();
-    // Only a failed stop rejects the disposal, and it must not skip the steps in between.
-    await Promise.allSettled([this.#initialization, stopping, processingStopped]);
+    const stops = Promise.allSettled([stopping, processingStopped]);
+    await Promise.allSettled([this.#initialization, processingStopped]);
     const initialized = this.#initialized;
     initialized?.processing.abortRunning();
     // Keep admitted reads and writes alive until their native results settle.
     await Promise.allSettled(this.#pendingPromises);
     await initialized?.processing.dispose();
-    await stopping;
+    // Only a failed stop rejects the disposal, and it must not skip the steps above.
+    await stops;
+    await Promise.all([stopping, processingStopped]);
   }
   /**
    * Whether the scheduler is started. It does not ask MongoDB, so ping the database in your health
