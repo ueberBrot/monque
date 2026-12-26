@@ -1,5 +1,65 @@
 # @monque/dashboard
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#793](https://github.com/ueberBrot/monque/pull/793) [`567ac0d`](https://github.com/ueberBrot/monque/commit/567ac0d2f5191aa5300cb319cb5924c58dd4c8cc) - The Dashboard now needs version 2.0 of the Management API. If you deploy them separately, for example with the Docker image, upgrade both together.
+
+- [#742](https://github.com/ueberBrot/monque/pull/742) [`7f13af9`](https://github.com/ueberBrot/monque/commit/7f13af98374ca927d39b79034806ca6603086f53) - `getDashboardManifestPath`, `DASHBOARD_RUNTIME_CONFIG_GLOBAL`, `DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID` and `DashboardRuntimeConfigSchema` are no longer exported. Join `getDashboardAssetDirectory()` with the `manifestPath` of `getDashboardAssetMetadata()` to find the manifest, read the runtime config names from the same metadata, and validate a runtime config with `parseDashboardRuntimeConfig()`.
+
+- [#761](https://github.com/ueberBrot/monque/pull/761) [`7c42625`](https://github.com/ueberBrot/monque/commit/7c4262505ddc9d2c625d4f1d0326c2270664a5d5) - The Docker image sends `Content-Security-Policy: frame-ancestors 'self'`, so other websites can no longer show the Dashboard in a frame. If you serve the Dashboard with your own adapter, send the result of the new function `getDashboardContentSecurityPolicy()` as this header.
+
+- [#773](https://github.com/ueberBrot/monque/pull/773) [`9aed660`](https://github.com/ueberBrot/monque/commit/9aed660d43bef1ad8dbf621595c183e8f17e3b1f) - You need Node.js 22.24 or later. Older versions of Node.js 22 have known security problems.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - All Monque packages now share one version and require each other at that version or later. Upgrade them together.
+
+### Patch Changes
+
+- [#744](https://github.com/ueberBrot/monque/pull/744) [`ccb4bcd`](https://github.com/ueberBrot/monque/commit/ccb4bcd2981f2e91a81c7e91448fb673b111f270) - The messages after a job action use correct grammar for one job and for several jobs. Deleting one job showed "1 job were removed from persistence." before.
+
+- [#791](https://github.com/ueberBrot/monque/pull/791) [`d765fe6`](https://github.com/ueberBrot/monque/commit/d765fe601c4f323e303603784a01483e7f648a1f) - If you open the command menu with a shortcut and close it again, the focus returns to the element that you were on. Before, it moved to the Commands button.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - Screen readers announce the selected date and time of a date field. Before, they announced only its label.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - After the host denies access to data, the dashboard forgets the loaded data. Before, a page showed the data and its actions again if the next refresh failed for another reason.
+
+- [#761](https://github.com/ueberBrot/monque/pull/761) [`7c42625`](https://github.com/ueberBrot/monque/commit/7c4262505ddc9d2c625d4f1d0326c2270664a5d5) - The Queue Views pages keep the loaded data and the pause controls if a refresh fails, and show the error above them. Before, one failed refresh replaced the whole page with the error. If the host denies access, the data is hidden.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - The list of available actions on the Health page includes pause and resume. Before, it showed "9 of 9 available" even if the host denied both.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - The Health page keeps the loaded data and the pause button if a refresh fails, and shows the error above them. Before, one failed refresh replaced the whole page with the error. If the host denies access, the page says so even if another request fails at the same time.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - The page of a job loads if the address has an invalid `queueLimit` or `queueCursor`, for example `?queueLimit=500`. Before, it showed an error.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - The page of a job keeps its actions if a refresh of the permissions fails. If the permissions cannot be loaded, the page shows the error with a Retry button, and the disabled actions say that the permissions have not loaded. Before, they said that the host application had not enabled them. If the host denies access to the permissions, the job is hidden, as on the Jobs page.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - Queue Views shows "1 job name" for one job name. Before, it showed "1 job names".
+
+- [#761](https://github.com/ueberBrot/monque/pull/761) [`7c42625`](https://github.com/ueberBrot/monque/commit/7c4262505ddc9d2c625d4f1d0326c2270664a5d5) - The page of a job shows and copies payloads that are or contain a `Date`, `BigInt`, `Map` or `Set`. Before, it said that a job with a date as its payload had no payload, and it could not copy a payload with a `BigInt`.
+
+- [#744](https://github.com/ueberBrot/monque/pull/744) [`ccb4bcd`](https://github.com/ueberBrot/monque/commit/ccb4bcd2981f2e91a81c7e91448fb673b111f270) - The Dashboard uses shorter and plainer texts. Every page shows "Sign in required" and "Access denied" for the same errors, and counts such as "1 job selected" are correct for one job.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - Only `?` opens the command menu. Before, `/` opened it too on keyboards that type it with Shift, for example German and French ones.
+
+- [#784](https://github.com/ueberBrot/monque/pull/784) [`c7c00ad`](https://github.com/ueberBrot/monque/commit/c7c00ad12c61387da040856663bf5470f0801c3f) - Loading placeholders stand still if the user prefers reduced motion. Before, they flickered.
+
+- [#761](https://github.com/ueberBrot/monque/pull/761) [`7c42625`](https://github.com/ueberBrot/monque/commit/7c4262505ddc9d2c625d4f1d0326c2270664a5d5) - The reschedule dialog and the date filters keep the exact time if you do not change it. Before, confirming a time in the hour that repeats at the end of summer time could move the job one hour earlier.
+
+- [#744](https://github.com/ueberBrot/monque/pull/744) [`ccb4bcd`](https://github.com/ueberBrot/monque/commit/ccb4bcd2981f2e91a81c7e91448fb673b111f270) - "Select all jobs on this page" checks every selected row. A job that a refresh added while another job was selected looked unselected before, although bulk actions included it.
+
+- [#791](https://github.com/ueberBrot/monque/pull/791) [`d765fe6`](https://github.com/ueberBrot/monque/commit/d765fe601c4f323e303603784a01483e7f648a1f) - If the Dashboard cannot start, the browser console shows the cause. Before, the page only showed a general configuration error.
+
+- [#799](https://github.com/ueberBrot/monque/pull/799) [`aef4427`](https://github.com/ueberBrot/monque/commit/aef4427abc7c0e8fa7e7e4af6f200c7c556f477d) - Update the shadcn components of the Dashboard. The pages look and work as before.
+
+- [#761](https://github.com/ueberBrot/monque/pull/761) [`7c42625`](https://github.com/ueberBrot/monque/commit/7c4262505ddc9d2c625d4f1d0326c2270664a5d5) - The Jobs page and the page of a Queue View load if the address has a parameter that the Dashboard does not know, for example `utm_source`. An invalid value, for example `?limit=abc`, falls back to its default. Before, they showed an error.
+
+- [#742](https://github.com/ueberBrot/monque/pull/742) [`7f13af9`](https://github.com/ueberBrot/monque/commit/7f13af98374ca927d39b79034806ca6603086f53) - The published package now contains the Vite manifest at the `manifestPath` that `getDashboardAssetMetadata()` returns.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - The Dashboard shows the attempt limit of a worker as "Attempt limit" instead of "Failure limit", and tells whether the scheduler is running instead of "healthy".
+
+- [#785](https://github.com/ueberBrot/monque/pull/785) [`e157b12`](https://github.com/ueberBrot/monque/commit/e157b12cfa9f2d7102456be8689607b47ad4af8e) - "Go to definition" on a type now opens the TypeScript source in the package instead of the generated declaration file.
+
 ## 0.9.1
 
 ### Patch Changes

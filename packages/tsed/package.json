@@ -1,6 +1,6 @@
 {
   "name": "@monque/tsed",
-  "version": "1.19.0",
+  "version": "2.0.0-next.0",
   "description": "Ts.ED integration for Monque - A robust, type-safe MongoDB job queue for TypeScript",
   "keywords": [
     "background-jobs",

@@ -1,6 +1,6 @@
 {
   "name": "@monque/dashboard-express",
-  "version": "0.6.0",
+  "version": "2.0.0-next.0",
   "description": "Express adapter for serving the Monque dashboard",
   "keywords": [
     "dashboard",

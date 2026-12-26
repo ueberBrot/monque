@@ -126,7 +126,7 @@
     },
     "packages/core": {
       "name": "@monque/core",
-      "version": "1.22.0",
+      "version": "2.0.0-next.0",
       "dependencies": {
         "@standard-schema/spec": "^1.1.0",
         "cron-parser": "^5.12.0",
@@ -159,7 +159,7 @@
     },
     "packages/dashboard": {
       "name": "@monque/dashboard",
-      "version": "0.9.1",
+      "version": "2.0.0-next.0",
       "dependencies": {
         "zod": "catalog:runtime",
       },
@@ -215,7 +215,7 @@
     },
     "packages/dashboard-effect": {
       "name": "@monque/dashboard-effect",
-      "version": "0.2.0",
+      "version": "2.0.0-next.0",
       "dependencies": {
         "@monque/dashboard": "workspace:^",
       },
@@ -233,7 +233,7 @@
     },
     "packages/dashboard-express": {
       "name": "@monque/dashboard-express",
-      "version": "0.6.0",
+      "version": "2.0.0-next.0",
       "dependencies": {
         "@monque/dashboard": "workspace:^",
       },
@@ -252,7 +252,7 @@
     },
     "packages/effect": {
       "name": "@monque/effect",
-      "version": "0.0.0",
+      "version": "2.0.0-next.0",
       "devDependencies": {
         "@effect/opentelemetry": "catalog:",
         "@effect/vitest": "catalog:",
@@ -280,7 +280,7 @@
     },
     "packages/management": {
       "name": "@monque/management",
-      "version": "0.13.0",
+      "version": "2.0.0-next.0",
       "dependencies": {
         "@orpc/contract": "catalog:",
         "@orpc/openapi": "catalog:",
@@ -306,7 +306,7 @@
     },
     "packages/management-effect": {
       "name": "@monque/management-effect",
-      "version": "0.2.0",
+      "version": "2.0.0-next.0",
       "devDependencies": {
         "@effect/platform-node": "catalog:",
         "@effect/vitest": "catalog:",
@@ -334,7 +334,7 @@
     },
     "packages/management-express": {
       "name": "@monque/management-express",
-      "version": "0.9.0",
+      "version": "2.0.0-next.0",
       "devDependencies": {
         "@monque/core": "workspace:*",
         "@monque/management": "workspace:*",
@@ -358,7 +358,7 @@
     },
     "packages/tsed": {
       "name": "@monque/tsed",
-      "version": "1.19.0",
+      "version": "2.0.0-next.0",
       "devDependencies": {
         "@monque/core": "workspace:*",
         "@opentelemetry/api": "catalog:",
