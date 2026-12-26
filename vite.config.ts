@@ -11,6 +11,7 @@ import type { OxlintConfig } from "vite-plus/lint";
 const ignoredFiles = [
   "**/.agents/**",
   "**/.claude/skills/**",
+  "**/.opencode/**",
   ".deepsec/**",
   "**/routeTree.gen.ts",
 ];

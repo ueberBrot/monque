@@ -23,9 +23,16 @@
     // Loaded by loadConfigFromFile or copied into isolated consumer installs.
     "apps/dashboard-dev/vite.plugins.config.ts",
   ],
-  // Uses that fallow cannot see: satteri in the docs Vite config, cookie in Ts.ED's FakeResponse,
-  // and the @monque devDependencies that tasks build first.
-  "ignoreDependencies": ["satteri", "cookie", "@monque/*"],
+  // Uses that fallow cannot see: satteri in the docs Vite config and cookie in Ts.ED's FakeResponse.
+  "ignoreDependencies": ["satteri", "cookie"],
+  "workspaces": {
+    "settings": {
+      // These list @monque packages so that tasks build them first.
+      "apps/docs": { "ignoreDependencies": ["@monque/*"] },
+      "examples/effect-host": { "ignoreDependencies": ["@monque/*"] },
+      "packages/verification": { "ignoreDependencies": ["@monque/*"] },
+    },
+  },
   "framework": [
     {
       "name": "monque-packed-consumer-tests",
