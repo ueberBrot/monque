@@ -183,11 +183,12 @@ ID and returns 50. To keep the old order, pass
 
 ## Removed exports of core
 
-| Removed                                                                 | Instead                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*` | Set the [retry options](/monque/core-concepts/retry/). |
-| `validateJobName`, `validateUniqueKey`                                  | `enqueue()` rejects invalid names and keys.            |
-| `@monque/core/effect`, `MonqueEffect`                                   | [`@monque/effect`](#effect-applications)               |
+| Removed                                                                              | Instead                                                            |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*`              | Set the [retry options](/monque/core-concepts/retry/).             |
+| `validateJobName`, `validateUniqueKey`                                               | `enqueue()` rejects invalid names and keys.                        |
+| `isPendingJob`, `isProcessingJob`, `isCompletedJob`, `isFailedJob`, `isCancelledJob` | Compare the status, for example `job.status === JobStatus.FAILED`. |
+| `@monque/core/effect`, `MonqueEffect`                                                | [`@monque/effect`](#effect-applications)                           |
 
 ## OpenTelemetry
 
