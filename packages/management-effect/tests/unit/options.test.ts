@@ -301,6 +301,7 @@ describe("defects", () => {
 it.effect.each([
   "allowedHosts",
   "authorize",
+  "readOnly",
   "serializePayload",
   "serializePayloadByJobName",
   "serializeText",

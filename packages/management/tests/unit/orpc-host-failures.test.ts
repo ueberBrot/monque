@@ -46,6 +46,7 @@ describe("failures of host code", () => {
   it.each([
     "allowedHosts",
     "authorize",
+    "readOnly",
     "serializePayload",
     "serializePayloadByJobName",
     "serializeText",

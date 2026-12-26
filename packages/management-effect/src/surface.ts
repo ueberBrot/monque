@@ -189,8 +189,8 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
 export const createEffectSurface = <TContext, R>(
   options: Omit<ManagementEffectOptions<TContext, R>, "context">,
 ) => {
-  // `createManagementSurface()` checks the other options, but it does not see these two.
-  for (const name of ["serializePayload", "serializePayloadByJobName"] as const) {
+  // `createManagementSurface()` checks the other options, but it does not see the value of these.
+  for (const name of ["readOnly", "serializePayload", "serializePayloadByJobName"] as const) {
     const option: unknown = options[name];
 
     if (option === null) {

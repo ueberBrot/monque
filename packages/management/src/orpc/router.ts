@@ -34,6 +34,7 @@ const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void
   for (const name of [
     "allowedHosts",
     "authorize",
+    "readOnly",
     "serializePayload",
     "serializePayloadByJobName",
     "serializeText",
