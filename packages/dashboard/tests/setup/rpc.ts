@@ -43,7 +43,7 @@ export const rpcInput = async (request: Request) => {
     .parse(JSON.parse(text)).json;
 };
 
-/** Answers each path from `answers`, or with the status that `failures` has for it. */
+/** Answers each path from `answers`, or with its status in `failures`, which a test can change later. */
 export const createRpcFetch =
   (answers: ReadonlyMap<string, object>, failures: Record<string, number> = {}): typeof fetch =>
   async (input, init) => {
