@@ -153,16 +153,16 @@ export interface MonqueOptions {
   jobRetention?:
     | {
         /** Delete completed jobs this many milliseconds after their last update. */
-        completed?: number | undefined;
+        completed?: number;
         /** Delete failed jobs this many milliseconds after their last update. */
-        failed?: number | undefined;
+        failed?: number;
         /** Delete cancelled jobs this many milliseconds after their last update. */
-        cancelled?: number | undefined;
+        cancelled?: number;
         /**
          * Milliseconds between two cleanups.
          * @default 3600000 (1 hour)
          */
-        interval?: number | undefined;
+        interval?: number;
       }
     | undefined;
   /**

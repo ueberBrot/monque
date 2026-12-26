@@ -5,14 +5,24 @@ import { MonqueError } from "@/shared";
 import { MAX_TIMER_DELAY } from "./timers.js";
 import type { MonqueOptions, RetryOptions } from "./types.js";
 
-type OptionWithoutDefault = "maxBackoffDelay" | "jobRetention" | "instanceConcurrency";
+type OptionWithoutDefault = "maxBackoffDelay" | "instanceConcurrency";
+
+type JobRetention = {
+  readonly [Key in keyof NonNullable<MonqueOptions["jobRetention"]>]?: number | undefined;
+};
 
 /** Monque options after defaults apply. Options without a default stay optional. */
 export interface ResolvedMonqueOptions
   extends
-    Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation" | "clock" | "random">>,
+    Required<
+      Omit<
+        MonqueOptions,
+        OptionWithoutDefault | "jobRetention" | "instrumentation" | "clock" | "random"
+      >
+    >,
     Pick<MonqueOptions, OptionWithoutDefault> {
   maxPayloadSize: number;
+  jobRetention: JobRetention | undefined;
   /** A tenth of `leaseDuration`, at most 30 seconds. */
   heartbeatInterval: number;
 }
