@@ -50,4 +50,14 @@ describe("command menu", () => {
       expect(invalidateQueries).toHaveBeenCalledOnce();
     },
   );
+
+  it("opens on ? and not on the / of a German keyboard", async () => {
+    render(<CommandMenu />);
+    fireEvent.keyDown(document, { key: "/", code: "Digit7", shiftKey: true });
+    expect(screen.queryByRole("dialog", { name: "Commands" })).toBeNull();
+    fireEvent.keyDown(document, { key: "?", code: "Minus", shiftKey: true });
+    await expect(screen.findByRole("dialog", { name: "Commands" })).resolves.toBeInstanceOf(
+      HTMLElement,
+    );
+  });
 });

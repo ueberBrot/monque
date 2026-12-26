@@ -14,7 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { cn } from "@/lib/utils";
-import { resolveDashboardApiErrorState } from "@/management-errors";
+import { resolveDashboardReadState } from "@/management-errors";
 
 const routeApi = getRouteApi("/health");
 const SUMMARY_SKELETON_CARD_COUNT = 3;
@@ -79,6 +79,25 @@ const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCa
         badgeLabel: "Not running",
         badgeVariant: "danger",
         icon: <AlertTriangle className="size-4" />,
+      };
+
+const getManagementApiSummary = (refreshFailed: boolean): HealthSummaryCardProps =>
+  refreshFailed
+    ? {
+        title: "Management API",
+        heading: "Last refresh failed",
+        description: "This page shows the data of an earlier refresh.",
+        badgeLabel: "Refresh failed",
+        badgeVariant: "warning",
+        icon: <AlertTriangle className="size-4" />,
+      }
+    : {
+        title: "Management API",
+        heading: "Management API reachable",
+        description: "Connected. Health and permissions are available.",
+        badgeLabel: "Reachable",
+        badgeVariant: "success",
+        icon: <RefreshCw className="size-4" />,
       };
 
 const getManagementModeSummary = (capabilities: CapabilitiesDto): HealthSummaryCardProps => {
@@ -162,6 +181,7 @@ const HealthDefinition = ({
 const HealthRouteContent = ({
   freshness,
   fetching,
+  refreshFailed,
   onRefresh,
   health,
   capabilities,
@@ -170,6 +190,7 @@ const HealthRouteContent = ({
   readonly onRefresh: () => void;
   readonly freshness: ReactNode;
   readonly fetching: boolean;
+  readonly refreshFailed: boolean;
   readonly health: SchedulerHealthDto;
   readonly capabilities: CapabilitiesDto;
   readonly pollingIntervalMs: number | undefined;
@@ -196,14 +217,7 @@ const HealthRouteContent = ({
       <div className="grid gap-4">
         <div className="grid gap-4 lg:grid-cols-3">
           <HealthSummaryCard {...schedulerSummary} />
-          <HealthSummaryCard
-            title="Management API"
-            heading="Management API reachable"
-            description="Connected. Health and permissions are available."
-            badgeLabel="Reachable"
-            badgeVariant="success"
-            icon={<RefreshCw className="size-4" />}
-          />
+          <HealthSummaryCard {...getManagementApiSummary(refreshFailed)} />
           <HealthSummaryCard {...managementModeSummary} />
         </div>
         <Collapsible className="rounded-lg border border-border bg-card px-5 py-3">
@@ -277,44 +291,51 @@ const HealthRoute = () => {
     ],
   });
 
-  if (healthQuery.isError || capabilitiesQuery.isError) {
-    const state = resolveDashboardApiErrorState(healthQuery.error ?? capabilitiesQuery.error);
+  const fetching = healthQuery.isFetching || capabilitiesQuery.isFetching;
 
-    return (
-      <DashboardState {...state}>
-        <RetryButton
-          fetching={healthQuery.isFetching || capabilitiesQuery.isFetching}
-          onRetry={() => {
-            void healthQuery.refetch();
-            void capabilitiesQuery.refetch();
-          }}
-        />
-      </DashboardState>
-    );
+  const refresh = (): void => {
+    void healthQuery.refetch();
+    void capabilitiesQuery.refetch();
+  };
+
+  const { error, showContent } = resolveDashboardReadState({
+    errors: [healthQuery.error, capabilitiesQuery.error],
+    hasData: healthQuery.data !== undefined && capabilitiesQuery.data !== undefined,
+    resource: "health",
+    refreshFailureTitle: "Health could not be refreshed",
+  });
+
+  const errorPanel = error ? (
+    <DashboardState {...error}>
+      <RetryButton fetching={fetching} onRetry={refresh} />
+    </DashboardState>
+  ) : null;
+
+  if (errorPanel && !showContent) {
+    return errorPanel;
   }
 
-  if (healthQuery.isPending || capabilitiesQuery.isPending) {
+  if (!healthQuery.data || !capabilitiesQuery.data) {
     return <HealthRoutePendingState />;
   }
 
   return (
     <div className="grid gap-6">
+      {errorPanel}
       <HealthRouteContent
         freshness={
           <QueryFreshness
             updatedAt={Math.min(healthQuery.dataUpdatedAt, capabilitiesQuery.dataUpdatedAt)}
-            fetching={healthQuery.isFetching || capabilitiesQuery.isFetching}
+            fetching={fetching}
             paused={
               healthQuery.fetchStatus === "paused" || capabilitiesQuery.fetchStatus === "paused"
             }
             pollingIntervalMs={runtimeConfig.pollingIntervalMs}
           />
         }
-        fetching={healthQuery.isFetching || capabilitiesQuery.isFetching}
-        onRefresh={() => {
-          void healthQuery.refetch();
-          void capabilitiesQuery.refetch();
-        }}
+        fetching={fetching}
+        refreshFailed={error !== undefined}
+        onRefresh={refresh}
         health={healthQuery.data}
         capabilities={capabilitiesQuery.data}
         pollingIntervalMs={runtimeConfig.pollingIntervalMs}

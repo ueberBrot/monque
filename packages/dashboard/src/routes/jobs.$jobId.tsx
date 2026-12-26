@@ -26,12 +26,13 @@ import { JobDetailView } from "@/features/jobs/job-detail-view";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
-import { resolveDashboardApiErrorState } from "@/management-errors";
+import { resolveDashboardReadState } from "@/management-errors";
 
+/** Search parameters of the link back. An invalid value falls back to its default. */
 const jobDetailSearchSchema = z.object({
   queueView: z.string().min(1).optional().catch(undefined),
-  queueCursor: z.string().optional(),
-  queueLimit: z.coerce.number().int().min(1).max(100).optional(),
+  queueCursor: z.string().optional().catch(undefined),
+  queueLimit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 });
 
 const routeApi = getRouteApi("/jobs/$jobId");
@@ -179,11 +180,26 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     return <JobDetailPending />;
   }
 
-  const refreshErrorHeading = jobQuery.data ? "Job detail could not be refreshed" : undefined;
+  const jobState = resolveDashboardReadState({
+    errors: [jobQuery.error],
+    hasData: jobQuery.data !== undefined,
+    resource: "job",
+    refreshFailureTitle: "Job detail could not be refreshed",
+  });
 
-  const readError = jobQuery.isError
-    ? resolveDashboardApiErrorState(jobQuery.error, "job", refreshErrorHeading)
-    : null;
+  const permissionState = resolveDashboardReadState({
+    errors: [capabilitiesQuery.error],
+    // The page also shows the job without the permissions, but not if the host denies access.
+    hasData: true,
+    resource: "health",
+    refreshFailureTitle: capabilitiesQuery.isLoadingError
+      ? "Your permissions could not be loaded"
+      : "Your permissions could not be refreshed",
+  });
+
+  const readError = permissionState.showContent
+    ? (jobState.error ?? permissionState.error)
+    : permissionState.error;
 
   const errorPanel = readError ? (
     <DashboardState {...readError}>
@@ -203,7 +219,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     </DashboardState>
   ) : null;
 
-  if (!jobQuery.data || (readError && readError.code !== "error")) {
+  if (!jobState.showContent || !permissionState.showContent || !jobQuery.data) {
     return errorPanel;
   }
 
@@ -237,7 +253,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
           <JobDetailActions
             job={job}
             busy={mutation.isPending}
-            capabilities={capabilitiesQuery.isError ? undefined : capabilitiesQuery.data}
+            capabilities={capabilitiesQuery.data}
             onRunAction={(input) => {
               mutation.mutate({ ...input, jobIds: [jobId] });
             }}
