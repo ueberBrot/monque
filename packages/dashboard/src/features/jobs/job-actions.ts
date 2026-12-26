@@ -327,6 +327,7 @@ export {
   type JobActionFeedbackTone,
   type JobActionKey,
   type JobActionRequest,
+  type JobActionsResult,
   prepareSingleJobAction,
   type RunJobActionsInput,
   runJobActions,
