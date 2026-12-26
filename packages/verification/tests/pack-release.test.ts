@@ -89,6 +89,9 @@ describe("release packing", () => {
           }),
         );
 
+        // An editor can leave a folder in packages/ that is not a package.
+        await mkdir(path.join(root, "packages/.editor"));
+
         const assets = path.join(root, "packages/adapter/dist/client/.vite");
         await mkdir(assets, { recursive: true });
         await writeFile(path.join(assets, "manifest.json"), "{}");
