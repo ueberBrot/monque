@@ -281,7 +281,7 @@ export class JobOwnership {
    * leases write heartbeats with their own clock, all others with MongoDB's.
    */
   async findActiveInstanceJob(): Promise<string | null> {
-    const { schedulerInstanceId, heartbeatInterval } = this.ctx.options;
+    const { schedulerInstanceId } = this.ctx.options;
 
     const activeJob = await this.ctx.collection.findOne({
       claimedBy: schedulerInstanceId,
@@ -292,7 +292,7 @@ export class JobOwnership {
           {
             $subtract: [
               { $cond: [{ $ifNull: [LEASE_EXPIRY, false] }, "$$NOW", this.now()] },
-              { $multiply: [{ $ifNull: ["$heartbeatInterval", heartbeatInterval] }, 2] },
+              { $multiply: ["$heartbeatInterval", 2] },
             ],
           },
         ],

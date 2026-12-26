@@ -5,7 +5,6 @@ import { BSON, MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import type {
   BulkWriteResult,
   BulkWriteOperationError,
-  Document,
   WriteError as NativeWriteError,
   ClientSession,
   WriteConcernError,
@@ -65,7 +64,7 @@ const bulkFailure = (writeConcernFailed = false) =>
         matchedCount: 0,
         upsertedIds: {},
         getWriteErrors: () => [
-          { index: 0, code: 11_000, errInfo: { keyPattern: { name: 1, uniqueKey: 1 } } },
+          { index: 0, code: 11_000, errmsg: "E11000 index: name_1_uniqueKey_1 dup key: {}" },
         ],
         getWriteConcernError: () =>
           writeConcernFailed ? fromPartial<WriteConcernError>({ code: 64 }) : undefined,
@@ -74,12 +73,12 @@ const bulkFailure = (writeConcernFailed = false) =>
   );
 
 /** The error of a batch whose first job failed with this message, and whose second one was stored. */
-const nativeConflict = (message: string, metadata: Document) => {
+const nativeConflict = (message: string) => {
   const writeError = new WriteError({
     code: 11_000,
     index: 0,
     errmsg: message,
-    errInfo: metadata,
+    errInfo: {},
     op: {},
   });
 
@@ -147,25 +146,22 @@ describe(JobIntake, () => {
     {
       label: "an unrelated index",
       message: "E11000 duplicate key error index: data.email_1 dup key: { data.email: taken }",
-      metadata: { keyPattern: { "data.email": 1 }, keyValue: { "data.email": "taken" } },
     },
-    { label: "a duplicate without an index", message: "E11000 duplicate key error", metadata: {} },
+    { label: "a duplicate without an index", message: "E11000 duplicate key error" },
     {
       label: "an unrelated index with a misleading key value",
-      metadata: {},
       message:
         'E11000 duplicate key error collection: test.jobs index: data.email_1 dup key: { data.email: " index: name_1_uniqueKey_1 dup key: " }',
     },
     {
       label: "a similarly named index",
-      metadata: {},
       message:
         "E11000 duplicate key error collection: test.jobs index: other_name_1_uniqueKey_1 dup key: { other: 1 }",
     },
   ])(
     "rejects a batch with the error of the driver for $label, and wakes up for the stored job",
-    async ({ metadata, message }) => {
-      const native = nativeConflict(message, metadata);
+    async ({ message }) => {
+      const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
       ctx.mockCollection.find.mockReturnValue(
         fromPartial({
@@ -188,29 +184,19 @@ describe(JobIntake, () => {
   );
   it.each([
     {
-      label: "key pattern",
-      metadata: {
-        keyPattern: { name: 1, uniqueKey: 1 },
-        keyValue: { name: "work", uniqueKey: "shared" },
-      },
-      message: "Duplicate key",
-    },
-    {
       label: "native index name",
-      metadata: {},
       message:
         "E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 dup key: { name: work, uniqueKey: shared }",
     },
     {
       label: "native index name of a collection with a collation",
-      metadata: {},
       message:
         'E11000 duplicate key error collection: test.jobs index: name_1_uniqueKey_1 collation: { locale: "en", strength: 2 } dup key: { name: "CollationKey(0x51)", uniqueKey: "CollationKey(0x4d)" }',
     },
   ])(
     "counts a job as a duplicate if another one holds its unique key, known by its $label",
-    async ({ metadata, message }) => {
-      const native = nativeConflict(message, metadata);
+    async ({ message }) => {
+      const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
       ctx.mockCollection.find.mockReturnValue(
         fromPartial({

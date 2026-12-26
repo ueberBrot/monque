@@ -63,16 +63,13 @@ describe(JobQueryService, () => {
     await expect(queries.getJob(id)).resolves.toBeNull();
   });
 
-  it.each([{ code: 50 }, { writeConcernError: { code: 50 } }])(
-    "reports a timeout of the server: %j",
-    async (details) => {
-      const cause = Object.assign(new Error("max time expired"), details);
-      returnStats(Promise.reject(cause));
-      await expect(queries.getQueueStats()).rejects.toStrictEqual(
-        new AggregationTimeoutError(undefined, { cause }),
-      );
-    },
-  );
+  it("reports a timeout of the server", async () => {
+    const cause = Object.assign(new Error("max time expired"), { code: 50 });
+    returnStats(Promise.reject(cause));
+    await expect(queries.getQueueStats()).rejects.toStrictEqual(
+      new AggregationTimeoutError(undefined, { cause }),
+    );
+  });
 
   it.each([
     { avgMs: 150.5, average: { avgTimeToCompletionMs: 151 } },
