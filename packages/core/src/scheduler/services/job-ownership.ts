@@ -283,21 +283,24 @@ export class JobOwnership {
   async findActiveInstanceJob(): Promise<string | null> {
     const { schedulerInstanceId, heartbeatInterval } = this.ctx.options;
 
-    const activeJob = await this.ctx.collection.findOne({
-      claimedBy: schedulerInstanceId,
-      status: JobStatus.PROCESSING,
-      $expr: {
-        $gte: [
-          "$lastHeartbeat",
-          {
-            $subtract: [
-              { $cond: [{ $ifNull: [LEASE_EXPIRY, false] }, "$$NOW", this.now()] },
-              { $multiply: [{ $ifNull: ["$heartbeatInterval", heartbeatInterval] }, 2] },
-            ],
-          },
-        ],
+    const activeJob = await this.ctx.collection.findOne(
+      {
+        claimedBy: schedulerInstanceId,
+        status: JobStatus.PROCESSING,
+        $expr: {
+          $gte: [
+            "$lastHeartbeat",
+            {
+              $subtract: [
+                { $cond: [{ $ifNull: [LEASE_EXPIRY, false] }, "$$NOW", this.now()] },
+                { $multiply: [{ $ifNull: ["$heartbeatInterval", heartbeatInterval] }, 2] },
+              ],
+            },
+          ],
+        },
       },
-    });
+      PRIMARY_READ,
+    );
 
     return activeJob ? String(activeJob["name"]) : null;
   }
