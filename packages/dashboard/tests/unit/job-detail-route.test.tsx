@@ -186,4 +186,21 @@ describe("Job detail route", () => {
     expect(requests.filter((path) => path === "/rpc/deleteJob")).toHaveLength(1);
     expect(requests.filter((path) => path === "/rpc/job")).toHaveLength(1);
   });
+
+  it.each(["queueLimit=many", "queueLimit=500", "queueCursor=123"])(
+    "opens the job when the address has the invalid parameter %s",
+    async (parameter) => {
+      const job = createJobDetail();
+      await renderDashboardRoute({
+        path: `/jobs/${job.id}?queueView=${job.name}&${parameter}`,
+        fetch: createJobDetailFetch(job),
+      });
+
+      await expect(screen.findByRole("heading", { name: job.name })).resolves.toBeInstanceOf(
+        HTMLElement,
+      );
+      const link = screen.getByRole("link", { name: `← Back to ${job.name}` });
+      expect(link.getAttribute("href")).toBe(`/queue-views/${job.name}`);
+    },
+  );
 });

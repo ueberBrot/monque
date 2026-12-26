@@ -28,10 +28,11 @@ import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { resolveDashboardApiErrorState } from "@/management-errors";
 
+/** Search parameters of the link back. An invalid value falls back to its default. */
 const jobDetailSearchSchema = z.object({
   queueView: z.string().min(1).optional().catch(undefined),
-  queueCursor: z.string().optional(),
-  queueLimit: z.coerce.number().int().min(1).max(100).optional(),
+  queueCursor: z.string().optional().catch(undefined),
+  queueLimit: z.coerce.number().int().min(1).max(100).optional().catch(undefined),
 });
 
 const routeApi = getRouteApi("/jobs/$jobId");
