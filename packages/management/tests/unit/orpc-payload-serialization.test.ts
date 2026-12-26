@@ -54,8 +54,9 @@ describe("payload serialization", () => {
 
     const response = await handleManagementGet(surface, "/api/v1/jobs");
 
-    await expect(response.json()).resolves.toMatchObject({
-      jobs: [{ payload: { source: "global" } }],
+    await expect(response.json()).resolves.toStrictEqual({
+      ...createPage(),
+      jobs: [expect.objectContaining({ payload: { source: "global" } })],
     });
   });
 
