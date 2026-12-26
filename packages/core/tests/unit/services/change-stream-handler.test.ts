@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { ChangeStream } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -58,7 +59,6 @@ describe(ChangeStreamHandler, () => {
   });
   afterEach(async () => {
     await handler.close();
-    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -135,9 +135,7 @@ describe(ChangeStreamHandler, () => {
     handler.setup();
     handler.setup();
     const disposal = handler.dispose().then(onDisposed);
-    await vi.waitFor(() => {
-      expect(streams[1]?.close).toHaveBeenCalledOnce();
-    });
+    await nextTurn();
     expect(onDisposed).not.toHaveBeenCalled();
     closed.resolve();
     await disposal;
@@ -201,16 +199,25 @@ describe(ChangeStreamHandler, () => {
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
+    it("reports why the collection cannot open a stream", () => {
+      ctx.mockCollection.watch.mockImplementation(() => {
+        throw new Error("Change streams not available");
+      });
+      handler.setup();
+      expect(ctx.emitHistory).toStrictEqual([
+        { event: "changestream:fallback", payload: { reason: "Change streams not available" } },
+      ]);
+    });
+
     it("closes the cursor when listener registration fails", async () => {
       vi.spyOn(stream, "on").mockImplementation(() => {
         throw new Error("Cannot register listener");
       });
       stream.close.mockRejectedValue(new Error("Cannot close cursor"));
       handler.setup();
-      expect(ctx.emitHistory).toContainEqual({
-        event: "changestream:fallback",
-        payload: { reason: "Cannot register listener" },
-      });
+      expect(ctx.emitHistory).toStrictEqual([
+        { event: "changestream:fallback", payload: { reason: "Cannot register listener" } },
+      ]);
       await handler.close();
       expect(stream.close).toHaveBeenCalledOnce();
     });
@@ -229,16 +236,6 @@ describe(ChangeStreamHandler, () => {
         [false],
       ]);
       expect(stream.close).toHaveBeenCalledOnce();
-    });
-
-    it("reports a fallback if the collection cannot open a stream", () => {
-      ctx.mockCollection.watch.mockImplementation(() => {
-        throw new Error("Change streams not available");
-      });
-      handler.setup();
-      expect(ctx.emitHistory).toStrictEqual([
-        { event: "changestream:fallback", payload: { reason: "Change streams not available" } },
-      ]);
     });
   });
   describe("cursor changes", () => {

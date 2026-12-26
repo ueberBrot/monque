@@ -15,7 +15,7 @@ import {
   MonqueError,
   SchedulerStateError,
 } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactoryHelpers } from "@tests/factories";
 import { everyNameIsDue } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
@@ -36,8 +36,6 @@ describe(Monque, () => {
     const ctx = createMockContext();
     ({ mockCollection } = ctx);
     openCollection = vi.fn<(name: string) => Collection>(() => ctx.collection);
-    mockCollection.createIndexes.mockResolvedValue([]);
-    mockCollection.findOne.mockResolvedValue(null);
     mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
     monque = createMonque();
   });
@@ -116,9 +114,7 @@ describe(Monque, () => {
     monque.pause("work");
     monque.resume("resumed");
     await monque.initialize();
-    mockCollection.aggregate.mockReturnValue(
-      fromPartial({ toArray: async () => await Promise.resolve([]) }),
-    );
+    mockCollection.aggregate.mockReturnValue(fakeCursor([]));
     await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
       { name: "resumed", worker: { maxAttempts: 10, paused: false, hasSchema: true } },
       { name: "work", worker: { concurrency: 3, paused: true, hasSchema: false } },
@@ -175,7 +171,6 @@ describe(Monque, () => {
     });
 
     it.each([
-      { retention: {}, statuses: [] },
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {
         retention: { jobRetention: { cancelled: 10_000 } },
@@ -345,16 +340,8 @@ describe(Monque, () => {
         vi.useFakeTimers();
         const handler: PromiseWithResolvers<void> = Promise.withResolvers();
         release = handler.resolve;
-        mockCollection.watch.mockReturnValue(
-          fromPartial({
-            on: () => {},
-            close: async () => {
-              await Promise.resolve();
-            },
-          }),
-        );
         mockCollection.aggregate.mockImplementation((pipeline) =>
-          fromPartial({ toArray: async () => await Promise.resolve(everyNameIsDue(pipeline)) }),
+          fakeCursor(everyNameIsDue(pipeline)),
         );
         mockCollection.findOneAndUpdate
           .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))

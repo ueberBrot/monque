@@ -118,7 +118,6 @@ vp install --frozen-lockfile
 vp run check
 vp run lint:semguard
 vp run check:models
-vp run check:tla
 vp run test
 vp run build
 ```
@@ -127,7 +126,7 @@ vp run build
 browser tests, [set up MongoDB and Chromium](./apps/dashboard-dev/README.md#tests).
 Then run `vp run test:all` from the repository root.
 
-`vp run check:models` checks the Spock models. `vp run check:tla` checks retry delays.
+`vp run check:models` checks the Spock models.
 
 `vp run deepsec:changes` reviews your branch for security bugs with an AI agent. See the
 [security scan](./.deepsec/README.md).

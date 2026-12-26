@@ -1,5 +1,5 @@
 import { Collection } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus, Monque } from "@/index";
 import type { Job } from "@/index";
@@ -8,7 +8,7 @@ import { createManualClock } from "@tests/setup/clock.js";
 import { checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
 import { requireValue } from "@tests/setup/require-value.js";
 
-import { createOperationLog, waitUntil } from "./helpers.js";
+import { createOperationLog, spyOnNextCollection, waitUntil } from "./helpers.js";
 
 const LEASE = 300_000;
 const HEARTBEAT = 30_000;
@@ -21,9 +21,6 @@ interface Run {
 
 describe("random lease sequences", () => {
   const suite = useSchedulers("lease-sequences");
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   /** A scheduler that claims, renews and recovers only when the test tells it to. */
   const createScheduler = async (
@@ -31,10 +28,9 @@ describe("random lease sequences", () => {
     { now, onComplete }: { now: () => number; onComplete: () => void },
   ) => {
     const { clock, advance } = createManualClock(now());
-    const collection = suite.db.collection(collectionName);
+    const collection = spyOnNextCollection(suite.db, collectionName);
     const operations = createOperationLog();
     const runs = new Set<Run>();
-    vi.spyOn(suite.db, "collection").mockReturnValueOnce(collection);
 
     const monque = new Monque(suite.db, {
       collectionName,

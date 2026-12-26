@@ -15,7 +15,7 @@ interface Run {
   options?: MonqueOptions;
   job: Partial<PersistedJob>;
   failure?: Error;
-  event: Pick<MonqueEventMap["job:fail"], "willRetry"> | null;
+  event?: Pick<MonqueEventMap["job:fail"], "willRetry">;
   stored: Partial<PersistedJob>;
 }
 
@@ -26,19 +26,16 @@ describe("job lifecycle", () => {
     {
       outcome: "completes",
       job: { failCount: 1 },
-      event: null,
       stored: { status: JobStatus.COMPLETED, failCount: 1 },
     },
     {
       outcome: "waits for the next run of its schedule",
       job: { failCount: 1, repeatInterval: "0 0 1 1 *" },
-      event: null,
       stored: { status: JobStatus.PENDING, failCount: 0 },
     },
     {
       outcome: "waits for the next run of a schedule that only earlier versions accept",
       job: { repeatInterval: "0 0 0 1 1 *" },
-      event: null,
       stored: { status: JobStatus.PENDING, failCount: 0 },
     },
     {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { getNextCronDate, validateCronExpression } from "@/shared";
 import {
@@ -11,6 +11,10 @@ import {
 const NOW = new Date("2025-01-01T10:30:00.000Z");
 
 describe("cron", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it.each([
     { expression: "30 9 * * 1", timezone: "UTC", next: "2025-01-06T09:30:00.000Z" },
     { expression: "30 9 * * 1", timezone: "Asia/Tokyo", next: "2025-01-06T00:30:00.000Z" },
@@ -58,6 +62,7 @@ describe("cron", () => {
   );
 
   it("uses the current time and the timezone of the server by default", () => {
+    vi.stubEnv("TZ", "America/New_York");
     const before = Date.now();
     const next = getNextCronDate("0 9 * * *");
     expect(next.getHours()).toBe(9);

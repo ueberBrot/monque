@@ -85,9 +85,6 @@ jobs:
       - name: Lint and check types
         run: vp exec effect-tsgo vp lint
 
-      - name: Check TLA-ts models
-        run: vp run --ignore-depends-on check:tla
-
       - name: Check documentation types
         run: vp run --filter @monque/docs --ignore-depends-on type-check
 

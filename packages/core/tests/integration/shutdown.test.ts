@@ -34,11 +34,6 @@ describe("shutdown", () => {
       const timedOut = Promise.withResolvers<MonqueEventMap["scheduler:error"]>();
       monque.once("scheduler:error", timedOut.resolve);
 
-      while (time.pendingTimers() === 0) {
-        // oxlint-disable-next-line eslint/no-await-in-loop -- The drain registers its timer after the change stream closed.
-        await nextTurn();
-      }
-
       time.advance(SHUTDOWN_TIMEOUT);
 
       return await timedOut.promise;
