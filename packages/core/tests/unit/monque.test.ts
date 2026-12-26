@@ -362,6 +362,16 @@ describe(Monque, () => {
       await disposing;
     });
 
+    it("rejects every call with the error of a stop() that throws at once", async () => {
+      const problem = new Error("Stop failed");
+      vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+        throw problem;
+      });
+      const disposing = monque.dispose();
+      expect(monque.dispose()).toBe(disposing);
+      await expect(disposing).rejects.toBe(problem);
+    });
+
     describe("with a running job", () => {
       const onError = vi.fn<(name: string) => void>();
       let release: () => void;

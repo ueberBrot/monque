@@ -709,11 +709,17 @@ export class Monque extends EventEmitter {
     const completion: PromiseWithResolvers<void> = Promise.withResolvers();
     this.#disposal = completion.promise;
     // Publish completion before stop listeners can reenter disposal.
-    completion.resolve(this.#finishDisposal(this.stop()));
+    completion.resolve(this.#finishDisposal());
 
     return this.#disposal;
   }
-  async #finishDisposal(stopping: Promise<void>): Promise<void> {
+  async #finishDisposal(): Promise<void> {
+    // A subclass can override `stop()` with a method that throws at once.
+    const stop = async () => {
+      await this.stop();
+    };
+
+    const stopping = stop();
     // Only a failed stop rejects the disposal, and it must not skip the steps in between.
     await Promise.allSettled([this.#initialization, stopping]);
     const initialized = this.#initialized;
