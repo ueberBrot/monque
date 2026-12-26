@@ -5,6 +5,7 @@ import type {
   QueueViewSummaryDto,
 } from "@monque/management/contract";
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Activity, CircleAlert, CircleCheckBig, Clock3, ServerCog } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
@@ -27,7 +28,6 @@ import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { JobStatusBadge } from "@/features/jobs/job-status-badge";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
-import { cn } from "@/lib/utils";
 import type { resolveDashboardApiErrorState } from "@/management-errors";
 
 const payloadValidationLabels = new Map<boolean | undefined, string | undefined>([
@@ -43,24 +43,6 @@ const OVERVIEW_STATS = [
 ] as const;
 
 const queueViewSkeletonKeys = ["skeleton-1", "skeleton-2", "skeleton-3", "skeleton-4"] as const;
-
-const QueueViewsStatePanel = ({
-  children,
-  description,
-  title,
-}: {
-  readonly children?: ReactNode;
-  readonly description: string;
-  readonly title: string;
-}): ReactElement => (
-  <section className="grid min-w-0 gap-4">
-    <div className="grid gap-2">
-      <h1 className="text-2xl font-semibold text-balance">{title}</h1>
-      <p className="max-w-3xl text-sm text-muted-foreground">{description}</p>
-    </div>
-    {children}
-  </section>
-);
 
 const QueueViewsLoadingState = (): ReactElement => (
   <output aria-label="Loading Queue Views…" className="grid gap-6">
@@ -127,10 +109,12 @@ const QueueViewDetailLoadingState = (): ReactElement => (
 );
 
 const QueueViewsEmptyState = (): ReactElement => (
-  <QueueViewsStatePanel
-    title="Queue Views"
-    description="There are no jobs and no workers yet. A Queue View appears here for each job name."
-  />
+  <section className="grid min-w-0 gap-2">
+    <h1 className="text-2xl font-semibold text-balance">Queue Views</h1>
+    <p className="max-w-3xl text-sm text-muted-foreground">
+      There are no jobs and no workers yet. A Queue View appears here for each job name.
+    </p>
+  </section>
 );
 
 const QueueViewsErrorState = ({
@@ -402,12 +386,7 @@ const QueueViewJobsTable = ({
         {freshness}
         <RefreshButton onRefresh={onRefresh} />
         {jobsPage.hasPreviousPage ? (
-          <ButtonLink
-            to="/queue-views/$name"
-            params={{ name }}
-            search={{ limit: search.limit }}
-            variant="outline"
-          >
+          <ButtonLink to="/queue-views/$name" params={{ name }} search={{ limit: search.limit }}>
             Back to first page
           </ButtonLink>
         ) : null}
@@ -452,7 +431,6 @@ const QueueViewJobsTable = ({
             to="/queue-views/$name"
             params={{ name }}
             search={{ limit: search.limit, cursor: jobsPage.cursor }}
-            variant="outline"
           >
             Next page
           </ButtonLink>

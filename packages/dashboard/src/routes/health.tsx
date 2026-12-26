@@ -1,6 +1,7 @@
 import type { CapabilitiesDto, SchedulerHealthDto } from "@monque/management/contract";
 import { useQueries } from "@tanstack/react-query";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
+import { cn } from "cn";
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -13,20 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
-import { cn } from "@/lib/utils";
 import { resolveDashboardReadState } from "@/management-errors";
 
 const routeApi = getRouteApi("/health");
 const SUMMARY_SKELETON_CARD_COUNT = 3;
-const HEALTH_PANEL_CLASS_NAME = "rounded-lg border border-border bg-card p-5";
 
-const HealthPanel = ({
-  children,
-  className,
-}: {
-  readonly children: ReactNode;
-  readonly className?: string;
-}) => <section className={cn(HEALTH_PANEL_CLASS_NAME, className)}>{children}</section>;
+const HealthPanel = ({ children }: { readonly children: ReactNode }) => (
+  <section className="rounded-lg border border-border bg-card p-5">{children}</section>
+);
 
 const HealthRoutePendingState = () => (
   <output aria-label="Loading Health…" className="grid min-w-0 gap-6">

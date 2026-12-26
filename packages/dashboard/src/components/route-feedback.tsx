@@ -23,9 +23,7 @@ const DashboardRouteError = () => {
           void router.invalidate();
         }}
       />
-      <ButtonLink to="/queue-views" variant="outline">
-        Go to Queue Views
-      </ButtonLink>
+      <ButtonLink to="/queue-views">Go to Queue Views</ButtonLink>
     </DashboardState>
   );
 };
@@ -35,9 +33,7 @@ const DashboardRouteNotFound = () => (
     title="Route not found"
     description="This address does not match a dashboard page."
   >
-    <ButtonLink to="/queue-views" variant="outline">
-      Go to Queue Views
-    </ButtonLink>
+    <ButtonLink to="/queue-views">Go to Queue Views</ButtonLink>
   </DashboardState>
 );
 

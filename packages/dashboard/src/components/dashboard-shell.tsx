@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Activity, LaptopMinimal, Layers, ListTodo, Menu, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -19,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Toaster } from "@/components/ui/sonner";
-import { cn } from "@/lib/utils";
 
 const THEME_STORAGE_KEY = "monque-dashboard-theme";
 

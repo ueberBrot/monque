@@ -1,5 +1,6 @@
 import type { JobDto } from "@monque/management/contract";
 import JsonView from "@uiw/react-json-view";
+import { cn } from "cn";
 import { AlertTriangle, ChevronDown, Copy } from "lucide-react";
 import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from "react";
 
@@ -15,7 +16,6 @@ import {
   serializePayloadForClipboard,
 } from "@/lib/job-detail";
 import { isJsonContainer } from "@/lib/type-guards";
-import { cn } from "@/lib/utils";
 
 import { JobStatusBadge } from "./job-status-badge.js";
 

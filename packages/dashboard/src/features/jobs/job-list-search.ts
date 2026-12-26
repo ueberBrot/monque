@@ -3,7 +3,7 @@ import {
   JobListSortDirectionDtoSchema,
   JobStatusDtoSchema,
 } from "@monque/management/contract";
-import type { JobListQueryDto } from "@monque/management/contract";
+import type { JobListQueryDto, JobListSortByDto } from "@monque/management/contract";
 import { z } from "zod";
 
 import { parseDashboardDate } from "@/lib/dates";
@@ -52,8 +52,6 @@ type JobsRouteSearchInput = {
   readonly [Key in keyof JobsRouteSearch]?: JobsRouteSearch[Key] | undefined;
 };
 
-type JobListSortByDto = JobsRouteSearch["sortBy"];
-
 const parseJobsRouteSearch = (search: JobsRouteSearchInput): JobsRouteSearch =>
   JobsRouteSearchSchema.parse(search);
 
@@ -86,7 +84,6 @@ const getNextSort = (
 export {
   getJobsSearchIdentity,
   getNextSort,
-  type JobListSortByDto,
   type JobsRouteSearch,
   type JobsRouteSearchInput,
   parseJobsRouteSearch,

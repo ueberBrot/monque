@@ -1,8 +1,8 @@
+import { cn } from "cn";
 import { RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 
 const TONE_CLASS_NAMES = {
   default: "border-border bg-card text-foreground",

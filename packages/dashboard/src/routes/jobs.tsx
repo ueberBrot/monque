@@ -1,4 +1,4 @@
-import type { JobDto } from "@monque/management/contract";
+import type { JobDto, JobListSortByDto } from "@monque/management/contract";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
@@ -30,7 +30,7 @@ import {
   parseJobsRouteSearch,
   toJobListQueryInput,
 } from "@/features/jobs/job-list-search";
-import type { JobListSortByDto, JobsRouteSearch } from "@/features/jobs/job-list-search";
+import type { JobsRouteSearch } from "@/features/jobs/job-list-search";
 import { JobsBulkActions } from "@/features/jobs/jobs-bulk-actions";
 import { JobsFilters } from "@/features/jobs/jobs-filters";
 import { JobsTable } from "@/features/jobs/jobs-table";
@@ -271,7 +271,6 @@ const JobsPagination = ({
       <ButtonLink
         to="/jobs"
         search={{ ...search, cursor: previousCursor }}
-        variant="outline"
         disabled={!hasPreviousPage}
       >
         {previousPageLabel}
@@ -279,7 +278,6 @@ const JobsPagination = ({
       <ButtonLink
         to="/jobs"
         search={{ ...search, cursor: nextCursor }}
-        variant="outline"
         onClick={onNextPage}
         disabled={!hasNextPage}
       >
