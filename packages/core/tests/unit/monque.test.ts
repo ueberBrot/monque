@@ -179,6 +179,20 @@ describe(Monque, () => {
       expect(indexes.map(({ name }) => name)).not.toContain("monque_cancelled_retention");
     });
 
+    it("uses the retention of a class with getters", async () => {
+      class Retention {
+        readonly #age = 10_000;
+
+        get cancelled() {
+          return this.#age;
+        }
+      }
+
+      await createMonque({ jobRetention: new Retention() }).initialize();
+      const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
+      expect(indexes.map(({ name }) => name)).toContain("monque_cancelled_retention");
+    });
+
     it.each([
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {
@@ -407,6 +421,17 @@ describe(Monque, () => {
         release();
         await disposing;
         expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
+      });
+
+      it("waits for it even if it froze its signal", async () => {
+        Object.freeze(signal);
+        const settled = vi.fn<() => void>();
+        const disposing = Promise.allSettled([monque.dispose()]).then(settled);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(settled).not.toHaveBeenCalled();
+        release();
+        await disposing;
+        expect(settled).toHaveBeenCalledOnce();
       });
 
       it("ends the processing if stop() fails before it does anything", async () => {

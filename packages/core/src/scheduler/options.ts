@@ -63,6 +63,7 @@ const NON_NEGATIVE_DELAY: NumberRange = { min: 0, max: MAX_TIMER_DELAY };
 
 const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
   const leaseDuration = options.leaseDuration ?? 300_000;
+  const { jobRetention } = options;
 
   return {
     leaseDuration,
@@ -79,7 +80,13 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
     skipIndexCreation: options.skipIndexCreation ?? false,
     maxBackoffDelay: options.maxBackoffDelay,
     instanceConcurrency: options.instanceConcurrency,
-    jobRetention: options.jobRetention && { ...options.jobRetention },
+    // A spread would lose the getters of a class instance.
+    jobRetention: jobRetention && {
+      completed: jobRetention.completed,
+      failed: jobRetention.failed,
+      cancelled: jobRetention.cancelled,
+      interval: jobRetention.interval,
+    },
     maxPayloadSize: options.maxPayloadSize ?? MAX_PAYLOAD_SIZE,
   };
 };
