@@ -372,15 +372,15 @@ export interface QueueViewWorkerSummary {
   /** Jobs that the worker runs now. */
   readonly activeCount: number;
   /** Whether the worker or the whole scheduler is paused. */
-  readonly paused?: boolean;
+  readonly paused: boolean;
   /** Whether the worker checks payloads against a schema. */
-  readonly hasSchema?: boolean;
+  readonly hasSchema: boolean;
   /** Attempt limit of the worker, or else of the scheduler. */
-  readonly maxAttempts?: number;
+  readonly maxAttempts: number;
   /** Base retry delay of the worker, or else of the scheduler, in milliseconds. */
-  readonly baseRetryInterval?: number;
+  readonly baseRetryInterval: number;
   /** Longest retry delay of the worker, or else of the scheduler, in milliseconds. */
-  readonly maxBackoffDelay?: number;
+  readonly maxBackoffDelay: number;
 }
 
 /** The stored jobs and the local worker of one job name. */

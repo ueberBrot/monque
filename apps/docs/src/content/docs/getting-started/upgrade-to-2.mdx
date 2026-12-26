@@ -282,8 +282,10 @@ If you pass your own scheduler object instead of a `Monque` instance:
 - Pass the second argument of `retryJob()` and `deleteJob()` on. It contains the status that the job must
   still have.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
-- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views. `maxAttempts` is at
-  least 1.
+- Return `avgTimeToCompletionMs` in the counts.
+- Return `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` in each `worker` of
+  the queue views. `maxAttempts` replaces `maxRetries` and is at least 1. If one of these fields is missing,
+  the request for the queue views fails with status 500.
 - Await `isRunning()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
   type `ManagementMonque`. They can return a promise now.
 
@@ -292,7 +294,7 @@ The API uses the new names of core, so change your own clients:
 - Bulk requests take `createdBefore` and `createdAfter`. An empty selector is now an error. To change the
   jobs of every name, send a `status` or a date.
 - Counts contain `avgTimeToCompletionMs`.
-- `worker` in a queue view contains `maxAttempts`.
+- `worker` in a queue view contains `maxAttempts`, and none of its fields is optional anymore.
 - `actions` in the capabilities always contains `setJobPriority`, `pause` and `resume`.
 - The health response contains `scheduler.running` instead of `scheduler.healthy`.
 
