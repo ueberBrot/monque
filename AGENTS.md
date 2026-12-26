@@ -21,6 +21,13 @@ for each new rule.
 `spec/` holds Spock models of the queue. Run `vp run check:models` after you
 change one, or change the order of steps that it describes.
 
+### Dashboard components
+
+`packages/dashboard/src/components/ui` holds the unchanged shadcn components. Put
+your changes in a component outside this folder. To update a file, run
+`vp exec shadcn add <name> --overwrite --yes` in `packages/dashboard`, then
+`vp fmt`.
+
 ### Dependency skills
 
 Before changing code that uses a dependency, run `vp run skills list` from the
