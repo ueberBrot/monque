@@ -4,4 +4,4 @@
 "@monque/management-effect": patch
 ---
 
-The Management API throws a `TypeError` at the start if `authorize`, `readOnly`, `allowedHosts` or a serializer option is `null`. Before, it treated `null` as a missing option, so `authorize: null` allowed every action.
+The Management API throws a `TypeError` at the start if `authorize`, `readOnly`, `allowedHosts` or a serializer option is `null`. Before, it treated `null` as a missing option, so `authorize: null` could allow every action.
