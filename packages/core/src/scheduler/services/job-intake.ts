@@ -4,7 +4,6 @@ import type {
   ClientSession,
   Collection,
   Document,
-  Filter,
   MongoBulkWriteError,
   WithId,
 } from "mongodb";
@@ -22,7 +21,6 @@ import type {
   ScheduleOptions,
 } from "@/jobs";
 import {
-  ConnectionError,
   getNextCronDate,
   PayloadTooLargeError,
   toConnectionError,
@@ -208,7 +206,7 @@ export class JobIntake {
       const persisted =
         job.uniqueKey === undefined
           ? await this.insert(job, session)
-          : await this.insertUnique(operation, job, job.uniqueKey, session);
+          : await this.insertUnique(job, job.uniqueKey, session);
 
       if (persisted.status === JobStatus.PENDING) {
         this.notify([persisted], session);
@@ -217,7 +215,7 @@ export class JobIntake {
       return persisted;
     } catch (error) {
       // A transaction needs the driver's own error to decide about a retry.
-      if (session?.inTransaction() === true || error instanceof ConnectionError) {
+      if (session?.inTransaction() === true) {
         throw error;
       }
 
@@ -237,7 +235,6 @@ export class JobIntake {
   }
   /** Store the job, or return the one that already holds the unique key. */
   private async insertUnique<T>(
-    operation: "enqueue" | "schedule",
     job: NewJob<T>,
     uniqueKey: string,
     session: ClientSession | undefined,
@@ -257,7 +254,10 @@ export class JobIntake {
         throw error;
       }
 
-      result = await this.findCompetingJob(filter, session);
+      result = await this.ctx.collection.findOne(filter, {
+        readPreference: "primary",
+        ...(session && { session }),
+      });
 
       if (!result) {
         throw error;
@@ -265,21 +265,10 @@ export class JobIntake {
     }
 
     if (!result) {
-      throw new ConnectionError(
-        `Failed to ${operation} job: findOneAndUpdate returned no document`,
-      );
+      throw new Error("findOneAndUpdate returned no document");
     }
 
     return documentToPersistedJob<T>(result);
-  }
-  private async findCompetingJob(
-    filter: Filter<Document>,
-    session: ClientSession | undefined,
-  ): Promise<WithId<Document> | null> {
-    return await this.ctx.collection.findOne(filter, {
-      readPreference: "primary",
-      ...(session && { session }),
-    });
   }
   private async persistMany(
     jobs: NewJob[],
