@@ -11,8 +11,7 @@ import { MonqueService } from "@/services";
 
 class TestableMonqueModule extends MonqueModule {
   async registerWith(monque: Monque): Promise<void> {
-    this.monque = monque;
-    await this.registerJobs();
+    await this.registerJobs(monque);
   }
 }
 

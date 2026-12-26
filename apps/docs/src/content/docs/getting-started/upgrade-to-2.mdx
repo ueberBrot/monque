@@ -356,4 +356,6 @@ With `@monque/management-effect`:
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.
 - `JobStore` no longer has the field `type`. It was always `"controller"`, so remove the code that reads it.
+- If a subclass of `MonqueModule` calls or overrides `registerJobs()`, use the new parameter:
+  `registerJobs(monque)`.
 - `ProviderTypes.CRON` and the type `ProviderType` are gone. No provider had this type.
