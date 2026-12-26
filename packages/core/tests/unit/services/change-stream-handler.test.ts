@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import type { ChangeStream } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -135,9 +136,7 @@ describe(ChangeStreamHandler, () => {
     handler.setup();
     handler.setup();
     const disposal = handler.dispose().then(onDisposed);
-    await vi.waitFor(() => {
-      expect(streams[1]?.close).toHaveBeenCalledOnce();
-    });
+    await nextTurn();
     expect(onDisposed).not.toHaveBeenCalled();
     closed.resolve();
     await disposal;

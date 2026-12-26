@@ -85,13 +85,19 @@ describe(JobOwnership, () => {
     expect(lockedAt).toBeGreaterThanOrEqual(before);
     expect(lockedAt).toBeLessThanOrEqual(after);
     expect(deadline - lockedAt).toBe(30_000);
+    const old = new Date(0);
+    await collection.updateOne(
+      {},
+      { $set: { lastHeartbeat: old, updatedAt: old, leaseExpiresAt: old } },
+    );
     time = 0;
     await ownership.renewClaims(["claim-1"]);
     const renewed = await read();
     expect({
       heartbeat: requireValue(renewed.lastHeartbeat).getTime() >= before,
+      update: renewed.updatedAt.getTime() >= before,
       deadline: requireValue(renewed.leaseExpiresAt).getTime() >= deadline,
-    }).toStrictEqual({ heartbeat: true, deadline: true });
+    }).toStrictEqual({ heartbeat: true, update: true, deadline: true });
   });
 
   it.each([null, ""])("completes a job with %j as its repeat interval", async (repeatInterval) => {
