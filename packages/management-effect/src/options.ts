@@ -71,7 +71,7 @@ export interface ManagementEffectOptions<TContext = unknown, R = never, E = neve
 }
 
 export const normalizeBasePath = (basePath: `/${string}` | undefined): `/${string}` | undefined => {
-  let normalized = basePath?.slice(1);
+  let normalized = basePath?.replace(/^\//u, "");
 
   while (normalized?.endsWith("/") === true) {
     normalized = normalized.slice(0, -1);
