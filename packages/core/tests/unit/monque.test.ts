@@ -170,6 +170,15 @@ describe(Monque, () => {
       expect(mockCollection.createIndexes).not.toHaveBeenCalled();
     });
 
+    it("keeps the retention that it was created with", async () => {
+      const jobRetention: NonNullable<MonqueOptions["jobRetention"]> = { failed: 10_000 };
+      const scheduler = createMonque({ jobRetention });
+      jobRetention.cancelled = 0;
+      await scheduler.initialize();
+      const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
+      expect(indexes.map(({ name }) => name)).not.toContain("monque_cancelled_retention");
+    });
+
     it.each([
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {

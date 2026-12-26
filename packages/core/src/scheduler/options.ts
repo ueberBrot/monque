@@ -79,7 +79,7 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
     skipIndexCreation: options.skipIndexCreation ?? false,
     maxBackoffDelay: options.maxBackoffDelay,
     instanceConcurrency: options.instanceConcurrency,
-    jobRetention: options.jobRetention,
+    jobRetention: options.jobRetention && { ...options.jobRetention },
     maxPayloadSize: options.maxPayloadSize ?? MAX_PAYLOAD_SIZE,
   };
 };

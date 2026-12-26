@@ -77,10 +77,6 @@ export class ChangeStreamHandler {
   }
   /** Open a stream. It replaces the current one. */
   setup(): void {
-    if (!this.ctx.isRunning()) {
-      return;
-    }
-
     const previous = this.lifetime;
     const lifetime: StreamLifetime = { attempts: 0, cursor: null };
     // Replace it before closing, because listeners of a closing cursor can call this method.

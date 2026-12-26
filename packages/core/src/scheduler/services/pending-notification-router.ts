@@ -55,10 +55,6 @@ export class PendingNotificationRouter {
   }
   /** Poll for all names now and at every interval. */
   start(): void {
-    if (!this.ctx.isRunning()) {
-      return;
-    }
-
     const run = this.currentRun();
 
     if (!run.started) {
