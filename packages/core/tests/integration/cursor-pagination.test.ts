@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { CursorDirection, JobCursorSortDirection, JobCursorSortField, JobStatus } from "@/jobs";
 import type { CursorOptions, CursorPage, JobCursorSort } from "@/jobs";
 import type { Monque } from "@/scheduler";
+import { InvalidCursorError } from "@/shared";
 import { useSchedulers } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
 import { requireValue } from "@tests/setup/require-value.js";
@@ -122,6 +123,19 @@ describe("cursor pagination", () => {
       { numRuns: 30 },
     );
   }, 60_000);
+
+  it("rejects the cursor of a job whose sort date is a string of digits", async () => {
+    const { monque, collection } = await suite.create({ skipIndexCreation: true });
+    await collection.insertMany(JobFactory.buildList(2));
+    await collection.updateMany({}, [{ $set: { nextRunAt: "1700000000000" } }]);
+    const sort = { by: "nextRunAt", direction: "desc" } as const;
+    const { cursor, hasNextPage } = await monque.getJobsWithCursor({ limit: 1, sort });
+
+    expect(hasNextPage).toBe(true);
+    await expect(monque.getJobsWithCursor({ limit: 1, sort, cursor })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
 
   it("reads the jobs that match a filter, page by page", async () => {
     const { monque, collection } = await suite.create();

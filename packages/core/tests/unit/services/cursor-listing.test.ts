@@ -119,7 +119,8 @@ describe(CursorListing, () => {
         { date: "" },
         { date: 123 },
         { date: "not-a-date" },
-        { by: "identifier" },
+        { date: "9223372036854775808" },
+        { date: "-9223372036854775809" },
       ].map((change) => ({
         problem: JSON.stringify(change),
         cursor: cursorOf({ id: ID, ...BY_UPDATE, date: DATE, ...change }),
@@ -171,6 +172,9 @@ describe(CursorListing, () => {
       const summary = await listing.getJobSummariesWithCursor();
       expect(summary.cursor).toBe(full.cursor);
       expect(summary.jobs[0]).not.toHaveProperty("data");
+      expect(ctx.mockCollection.aggregate).toHaveBeenLastCalledWith(expect.anything(), {
+        maxTimeMS: 30_000,
+      });
       const [fullRead, summaryRead] = readPipelines();
       expect(fullRead).not.toContainEqual({ $unset: "data" });
       expect(summaryRead).toContainEqual({ $unset: "data" });

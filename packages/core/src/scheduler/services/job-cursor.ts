@@ -16,28 +16,23 @@ interface CursorPayload {
   readonly id: string;
   readonly by: unknown;
   readonly direction: unknown;
+  /** The type name of a value that is not a date, which has no valid cursor. */
   readonly date: string | null;
 }
-
-/** Tell whether a value is a date in milliseconds, or null for a job without a date. */
-const isDate = (value: unknown): value is string | null =>
-  value === null || (typeof value === "string" && /^-?\d{1,19}$/u.test(value));
 
 const isCursorPayload = (value: unknown): value is CursorPayload => {
   if (typeof value !== "object" || value === null) {
     return false;
   }
 
-  const { id, by, date }: { id?: unknown; by?: unknown; date?: unknown } = value;
+  const { id, date }: { id?: unknown; date?: unknown } = value;
 
   return (
-    typeof id === "string" &&
-    ObjectId.isValid(id) &&
-    (by === JobCursorSortField.IDENTIFIER ? date === null : isDate(date))
+    typeof id === "string" && ObjectId.isValid(id) && (date === null || typeof date === "string")
   );
 };
 
-const parsePayload = (cursor: string): CursorPayload => {
+const parsePayload = (cursor: string) => {
   try {
     const payload: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf-8"));
 
@@ -45,7 +40,7 @@ const parsePayload = (cursor: string): CursorPayload => {
       throw new TypeError("The payload must contain a job ID and a sort");
     }
 
-    return payload;
+    return { ...payload, date: payload.date === null ? null : Long.fromStringStrict(payload.date) };
   } catch (error) {
     throw new InvalidCursorError("Invalid cursor payload", { cause: error });
   }
@@ -53,7 +48,7 @@ const parsePayload = (cursor: string): CursorPayload => {
 
 /**
  * The expression that reads the date for a cursor. MongoDB formats it, because it can store dates that
- * are NaN in JavaScript. A value of another type stays as it is, and its cursor is invalid.
+ * are NaN in JavaScript. For a value of another type, it returns the name of the type.
  */
 export const cursorDate = (by: JobCursorSort["by"]) => {
   if (by === JobCursorSortField.IDENTIFIER) {
@@ -66,7 +61,7 @@ export const cursorDate = (by: JobCursorSort["by"]) => {
     $cond: [
       { $eq: [{ $type: field }, "date"] },
       { $toString: { $toLong: field } },
-      { $ifNull: [field, null] },
+      { $cond: [{ $gt: [field, null] }, { $type: field }, null] },
     ],
   };
 };
@@ -84,7 +79,7 @@ const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPosition => {
     throw new InvalidCursorError("Cursor does not match requested sort");
   }
 
-  return { id: new ObjectId(id), date: date === null ? null : Long.fromString(date) };
+  return { id: new ObjectId(id), date };
 };
 
 /** Select the jobs after a position. Jobs with a null or missing date sort before all dates. */
