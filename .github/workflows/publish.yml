@@ -18,8 +18,7 @@ jobs:
     runs-on: ubuntu-26.04
     environment: npm
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       id-token: write
     timeout-minutes: 15
     outputs:
