@@ -36,13 +36,7 @@ jobs:
       - name: Fetch pinned PR commit
         env:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          READ_TOKEN: ${{ github.token }}
-        run: |
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.extraheader
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$READ_TOKEN" | base64 -w0)"
-          export GIT_CONFIG_VALUE_0
-          git fetch --no-tags origin "$HEAD_SHA"
+        run: git fetch --no-tags origin "$HEAD_SHA"
 
       - name: Generate changeset commit
         id: changeset
