@@ -46,27 +46,17 @@ jobs:
         env:
           FORCE: ${{ inputs.force }}
         run: |
-          if [[ "$FORCE" == "true" ]]; then
-            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-          elif [ -f .changeset/pre.json ]; then
+          should_deploy=true
+          if [[ "$FORCE" != "true" && -f .changeset/pre.json ]]; then
             echo "Prerelease mode. The site keeps the documentation of the latest stable release."
-            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-          else
-            if [ -d .changeset ]; then
-              COUNT=$(find .changeset -name "*.md" ! -name "README.md" | wc -l | xargs)
-              if [ "$COUNT" -eq "0" ]; then
-                echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-              else
-                echo "Pending changesets found. Documentation will be updated on release."
-                echo "should_deploy=false" >> "$GITHUB_OUTPUT"
-              fi
-            else
-              echo "should_deploy=true" >> "$GITHUB_OUTPUT"
-            fi
+            should_deploy=false
+          elif [[ "$FORCE" != "true" && -n $(find .changeset -name "*.md" ! -name "README.md") ]]; then
+            echo "Pending changesets found. Documentation will be updated on release."
+            should_deploy=false
           fi
+          echo "should_deploy=$should_deploy" >> "$GITHUB_OUTPUT"
 
       - name: Setup Vite+
-        id: setup
         if: steps.decide.outputs.should_deploy == 'true'
         uses: ./.github/actions/setup-vite-plus
         with:

@@ -22,6 +22,14 @@ type TransportOptions<TContext> = Parameters<
   ManagementSurface<TContext>["rpcHandler"]["handle"]
 >[1];
 
+interface EffectSurface<TContext, R> {
+  handle: (
+    transport: "openApiHandler" | "rpcHandler",
+    request: Request,
+    handleOptions: TransportOptions<TContext>,
+  ) => Effect.Effect<Response | undefined, ManagementTransportError, R | Scope.Scope>;
+}
+
 type RunEffect<R> = <A, E>(start: () => Effect.Effect<A, E, R>) => Promise<A>;
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- An application can throw any value.
@@ -188,7 +196,7 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
 /** One Management Surface for all requests. Its Effects run in the context of each request. */
 export const createEffectSurface = <TContext, R>(
   options: Omit<ManagementEffectOptions<TContext, R>, "context">,
-) => {
+): EffectSurface<TContext, R> => {
   // `createManagementSurface()` checks the other options, but it does not see the value of these.
   for (const name of ["readOnly", "serializePayload", "serializePayloadByJobName"] as const) {
     const option: unknown = options[name];

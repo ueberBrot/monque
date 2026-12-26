@@ -4,34 +4,31 @@ import { defineConfig, loadEnv } from "vite-plus";
 import type { ViteDevServer } from "vite-plus";
 
 import { readDashboardDevServerEnvironment } from "./src/environment.js";
+import { createLocalDbManagementServer } from "./src/local-db/management-server.js";
+import { createManagementMiddleware, MANAGEMENT_MOUNT_PATH } from "./src/management-middleware.js";
+import { createMockManagementHandler } from "./src/mock/management-server.js";
 import { isDashboardDevScenarioId } from "./src/mock/scenario-catalog.js";
 
-export default defineConfig(async ({ mode }) => {
+const startLocalDbServer = async (
+  server: ViteDevServer,
+  localServer: ReturnType<typeof createLocalDbManagementServer>,
+) => {
+  try {
+    await localServer.start();
+  } catch (error) {
+    server.config.logger.error(error instanceof Error ? error.message : String(error));
+  }
+};
+
+export default defineConfig(({ mode }) => {
   const { environment, mongoUri, databaseName } = readDashboardDevServerEnvironment(
     loadEnv(mode, process.cwd(), "MONQUE_DASHBOARD_"),
   );
 
   const devMode = environment.mode;
 
-  const { createLocalDbManagementServer } = await import("./src/local-db/management-server.js");
-
-  const { createManagementMiddleware, MANAGEMENT_MOUNT_PATH } =
-    await import("./src/management-middleware.js");
-
-  const { createMockManagementHandler } = await import("./src/mock/management-server.js");
   const mockHandler = createMockManagementHandler();
   let localDbServer: ReturnType<typeof createLocalDbManagementServer> | undefined;
-
-  const startLocalDbServer = async (
-    server: ViteDevServer,
-    localServer: ReturnType<typeof createLocalDbManagementServer>,
-  ) => {
-    try {
-      await localServer.start();
-    } catch (error) {
-      server.config.logger.error(error instanceof Error ? error.message : String(error));
-    }
-  };
 
   return {
     plugins: [

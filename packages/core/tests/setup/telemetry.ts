@@ -52,7 +52,6 @@ export const recordOperations = () => {
   };
 
   return {
-    operations,
     instrumentation,
     surrounding,
     find: (operation: MonqueOperation) => operations.find((item) => item.operation === operation),
@@ -88,7 +87,6 @@ export const makeTelemetryHost = () => {
     tracerProvider,
     meterProvider,
     spanExporter,
-    metricExporter,
     /** Finished operations by `operation` and `outcome`. */
     readCounts: async () => {
       const metrics = await readMetrics();

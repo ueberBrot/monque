@@ -73,12 +73,6 @@ export const isUniqueJobConflict = (error: unknown): error is MongoServerError =
   isDriverError(error, "MongoServerError") && isUniqueJobIndexPattern(error["keyPattern"]);
 
 export const isUniqueJobBulkConflict = (error: WriteError): boolean => {
-  const pattern: unknown = error.errInfo?.["keyPattern"];
-
-  if (pattern !== undefined) {
-    return isUniqueJobIndexPattern(pattern);
-  }
-
   const [description, key] = error.errmsg?.split(" dup key: ", 2) ?? [];
 
   return (

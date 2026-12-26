@@ -167,7 +167,7 @@ describe("enqueue", () => {
 
   it("does not announce the jobs of an open transaction, because no other session sees them", async () => {
     const { intake, notifications } = await createIntake();
-    const client = await getMongoClient();
+    const client = getMongoClient();
     await using session = client.startSession();
     session.startTransaction();
     await intake.enqueue("inside", {}, { session, uniqueKey: "key" });

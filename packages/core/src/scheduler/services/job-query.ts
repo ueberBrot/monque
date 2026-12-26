@@ -50,14 +50,8 @@ const countStatus = (status: JobStatusType) => ({ $sum: { $cond: [hasStatus(stat
 
 const MAX_TIME_MS_EXPIRED = 50;
 
-const isTimeout = (value: unknown): value is { readonly code: typeof MAX_TIME_MS_EXPIRED } =>
-  typeof value === "object" &&
-  value !== null &&
-  "code" in value &&
-  value.code === MAX_TIME_MS_EXPIRED;
-
 const isAggregationTimeout = (error: Error): boolean =>
-  [error, "writeConcernError" in error ? error.writeConcernError : undefined].some(isTimeout);
+  "code" in error && error.code === MAX_TIME_MS_EXPIRED;
 
 /** Reads single jobs, statistics and Queue Views. */
 export class JobQueryService {

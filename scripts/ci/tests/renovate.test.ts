@@ -81,7 +81,7 @@ describe("Renovate changesets", () => {
 
   it("generates a changeset commit from pinned PR manifests without executing or checking out PR files", () => {
     const { cwd, git, writeText, write, commit, generate } = repository();
-    write("package.json", { catalog: { mongodb: "6.0.0" } });
+    write("package.json", { workspaces: { catalog: { mongodb: "6.0.0" } } });
     write("packages/core/package.json", {
       name: "@monque/core",
       dependencies: { mongodb: "catalog:" },
@@ -93,7 +93,7 @@ describe("Renovate changesets", () => {
     });
     const base = commit();
     write("package.json", {
-      catalog: { mongodb: "7.0.0" },
+      workspaces: { catalog: { mongodb: "7.0.0" } },
       scripts: { prepare: "touch untrusted-code-ran" },
     });
     writeText("scripts/renovate-generate-changeset.ts", "throw new Error('untrusted')");
@@ -107,10 +107,8 @@ describe("Renovate changesets", () => {
     const { result, generated } = generate(base, head);
     expect(result.status, result.stderr).toBe(0);
     expect(git("rev-parse", `${generated}^`)).toBe(head);
-    expect(git("diff", "--name-only", head, `${generated}`)).toMatch(
-      /^\.changeset\/renovate-deps-[0-9a-f]{16}\.md$/u,
-    );
     const changesetPath = git("diff", "--name-only", head, `${generated}`);
+    expect(changesetPath).toMatch(/^\.changeset\/renovate-deps-[0-9a-f]{16}\.md$/u);
     expect({
       changeset: git("show", `${generated}:${changesetPath}`),
       generator: git("show", `${generated}:scripts/renovate-generate-changeset.ts`),
@@ -129,7 +127,7 @@ describe("Renovate changesets", () => {
     const { git, write, commit, generate } = repository();
 
     const update = (version: string) => {
-      write("package.json", { catalogs: { runtime: { express: version } } });
+      write("package.json", { workspaces: { catalogs: { runtime: { express: version } } } });
 
       for (const [name, manifest] of Object.entries<JsonObject>({
         zeta: { dependencies: { mongodb: version, zod: version } },
@@ -162,14 +160,14 @@ describe("Renovate changesets", () => {
     {
       name: "only a development dependency changes",
       before: {
-        "package.json": { catalog: { tooling: "1.0.0" } },
+        "package.json": { workspaces: { catalog: { tooling: "1.0.0" } } },
         "packages/core/package.json": {
           name: "@monque/core",
           devDependencies: { tooling: "catalog:", "@monque/adapter": "^0.1.0" },
         },
       },
       after: {
-        "package.json": { catalog: { tooling: "2.0.0" } },
+        "package.json": { workspaces: { catalog: { tooling: "2.0.0" } } },
         "packages/core/package.json": {
           name: "@monque/core",
           devDependencies: { tooling: "catalog:", "@monque/adapter": "^0.2.0" },
@@ -236,13 +234,13 @@ describe("Renovate changesets", () => {
     {
       name: "a peer dependency in the catalog",
       before: {
-        "package.json": { catalog: { express: "^5.2.1" } },
+        "package.json": { workspaces: { catalog: { express: "^5.2.1" } } },
         "packages/adapter/package.json": {
           name: "@monque/adapter",
           peerDependencies: { express: "catalog:" },
         },
       },
-      after: { "package.json": { catalog: { express: "^5.3.0" } } },
+      after: { "package.json": { workspaces: { catalog: { express: "^5.3.0" } } } },
     },
     {
       name: "Node.js",
@@ -274,7 +272,7 @@ describe("Renovate changesets", () => {
     const { git, write, commit, generate } = repository();
 
     const setVersions = (tooling: string, express: string) => {
-      write("package.json", { catalog: { tooling, express } });
+      write("package.json", { workspaces: { catalog: { tooling, express } } });
 
       return commit();
     };
@@ -291,13 +289,16 @@ describe("Renovate changesets", () => {
     expect(generated).toBeNull();
   });
 
-  it("ignores a malformed manifest", () => {
-    const { writeText, write, commit, generate } = repository();
-    write("packages/core/package.json", { name: "@monque/core" });
+  it.each([
+    { path: "packages/core/package.json", text: "{not JSON" },
+    { path: "package.json", text: '{"workspaces":["packages/*"],"catalog":{"mongodb":"7.0.0"}}' },
+  ])("fails for $path with the content $text", ({ path, text }) => {
+    const { writeAll, writeText, commit, generate } = repository();
+    writeAll({ "package.json": {}, "packages/core/package.json": { name: "@monque/core" } });
     const base = commit();
-    writeText("packages/core/package.json", "{not JSON");
+    writeText(path, text);
     const { result, generated } = generate(base, commit());
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status).not.toBe(0);
     expect(generated).toBeNull();
   });
 

@@ -1,5 +1,5 @@
 import { ObjectId } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { JobSelector } from "@/jobs";
@@ -19,9 +19,6 @@ import { spyOnNextCollection } from "./helpers.js";
 describe("management of many jobs", () => {
   const suite = useSchedulers("bulk-management-api");
   const queueName = "bulk-management-test-queue";
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it.each([
     { label: "", options: {}, index: undefined },

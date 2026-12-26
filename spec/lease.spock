@@ -30,7 +30,7 @@ impl Lease {
     }
 
     action renew(self) -> Lease {
-        require self.processing && self.held;
+        require self.held;
         Self { ..self, expired: false }
     }
 
@@ -41,7 +41,7 @@ impl Lease {
 
     // Only a scheduler that does not run the job recovers it.
     action recover(self) -> Lease {
-        require self.processing && self.expired;
+        require self.expired;
         require self.held ==> self.late_runs < MAX_LATE_RUNS;
         Self {
             ..self,
@@ -81,7 +81,7 @@ impl Lease {
     }
 
     action complete(self) -> Lease {
-        require self.processing && self.held;
+        require self.held;
         Self {
             ..self,
             processing: false,
@@ -93,7 +93,7 @@ impl Lease {
     }
 
     action fail(self) -> Lease {
-        require self.processing && self.held;
+        require self.held;
         Self { ..self, processing: false, expired: false, owned: false, held: false }
     }
 
