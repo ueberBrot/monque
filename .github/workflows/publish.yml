@@ -46,10 +46,8 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-vite-plus
         with:
-          node-version: "24"
           registry-url: "https://registry.npmjs.org"
           cache: "false"
-          task-cache: "false"
 
       - name: Create Release PR or Publish
         id: changesets
