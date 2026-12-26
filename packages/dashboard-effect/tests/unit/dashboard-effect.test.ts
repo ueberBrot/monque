@@ -1,3 +1,4 @@
+// @effect-diagnostics unstableApiUsage:off
 import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -5,9 +6,11 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { getDashboardAssetDirectory, parseDashboardRuntimeConfig } from "@monque/dashboard";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import { Etag, HttpPlatform, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { createDashboardEffectLayer } from "../../src/index";
@@ -20,13 +23,14 @@ const makeClient = (
     DashboardEffectOptions<never, Identity | HttpServerRequest.HttpServerRequest>
   > = {},
   middleware: Layer.Layer<never, never, HttpRouter.HttpRouter> = Layer.empty,
+  fileSystem: Layer.Layer<FileSystem.FileSystem> = NodeFileSystem.layer,
 ) => {
   const app = HttpRouter.toWebHandler(
     createDashboardEffectLayer({ basePath: "/ops/ui", apiBaseUrl: "/control", ...options }).pipe(
       HttpRouter.provideRequest(
         Layer.mergeAll(
-          HttpPlatform.layer.pipe(Layer.provide([NodeFileSystem.layer, Etag.layerWeak])),
-          NodeFileSystem.layer,
+          HttpPlatform.layer.pipe(Layer.provide([fileSystem, Etag.layerWeak])),
+          fileSystem,
           Path.layer,
           Layer.succeed(Identity, "operator"),
         ),
@@ -99,6 +103,36 @@ describe("Dashboard Effect", () => {
     expect(response.status).toBe(404);
     await expect(response.text()).resolves.toBe("");
   });
+
+  it("answers a path below a file and a path that is too long with 404", async () => {
+    const send = makeClient();
+    const page = await send("/ops/ui");
+    const asset = /src="(?<asset>[^" ]+\.js)"/u.exec(await page.text())?.[1] ?? "";
+    const child = await send(`${asset}/child.js`);
+    const tooLong = await send(`/ops/ui/assets/${"a".repeat(300)}.js`);
+
+    expect([child.status, tooLong.status]).toStrictEqual([404, 404]);
+  });
+
+  it.each(["PermissionDenied", "Unknown"] as const)(
+    "answers an asset with 500 when the file system fails with %s",
+    async (_tag) => {
+      const send = makeClient(
+        {},
+        Layer.empty,
+        FileSystem.layerNoop({
+          realPath: () =>
+            Effect.fail(
+              PlatformError.systemError({ _tag, module: "FileSystem", method: "realPath" }),
+            ),
+        }),
+      );
+
+      const response = await send("/ops/ui/assets/index.js");
+
+      expect(response.status).toBe(500);
+    },
+  );
 
   it("lets only its own origin and the given origins embed the page", async () => {
     const page = await makeClient()("/ops/ui");
