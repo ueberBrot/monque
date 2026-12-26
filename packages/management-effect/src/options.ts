@@ -71,17 +71,11 @@ export interface ManagementEffectOptions<TContext = unknown, R = never, E = neve
 }
 
 export const normalizeBasePath = (basePath: `/${string}` | undefined): `/${string}` | undefined => {
-  let normalized = basePath;
+  let normalized = basePath?.slice(1);
 
   while (normalized?.endsWith("/") === true) {
-    // SAFETY: Removing trailing slashes preserves a leading slash until the root becomes empty.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Input already requires a leading slash.
-    normalized = normalized.slice(0, -1) as `/${string}`;
+    normalized = normalized.slice(0, -1);
   }
 
-  if (normalized === undefined || normalized.length === 0) {
-    return undefined;
-  }
-
-  return normalized;
+  return normalized === undefined || normalized === "" ? undefined : `/${normalized}`;
 };
