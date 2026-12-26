@@ -160,6 +160,15 @@ describe("Express Management Adapter", () => {
     expect(deleteJobs).not.toHaveBeenCalled();
   });
 
+  it.each(["authorize", "serializePayload"])("does not start with null as %s", (hook) => {
+    const options = fromPartial<ManagementExpressRouterOptions>({
+      monque: createManagementMonque(),
+      [hook]: null,
+    });
+
+    expect(() => createManagementExpressRouter(options)).toThrow(TypeError);
+  });
+
   it.each([
     ["/monque/api/v1/health", 200],
     ["/monque/api/v1/jobs", 401],

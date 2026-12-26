@@ -23,12 +23,14 @@ const copyManagementOptions = function copyManagementOptions<TContext>(
   return {
     monque,
     ...(maxBodySize !== undefined && { maxBodySize }),
-    ...(trustedOrigins && { trustedOrigins }),
+    ...(trustedOrigins !== undefined && { trustedOrigins }),
     ...(readOnly !== undefined && { readOnly }),
     ...(parallelCapabilityChecks !== undefined && { parallelCapabilityChecks }),
-    ...(serializePayloadByJobName && { serializePayloadByJobName }),
-    ...(options.authorize && { authorize: options.authorize.bind(options) }),
-    ...(options.serializePayload && { serializePayload: options.serializePayload.bind(options) }),
+    ...(serializePayloadByJobName !== undefined && { serializePayloadByJobName }),
+    ...(options.authorize !== undefined && { authorize: options.authorize.bind(options) }),
+    ...(options.serializePayload !== undefined && {
+      serializePayload: options.serializePayload.bind(options),
+    }),
   };
 };
 
