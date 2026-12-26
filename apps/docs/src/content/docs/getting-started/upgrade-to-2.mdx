@@ -344,6 +344,8 @@ With `@monque/management-effect`:
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
+- `context().get("MONQUE_JOB")` returns `undefined`. The job is the first argument of the job method, so pass it
+  on to the services that need it.
 - Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
   `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. In a test that waits for a job,
   run it after `PlatformTest.create()`. See
