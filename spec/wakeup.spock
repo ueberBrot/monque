@@ -21,7 +21,7 @@ impl Wakeup {
     }
 
     action start(self) -> Wakeup {
-        Self { ..self, running: true, due: self.running && self.due, overdue: false }
+        Self { ..self, running: true, due: false, overdue: false }
     }
 
     action stop(self) -> Wakeup {

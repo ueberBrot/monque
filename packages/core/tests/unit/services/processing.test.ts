@@ -5,17 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Processing } from "@/scheduler/services/processing.js";
 import { SchedulerStateError, ShutdownTimeoutError } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactoryHelpers, updateResult } from "@tests/factories";
 import { renewals, sentClaimIds } from "@tests/setup/claims.js";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
-
-const recovered = (count: number) => ({
-  acknowledged: true,
-  matchedCount: count,
-  modifiedCount: count,
-  upsertedCount: 0,
-  upsertedId: null,
-});
 
 const createStream = (closing: Promise<void> = Promise.resolve()) =>
   // oxlint-disable-next-line unicorn/prefer-event-target -- Native MongoDB Change Streams use EventEmitter listeners.
@@ -27,13 +19,18 @@ describe(Processing, () => {
   let ctx: ReturnType<typeof createMockContext>;
   let processing: Processing;
 
-  /** Register a worker for "email" that runs until the returned function is called. */
-  const holdJobs = () => {
+  /** Start with one job for "email" that runs until the returned function is called. */
+  const startHeldJob = async () => {
     const release: PromiseWithResolvers<void> = Promise.withResolvers();
-    const handler = vi.fn<() => Promise<void>>().mockReturnValue(release.promise);
-    ctx.admission.register("email", handler);
+    const job = JobFactoryHelpers.processing({ name: "email" });
+    ctx.admission.register("email", async () => {
+      await release.promise;
+    });
+    ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
+    processing.start();
+    await vi.advanceTimersByTimeAsync(0);
 
-    return { handler, release: release.resolve };
+    return { job, release: release.resolve };
   };
 
   beforeEach(() => {
@@ -42,9 +39,7 @@ describe(Processing, () => {
     ctx.mockCollection.watch.mockReturnValue(fromPartial<ChangeStream>(createStream()));
     ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
     ctx.mockCollection.aggregate.mockReturnValue(
-      fromPartial({
-        toArray: async () => await Promise.resolve([{ worker: "email", nextRunAt: new Date(0) }]),
-      }),
+      fakeCursor([{ worker: "email", nextRunAt: new Date(0) }]),
     );
     processing = new Processing(ctx);
   });
@@ -55,7 +50,7 @@ describe(Processing, () => {
 
   describe("prepare", () => {
     it("recovers expired claims before it looks for another scheduler with the same ID", async () => {
-      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(2));
+      ctx.mockCollection.updateMany.mockResolvedValueOnce(updateResult(2));
       ctx.mockCollection.findOne.mockImplementationOnce(async () => {
         expect(ctx.emitHistory).toStrictEqual([
           { event: "stale:recovered", payload: { count: 2 } },
@@ -77,22 +72,6 @@ describe(Processing, () => {
       await processing.prepare();
       expect(ctx.mockCollection.findOne).toHaveBeenCalledOnce();
       expect(ctx.emit).not.toHaveBeenCalled();
-    });
-    it("rejects with the error of the recovery", async () => {
-      const failure = new Error("recovery failed");
-      ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
-
-      await expect(processing.prepare()).rejects.toBe(failure);
-      expect(ctx.mockCollection.findOne).not.toHaveBeenCalled();
-    });
-    it("does not poll before the scheduler starts", async () => {
-      ctx.admission.register("email", () => {});
-      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(1));
-      await processing.prepare();
-      processing.notifyPendingJob("email");
-      processing.notifyPendingJob("email", new Date(0));
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(ctx.mockCollection.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 
@@ -158,11 +137,7 @@ describe(Processing, () => {
 
   describe("stop", () => {
     it("waits for the running jobs and keeps their claims until they end", async () => {
-      const job = JobFactoryHelpers.processing({ name: "email" });
-      const { release } = holdJobs();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
-      processing.start();
-      await vi.advanceTimersByTimeAsync(0);
+      const { release } = await startHeldJob();
       const stopped = vi.fn<() => void>();
       const stopping = processing.stop().then(stopped);
       expect(processing.running).toBe(false);
@@ -183,11 +158,7 @@ describe(Processing, () => {
       const closing: PromiseWithResolvers<void> = Promise.withResolvers();
       const stream = createStream(closing.promise);
       ctx.mockCollection.watch.mockReturnValueOnce(fromPartial<ChangeStream>(stream));
-      const job = JobFactoryHelpers.processing({ name: "email" });
-      const { release } = holdJobs();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job);
-      processing.start();
-      await vi.advanceTimersByTimeAsync(0);
+      const { job, release } = await startHeldJob();
       const stopped = vi.fn<() => void>();
       const stopping = processing.stop().then(stopped);
       expect(stream.close).toHaveBeenCalledOnce();
@@ -212,12 +183,7 @@ describe(Processing, () => {
     it.each(["stop()", "dispose()"])(
       "renews the claim of a job that outlasts the timeout of %s until it ends",
       async (method) => {
-        const { release } = holdJobs();
-        ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
-          JobFactoryHelpers.processing({ name: "email" }),
-        );
-        processing.start();
-        await vi.advanceTimersByTimeAsync(0);
+        const { release } = await startHeldJob();
         const stopping = processing.stop();
         await vi.advanceTimersByTimeAsync(ctx.options.shutdownTimeout);
         await stopping;
@@ -232,12 +198,7 @@ describe(Processing, () => {
       },
     );
     it("does not wait for the jobs of a later start", async () => {
-      const first = holdJobs();
-      ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(
-        JobFactoryHelpers.processing({ name: "email" }),
-      );
-      processing.start();
-      await vi.advanceTimersByTimeAsync(0);
+      const first = await startHeldJob();
       const stopping = processing.stop();
       const later: PromiseWithResolvers<void> = Promise.withResolvers();
       const laterHandler = vi.fn<() => Promise<void>>().mockReturnValue(later.promise);

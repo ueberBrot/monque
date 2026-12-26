@@ -10,7 +10,7 @@ describe("job priority", () => {
   it("runs due jobs by priority, then by date, then by ID", async () => {
     const { monque, collection } = await suite.create({ defaultWorkerConcurrency: 1 });
 
-    // Scheduler 1.x stored no priority. The IDs and the insertions have the opposite order.
+    // Schedulers before 1.18 stored no priority. The IDs and the insertions have the opposite order.
     const groups = [undefined, -3, 0, 7].flatMap((priority) =>
       [-1, -2].map((minutes) =>
         JobFactory.buildList(2, { name: "work", nextRunAt: minutesFromNow(minutes) }).map(

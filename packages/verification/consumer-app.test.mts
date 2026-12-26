@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
@@ -15,18 +15,12 @@ import type { Db, IndexDescriptionInfo, ObjectId } from "mongodb";
 import { BSON, MongoClient } from "mongodb";
 /* oxlint-disable complexity, sonarjs/cognitive-complexity -- The compatibility case follows one stateful install and upgrade sequence. */
 // Copied into a temporary application; all package imports resolve from its install.
-import { assert, describe, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
 import { verifyMongoDB } from "./consumer-mongodb.mts";
 
 interface VerificationJob {
   _id: ObjectId;
-  priority?: number;
-}
-
-interface ListedJob {
-  id: string;
-  priority?: number;
 }
 
 const isRecord = (value: unknown): value is object =>
@@ -35,14 +29,12 @@ const isRecord = (value: unknown): value is object =>
 const isVerificationJob = (value: unknown): value is VerificationJob =>
   isRecord(value) && "_id" in value && value._id instanceof BSON.ObjectId;
 
-const isListedJob = (value: unknown): value is ListedJob => {
-  if (!isRecord(value) || !("id" in value) || typeof value.id !== "string") {
+const isListedJob = (value: unknown): value is { id: string; priority: number } => {
+  if (!isRecord(value) || !("id" in value) || !("priority" in value)) {
     return false;
   }
 
-  return (
-    !("priority" in value) || value.priority === undefined || typeof value.priority === "number"
-  );
+  return typeof value.id === "string" && typeof value.priority === "number";
 };
 
 const isIndex = (value: unknown): value is IndexDescriptionInfo => {
@@ -53,22 +45,8 @@ const isIndex = (value: unknown): value is IndexDescriptionInfo => {
   return typeof value.name === "string" && isRecord(value.key);
 };
 
-interface VersionedPackage {
-  version: string;
-}
-
-interface OpenApiDescription {
-  openapi: string;
-}
-
-const isVersionedPackage = (value: unknown): value is VersionedPackage =>
+const isVersionedPackage = (value: unknown): value is { version: string } =>
   isRecord(value) && "version" in value && typeof value.version === "string";
-
-const isOpenApiDescription = (value: unknown): value is OpenApiDescription =>
-  isRecord(value) && "openapi" in value && typeof value.openapi === "string";
-
-const isCoreEntry = (value: unknown): value is { Monque: typeof Monque } =>
-  isRecord(value) && "Monque" in value && typeof value.Monque === "function";
 
 const isDriverEntry = (value: unknown): value is { MongoClient: typeof MongoClient } =>
   isRecord(value) && "MongoClient" in value && typeof value.MongoClient === "function";
@@ -94,24 +72,9 @@ const isMongooseEntry = (
   return "MongooseService" in value && typeof value.MongooseService === "function";
 };
 
-const isManagementEntry = (
-  value: unknown,
-): value is { createManagementExpressRouter: typeof createManagementExpressRouter } =>
-  isRecord(value) &&
-  "createManagementExpressRouter" in value &&
-  typeof value.createManagementExpressRouter === "function";
-
-const isDashboardEntry = (
-  value: unknown,
-): value is { createDashboardExpressRouter: typeof createDashboardExpressRouter } =>
-  isRecord(value) &&
-  "createDashboardExpressRouter" in value &&
-  typeof value.createDashboardExpressRouter === "function";
-
 describe("isolated package consumption", () => {
   it("packed packages preserve scheduler, Management, Dashboard and driver behavior", async () => {
     const verificationUserHeader = "x-verification-user";
-    const priorityAction = "setJobPriority";
 
     const scenario = process.env.MONQUE_VERIFY_CASE;
     const upgrade = scenario === "current";
@@ -131,26 +94,9 @@ describe("isolated package consumption", () => {
     const db = client.db(upgrade ? "upgrade" : "driver_6");
     const jobs = db.collection<VerificationJob>("monque_jobs");
     const snapshotPath = nodePath.join(process.env.MONQUE_VERIFY_SCRATCH, "legacy.json");
-    const checks = [];
     let monque: Monque | undefined;
     let server: Server | undefined;
     let resetTsed: (() => Promise<void>) | undefined;
-
-    const request = async (path: string, options: RequestInit = {}) => {
-      const address = server?.address();
-      assert.ok(isRecord(address) && "port" in address, "HTTP server is not listening");
-      const headers = new Headers(options.headers);
-
-      if (!headers.has(verificationUserHeader)) {
-        headers.set(verificationUserHeader, "operator");
-      }
-
-      return await fetch(`http://127.0.0.1:${address.port}/ops${path}`, {
-        ...options,
-        headers,
-        signal: AbortSignal.timeout(15_000),
-      });
-    };
 
     try {
       await client.connect();
@@ -208,7 +154,6 @@ describe("isolated package consumption", () => {
           beforeRestart,
           "Repeated initialization changed Jobs",
         );
-        checks.push("Upgrade and repeated initialization preserve Jobs and existing indexes");
 
         const managed = new Monque(db, {
           collectionName: "managed_jobs",
@@ -223,7 +168,6 @@ describe("isolated package consumption", () => {
         try {
           await managed.initialize();
           assert.deepEqual(await db.collection("managed_jobs").indexes(), managedIndexes);
-          checks.push("Managed indexes stay unchanged");
         } finally {
           await managed.stop();
         }
@@ -245,6 +189,24 @@ describe("isolated package consumption", () => {
       app.use("/ops/dashboard", createDashboardExpressRouter({ apiBaseUrl: "/ops" }));
       server = app.listen(0, "127.0.0.1");
       await once(server, "listening");
+      const address = server.address();
+      assert.ok(isRecord(address) && "port" in address, "HTTP server is not listening");
+      const origin = `http://127.0.0.1:${address.port}`;
+
+      const request = async (path: string, options: RequestInit = {}) => {
+        const headers = new Headers(options.headers);
+
+        if (!headers.has(verificationUserHeader)) {
+          headers.set(verificationUserHeader, "operator");
+        }
+
+        return await fetch(`${origin}/ops${path}`, {
+          ...options,
+          headers,
+          signal: AbortSignal.timeout(15_000),
+        });
+      };
+
       await Promise.all(
         ["/api/v1/jobs", "/dashboard/jobs", "/openapi.json"].map(async (path) => {
           const unauthorized = await request(path, { headers: { [verificationUserHeader]: "" } });
@@ -261,17 +223,9 @@ describe("isolated package consumption", () => {
       assert.ok(listedJobs.every(isListedJob));
       const listed = listedJobs.find((value) => value.id === job._id.toHexString());
       assert.ok(listed !== undefined, "Installed packages could not list their own Job");
+      assert.strictEqual(listed.priority, 7);
       const capabilitiesResponse = await request("/api/v1/capabilities");
       const capabilities: unknown = await capabilitiesResponse.json();
-      assert.ok(
-        isRecord(capabilities) && "actions" in capabilities && isRecord(capabilities.actions),
-      );
-
-      assert.strictEqual(listed.priority, 7);
-      assert.strictEqual(
-        priorityAction in capabilities.actions ? capabilities.actions.setJobPriority : undefined,
-        true,
-      );
 
       const changed = await request(`/api/v1/jobs/${job._id.toHexString()}/actions/priority`, {
         method: "POST",
@@ -283,12 +237,9 @@ describe("isolated package consumption", () => {
       const updatedJob = await monque.getJob(job._id);
       assert.strictEqual(updatedJob?.priority, -5);
 
-      const address = server.address();
-      assert.ok(isRecord(address) && "port" in address);
-
       const rpc = createORPCClient<{ capabilities: () => Promise<CapabilitiesDto> }>(
         new RPCLink({
-          origin: `http://127.0.0.1:${address.port}`,
+          origin,
           url: "/ops/rpc",
           headers: { [verificationUserHeader]: "operator" },
         }),
@@ -296,14 +247,11 @@ describe("isolated package consumption", () => {
 
       const rpcCapabilities = await rpc.capabilities();
       assert.deepEqual(rpcCapabilities, capabilities);
-      checks.push(
-        "Actual RPC capabilities match public HTTP",
-        "Authenticated Express reads, OpenAPI, and supported priority capabilities",
-      );
+      assert.strictEqual(rpcCapabilities.actions.setJobPriority, true);
       const openapi = await request("/openapi.json");
       assert.strictEqual(openapi.status, 200);
       const openApiPayload: unknown = await openapi.json();
-      assert.ok(isOpenApiDescription(openApiPayload) && openApiPayload.openapi.startsWith("3."));
+      expect(openApiPayload).toHaveProperty("openapi", expect.stringMatching(/^3\./u));
       const htmlResponse = await request(`/dashboard/jobs/${job._id.toHexString()}`);
       assert.strictEqual(htmlResponse.status, 200);
       const html = await htmlResponse.text();
@@ -323,17 +271,16 @@ describe("isolated package consumption", () => {
           assert.ok(content.byteLength > 0);
         }),
       );
-      checks.push(
-        "Packed Dashboard serves deep links, runtime configuration, and entry assets under a nested mount",
-      );
+
       const require = createRequire(import.meta.url);
-      const coreEntry: unknown = require("@monque/core");
-      const managementEntry: unknown = require("@monque/management-express");
-      const dashboardEntry: unknown = require("@monque/dashboard-express");
-      assert.ok(isCoreEntry(coreEntry));
-      assert.ok(isManagementEntry(managementEntry));
-      assert.ok(isDashboardEntry(dashboardEntry));
-      checks.push("ESM and CommonJS package entrypoints load");
+      const callable: unknown = expect.any(Function);
+      expect(require("@monque/core")).toMatchObject({ Monque: callable });
+      expect(require("@monque/management-express")).toMatchObject({
+        createManagementExpressRouter: callable,
+      });
+      expect(require("@monque/dashboard-express")).toMatchObject({
+        createDashboardExpressRouter: callable,
+      });
 
       const driverManifest: unknown = require("mongodb/package.json");
       assert.ok(isVersionedPackage(driverManifest));
@@ -346,9 +293,6 @@ describe("isolated package consumption", () => {
       assert.ok(isDriverEntry(coreDriver));
       assert.strictEqual(coreDriver.MongoClient, MongoClient);
       await verifyMongoDB(monque, db, client);
-      checks.push(
-        "BSON round trips, concurrent deduplication, partial bulk failures, transactions, pagination, claims and scoped Change Streams",
-      );
 
       const { Configuration } = await import("@tsed/di");
       const { PlatformTest } = await import("@tsed/platform-http/testing");
@@ -380,9 +324,6 @@ describe("isolated package consumption", () => {
         service.isRunning(),
         false,
         "Producer-only Ts.ED instance started processing",
-      );
-      checks.push(
-        "Installed Ts.ED module bootstraps through DI and forwards priority intake and changes",
       );
 
       if (upgrade) {
@@ -419,26 +360,7 @@ describe("isolated package consumption", () => {
         assert.ok(connection !== undefined && connection.db !== undefined);
         const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
         await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
-        checks.push("Ts.ED/Mongoose 9.12 shares driver 7.8, BSON, sessions and native bulk errors");
       }
-
-      const versions: Record<string, string> = {};
-      await Promise.all(
-        ["core", "management", "management-express", "dashboard", "dashboard-express", "tsed"].map(
-          async (name) => {
-            const manifest: unknown = JSON.parse(
-              await readFile(`node_modules/@monque/${name}/package.json`, "utf-8"),
-            );
-
-            assert.ok(isVersionedPackage(manifest));
-            versions[`@monque/${name}`] = manifest.version;
-          },
-        ),
-      );
-      await writeFile(
-        "result.json",
-        `${JSON.stringify({ scenario, versions, checks, mongodb: driverManifest.version, runtime: { node: process.version } }, null, 2)}\n`,
-      );
     } finally {
       const serverToClose = server;
 

@@ -6,7 +6,7 @@ import { createTrace } from "vitest-spock";
 import { Monque } from "@/scheduler";
 import { checkTrace } from "@test-utils/spock";
 import { getMongoClient } from "@tests/setup/mongodb";
-import { cleanupTestDb, getTestDb, listJobs, waitFor } from "@tests/setup/test-utils";
+import { getTestDb, listJobs, waitFor } from "@tests/setup/test-utils";
 
 const createTransientFailure = () =>
   new MongoServerError({
@@ -25,14 +25,14 @@ describe("transactional intake", () => {
   });
 
   beforeEach(async () => {
-    db = await getTestDb("transactions");
+    db = getTestDb("transactions");
     await db.createCollection("orders");
     monque = new Monque(db, { pollInterval: 60_000, safetyPollInterval: 60_000 });
     await monque.initialize();
   });
   afterEach(async () => {
     await monque.stop();
-    await cleanupTestDb(db);
+    await db.dropDatabase();
     vi.restoreAllMocks();
   });
 
@@ -43,7 +43,7 @@ describe("transactional intake", () => {
       processed.push([job.data, job.priority]);
     });
     monque.start();
-    const client = await getMongoClient();
+    const client = getMongoClient();
     await client.withSession(async (session) => {
       await session.withTransaction(async () => {
         await db.collection("orders").insertOne({ reference: "order-1" }, { session });
@@ -115,7 +115,7 @@ describe("transactional intake", () => {
   it("stores no job of a transaction that the caller aborts", async () => {
     const failure = new Error("Caller aborted");
     const trace = createTrace(await visible());
-    const client = await getMongoClient();
+    const client = getMongoClient();
     await client.withSession(async (session) => {
       await expect(
         session.withTransaction(async () => {
@@ -135,7 +135,7 @@ describe("transactional intake", () => {
 
   it("rolls back all jobs and business data when a batch write fails", async () => {
     await db.command({ collMod: "monque_jobs", validator: { "data.reject": { $ne: true } } });
-    const client = await getMongoClient();
+    const client = getMongoClient();
     await expect(
       client.withSession(async (session) => {
         await session.withTransaction(async () => {
@@ -168,7 +168,7 @@ describe("transactional intake", () => {
       createTransientFailure(),
     );
     let attempts = 0;
-    const client = await getMongoClient();
+    const client = getMongoClient();
     await client.withSession(async (session) => {
       await session.withTransaction(async () => {
         attempts += 1;

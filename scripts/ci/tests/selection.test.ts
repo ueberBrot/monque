@@ -126,13 +126,13 @@ describe("CI change selection", () => {
 
       expect(status(needs)).toBe(0);
 
-      for (const job of Object.keys(needs)) {
+      for (const [job, need] of Object.entries(needs)) {
         for (const result of ["failure", "cancelled", "skipped", "success"]) {
           if (result === (job === "quality" || job === "build-apps" ? "success" : expected)) {
             continue;
           }
 
-          expect(status({ ...needs, [job]: { result } })).not.toBe(0);
+          expect(status({ ...needs, [job]: { ...need, result } })).not.toBe(0);
         }
       }
 

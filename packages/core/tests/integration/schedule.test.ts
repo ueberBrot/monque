@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
@@ -15,7 +16,7 @@ describe("schedule", () => {
       clock,
       collectionName: uniqueCollectionName("schedule"),
       baseRetryInterval: 1000,
-      random: () => 0.5,
+      random: () => 0.75,
     };
 
     const { monque: producer } = await suite.create(options);
@@ -30,14 +31,8 @@ describe("schedule", () => {
 
     expect(nextRunAt).toStrictEqual(new Date("2026-03-07T14:00:00Z"));
     await producer.setJobPriority(_id.toHexString(), -4);
-    const failed: PromiseWithResolvers<void> = Promise.withResolvers();
-    const completed: PromiseWithResolvers<void> = Promise.withResolvers();
-    worker.once("job:fail", () => {
-      failed.resolve();
-    });
-    worker.once("job:complete", () => {
-      completed.resolve();
-    });
+    const failed = once(worker, "job:fail");
+    const completed = once(worker, "job:complete");
     worker.register("report", ({ failCount }) => {
       if (failCount === 0) {
         throw new Error("Failed once");
@@ -45,14 +40,14 @@ describe("schedule", () => {
     });
     advance(14 * 3_600_000);
     worker.start();
-    await failed.promise;
+    await failed;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
-      nextRunAt: new Date("2026-03-07T14:00:02Z"),
+      nextRunAt: new Date("2026-03-07T14:00:02.250Z"),
       priority: -4,
       failCount: 1,
     });
-    advance(2000);
-    await completed.promise;
+    advance(2250);
+    await completed;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
       nextRunAt: new Date("2026-03-08T13:00:00Z"),
       timezone: "America/New_York",

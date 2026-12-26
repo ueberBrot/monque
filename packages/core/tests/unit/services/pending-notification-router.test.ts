@@ -6,7 +6,6 @@ import type { PendingWorkDispatch } from "@/scheduler/services/pending-notificat
 import { systemClock } from "@/scheduler/system-clock.js";
 import { MAX_TIMER_DELAY } from "@/scheduler/timers.js";
 import { createMockContext } from "@tests/factories";
-import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 type PollCallback = (targetNames?: ReadonlySet<string>) => Promise<void>;
 
@@ -29,9 +28,7 @@ describe(PendingNotificationRouter, () => {
   beforeEach(() => {
     vi.useFakeTimers();
     ctx = createMockContext();
-    onPoll = vi
-      .fn<(targetNames?: ReadonlySet<string>) => Promise<void>>()
-      .mockResolvedValue(undefined);
+    onPoll = vi.fn<PollCallback>().mockResolvedValue(undefined);
     router = createRouter();
   });
   afterEach(() => {
@@ -53,11 +50,10 @@ describe(PendingNotificationRouter, () => {
   });
 
   it("polls at once for an observed job, and then collects the next ones for a moment", () => {
-    onPoll.mockImplementationOnce(
-      nativeAsyncMock<PollCallback>(() => {
-        router.notifyObservedJob("sms");
-      }),
-    );
+    onPoll.mockImplementationOnce(async () => {
+      router.notifyObservedJob("sms");
+      await Promise.resolve();
+    });
     router.notifyObservedJob("email");
     expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])]]);
     router.notifyObservedJob("push");
@@ -147,7 +143,7 @@ describe(PendingNotificationRouter, () => {
       await vi.advanceTimersByTimeAsync(500);
     }
 
-    const fullPolls = vi.mocked(onPoll).mock.calls.filter(([names]) => names === undefined);
+    const fullPolls = onPoll.mock.calls.filter(([names]) => names === undefined);
     expect(fullPolls).toHaveLength(4);
     expect(onPoll).toHaveBeenCalledWith(new Set(["email"]));
   });
@@ -186,7 +182,7 @@ describe(PendingNotificationRouter, () => {
 
   it("closes all scheduling timers even while the initial poll is in flight", async () => {
     const pending: PromiseWithResolvers<void> = Promise.withResolvers();
-    vi.mocked(onPoll).mockReturnValueOnce(pending.promise);
+    onPoll.mockReturnValueOnce(pending.promise);
     router.start();
     router.notifyPendingJob("email");
     router.notifyPendingJob("future", new Date(Date.now() + 2000));

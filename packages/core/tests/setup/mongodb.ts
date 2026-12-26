@@ -1,43 +1,19 @@
 import { MongoClient } from "mongodb";
 import { inject } from "vite-plus/test";
 
-let clientPromise: Promise<MongoClient> | undefined;
+let client: MongoClient | undefined;
 
-const connectMongoClient = async (client: MongoClient): Promise<MongoClient> => {
-  try {
-    return await client.connect();
-  } catch (error) {
-    clientPromise = undefined;
-    await client.close();
-    throw error;
-  }
-};
+/** One client for the whole test file. It connects at its first command. */
+export const getMongoClient = (): MongoClient => {
+  client ??= new MongoClient(inject("coreMongoUri"), { directConnection: true });
 
-/** Share one connected client within a test file, including concurrent callers. */
-export const getMongoClient = async (): Promise<MongoClient> => {
-  if (!clientPromise) {
-    const uri = inject("coreMongoUri");
-
-    if (!uri) {
-      throw new Error("MongoDB global setup has not provided coreMongoUri");
-    }
-
-    const client = new MongoClient(uri, { directConnection: true });
-    clientPromise = connectMongoClient(client);
-  }
-
-  return await clientPromise;
+  return client;
 };
 
 /** Called after the file's suites have stopped schedulers and dropped their databases. */
 export const closeMongoDb = async (): Promise<void> => {
-  const pending = clientPromise;
-  clientPromise = undefined;
-
-  if (pending) {
-    const client = await pending;
-    await client.close();
-  }
+  await client?.close();
+  client = undefined;
 };
 
 declare module "vitest" {

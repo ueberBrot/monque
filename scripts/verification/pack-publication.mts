@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { stagePackages } from "./pack-release.mts";
+import { listPackages, stagePackages } from "./pack-release.mts";
 
 // Changesets uses npm pack for Bun projects. npm leaves catalog: and workspace:
 // references untouched, so pack resolved copies with the original release plan.
@@ -11,10 +11,7 @@ export const packPublication = async (root: string, plan: string, output: string
   const directory = await mkdtemp(path.join(tmpdir(), "monque-publication-"));
 
   try {
-    const packages = await readdir(path.join(root, "packages"), { withFileTypes: true });
-    const names = packages.filter((entry) => entry.isDirectory()).map((entry) => entry.name);
-
-    await stagePackages(root, names, directory);
+    await stagePackages(root, listPackages(root), directory);
     await mkdir(path.join(directory, ".changeset"));
     await writeFile(path.join(directory, "package-lock.json"), "{}");
     await writeFile(
