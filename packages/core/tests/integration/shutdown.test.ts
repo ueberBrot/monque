@@ -99,6 +99,42 @@ describe("shutdown", () => {
   });
 
   it.each([
+    { name: "works", failure: null },
+    { name: "throws at once", failure: new Error("Stop failed") },
+  ])("starts no other job of a batch after dispose() when stop() $name", async ({ failure }) => {
+    const { monque, collection } = await suite.create();
+    const disposal = Promise.withResolvers<PromiseSettledResult<void>[]>();
+    let runs = 0;
+
+    if (failure) {
+      vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+        throw failure;
+      });
+    }
+
+    monque.register(
+      "work",
+      () => {
+        runs += 1;
+
+        if (runs === 3) {
+          disposal.resolve(Promise.allSettled([monque.dispose()]));
+        }
+      },
+      { concurrency: 20 },
+    );
+    await monque.enqueueMany(Array.from({ length: 6 }, () => ({ name: "work", data: {} })));
+    monque.start();
+    const [result] = await disposal.promise;
+
+    expect(result).toStrictEqual(
+      failure ? { status: "rejected", reason: failure } : { status: "fulfilled", value: undefined },
+    );
+    expect(runs).toBe(3);
+    await expect(collection.countDocuments({ status: JobStatus.PENDING })).resolves.toBe(3);
+  });
+
+  it.each([
     { validation: "accepts", isValid: true },
     { validation: "rejects", isValid: false },
   ])(

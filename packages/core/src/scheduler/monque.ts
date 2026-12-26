@@ -714,9 +714,14 @@ export class Monque extends EventEmitter {
     return this.#disposal;
   }
   async #finishDisposal(): Promise<void> {
-    // A subclass can override `stop()` with a method that throws at once.
+    // A subclass can override `stop()`. If it fails, no other job can start from that moment on.
     const stop = async () => {
-      await this.stop();
+      try {
+        await this.stop();
+      } catch (error) {
+        this.#initialized?.processing.abort();
+        throw error;
+      }
     };
 
     const stopping = stop();
