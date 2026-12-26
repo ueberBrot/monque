@@ -99,7 +99,7 @@ describe("mock Management API", () => {
     ]);
   });
 
-  it("runs a selected action once per job and reports each failure", async () => {
+  it("runs an action once per job and reports each failure", async () => {
     const client = createClient();
     const { id } = await findJob(client, { status: "pending" });
     const completed = await findJob(client, { status: "completed" });
@@ -116,6 +116,9 @@ describe("mock Management API", () => {
           status: 409,
         },
       ],
+    });
+    await expect(client.deleteJob({ params: { id: "missing-job" } })).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
   });
 

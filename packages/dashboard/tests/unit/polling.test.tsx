@@ -66,6 +66,7 @@ describe(useDocumentVisiblePollingInterval, () => {
   });
 
   it("keeps the delay below the timer limit after cadence, jitter and backoff", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
     const requests = renderProbe({ pollingIntervalMs: 1_000_000_000, cadence: 3, failures: 1 });
     await advance(30);
     expect(requests).toHaveLength(1);

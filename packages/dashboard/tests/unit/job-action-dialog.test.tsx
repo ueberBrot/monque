@@ -55,6 +55,20 @@ describe(JobActionDialog, () => {
     });
   });
 
+  it("submits one run time for all selected jobs", async () => {
+    const nextRunAt = "2026-12-03T14:30:00.000Z";
+    const jobIds = ["job-a", "job-b"];
+    const onConfirm = renderDialog({ action: "reschedule", scope: "bulk", jobIds, nextRunAt });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm reschedule selected jobs" }));
+    await waitFor(() => {
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
+        action: "reschedule",
+        jobIds,
+        nextRunAt,
+      });
+    });
+  });
+
   it("keeps an edited draft across refreshes and resets it when reopened", async () => {
     const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
 
