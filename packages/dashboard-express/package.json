@@ -49,7 +49,6 @@
     "@monque/dashboard": "workspace:^"
   },
   "devDependencies": {
-    "@total-typescript/ts-reset": "catalog:",
     "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@types/supertest": "catalog:",

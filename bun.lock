@@ -8,7 +8,6 @@
         "@arethetypeswrong/cli": "^0.18.6",
         "@changesets/changelog-github": "^2.0.1",
         "@changesets/cli": "^3.2.0",
-        "@effect/language-service": "0.87.5",
         "@effect/tsgo": "0.80.0",
         "@shadcn/lint": "^0.2.5",
         "@tanstack/intent": "0.5.7",
@@ -244,7 +243,6 @@
         "@monque/dashboard": "workspace:^",
       },
       "devDependencies": {
-        "@total-typescript/ts-reset": "catalog:",
         "@types/express": "catalog:",
         "@types/node": "catalog:",
         "@types/supertest": "catalog:",
@@ -374,7 +372,6 @@
         "@opentelemetry/sdk-trace": "catalog:",
         "@testcontainers/mongodb": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
-        "@total-typescript/ts-reset": "catalog:",
         "@tsed/core": "^8.53.5",
         "@tsed/di": "catalog:",
         "@tsed/hooks": "^8.53.5",
@@ -726,8 +723,6 @@
     "@dotenvx/dotenvx": ["@dotenvx/dotenvx@1.75.1", "", { "dependencies": { "@dotenvx/primitives": "^0.8.0", "commander": "^11.1.0", "conf": "^10.2.0", "dotenv": "^17.2.1", "enquirer": "^2.4.1", "env-paths": "^2.2.1", "execa": "^5.1.1", "fdir": "^6.2.0", "ignore": "^5.3.0", "object-treeify": "1.1.33", "open": "^8.4.2", "picomatch": "^4.0.4", "systeminformation": "^5.22.11", "undici": "^7.11.0", "which": "^4.0.0", "yocto-spinner": "^1.1.0" }, "bin": { "dotenvx": "src/cli/dotenvx.js" } }, "sha512-/BITOC9dmS/edY2zQwZNicQ059O6RKabtQfyEafV0nGtfYRNHYy1DIPiYVcov40+tob9hfmBnbR963dS+EQ1DQ=="],
 
     "@dotenvx/primitives": ["@dotenvx/primitives@0.8.0", "", {}, "sha512-VYJy0uhFm9zTJ1TxBaW/pA8bjbOM/OttaNMwZ1RHG4JKyRG7DhSdiqD1ipQoAyoD22olUtxbP78W9xY3Wd11bg=="],
-
-    "@effect/language-service": ["@effect/language-service@0.87.5", "", { "bin": { "effect-language-service": "cli.js" } }, "sha512-np/zJgk71/PyHxtoqyUKLYcpQhoRBI+L6+1Z0ILk35JSQ/lvXzwlwOwddYZLDkeC4bdF2ukKekqKlla/F88R5w=="],
 
     "@effect/opentelemetry": ["@effect/opentelemetry@4.2.2", "", { "peerDependencies": { "@opentelemetry/api": ">=1.10.0 <2.0.0", "@opentelemetry/resources": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-logs": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-metrics": ">=3.0.0 <4.0.0", "@opentelemetry/sdk-trace": ">=3.0.0 <4.0.0", "@opentelemetry/semantic-conventions": ">=1.33.0 <2.0.0", "effect": "^4.2.2" }, "optionalPeers": ["@opentelemetry/api", "@opentelemetry/resources", "@opentelemetry/sdk-logs", "@opentelemetry/sdk-metrics", "@opentelemetry/sdk-trace"] }, "sha512-sF18kfGI5xW5gsLW4Q/344crI9+hlHVdfLQGrlMgLIPCtZW17Rc/iMHem1ubwJZeHsXDkJJsVLipZeVqwmU1ag=="],
 

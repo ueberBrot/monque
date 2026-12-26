@@ -108,7 +108,6 @@
     "@arethetypeswrong/cli": "^0.18.6",
     "@changesets/changelog-github": "^2.0.1",
     "@changesets/cli": "^3.2.0",
-    "@effect/language-service": "0.87.5",
     "@effect/tsgo": "0.80.0",
     "@shadcn/lint": "^0.2.5",
     "@tanstack/intent": "0.5.7",
