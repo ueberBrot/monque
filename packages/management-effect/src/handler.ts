@@ -1,5 +1,3 @@
-/* This adapter exposes effect/http types so hosts can mount its routes. */
-// @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import { generateManagementOpenApiDocument } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
 import * as Effect from "effect/Effect";

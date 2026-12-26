@@ -1,5 +1,3 @@
-/* This adapter exposes effect/http types so hosts can mount its routes. */
-// @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 /* oxlint-disable sonarjs/no-redundant-optional -- With `exactOptionalPropertyTypes`, `?` alone rejects a value that is explicitly undefined. */
 import type {
   ManagementAuthorizationInput,
