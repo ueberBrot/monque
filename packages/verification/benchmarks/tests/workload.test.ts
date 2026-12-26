@@ -92,7 +92,7 @@ describe("benchmark", () => {
           client,
           benchmarkOptionsSchema.parse({ jobs: 1, history: 1, payloadBytes: 17_000_000 }),
         ),
-      ).rejects.toThrow(/too large/iu);
+      ).rejects.toThrow(/exceeds maximum size/iu);
       expect(databases.size).toBe(1);
 
       const [databaseName] = [...databases];
