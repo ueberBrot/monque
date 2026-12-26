@@ -173,7 +173,7 @@ export default defineConfig({
               // TypeDoc writes no declarations, so internal types need no portable name.
               compilerOptions: { declaration: false, declarationMap: false },
               // `vp lint` checks the types. The shadcn components do not meet our strict options.
-              skipErrorChecking: true,
+              skipErrorChecking: name === "dashboard",
               parametersFormat: "table",
               enumMembersFormat: "table",
               useCodeBlocks: true,
