@@ -59,7 +59,11 @@ test("health follows scheduler start/stop and shows actual permissions", async (
   await expect(page.getByText("1 of 11 available")).toBeVisible();
 });
 
-for (const field of ["Created", "Updated", "Next run"]) {
+for (const [field, key] of [
+  ["Created", "createdAt"],
+  ["Updated", "updatedAt"],
+  ["Next run", "nextRunAt"],
+] as const) {
   test(`${field} date range controls include boundary values and restore from URL`, async ({
     page,
     app,
@@ -82,6 +86,12 @@ for (const field of ["Created", "Updated", "Next run"]) {
       },
     );
     await expect(page.locator("tbody tr")).toHaveCount(3);
+    // The three dates of a seeded job are equal, so only the URL shows which one is filtered.
+    const { searchParams } = new URL(page.url());
+    expect([...searchParams.keys()].filter((name) => /At(?:From|To)$/u.test(name))).toEqual([
+      `${key}From`,
+      `${key}To`,
+    ]);
     await page.reload();
     await expect(page.locator("tbody tr")).toHaveCount(3);
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
@@ -120,6 +130,10 @@ test("every sort field orders the jobs in both directions", async ({ page, app, 
         await page.getByRole("button", { name: label, exact: true }).click();
       }
 
+      await expect(page).toHaveURL(
+        ({ searchParams }) =>
+          searchParams.get("sortBy") === field && searchParams.get("sortDirection") === "desc",
+      );
       await expect(page.locator("tbody a").first()).toHaveAttribute(
         "href",
         new RegExp(last._id.toHexString(), "u"),
@@ -565,6 +579,7 @@ test("preserves the investigation filters and cursor through job detail and relo
     `${app.base}/dashboard/jobs?name=email&limit=10&status=%5B%22pending%22%5D&sortBy=createdAt&sortDirection=asc`,
   );
   await page.getByRole("link", { name: "Next page", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has("cursor"));
   const query = Object.fromEntries(new URL(page.url()).searchParams);
   await page.locator("tbody a").first().click();
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(query);
@@ -580,6 +595,7 @@ test("queue job inspection returns to the originating queue page", async ({ page
   await app.seedScenario("pagination");
   await page.goto(`${app.base}/dashboard/queue-views/email?limit=10`);
   await page.getByRole("link", { name: "Next page", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has("cursor"));
   const query = Object.fromEntries(new URL(page.url()).searchParams);
   await page.locator("tbody a").first().click();
   await page.reload();
@@ -669,16 +685,13 @@ test("workspace keeps navigation and theme visible while the job list scrolls", 
   }
 });
 
-test("health exposes refresh progress and preserves last observation while offline", async ({
-  page,
-  app,
-  context,
-}) => {
+test("health keeps its last observation while offline", async ({ page, app, context }) => {
   await page.goto(`${app.base}/dashboard/health`);
   await expect(page.getByText("Updated just now", { exact: true })).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText(/Updates paused while offline/u)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/Updates paused while offline/u)).toHaveCount(0);
   await expect(page.getByText("Updated just now", { exact: true })).toBeVisible();
