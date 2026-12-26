@@ -7,21 +7,12 @@ import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactoryHelpers, updateResult } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { anyMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
-import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 type Handler = WorkerRegistration["handler"];
-
-const updateResult = (matchedCount: number) => ({
-  matchedCount,
-  acknowledged: true,
-  modifiedCount: matchedCount,
-  upsertedCount: 0,
-  upsertedId: null,
-});
 
 const readsPrimary = (options: Document | undefined) =>
   options?.["readPreference"] === "primary" && ReadConcern.fromOptions(options)?.level === "local";
@@ -89,12 +80,8 @@ describe(JobProcessor, () => {
   /** Answer the next claim for more than one job. */
   const claimsMany = (jobs: PersistedJob[]) => {
     ctx.mockCollection.find
-      .mockReturnValueOnce(
-        fromPartial({
-          toArray: async () => await Promise.resolve(jobs.map(({ _id }) => ({ _id, size: 100 }))),
-        }),
-      )
-      .mockReturnValueOnce(fromPartial({ toArray: async () => await Promise.resolve(jobs) }));
+      .mockReturnValueOnce(fakeCursor(jobs.map(({ _id }) => ({ _id, size: 100 }))))
+      .mockReturnValueOnce(fakeCursor(jobs));
     ctx.mockCollection.updateMany.mockResolvedValueOnce(updateResult(jobs.length));
   };
 
@@ -112,13 +99,15 @@ describe(JobProcessor, () => {
     run = new AbortController();
     ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
     ctx.mockCollection.findOne.mockResolvedValue(null);
-    ctx.mockCollection.find.mockReturnValue(
-      fromPartial({ toArray: async () => await Promise.resolve([]) }),
-    );
+    ctx.mockCollection.find.mockReturnValue(fakeCursor([]));
     discovers(
-      nativeAsyncMock(() =>
-        [...ctx.admission.workers.keys()].map((name) => ({ worker: name, nextRunAt: new Date(0) })),
-      ),
+      async () =>
+        await Promise.resolve(
+          [...ctx.admission.workers.keys()].map((name) => ({
+            worker: name,
+            nextRunAt: new Date(0),
+          })),
+        ),
     );
   });
   afterEach(() => {
@@ -232,17 +221,10 @@ describe(JobProcessor, () => {
       register(["work"], handler.read, 5);
       const stale = { ...JobFactoryHelpers.pending({ name: "work" }), nextRunAt: new Date(0) };
       ctx.mockCollection.aggregate.mockImplementation((_pipeline, options) =>
-        fromPartial({
-          toArray: async () =>
-            await Promise.resolve(
-              readsPrimary(options) ? [{ worker: "work", nextRunAt: stale.nextRunAt }] : [],
-            ),
-        }),
+        fakeCursor(readsPrimary(options) ? [{ worker: "work", nextRunAt: stale.nextRunAt }] : []),
       );
       ctx.mockCollection.find.mockImplementation((_filter, options) =>
-        fromPartial({
-          toArray: async () => await Promise.resolve(readsPrimary(options) ? [] : [stale]),
-        }),
+        fakeCursor(readsPrimary(options) ? [] : [stale]),
       );
       ctx.mockCollection.findOne.mockImplementation(
         async (_filter, options) => await Promise.resolve(readsPrimary(options) ? null : stale),
@@ -530,9 +512,7 @@ describe(JobProcessor, () => {
       claimsOne(createJob("first"), createJob("second"));
 
       for (const answer of [selected, claimed, [kept]]) {
-        ctx.mockCollection.find.mockReturnValueOnce(
-          fromPartial({ toArray: async () => await Promise.resolve(answer) }),
-        );
+        ctx.mockCollection.find.mockReturnValueOnce(fakeCursor(answer));
       }
 
       const claim = createReply<ReturnType<typeof updateResult>>();

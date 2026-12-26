@@ -6,18 +6,10 @@ import { JobStatus } from "@/jobs";
 import type { JobStatusType } from "@/jobs";
 import { JobManager } from "@/scheduler/services/job-manager.js";
 import { ConnectionError } from "@/shared";
-import { createMockContext, JobFactory } from "@tests/factories";
+import { createMockContext, JobFactory, updateResult } from "@tests/factories";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { anyMatcher, anythingMatcher } from "@tests/setup/matchers.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
-
-const updateResult = (modifiedCount: number) => ({
-  modifiedCount,
-  acknowledged: true,
-  matchedCount: modifiedCount,
-  upsertedCount: 0,
-  upsertedId: null,
-});
 
 const JOB_ACTIONS = [
   {

@@ -1,30 +1,14 @@
 import { context, metrics, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
-import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
-import type { Db } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { openTelemetry } from "@/opentelemetry.js";
-import { Monque } from "@/scheduler/monque.js";
 import type { MonqueInstrumentation, MonqueOperationResult } from "@/scheduler/types.js";
-import { createMockContext } from "@tests/factories";
-import { makeTelemetryHost } from "@tests/setup/telemetry.js";
+import { makeScheduler, makeTelemetryHost } from "@tests/setup/telemetry.js";
 
 const insertResult = { acknowledged: true, insertedId: new ObjectId() };
-
-const makeScheduler = (instrumentation: MonqueInstrumentation) => {
-  const { collection, mockCollection } = createMockContext();
-  mockCollection.insertOne.mockResolvedValue(insertResult);
-
-  const scheduler = new Monque(fromPartial<Db>({ collection: () => collection }), {
-    instrumentation,
-    skipIndexCreation: true,
-  });
-
-  return { scheduler, mockCollection };
-};
 
 const finishWorker = async (
   instrumentation: MonqueInstrumentation,

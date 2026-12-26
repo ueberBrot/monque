@@ -15,7 +15,7 @@ import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { ConnectionError } from "@/shared";
-import { createMockContext, JobFactory } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -147,11 +147,7 @@ describe(JobIntake, () => {
     async ({ message }) => {
       const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
-      ctx.mockCollection.find.mockReturnValue(
-        fromPartial({
-          toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-        }),
-      );
+      ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
 
       const failure = await rejectionOf(
         intake.enqueueMany([
@@ -182,11 +178,7 @@ describe(JobIntake, () => {
     async ({ message }) => {
       const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
-      ctx.mockCollection.find.mockReturnValue(
-        fromPartial({
-          toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-        }),
-      );
+      ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
       await expect(
         intake.enqueueMany([
           { name: "work", uniqueKey: "shared", data: {} },
@@ -199,11 +191,7 @@ describe(JobIntake, () => {
   it("checks bulk conflicts on the primary in the session of the caller", async () => {
     const session = fromPartial<ClientSession>({ inTransaction: () => false });
     ctx.mockCollection.bulkWrite.mockRejectedValueOnce(bulkFailure());
-    ctx.mockCollection.find.mockReturnValue(
-      fromPartial({
-        toArray: async () => await Promise.resolve([{ name: "work", uniqueKey: "shared" }]),
-      }),
-    );
+    ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
     await expect(intake.enqueueMany(conflictingJobs, { session })).resolves.toStrictEqual({
       insertedCount: 0,
       deduplicatedCount: 1,

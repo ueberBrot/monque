@@ -1,10 +1,9 @@
 import { setTimeout as pauseFor } from "node:timers/promises";
-import type { Db } from "mongodb";
-import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { JobStateError, JobStatus, Monque, SchedulerStateError } from "@/index";
-import type { MonqueOptions } from "@/index";
-import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
+import { JobStateError, JobStatus, SchedulerStateError } from "@/index";
+import type { Monque, MonqueOptions } from "@/index";
+import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
 
 import { createOperationLog, waitUntil } from "./helpers.js";
@@ -53,16 +52,10 @@ const holdJobs = (monque: Monque, received: string[], { name = "work", concurren
 };
 
 describe("random call sequences", () => {
-  let db: Db;
-  beforeAll(async () => {
-    db = await getTestDb("random-sequences");
-  });
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
+  const suite = useSchedulers("random-sequences");
 
   const createScheduler = async (collectionName: string, options: MonqueOptions = {}) => {
-    const monque = new Monque(db, {
+    const { monque } = await suite.create({
       collectionName,
       pollInterval: 20,
       safetyPollInterval: 20,
@@ -70,13 +63,11 @@ describe("random call sequences", () => {
       ...options,
     });
 
-    await monque.initialize();
-
     return monque;
   };
 
   const isCompleted = async (collectionName: string) => {
-    const jobs = await db.collection(collectionName).find().toArray();
+    const jobs = await suite.db.collection(collectionName).find().toArray();
 
     return jobs.length > 0 && jobs.every((job) => job["status"] === JobStatus.COMPLETED);
   };
@@ -345,7 +336,7 @@ describe("random call sequences", () => {
 
   const prepareDeduplication = async () => {
     const collectionName = uniqueCollectionName("deduplication");
-    const collection = db.collection(collectionName);
+    const collection = suite.db.collection(collectionName);
     const monque = await createScheduler(collectionName, { skipIndexCreation: false });
     const received: string[] = [];
     const heldJob = holdJobs(monque, received);

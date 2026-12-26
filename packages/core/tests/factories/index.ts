@@ -1,3 +1,5 @@
-export { createMockContext } from "./context.js";
+export { createMockContext, updateResult } from "./context.js";
+
+export { fakeCursor } from "./cursor.js";
 
 export { JobFactory, JobFactoryHelpers } from "./job.factory.js";

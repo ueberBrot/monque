@@ -1,11 +1,10 @@
-import { fromPartial } from "@total-typescript/shoehorn";
 import type { Document, WithId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { CursorDirection, JobCursorSortDirection, JobCursorSortField } from "@/jobs";
 import { CursorListing } from "@/scheduler/services/cursor-listing.js";
 import { InvalidCursorError, InvalidJobQueryError } from "@/shared";
-import { createMockContext, JobFactory } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
 const BY_UPDATE = {
@@ -37,9 +36,7 @@ describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;
 
   const returnJobs = (jobs: WithId<Document>[]) => {
-    ctx.mockCollection.find.mockReturnValue(
-      fromPartial({ toArray: async () => await Promise.resolve([...jobs]) }),
-    );
+    ctx.mockCollection.find.mockReturnValue(fakeCursor(jobs));
   };
 
   let listing: CursorListing;

@@ -11,25 +11,26 @@ import { systemClock, systemRandom } from "@/scheduler/system-clock.js";
 import { withClaimIds } from "@tests/setup/claims.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 
+/** The driver's answer to an update that changed `count` documents. */
+export const updateResult = (count: number) => ({
+  acknowledged: true,
+  matchedCount: count,
+  modifiedCount: count,
+  upsertedCount: 0,
+  upsertedId: null,
+});
+
 const createMockCollection = () => ({
   insertOne: vi.fn<MockFunction<Collection["insertOne"]>>(),
-  insertMany: vi.fn<MockFunction<Collection["insertMany"]>>(),
   bulkWrite: vi.fn<MockFunction<Collection["bulkWrite"]>>(),
   findOne: vi.fn<MockFunction<Collection["findOne"]>>(),
   find: vi.fn<MockFunction<Collection["find"]>>(),
   findOneAndUpdate: vi.fn<MockFunction<Collection["findOneAndUpdate"]>>(),
   updateOne: vi.fn<MockFunction<Collection["updateOne"]>>(),
-  updateMany: vi.fn<MockFunction<Collection["updateMany"]>>().mockResolvedValue({
-    acknowledged: true,
-    matchedCount: 0,
-    modifiedCount: 0,
-    upsertedCount: 0,
-    upsertedId: null,
-  }),
+  updateMany: vi.fn<MockFunction<Collection["updateMany"]>>().mockResolvedValue(updateResult(0)),
   bsonOptions: { ignoreUndefined: false },
   deleteOne: vi.fn<MockFunction<Collection["deleteOne"]>>(),
   deleteMany: vi.fn<MockFunction<Collection["deleteMany"]>>(),
-  countDocuments: vi.fn<MockFunction<Collection["countDocuments"]>>(),
   options: vi.fn<MockFunction<Collection["options"]>>().mockResolvedValue({}),
   aggregate: vi.fn<MockFunction<Collection["aggregate"]>>(),
   watch: vi.fn<MockFunction<Collection["watch"]>>(),
@@ -57,17 +58,17 @@ const DEFAULT_TEST_OPTIONS: ResolvedMonqueOptions = {
 
 interface FixtureDependencies {
   collection: Collection;
-  options: ResolvedMonqueOptions;
-  instanceId: string;
-  admission: WorkerAdmission;
   isRunning: () => boolean;
-  isPaused: (name?: string) => boolean;
   emit: <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => boolean;
   notifyPendingJob: NotifyPendingJob;
   notifyObservedJob: NotifyPendingJob;
 }
 
-export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) => {
+export const createMockContext = (
+  overrides: Partial<
+    Pick<FixtureDependencies, "collection" | "notifyPendingJob" | "notifyObservedJob">
+  > = {},
+) => {
   const mockCollection = createMockCollection();
 
   const emitHistory: {
@@ -75,8 +76,8 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     payload: unknown;
   }[] = [];
 
-  const options = overrides.options ?? { ...DEFAULT_TEST_OPTIONS };
-  const admission = overrides.admission ?? new WorkerAdmission(options);
+  const options = { ...DEFAULT_TEST_OPTIONS };
+  const admission = new WorkerAdmission(options);
 
   const storage = {
     options,
@@ -93,19 +94,13 @@ export const createMockContext = (overrides: Partial<FixtureDependencies> = {}) 
     admission,
     workerSummaries: (name?: string) => admission.workerSummaries(name),
     ...overrides,
-    isRunning: vi.fn<MockFunction<FixtureDependencies["isRunning"]>>(
-      overrides.isRunning ?? (() => true),
-    ),
-    isPaused: vi.fn<MockFunction<FixtureDependencies["isPaused"]>>(
-      overrides.isPaused ?? (() => false),
-    ),
+    isRunning: vi.fn<MockFunction<FixtureDependencies["isRunning"]>>(() => true),
     emit: vi.fn<MockFunction<FixtureDependencies["emit"]>>(
-      overrides.emit ??
-        (<K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => {
-          emitHistory.push({ event, payload });
+      <K extends keyof MonqueEventMap>(event: K, payload: MonqueEventMap[K]) => {
+        emitHistory.push({ event, payload });
 
-          return true;
-        }),
+        return true;
+      },
     ),
     notifyPendingJob: vi.fn<MockFunction<FixtureDependencies["notifyPendingJob"]>>(
       overrides.notifyPendingJob,

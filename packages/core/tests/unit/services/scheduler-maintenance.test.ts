@@ -4,17 +4,11 @@ import { JobStatus } from "@/jobs";
 import { SchedulerMaintenance } from "@/scheduler/services/scheduler-maintenance.js";
 import type { MaintenanceRun } from "@/scheduler/services/scheduler-maintenance.js";
 import { systemClock } from "@/scheduler/system-clock.js";
-import { createMockContext } from "@tests/factories";
+import { createMockContext, updateResult } from "@tests/factories";
 import { renewals } from "@tests/setup/claims.js";
 import { anyMatcher, anythingMatcher, objectContainingMatcher } from "@tests/setup/matchers.js";
 
-const writeResult = {
-  acknowledged: true,
-  matchedCount: 1,
-  modifiedCount: 0,
-  upsertedCount: 0,
-  upsertedId: null,
-};
+const writeResult = updateResult(0);
 
 const deleteResult = { acknowledged: true, deletedCount: 0 };
 

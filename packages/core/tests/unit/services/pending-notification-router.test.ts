@@ -6,7 +6,6 @@ import type { PendingWorkDispatch } from "@/scheduler/services/pending-notificat
 import { systemClock } from "@/scheduler/system-clock.js";
 import { MAX_TIMER_DELAY } from "@/scheduler/timers.js";
 import { createMockContext } from "@tests/factories";
-import { nativeAsyncMock } from "@tests/setup/native-async-mock.js";
 
 type PollCallback = (targetNames?: ReadonlySet<string>) => Promise<void>;
 
@@ -53,11 +52,10 @@ describe(PendingNotificationRouter, () => {
   });
 
   it("polls at once for an observed job, and then collects the next ones for a moment", () => {
-    onPoll.mockImplementationOnce(
-      nativeAsyncMock<PollCallback>(() => {
-        router.notifyObservedJob("sms");
-      }),
-    );
+    onPoll.mockImplementationOnce(async () => {
+      router.notifyObservedJob("sms");
+      await Promise.resolve();
+    });
     router.notifyObservedJob("email");
     expect(onPoll.mock.calls).toStrictEqual([[new Set(["email"])]]);
     router.notifyObservedJob("push");

@@ -15,7 +15,7 @@ import {
   MonqueError,
   SchedulerStateError,
 } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactoryHelpers } from "@tests/factories";
 import { everyNameIsDue } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
@@ -116,9 +116,7 @@ describe(Monque, () => {
     monque.pause("work");
     monque.resume("resumed");
     await monque.initialize();
-    mockCollection.aggregate.mockReturnValue(
-      fromPartial({ toArray: async () => await Promise.resolve([]) }),
-    );
+    mockCollection.aggregate.mockReturnValue(fakeCursor([]));
     await expect(monque.getQueueViewSummaries()).resolves.toMatchObject([
       { name: "resumed", worker: { maxAttempts: 10, paused: false, hasSchema: true } },
       { name: "work", worker: { concurrency: 3, paused: true, hasSchema: false } },
@@ -353,7 +351,7 @@ describe(Monque, () => {
           }),
         );
         mockCollection.aggregate.mockImplementation((pipeline) =>
-          fromPartial({ toArray: async () => await Promise.resolve(everyNameIsDue(pipeline)) }),
+          fakeCursor(everyNameIsDue(pipeline)),
         );
         mockCollection.findOneAndUpdate
           .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))

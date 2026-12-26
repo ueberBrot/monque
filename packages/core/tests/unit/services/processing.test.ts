@@ -5,17 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Processing } from "@/scheduler/services/processing.js";
 import { SchedulerStateError, ShutdownTimeoutError } from "@/shared";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { createMockContext, fakeCursor, JobFactoryHelpers, updateResult } from "@tests/factories";
 import { renewals, sentClaimIds } from "@tests/setup/claims.js";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
-
-const recovered = (count: number) => ({
-  acknowledged: true,
-  matchedCount: count,
-  modifiedCount: count,
-  upsertedCount: 0,
-  upsertedId: null,
-});
 
 const createStream = (closing: Promise<void> = Promise.resolve()) =>
   // oxlint-disable-next-line unicorn/prefer-event-target -- Native MongoDB Change Streams use EventEmitter listeners.
@@ -42,9 +34,7 @@ describe(Processing, () => {
     ctx.mockCollection.watch.mockReturnValue(fromPartial<ChangeStream>(createStream()));
     ctx.mockCollection.findOneAndUpdate.mockResolvedValue(null);
     ctx.mockCollection.aggregate.mockReturnValue(
-      fromPartial({
-        toArray: async () => await Promise.resolve([{ worker: "email", nextRunAt: new Date(0) }]),
-      }),
+      fakeCursor([{ worker: "email", nextRunAt: new Date(0) }]),
     );
     processing = new Processing(ctx);
   });
@@ -55,7 +45,7 @@ describe(Processing, () => {
 
   describe("prepare", () => {
     it("recovers expired claims before it looks for another scheduler with the same ID", async () => {
-      ctx.mockCollection.updateMany.mockResolvedValueOnce(recovered(2));
+      ctx.mockCollection.updateMany.mockResolvedValueOnce(updateResult(2));
       ctx.mockCollection.findOne.mockImplementationOnce(async () => {
         expect(ctx.emitHistory).toStrictEqual([
           { event: "stale:recovered", payload: { count: 2 } },

@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-import { afterEach, describe, expect, inject, it, vi } from "vite-plus/test";
+import { describe, expect, inject, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { MonqueEventMap } from "@/events";
@@ -24,9 +24,6 @@ import { spyOnNextCollection } from "./helpers.js";
 
 describe("leases", () => {
   const suite = useSchedulers("leases");
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it.each([
     { options: {}, lease: 300_000, heartbeat: 30_000 },

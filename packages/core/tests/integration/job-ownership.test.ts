@@ -1,14 +1,14 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { MongoNetworkError } from "mongodb";
-import type { Collection, Db } from "mongodb";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import type { Collection } from "mongodb";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { documentToPersistedJob, JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import type { MonqueClock } from "@/scheduler/types.js";
-import { cleanupTestDb, getTestDb, uniqueCollectionName } from "@test-utils/test-utils";
+import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { requireValue } from "@tests/setup/require-value.js";
 
@@ -44,17 +44,10 @@ const claimJob = async (ownership: JobOwnership, claimId: string) => {
 };
 
 describe(JobOwnership, () => {
-  let db: Db;
-  beforeAll(async () => {
-    db = await getTestDb("ownership-clock");
-  });
-
-  afterAll(async () => {
-    await cleanupTestDb(db);
-  });
+  const suite = useSchedulers("ownership-clock");
 
   const insertDueJob = async (overrides: Partial<PersistedJob> = {}) => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
     const job = JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), ...overrides });
     await collection.insertOne(job);
 
@@ -66,7 +59,9 @@ describe(JobOwnership, () => {
 
   // The clock of MongoDB in a container can differ from the clock of the host.
   const readServerTime = async (): Promise<number> => {
-    const { localTime } = z.object({ localTime: z.date() }).parse(await db.command({ hello: 1 }));
+    const { localTime } = z
+      .object({ localTime: z.date() })
+      .parse(await suite.db.command({ hello: 1 }));
 
     return localTime.getTime();
   };
@@ -140,7 +135,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims many jobs in their order, without those that another scheduler takes meanwhile", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
 
     const jobs = [1, 5, 3, 4, 2].map((priority) =>
       JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), priority }),
@@ -149,7 +144,7 @@ describe(JobOwnership, () => {
     await collection.insertMany(jobs);
 
     const other = makeOwnership(
-      db.collection(collection.collectionName),
+      suite.db.collection(collection.collectionName),
       { now: () => 1 },
       "other",
     );
@@ -186,7 +181,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims large jobs in at most five parts at once, and ends no part after an error", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
 
     const jobs = [5, 3, 1, 1, 5, 5, 5].map((megabytes, index) =>
       JobFactoryHelpers.pending({
@@ -213,7 +208,7 @@ describe(JobOwnership, () => {
   });
 
   it("claims no further parts of many jobs after an abort", async () => {
-    const collection = db.collection(uniqueCollectionName("ownership"));
+    const collection = suite.db.collection(uniqueCollectionName("ownership"));
     const claimIds = ["1", "2", "3", "4", "5", "6"];
     const data = "x".repeat(5 * 1024 * 1024);
 

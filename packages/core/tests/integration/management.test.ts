@@ -1,6 +1,6 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { Collection } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
@@ -24,9 +24,6 @@ const { PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED } = JobStatus;
 
 describe("management of one job", () => {
   const suite = useSchedulers("management-api");
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it.each([
     { operation: "cancelJob", run: cancel, statuses: [PROCESSING, COMPLETED, FAILED] },
