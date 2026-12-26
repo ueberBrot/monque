@@ -1,4 +1,4 @@
-import type { PersistedJob } from "@monque/core";
+import type { JobSummary } from "@monque/core";
 
 import { presentValues } from "../present-values.js";
 import type { JobDto } from "../schemas/index.js";
@@ -18,7 +18,7 @@ const toDateString = (date: Date | null | undefined): string => {
   ).toISOString();
 };
 
-export const toJobSummaryDto = (job: Omit<PersistedJob, "data">): JobDto => ({
+export const toJobSummaryDto = (job: JobSummary): JobDto => ({
   id: job._id.toHexString(),
   name: job.name,
   status: job.status,
