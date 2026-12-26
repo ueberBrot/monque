@@ -148,7 +148,10 @@ export class Monque extends EventEmitter {
       return;
     }
 
-    this.#initialization = this.#connect();
+    const completion: PromiseWithResolvers<void> = Promise.withResolvers();
+    this.#initialization = completion.promise;
+    // Publish it before the instrumentation can call `dispose()`, which waits for it.
+    completion.resolve(this.#connect());
 
     try {
       await this.#initialization;
