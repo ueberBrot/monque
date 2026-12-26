@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { ResponseError } from "@orpc/client";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
@@ -62,9 +62,7 @@ describe(useDocumentVisiblePollingInterval, () => {
   });
 
   afterEach(() => {
-    cleanup();
     vi.useRealTimers();
-    vi.restoreAllMocks();
   });
 
   it("keeps the delay below the timer limit after cadence, jitter and backoff", async () => {

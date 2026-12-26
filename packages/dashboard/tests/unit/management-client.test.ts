@@ -50,15 +50,7 @@ describe(createDashboardManagementApi, () => {
       fetch: async (_request, init) => {
         capturedCredentials = init?.credentials;
 
-        return await Promise.resolve(
-          rpcResponse(
-            { status: "ok", scheduler: { running: true } },
-            {
-              status: 200,
-              headers: { "content-type": "application/json" },
-            },
-          ),
-        );
+        return await Promise.resolve(rpcResponse({ status: "ok", scheduler: { running: true } }));
       },
       origin: "https://dashboard.example",
     });

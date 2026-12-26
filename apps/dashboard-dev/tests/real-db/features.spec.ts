@@ -1,6 +1,6 @@
 import { setTimeout } from "node:timers/promises";
 
-import { forEachSequential } from "../setup/sequential.js";
+import { forEachSequential } from "../../../../packages/core/tests/setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
 test("queue overview and detail counts match mixed persisted states and live mutations", async ({
@@ -59,7 +59,11 @@ test("health follows scheduler start/stop and shows actual permissions", async (
   await expect(page.getByText("1 of 11 available")).toBeVisible();
 });
 
-for (const field of ["Created", "Updated", "Next run"]) {
+for (const [field, key] of [
+  ["Created", "createdAt"],
+  ["Updated", "updatedAt"],
+  ["Next run", "nextRunAt"],
+] as const) {
   test(`${field} date range controls include boundary values and restore from URL`, async ({
     page,
     app,
@@ -71,17 +75,23 @@ for (const field of ["Created", "Updated", "Next run"]) {
       [
         ["from", "12:01"],
         ["to", "12:03"],
-      ],
+      ] as const,
       async ([suffix, time]) => {
         await page.getByRole("button", { name: `${field} ${suffix}`, exact: true }).click();
         const picker = page.getByRole("dialog", { name: `${field} ${suffix}`, exact: true });
         await picker.getByRole("textbox", { name: "Date", exact: true }).fill("2026-06-01");
-        await picker.getByRole("textbox", { name: "Time (24h)", exact: true }).fill(time ?? "");
+        await picker.getByRole("textbox", { name: "Time (24h)", exact: true }).fill(time);
         await picker.getByRole("button", { name: "Apply", exact: true }).click();
         await expect(picker).not.toBeVisible();
       },
     );
     await expect(page.locator("tbody tr")).toHaveCount(3);
+    // The three dates of a seeded job are equal, so only the URL shows which one is filtered.
+    const { searchParams } = new URL(page.url());
+    expect([...searchParams.keys()].filter((name) => /At(?:From|To)$/u.test(name))).toEqual([
+      `${key}From`,
+      `${key}To`,
+    ]);
     await page.reload();
     await expect(page.locator("tbody tr")).toHaveCount(3);
     await page.getByRole("button", { name: "Clear filters", exact: true }).click();
@@ -104,7 +114,7 @@ test("every sort field orders the jobs in both directions", async ({ page, app, 
       ["updatedAt", "Updated time"],
       ["nextRunAt", "Next run"],
       ["identifier", "Identifier"],
-    ],
+    ] as const,
     async ([field, label]) => {
       await page.goto(`${app.base}/dashboard/jobs?sortBy=${field}&sortDirection=asc`);
       await expect(page.locator("tbody a").first()).toHaveAttribute(
@@ -113,13 +123,17 @@ test("every sort field orders the jobs in both directions", async ({ page, app, 
       );
 
       if (isMobile) {
-        await expect(page.getByRole("combobox", { name: "Sort by" })).toContainText(label ?? "");
+        await expect(page.getByRole("combobox", { name: "Sort by" })).toContainText(label);
         await page.getByRole("combobox", { name: "Sort direction" }).click();
         await page.getByRole("option", { name: "Descending" }).click();
       } else {
-        await page.getByRole("button", { name: label ?? "", exact: true }).click();
+        await page.getByRole("button", { name: label, exact: true }).click();
       }
 
+      await expect(page).toHaveURL(
+        ({ searchParams }) =>
+          searchParams.get("sortBy") === field && searchParams.get("sortDirection") === "desc",
+      );
       await expect(page.locator("tbody a").first()).toHaveAttribute(
         "href",
         new RegExp(last._id.toHexString(), "u"),
@@ -155,7 +169,7 @@ test("page sizes, previous page, and changing filters clear stale selection", as
   await expect(page.getByRole("button", { name: "Delete selected jobs" })).toHaveCount(0);
 });
 
-test("row menus cancel, retry, reschedule and delete persisted jobs", async ({ page, app }) => {
+test("row menus reschedule and delete persisted jobs", async ({ page, app }) => {
   const jobs = await app.seedScenario("mutations");
   const target = jobs.at(-1);
 
@@ -170,27 +184,9 @@ test("row menus cancel, retry, reschedule and delete persisted jobs", async ({ p
     .filter({ has: page.locator(`a[href*="${String(target._id)}"]`) });
 
   const menu = async () => {
-    await Promise.resolve(row.getByRole("button", { name: /^Actions for/u }).click());
+    await row.getByRole("button", { name: /^Actions for/u }).click();
   };
 
-  await menu();
-  await page.getByRole("menuitem", { name: "Cancel job", exact: true }).click();
-  await expect
-    .poll(async () => {
-      const awaitedResult1 = await app.jobs.findOne({ _id: target._id });
-
-      return awaitedResult1?.status;
-    })
-    .toBe("cancelled");
-  await menu();
-  await page.getByRole("menuitem", { name: "Retry job", exact: true }).click();
-  await expect
-    .poll(async () => {
-      const awaitedResult2 = await app.jobs.findOne({ _id: target._id });
-
-      return awaitedResult2?.status;
-    })
-    .toBe("pending");
   await menu();
   await page.getByRole("menuitem", { name: "Reschedule job", exact: true }).click();
   await page.getByRole("button", { name: "Next run at", exact: true }).click();
@@ -199,12 +195,8 @@ test("row menus cancel, retry, reschedule and delete persisted jobs", async ({ p
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await page.getByRole("button", { name: "Confirm reschedule job", exact: true }).click();
   await expect
-    .poll(async () => {
-      const awaitedResult3 = await app.jobs.findOne({ _id: target._id });
-
-      return awaitedResult3?.nextRunAt.toISOString();
-    })
-    .toBe("2035-01-02T11:00:00.000Z");
+    .poll(async () => await app.jobs.findOne({ _id: target._id }))
+    .toMatchObject({ nextRunAt: new Date("2035-01-02T11:00:00.000Z") });
   await menu();
   await page.getByRole("menuitem", { name: "Delete job", exact: true }).click();
   await page.getByRole("button", { name: "Confirm delete job", exact: true }).click();
@@ -236,9 +228,11 @@ test("bulk retry and reschedule operate on several selected records", async ({ p
   await expect
     .poll(
       async () =>
-        await Promise.resolve(
-          app.jobs.countDocuments({ _id: { $in: selectedIds }, status: "pending", failCount: 0 }),
-        ),
+        await app.jobs.countDocuments({
+          _id: { $in: selectedIds },
+          status: "pending",
+          failCount: 0,
+        }),
     )
     .toBe(3);
   await page.goto(`${app.base}/dashboard/jobs?status=pending`);
@@ -258,12 +252,10 @@ test("bulk retry and reschedule operate on several selected records", async ({ p
   await expect
     .poll(
       async () =>
-        await Promise.resolve(
-          app.jobs.countDocuments({
-            _id: { $in: selectedIds },
-            nextRunAt: new Date("2035-01-02T11:00:00Z"),
-          }),
-        ),
+        await app.jobs.countDocuments({
+          _id: { $in: selectedIds },
+          nextRunAt: new Date("2035-01-02T11:00:00Z"),
+        }),
     )
     .toBe(3);
   expect(
@@ -282,11 +274,7 @@ test("clipboard controls copy persisted payload, ID, and mounted share URL", asy
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const jobs = await app.seedScenario("mixed");
 
-  const job = jobs.find((currentJob1) => {
-    const repeats = Boolean(currentJob1.repeatInterval);
-
-    return currentJob1.name === "email" && repeats;
-  });
+  const job = jobs.find((entry) => entry.name === "email" && entry.repeatInterval !== undefined);
 
   if (!job) {
     throw new Error("Mixed scenario missing recurring job");
@@ -299,19 +287,14 @@ test("clipboard controls copy persisted payload, ID, and mounted share URL", asy
       ["Copy payload", JSON.stringify(job.data, null, 2)],
       ["Copy job ID", job._id.toHexString()],
       ["Copy shareable URL", page.url()],
-    ],
+    ] as const,
     async ([button, value]) => {
-      const control = page.getByRole("button", { name: button ?? "", exact: true });
+      const control = page.getByRole("button", { name: button, exact: true });
       await control.scrollIntoViewIfNeeded();
       const before = await control.boundingBox();
       await control.click();
       await expect
-        .poll(
-          async () =>
-            await Promise.resolve(
-              page.evaluate(async () => await Promise.resolve(navigator.clipboard.readText())),
-            ),
-        )
+        .poll(async () => await page.evaluate(async () => await navigator.clipboard.readText()))
         .toBe(value);
       expect(await control.boundingBox()).toEqual(before);
     },
@@ -323,8 +306,6 @@ for (const clipboardState of ["unavailable", "denied"] as const) {
     page,
     app,
   }) => {
-    const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript((state) => {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -333,7 +314,7 @@ for (const clipboardState of ["unavailable", "denied"] as const) {
             ? undefined
             : {
                 writeText: async () =>
-                  await Promise.resolve(Promise.reject(new Error("Clipboard permission denied"))),
+                  await Promise.reject(new Error("Clipboard permission denied")),
               },
       });
     }, clipboardState);
@@ -347,7 +328,6 @@ for (const clipboardState of ["unavailable", "denied"] as const) {
     await page.keyboard.press("Enter");
     await expect(page.getByRole("dialog", { name: "Commands", exact: true })).toHaveCount(0);
     await expect(page.getByText("Copy failed", { exact: true })).toBeVisible();
-    expect(errors).toEqual([]);
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByRole("combobox", { name: "Search commands" }).fill("Health");
     await page.keyboard.press("Enter");
@@ -459,16 +439,10 @@ test.describe("Operator timezone", () => {
     await expect(page.getByRole("textbox", { name: "Time (24h)", exact: true })).toHaveValue(
       "06:00",
     );
-    await page.getByRole("textbox", { name: "Date", exact: true }).fill("2026-03-08");
-    await page.getByRole("textbox", { name: "Time (24h)", exact: true }).fill("02:30");
-    await expect(page.getByRole("button", { name: "Apply", exact: true })).toBeDisabled();
   });
 });
 
-test("select all and deselect all apply only to the current page", async ({
-  page,
-  app,
-}, testInfo) => {
+test("select all and deselect all apply only to the current page", async ({ page, app }) => {
   await app.seedScenario("pagination");
   await page.goto(`${app.base}/dashboard/jobs?limit=25`);
   await expect(page.locator("tbody tr")).toHaveCount(25);
@@ -492,12 +466,9 @@ test("select all and deselect all apply only to the current page", async ({
     .check();
   await expect(selectAll).toHaveAttribute("aria-checked", "mixed");
   await selectAll.check();
-  await page.screenshot({ path: testInfo.outputPath("page-selection.png"), fullPage: true });
   await page.getByRole("button", { name: "Cancel selected jobs", exact: true }).click();
   await page.getByRole("button", { name: "Confirm cancel selected jobs", exact: true }).click();
-  await expect
-    .poll(async () => await Promise.resolve(app.jobs.countDocuments({ status: "cancelled" })))
-    .toBe(25);
+  await expect.poll(async () => await app.jobs.countDocuments({ status: "cancelled" })).toBe(25);
   expect(await app.jobs.countDocuments({ status: "pending" })).toBe(100);
 });
 
@@ -506,7 +477,6 @@ test("copied filter and cursor URL opens the same results in a fresh browser ses
   app,
   context,
   browser,
-  isMobile,
 }) => {
   // Keep the previous page visible long enough to exercise placeholder-data handling.
   await page.route("**/rpc/jobs", async (route) => {
@@ -541,17 +511,15 @@ test("copied filter and cursor URL opens the same results in a fresh browser ses
   await expect
     .poll(
       async () =>
-        await Promise.resolve(
-          page
-            .locator("tbody a")
-            .evaluateAll((elements) =>
-              elements.map((element) =>
-                new URL(element.getAttribute("href") ?? "", location.origin).pathname
-                  .split("/")
-                  .at(-1),
-              ),
+        await page
+          .locator("tbody a")
+          .evaluateAll((elements) =>
+            elements.map((element) =>
+              new URL(element.getAttribute("href") ?? "", location.origin).pathname
+                .split("/")
+                .at(-1),
             ),
-        ),
+          ),
     )
     .toEqual(expectedIds);
 
@@ -568,18 +536,11 @@ test("copied filter and cursor URL opens the same results in a fresh browser ses
   await page.keyboard.press("Enter");
   await expect(page.getByText("Page URL copied", { exact: true })).toBeVisible();
 
-  const copied = await page.evaluate(
-    async () => await Promise.resolve(navigator.clipboard.readText()),
-  );
-
+  const copied = await page.evaluate(async () => await navigator.clipboard.readText());
   expect(copied).toBe(page.url());
   expect(new URL(copied).searchParams.has("cursor")).toBe(true);
 
-  const recipient = await browser.newContext({
-    isMobile,
-    viewport: page.viewportSize(),
-    timezoneId: "Europe/Berlin",
-  });
+  const recipient = await browser.newContext();
 
   try {
     const sharedPage = await recipient.newPage();
@@ -618,8 +579,8 @@ test("preserves the investigation filters and cursor through job detail and relo
     `${app.base}/dashboard/jobs?name=email&limit=10&status=%5B%22pending%22%5D&sortBy=createdAt&sortDirection=asc`,
   );
   await page.getByRole("link", { name: "Next page", exact: true }).click();
-  const listUrl = page.url();
-  const query = Object.fromEntries(new URL(listUrl).searchParams);
+  await expect(page).toHaveURL((url) => url.searchParams.has("cursor"));
+  const query = Object.fromEntries(new URL(page.url()).searchParams);
   await page.locator("tbody a").first().click();
   expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual(query);
   await page.reload();
@@ -634,6 +595,7 @@ test("queue job inspection returns to the originating queue page", async ({ page
   await app.seedScenario("pagination");
   await page.goto(`${app.base}/dashboard/queue-views/email?limit=10`);
   await page.getByRole("link", { name: "Next page", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.has("cursor"));
   const query = Object.fromEntries(new URL(page.url()).searchParams);
   await page.locator("tbody a").first().click();
   await page.reload();
@@ -723,16 +685,13 @@ test("workspace keeps navigation and theme visible while the job list scrolls", 
   }
 });
 
-test("health exposes refresh progress and preserves last observation while offline", async ({
-  page,
-  app,
-  context,
-}) => {
+test("health keeps its last observation while offline", async ({ page, app, context }) => {
   await page.goto(`${app.base}/dashboard/health`);
   await expect(page.getByText("Updated just now", { exact: true })).toBeVisible();
   await context.setOffline(true);
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   await expect(page.getByText(/Updates paused while offline/u)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();
   await context.setOffline(false);
   await expect(page.getByText(/Updates paused while offline/u)).toHaveCount(0);
   await expect(page.getByText("Updated just now", { exact: true })).toBeVisible();

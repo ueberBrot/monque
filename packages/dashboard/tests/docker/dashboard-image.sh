@@ -115,22 +115,22 @@ for mount in / /ops/dashboard/ /ops.dashboard/; do
     echo "Missing mount-aware JavaScript asset in $mount HTML: $asset" >&2
     exit 1
   fi
-  curl --fail --silent --show-error --max-time 5 \
-    --dump-header "$scratch/headers" --output "$scratch/asset" "$origin$asset"
-  test -s "$scratch/asset"
+  expect_status 200 "$origin$asset"
+  test -s "$scratch/body"
   grep --extended-regexp --ignore-case --quiet '^cache-control:.*immutable' "$scratch/headers"
   grep --extended-regexp --ignore-case --quiet '^content-type:.*(application|text)/javascript' "$scratch/headers"
-  expect_status 200 "$origin$asset" --head
   expect_status 200 "$origin$asset" --header 'Accept-Encoding: gzip'
   grep --extended-regexp --ignore-case --quiet '^content-encoding:.*gzip' "$scratch/headers"
   expect_status 200 "$origin$asset" --header 'Accept-Encoding: gzip' --header 'Via: 1.1 dashboard-proxy'
   grep --extended-regexp --ignore-case --quiet '^content-encoding:.*gzip' "$scratch/headers"
 
+  asset_paths=$(docker exec "$container" find /usr/share/nginx/html/assets -type f | \
+    sed 's|^/usr/share/nginx/html||')
+  test -n "$asset_paths"
   while IFS= read -r asset_path; do
     expect_status 200 "$origin$prefix$asset_path"
     expect_status 200 "$origin$prefix$asset_path" --head
-  done < <(docker exec "$container" find /usr/share/nginx/html/assets -type f | \
-    sed 's|^/usr/share/nginx/html||')
+  done <<< "$asset_paths"
 
   expect_status 404 "$origin$prefix/assets/missing.js"
   expect_status 404 "$origin$prefix/api/v1/jobs"

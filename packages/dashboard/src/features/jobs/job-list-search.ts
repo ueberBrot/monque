@@ -56,12 +56,11 @@ const parseJobsRouteSearch = (search: JobsRouteSearchInput): JobsRouteSearch =>
 const toJobListQueryInput = (search: JobsRouteSearch): JobListQueryDto => {
   // The router keeps unknown URL parameters in the search, and the API rejects them.
   const { limit, status, ...query } = parseJobsRouteSearch(search);
-  const [firstStatus, ...otherStatuses] = status;
 
   return {
     ...query,
     limit: String(limit),
-    status: otherStatuses.length > 0 ? status : firstStatus,
+    status: status.length > 0 ? status : undefined,
   };
 };
 

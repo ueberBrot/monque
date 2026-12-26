@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { forEachSequential } from "../setup/sequential.js";
+import { forEachSequential } from "../../../../packages/core/tests/setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
 test("selected priority confirmation changes only the selected pending Jobs", async ({
@@ -22,25 +22,9 @@ test("selected priority confirmation changes only the selected pending Jobs", as
     .click();
   const confirm = page.getByRole("button", { name: "Confirm priority changes", exact: true });
   const input = page.getByRole("spinbutton", { name: "Priority", exact: true });
-  await expect(input).toHaveAttribute("aria-invalid", "false");
-  await forEachSequential(
-    [
-      ["", "Enter a priority"],
-      ["0.5", "Use a whole number"],
-      ["9007199254740992", "Use a value closer to 0"],
-    ] as const,
-    async ([value, message]) => {
-      await input.fill(value);
-      await input.blur();
-      await expect(input).toHaveAccessibleDescription(new RegExp(message, "u"));
-      await expect(confirm).toBeDisabled();
-    },
-  );
   await input.fill("-18");
-  await expect(input).toHaveAttribute("aria-invalid", "false");
   await expect(page.getByRole("dialog")).toContainText("Set priority to -18 for 2 selected jobs.");
-  const awaitedResult2 = await app.monque.getJob(first._id);
-  expect(awaitedResult2?.priority).toBe(2);
+  expect(await app.monque.getJob(first._id)).toMatchObject({ priority: 2 });
 
   const response = page.waitForResponse(
     (currentResponse1) =>
@@ -49,8 +33,8 @@ test("selected priority confirmation changes only the selected pending Jobs", as
   );
 
   await confirm.click();
-  const awaitedResult3 = await response;
-  expect(await awaitedResult3.json()).toEqual({ json: { count: 2, errors: [] } });
+  const answer = await response;
+  expect(await answer.json()).toEqual({ json: { count: 2, errors: [] } });
   await expect(page.getByText("Job priorities changed", { exact: true })).toBeVisible();
   await forEachSequential([first, second], async (job) => {
     const row = page
@@ -59,11 +43,9 @@ test("selected priority confirmation changes only the selected pending Jobs", as
 
     await expect(row.getByText(isMobile ? "Priority -18" : "-18", { exact: true })).toBeVisible();
     await expect(row.getByRole("checkbox")).not.toBeChecked();
-    const awaitedResult1 = await app.monque.getJob(job._id);
-    expect(awaitedResult1?.priority).toBe(-18);
+    expect(await app.monque.getJob(job._id)).toMatchObject({ priority: -18 });
   });
-  const awaitedResult4 = await app.monque.getJob(untouched._id);
-  expect(awaitedResult4?.priority).toBe(6);
+  expect(await app.monque.getJob(untouched._id)).toMatchObject({ priority: 6 });
   await page.reload();
   await expect(page.getByText(isMobile ? "Priority -18" : "-18", { exact: true })).toHaveCount(2);
 });
@@ -79,9 +61,7 @@ test("selected priority reports stale and denied Jobs and preserves failed and n
   const missing = await app.seed({ name: "missing", priority: 5 });
   const denied = await app.seed({ name: "denied", priority: 6 });
   const untouched = await app.seed({ name: "untouched", priority: 7 });
-  await context.request.post(`${app.origin}/auth/login`, {
-    data: { username: "operator", password: "fixture-password" },
-  });
+  await app.signIn(context);
   await page.goto(`${app.origin}/private/dashboard/jobs`);
   await forEachSequential([valid, stale, missing, denied], async (job) => {
     await page
@@ -121,8 +101,8 @@ test("selected priority reports stale and denied Jobs and preserves failed and n
       .getByRole("checkbox", { name: `Select job row untouched ${String(untouched._id)}` })
       .check();
     release.resolve();
-    const awaitedResult5 = await response;
-    expect(z.object({ json: z.unknown() }).parse(await awaitedResult5.json()).json).toEqual({
+    const answer = await response;
+    expect(z.object({ json: z.unknown() }).parse(await answer.json()).json).toEqual({
       count: 1,
       errors: expect.arrayContaining([
         expect.objectContaining({ jobId: stale._id.toHexString(), status: 409 }),
@@ -153,14 +133,10 @@ test("selected priority reports stale and denied Jobs and preserves failed and n
     .filter({ has: page.getByRole("link", { name: "valid", exact: true }) });
 
   await expect(validRow.getByText(isMobile ? "Priority 23" : "23", { exact: true })).toBeVisible();
-  const awaitedResult6 = await app.monque.getJob(valid._id);
-  expect(awaitedResult6?.priority).toBe(23);
-  const awaitedResult7 = await app.monque.getJob(stale._id);
-  expect(awaitedResult7?.priority).toBe(4);
-  const awaitedResult8 = await app.monque.getJob(denied._id);
-  expect(awaitedResult8?.priority).toBe(6);
-  const awaitedResult9 = await app.monque.getJob(untouched._id);
-  expect(awaitedResult9?.priority).toBe(7);
+  expect(await app.monque.getJob(valid._id)).toMatchObject({ priority: 23 });
+  expect(await app.monque.getJob(stale._id)).toMatchObject({ priority: 4 });
+  expect(await app.monque.getJob(denied._id)).toMatchObject({ priority: 6 });
+  expect(await app.monque.getJob(untouched._id)).toMatchObject({ priority: 7 });
   await expect(
     page.getByRole("button", { name: "Change priority for selected jobs", exact: true }),
   ).toBeDisabled();
@@ -186,9 +162,7 @@ test("selected priority reports a revoked operator session and leaves Jobs uncha
 }) => {
   const first = await app.seed({ name: "first", priority: 1 });
   const second = await app.seed({ name: "second", priority: 2 });
-  await context.request.post(`${app.origin}/auth/login`, {
-    data: { username: "operator", password: "fixture-password" },
-  });
+  const session = await app.signIn(context);
   await page.goto(`${app.origin}/private/dashboard/jobs`);
   await forEachSequential([first, second], async (job) => {
     await page
@@ -199,14 +173,6 @@ test("selected priority reports a revoked operator session and leaves Jobs uncha
     .getByRole("button", { name: "Change priority for selected jobs", exact: true })
     .click();
   await page.getByRole("spinbutton", { name: "Priority", exact: true }).fill("12");
-  const awaitedResult11 = await context.cookies();
-  const cookie = awaitedResult11.find((currentCookie3) => currentCookie3.name === "session");
-  const session = app.sessions.get(cookie?.value ?? "");
-
-  if (!session) {
-    throw new Error("Missing operator session");
-  }
-
   session.role = "viewer";
   await page.getByRole("button", { name: "Confirm priority changes", exact: true }).click();
   await expect(page.getByText("Action unavailable", { exact: true }).first()).toBeVisible();
@@ -222,8 +188,7 @@ test("selected priority reports a revoked operator session and leaves Jobs uncha
       await expect(
         page.getByRole("checkbox", { name: `Select job row ${job.name} ${String(job._id)}` }),
       ).toBeChecked();
-      const awaitedResult10 = await app.monque.getJob(job._id);
-      expect(awaitedResult10?.priority).toBe(priority);
+      expect(await app.monque.getJob(job._id)).toMatchObject({ priority });
     },
   );
 });

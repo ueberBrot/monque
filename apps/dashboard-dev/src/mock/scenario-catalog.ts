@@ -1,7 +1,5 @@
 import type { JobDto, QueueStatsDto, QueueViewSummaryDto } from "@monque/management/contract";
 
-import { isString } from "../../../../packages/dashboard/src/lib/type-guards.js";
-
 const emailJobName = "send-email";
 const billingJobName = "sync-billing";
 const webhookJobName = "dispatch-webhook";
@@ -21,10 +19,18 @@ const dashboardDevScenarioIds = [
 
 type DashboardDevScenarioId = (typeof dashboardDevScenarioIds)[number];
 
+/** The mock server adds the values that depend on the current jobs. */
+interface ScenarioQueueView extends Omit<
+  QueueViewSummaryDto,
+  "stats" | "hasPersistedJobs" | "worker"
+> {
+  readonly worker: Omit<NonNullable<QueueViewSummaryDto["worker"]>, "paused"> | null;
+}
+
 interface DashboardDevScenario {
   readonly label: string;
   readonly jobs: readonly JobDto[];
-  readonly queueViews: readonly QueueViewSummaryDto[];
+  readonly queueViews: readonly ScenarioQueueView[];
   readonly readOnly?: boolean;
   /** Every request fails with this error. */
   readonly error?: {
@@ -37,7 +43,7 @@ interface DashboardDevScenario {
 const isDashboardDevScenarioId = (
   value: string | null | undefined,
 ): value is DashboardDevScenarioId =>
-  isString(value) && dashboardDevScenarioIds.some((scenarioId) => scenarioId === value);
+  dashboardDevScenarioIds.some((scenarioId) => scenarioId === value);
 
 const createQueueStats = (jobs: readonly JobDto[]): QueueStatsDto => {
   const counts: Pick<QueueStatsDto, JobDto["status"]> = {
@@ -52,17 +58,13 @@ const createQueueStats = (jobs: readonly JobDto[]): QueueStatsDto => {
     counts[status] += 1;
   }
 
-  return {
-    ...counts,
-    total: jobs.length,
-    avgTimeToCompletionMs: counts.processing > 0 ? 42_000 : undefined,
-  };
+  return { ...counts, total: jobs.length };
 };
 
 const buildQueueViews = (
   jobs: readonly JobDto[],
   workerNames: readonly string[],
-): readonly QueueViewSummaryDto[] => {
+): readonly ScenarioQueueView[] => {
   const registeredWorkers = new Set(workerNames);
   const queueNames = new Set(registeredWorkers);
 
@@ -74,19 +76,15 @@ const buildQueueViews = (
     .toSorted((left, right) => left.localeCompare(right))
     .map((name, index) => {
       const queueJobs = jobs.filter((job) => job.name === name);
-      const stats = createQueueStats(queueJobs);
       const hasRegisteredWorker = registeredWorkers.has(name);
 
       return {
         name,
         hasRegisteredWorker,
-        stats,
-        hasPersistedJobs: queueJobs.length > 0,
         worker: hasRegisteredWorker
           ? {
               concurrency: (index % 3) + 1,
               activeCount: queueJobs.filter((job) => job.status === "processing").length,
-              paused: false,
               hasSchema: index === 0,
               maxAttempts: 3,
               baseRetryInterval: 1000,

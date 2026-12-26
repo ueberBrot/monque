@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import type { Server } from "node:http";
 import { Socket } from "node:net";
@@ -17,18 +18,14 @@ const serve = async (
   const server = createServer((request, response) => {
     request.url = request.url?.replace(/^\/api/u, "") ?? "/";
     void middleware(request, response, (failure) => {
-      const hasError = Boolean(failure);
-      response.statusCode = hasError ? 500 : 404;
+      response.statusCode = failure === undefined ? 404 : 500;
       response.end(failure instanceof Error ? failure.message : "Not found");
     });
   });
 
   servers.push(server);
-  const listening: PromiseWithResolvers<void> = Promise.withResolvers();
-  server.listen(0, "127.0.0.1", () => {
-    listening.resolve();
-  });
-  await listening.promise;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const address = server.address();
 
   if (address === null || isString(address)) {
@@ -42,16 +39,8 @@ describe("Management middleware", () => {
   afterEach(async () => {
     await Promise.all(
       servers.splice(0).map(async (server) => {
-        const closed: PromiseWithResolvers<void> = Promise.withResolvers();
         server.closeAllConnections();
-        server.close((error) => {
-          if (error) {
-            closed.reject(error);
-          } else {
-            closed.resolve();
-          }
-        });
-        await closed.promise;
+        await server[Symbol.asyncDispose]();
       }),
     );
   });

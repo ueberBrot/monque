@@ -99,15 +99,26 @@ describe("mock Management API", () => {
     ]);
   });
 
-  it("runs a selected action once per job and reports each failure", async () => {
+  it("runs an action once per job and reports each failure", async () => {
     const client = createClient();
     const { id } = await findJob(client, { status: "pending" });
+    const completed = await findJob(client, { status: "completed" });
 
     await expect(
-      client.selectedJobActions({ action: "delete", ids: [id, "missing-job", id] }),
+      client.selectedJobActions({ action: "cancel", ids: [id, "missing-job", completed.id, id] }),
     ).resolves.toStrictEqual({
       count: 1,
-      errors: [{ jobId: "missing-job", error: "Job not found", status: 404 }],
+      errors: [
+        { jobId: "missing-job", error: "Job not found", status: 404 },
+        {
+          jobId: completed.id,
+          error: "Job state changed before the mutation completed.",
+          status: 409,
+        },
+      ],
+    });
+    await expect(client.deleteJob({ params: { id: "missing-job" } })).rejects.toMatchObject({
+      code: "NOT_FOUND",
     });
   });
 

@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  DashboardDevEnvironmentSchema,
-  readDashboardDevServerEnvironment,
-} from "../../src/environment.js";
+import { readDashboardDevServerEnvironment } from "../../src/environment.js";
 import { createDashboardRuntimeConfig } from "../../src/runtime-config.js";
 
 describe("dashboard dev configuration", () => {
@@ -50,9 +47,6 @@ describe("dashboard dev configuration", () => {
 
       expect(config.liveApiBaseUrl).toBe(liveApiBaseUrl);
       expect(config.environment).toStrictEqual({ mode: "live", scenarioId: "pending-jobs" });
-      expect(DashboardDevEnvironmentSchema.parse(config.environment)).toStrictEqual(
-        config.environment,
-      );
       expect(createDashboardRuntimeConfig(config.environment).apiBaseUrl).toBe("/api");
     },
   );

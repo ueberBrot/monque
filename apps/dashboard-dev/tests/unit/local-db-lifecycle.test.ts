@@ -13,9 +13,7 @@ import type * as ScenariosJsModule from "../../src/local-db/scenarios.js";
 const runtime = vi.hoisted(() => ({
   connect: vi.fn<() => Promise<void>>(),
   close: vi.fn<() => Promise<void>>(),
-  initialize: vi.fn<() => Promise<void>>(),
   stop: vi.fn<() => Promise<void>>(),
-  startDemo: vi.fn<() => () => void>(),
 }));
 
 vi.mock(import("mongodb"), async () => {
@@ -29,7 +27,7 @@ vi.mock(import("mongodb"), async () => {
 vi.mock(import("@monque/core"), () =>
   fromPartial<typeof CoreModule>({
     Monque: class {
-      initialize = runtime.initialize;
+      initialize = vi.fn<() => Promise<void>>();
       stop = runtime.stop;
     },
   }),
@@ -41,14 +39,16 @@ vi.mock(import("@monque/management"), () =>
 
 vi.mock(import("../../src/local-db/scenarios.js"), () =>
   fromPartial<typeof ScenariosJsModule>({
-    createScenario: () => [],
     registerScenarioWorkers: vi.fn<() => void>(),
   }),
 );
 
 vi.mock(import("../../src/local-db/demo-workload.js"), () =>
-  fromPartial<typeof DemoWorkloadJsModule>({ startDemoWorkload: runtime.startDemo }),
+  fromPartial<typeof DemoWorkloadJsModule>({ startDemoWorkload: vi.fn<() => Promise<void>>() }),
 );
+
+const databaseName = "monque_dashboard_dev";
+const options = { mongoUri: "mongodb://localhost:27018", databaseName };
 
 describe("local MongoDB server", () => {
   beforeEach(() => {
@@ -57,7 +57,7 @@ describe("local MongoDB server", () => {
   it("keeps the credentials of the connection out of its error messages", async () => {
     const mongoUri = "mongodb://operator:private-password@localhost:27018";
     runtime.connect.mockRejectedValue(new Error(`Authentication failed for ${mongoUri}`));
-    const server = createLocalDbManagementServer({ mongoUri });
+    const server = createLocalDbManagementServer({ mongoUri, databaseName });
 
     const message =
       "Could not connect to dashboard dev MongoDB. Check MONQUE_DASHBOARD_DEV_MONGO_URI.";
@@ -79,7 +79,7 @@ describe("local MongoDB server", () => {
 
   it("connects again after a failed connection", async () => {
     runtime.connect.mockRejectedValueOnce(new Error("MongoDB unavailable"));
-    const server = createLocalDbManagementServer();
+    const server = createLocalDbManagementServer(options);
     await expect(server.start()).rejects.toThrow("Could not connect");
     expect(runtime.close).toHaveBeenCalledOnce();
     await expect(server.start()).resolves.toBeUndefined();
@@ -89,7 +89,7 @@ describe("local MongoDB server", () => {
   it("shares one startup and stops it when the server closes before it finishes", async () => {
     const connection: PromiseWithResolvers<void> = Promise.withResolvers();
     runtime.connect.mockReturnValue(connection.promise);
-    const server = createLocalDbManagementServer();
+    const server = createLocalDbManagementServer(options);
     const running = Promise.all([server.start(), server.start(), server.close(), server.close()]);
     connection.resolve();
     await running;

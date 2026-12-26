@@ -97,6 +97,12 @@ describe("Express Management Adapter", () => {
     },
   );
 
+  it("handles DELETE requests", async () => {
+    const app = createManagementApp({ monque: createManagementMonque(), readOnly: true });
+    const response = await request(app).delete("/monque/api/v1/jobs/000000000000000000000001");
+    expect(response.status).toBe(403);
+  });
+
   it.each([
     ["http", "http://ops.example.com", 200],
     ["https", "https://ops.example.com", 200],

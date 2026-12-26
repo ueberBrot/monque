@@ -57,9 +57,7 @@ test("invalid browser configuration renders a startup error instead of a blank p
     let config: unknown;
     Object.defineProperty(window, "__MONQUE_DASHBOARD_CONFIG__", {
       get: () =>
-        sessionStorage.getItem("configuration-repaired") === undefined ||
-        sessionStorage.getItem("configuration-repaired") === null ||
-        sessionStorage.getItem("configuration-repaired") === ""
+        sessionStorage.getItem("configuration-repaired") === null
           ? { apiBaseUrl: "https://[", basePath: "/dashboard" }
           : config,
       set: (value: Parameters<typeof JSON.stringify>[0]) => {

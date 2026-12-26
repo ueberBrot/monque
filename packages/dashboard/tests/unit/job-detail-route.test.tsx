@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { JobDto } from "@monque/management/contract";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { createDashboardQueryClient } from "@/query-client";
@@ -9,9 +9,6 @@ import { createDashboardQueryClient } from "@/query-client";
 import { createJobDetail } from "../setup/job-detail";
 import { renderDashboardRoute } from "../setup/render-route";
 import { rpcInput, rpcResponse } from "../setup/rpc";
-
-const createOrpcErrorResponse = (code: string, status: number, message: string): Response =>
-  rpcResponse({ code, message, data: { error: message }, defined: false }, { status });
 
 const createJobDetailFetch =
   (job: JobDto): typeof fetch =>
@@ -38,7 +35,7 @@ const createJobDetailFetch =
 
     return pathname === "/rpc/job" && data?.params?.id === job.id
       ? rpcResponse(job)
-      : createOrpcErrorResponse("NOT_FOUND", 404, "Route not found");
+      : rpcResponse({ error: "Route not found" }, { status: 404 });
   };
 
 const notEnabled = "Your host application has not enabled this action for you.";
@@ -63,13 +60,36 @@ const renderWithCapabilities = async (answerCapabilities: typeof fetch) => {
   return { job, queryClient };
 };
 
+/** Opens the delete confirmation, then refreshes the page while the read of the job fails. */
+const refreshWithOpenConfirmation = async (failRead: () => Response) => {
+  const job = createJobDetail();
+  const queryClient = createDashboardQueryClient();
+  let failReads = false;
+  await renderDashboardRoute({
+    queryClient,
+    path: `/jobs/${job.id}`,
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+
+      return failReads && new URL(request.url).pathname === "/rpc/job"
+        ? failRead()
+        : await createJobDetailFetch(job)(request);
+    },
+  });
+  await screen.findByRole("heading", { name: job.name });
+  fireEvent.click(screen.getByRole("button", { name: "Delete job" }));
+  await screen.findByRole("dialog");
+  failReads = true;
+  await act(async () => {
+    await queryClient.refetchQueries();
+  });
+
+  return job;
+};
+
 const cancelButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
 
 describe("Job detail route", () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   it("closes an open confirmation when the operator returns to another job", async () => {
     const first = createJobDetail({ id: "first-job", name: "first-job" });
     const second = createJobDetail({ id: "second-job", name: "second-job" });
@@ -113,63 +133,24 @@ describe("Job detail route", () => {
   });
 
   it("keeps an open confirmation when a background read fails", async () => {
-    const job = createJobDetail();
-    const queryClient = createDashboardQueryClient();
-    let failReads = false;
-    await renderDashboardRoute({
-      queryClient,
-      path: `/jobs/${job.id}`,
-      fetch: async (input, init) => {
-        const request = new Request(input, init);
-
-        if (failReads && new URL(request.url).pathname === "/rpc/job") {
-          throw new TypeError("Failed to fetch");
-        }
-
-        return await createJobDetailFetch(job)(request);
-      },
-    });
-    await screen.findByRole("heading", { name: job.name });
-    fireEvent.click(screen.getByRole("button", { name: "Delete job" }));
-    await screen.findByRole("dialog");
-    failReads = true;
-    await act(async () => {
-      await queryClient.refetchQueries();
+    await refreshWithOpenConfirmation(() => {
+      throw new TypeError("Failed to fetch");
     });
     await screen.findByText("Failed to fetch");
     expect(screen.getByRole("button", { name: "Confirm delete job" })).toBeInstanceOf(HTMLElement);
   });
 
   it.each([
-    ["UNAUTHORIZED", 401, "Sign in required"],
-    ["FORBIDDEN", 403, "Access denied"],
-    ["NOT_FOUND", 404, "Job not found"],
-  ] satisfies readonly (readonly [string, number, string])[])(
-    "hides the cached job and its confirmation when a refresh fails with %s",
-    async (code, status, heading) => {
-      const job = createJobDetail();
-      const queryClient = createDashboardQueryClient();
-      let failReads = false;
-      await renderDashboardRoute({
-        queryClient,
-        path: `/jobs/${job.id}`,
-        fetch: async (input, init) => {
-          const request = new Request(input, init);
+    [401, "Sign in required"],
+    [403, "Access denied"],
+    [404, "Job not found"],
+  ])(
+    "hides the cached job and its confirmation when a refresh fails with %i",
+    async (status, heading) => {
+      const job = await refreshWithOpenConfirmation(() =>
+        rpcResponse({ error: "Host rejected the request." }, { status }),
+      );
 
-          if (failReads && new URL(request.url).pathname === "/rpc/job") {
-            return createOrpcErrorResponse(code, status, "Host rejected the request.");
-          }
-
-          return await createJobDetailFetch(job)(request);
-        },
-      });
-      await screen.findByRole("heading", { name: job.name });
-      fireEvent.click(screen.getByRole("button", { name: "Delete job" }));
-      await screen.findByRole("dialog");
-      failReads = true;
-      await act(async () => {
-        await queryClient.refetchQueries();
-      });
       await screen.findByRole("heading", { name: heading });
       expect(screen.queryByRole("heading", { name: job.name })).toBeNull();
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -244,15 +225,12 @@ describe("Job detail route", () => {
       expect(screen.queryByRole("alert")).toBeNull();
     });
 
-    it.each([
-      ["INTERNAL_SERVER_ERROR", 500],
-      ["NOT_FOUND", 404],
-    ])("stay in use when a refresh fails with %s", async (code, status) => {
+    it.each([500, 404])("stay in use when a refresh fails with %i", async (status) => {
       let failing = false;
 
       const { job, queryClient } = await renderWithCapabilities(async (input) =>
         failing
-          ? createOrpcErrorResponse(code, status, "Request failed.")
+          ? rpcResponse({ error: "Request failed." }, { status })
           : await createJobDetailFetch(createJobDetail())(input),
       );
 

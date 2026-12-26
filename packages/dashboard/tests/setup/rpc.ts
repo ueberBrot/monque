@@ -34,12 +34,7 @@ export const rpcInput = async (request: Request) => {
       json: z
         .object({
           params: z.object({ id: z.string() }).optional(),
-          body: z.unknown().optional(),
           name: z.string().optional(),
-          status: z.string().optional(),
-          sortBy: z.string().optional(),
-          sortDirection: z.string().optional(),
-          limit: z.string().optional(),
           view: z.string().optional(),
         })
         .loose()

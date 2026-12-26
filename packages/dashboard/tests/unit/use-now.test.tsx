@@ -14,7 +14,7 @@ describe(useNow, () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-03T12:00:00Z"));
 
-    const { result, rerender, unmount } = renderHook(
+    const { result, rerender } = renderHook(
       ({ updatedAt }) => formatRelativeDate(updatedAt, useNow()),
       { initialProps: { updatedAt: "2026-06-03T11:59:59Z" } },
     );
@@ -22,14 +22,13 @@ describe(useNow, () => {
     vi.setSystemTime(new Date("2026-06-03T12:00:05Z"));
     rerender({ updatedAt: "2026-06-03T12:00:04Z" });
     expect(result.current).toBe("1 second ago");
-    unmount();
   });
 
   it("ticks past and future times each second", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-03T12:00:00Z"));
 
-    const { result, unmount } = renderHook(() => {
+    const { result } = renderHook(() => {
       const now = useNow();
 
       return [
@@ -40,19 +39,17 @@ describe(useNow, () => {
 
     await act(() => vi.advanceTimersByTime(1000));
     expect(result.current).toStrictEqual(["2 seconds ago", "in 9 seconds"]);
-    unmount();
   });
 
   it("updates older timestamps at minute cadence while recent timestamps tick each second", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-03T12:00:00Z"));
-    const { result, unmount } = renderHook(() => useNow(Date.parse("2026-06-03T11:00:00Z")));
+    const { result } = renderHook(() => useNow(Date.parse("2026-06-03T11:00:00Z")));
     const initial = result.current;
     await act(() => vi.advanceTimersByTime(1000));
     expect(result.current).toBe(initial);
     await act(() => vi.advanceTimersByTime(59_000));
     expect(result.current.toISOString()).toBe("2026-06-03T12:01:00.000Z");
-    unmount();
   });
 
   it("keeps elapsed labels correct when a timestamp crosses minute cadence", async () => {
@@ -60,7 +57,7 @@ describe(useNow, () => {
     const reference = Date.parse("2026-06-03T12:00:40Z");
     vi.setSystemTime(reference + 59_000);
 
-    const { result, unmount } = renderHook(() =>
+    const { result } = renderHook(() =>
       formatRelativeDate(new Date(reference).toISOString(), useNow(reference)),
     );
 
@@ -69,7 +66,6 @@ describe(useNow, () => {
     expect(result.current).toBe("1 minute ago");
     await act(() => vi.advanceTimersByTime(30_000));
     expect(result.current).toBe("2 minutes ago");
-    unmount();
   });
 
   it("shares one timer across mounted clocks", () => {
@@ -86,13 +82,12 @@ describe(useNow, () => {
   it("pauses updates while hidden and catches up when visible", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-03T12:00:00Z"));
-    const { result, unmount } = renderHook(() => useNow());
+    const { result } = renderHook(() => useNow());
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
     await act(() => vi.advanceTimersByTime(120_000));
     expect(result.current.toISOString()).toBe("2026-06-03T12:00:00.000Z");
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     await act(() => document.dispatchEvent(new Event("visibilitychange")));
     expect(result.current.toISOString()).toBe("2026-06-03T12:02:00.000Z");
-    unmount();
   });
 });

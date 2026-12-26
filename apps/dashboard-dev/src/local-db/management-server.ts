@@ -2,9 +2,8 @@ import { Monque } from "@monque/core";
 import type { ManagementSurface } from "@monque/management";
 import { createManagementSurface } from "@monque/management";
 import { MongoClient } from "mongodb";
-import type { Collection, Document, WithId } from "mongodb";
+import type { Collection } from "mongodb";
 
-import { DEFAULT_DATABASE_NAME, DEFAULT_MONGO_URI } from "../environment.js";
 import { createManagementMiddleware } from "../management-middleware.js";
 import { startDemoWorkload } from "./demo-workload.js";
 import { createScenario, registerScenarioWorkers } from "./scenarios.js";
@@ -39,12 +38,7 @@ interface LocalDbRuntime {
   readonly management: ManagementSurface;
 }
 
-type DashboardSeedJob = WithId<Document> & {
-  readonly name: string;
-  readonly uniqueKey: string;
-};
-
-const createSeedJobs = (): DashboardSeedJob[] =>
+const createSeedJobs = () =>
   [...createScenario("mixed"), ...createScenario("pagination")].map((job, index) => ({
     ...job,
     uniqueKey: `dashboard-dev-seed-${SEED_VERSION}-${index + 1}`,
@@ -113,7 +107,7 @@ const createLocalDbRuntime = async (options: {
 
   try {
     await monque.initialize();
-    registerScenarioWorkers(monque, db);
+    registerScenarioWorkers(monque);
     await seedDashboardJobs(db.collection(COLLECTION_NAME), db.collection(SEED_MARKER_COLLECTION));
     await startDemoWorkload(monque);
   } catch (error) {
@@ -135,12 +129,10 @@ const createLocalDbRuntime = async (options: {
   };
 };
 
-const createLocalDbManagementServer = (options?: {
-  readonly mongoUri?: string;
-  readonly databaseName?: string;
+const createLocalDbManagementServer = (options: {
+  readonly mongoUri: string;
+  readonly databaseName: string;
 }): LocalDbManagementServer => {
-  const mongoUri = options?.mongoUri ?? DEFAULT_MONGO_URI;
-  const databaseName = options?.databaseName ?? DEFAULT_DATABASE_NAME;
   let runtimePromise: Promise<LocalDbRuntime> | null = null;
   let closing: Promise<void> | null = null;
 
@@ -151,7 +143,7 @@ const createLocalDbManagementServer = (options?: {
 
     const createRuntime = async (): Promise<LocalDbRuntime> => {
       try {
-        return await createLocalDbRuntime({ mongoUri, databaseName });
+        return await createLocalDbRuntime(options);
       } catch (error) {
         runtimePromise = null;
         throw error;
@@ -220,4 +212,4 @@ const createLocalDbManagementServer = (options?: {
   };
 };
 
-export { createLocalDbManagementServer, createSeedJobs };
+export { createLocalDbManagementServer };

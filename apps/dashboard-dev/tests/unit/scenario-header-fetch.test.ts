@@ -1,10 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createScenarioHeaderFetch } from "../../src/scenario-header-fetch.js";
 
 describe(createScenarioHeaderFetch, () => {
-  afterEach(() => vi.unstubAllGlobals());
-
   it("adds the scenario to a copy of the request", async () => {
     const fetch = vi.fn<(request: Request) => Promise<Response>>(
       async () => await Promise.resolve(new Response(null, { status: 204 })),

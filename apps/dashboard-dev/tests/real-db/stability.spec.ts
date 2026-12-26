@@ -33,21 +33,18 @@ for (const route of ["queue-views/email", "jobs"]) {
     page,
     app,
   }) => {
-    const job = await app.seed();
-    await app.jobs.updateOne({ _id: job._id }, { $set: { status: "failed" } });
+    const job = await app.seed({ status: "failed" });
     await page.goto(`${app.base}/dashboard/${route}`);
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await expect(page.locator("tbody")).toContainText("Failed");
 
     const geometry = async () =>
-      await Promise.resolve(
-        page.locator("thead th").evaluateAll((cells) =>
-          cells.map((cell) => {
-            const { x, width } = cell.getBoundingClientRect();
+      await page.locator("thead th").evaluateAll((cells) =>
+        cells.map((cell) => {
+          const { x, width } = cell.getBoundingClientRect();
 
-            return { x, width };
-          }),
-        ),
+          return { x, width };
+        }),
       );
 
     const before = await geometry();

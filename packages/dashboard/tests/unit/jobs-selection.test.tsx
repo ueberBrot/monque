@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createJobDetail } from "../../../../packages/dashboard/tests/setup/job-detail";
-import { rpcResponse } from "../../../../packages/dashboard/tests/setup/rpc";
-import { createDashboardHarness } from "../setup/dashboard-harness.js";
+import { createJobDetail } from "../setup/job-detail";
+import { renderDashboardRoute } from "../setup/render-route";
+import { rpcResponse } from "../setup/rpc";
 
 const checkedStates = () =>
   screen
@@ -12,22 +12,18 @@ const checkedStates = () =>
     .map((box) => [box.getAttribute("aria-label"), box.getAttribute("aria-checked")]);
 
 describe("Jobs selection", () => {
-  afterEach(() => {
-    cleanup();
-    vi.restoreAllMocks();
-  });
-
   it("shows a new row as not selected without a React or Base UI error", async () => {
     const consoleError = vi.spyOn(console, "error").mockReturnValue();
     let jobs = [createJobDetail({ id: "first" })];
 
-    const { render } = createDashboardHarness("/jobs", {
+    await renderDashboardRoute({
+      path: "/jobs",
       fetch: async (input, init) => {
         const { pathname } = new URL(new Request(input, init).url);
 
         return await Promise.resolve(
           rpcResponse(
-            pathname === "/api/rpc/capabilities"
+            pathname === "/rpc/capabilities"
               ? { readOnly: false, actions: { read: true } }
               : { jobs, cursor: null, hasNextPage: false, hasPreviousPage: false },
           ),
@@ -35,7 +31,6 @@ describe("Jobs selection", () => {
       },
     });
 
-    render();
     fireEvent.click(
       await screen.findByRole("checkbox", { name: "Select job row send-email first" }),
     );

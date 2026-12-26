@@ -50,6 +50,8 @@ const config = defineConfig(({ mode }) => {
     test: {
       include: ["tests/unit/**/*.test.{ts,tsx}"],
       setupFiles: ["../../packages/dashboard/tests/setup/browser.ts"],
+      restoreMocks: true,
+      unstubGlobals: true,
     },
 
     define: {
