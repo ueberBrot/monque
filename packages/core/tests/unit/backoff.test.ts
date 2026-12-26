@@ -43,8 +43,9 @@ describe(calculateBackoffDelay, () => {
 
           assert.isAtLeast(delay, Math.min(base, max));
           assert.isAtMost(delay, max);
-          assert.isAtLeast(jittered, Math.floor(delay * 0.75));
-          assert.isAtMost(jittered, Math.min(max, Math.ceil(delay * 1.25)));
+          assert.isTrue(Number.isInteger(jittered));
+          assert.isAtLeast(jittered, Math.round(delay * 0.75));
+          assert.isAtMost(jittered, Math.min(max, Math.round(delay * 1.25)));
         },
       ),
       { numRuns: 250 },
