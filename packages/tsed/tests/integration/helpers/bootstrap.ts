@@ -33,26 +33,20 @@ export const bootstrapMonque = async function bootstrapMonque(
   let dbConfig: Partial<MonqueTsedConfig> = {};
   const extraImports: unknown[] = [];
   const platformOptions: Partial<Pick<TsED.Configuration, "mongoose">> = {};
+  client = new MongoClient(url, { directConnection: true });
+  const database = client.db(dbName);
+  db = database;
 
   switch (connectionStrategy) {
     case "dbFactory": {
       dbConfig = {
-        dbFactory: async () => {
-          client = new MongoClient(url, { directConnection: true });
-          await client.connect();
-          db = client.db(dbName);
-
-          return db;
-        },
+        dbFactory: async () => await Promise.resolve(database),
       };
       break;
     }
 
     case "db": {
-      client = new MongoClient(url, { directConnection: true });
-      await client.connect();
-      db = client.db(dbName);
-      dbConfig = { db };
+      dbConfig = { db: database };
       break;
     }
 
