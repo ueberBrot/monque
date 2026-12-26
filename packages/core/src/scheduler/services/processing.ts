@@ -157,9 +157,6 @@ export class Processing {
   }
   /** After `stop()`: wait for every handler and for every command that was sent. */
   async dispose(): Promise<void> {
-    // A subclass can override `stop()` and fail before it stops the processing.
-    this.run = null;
-
     const endMaintenance = async () => {
       await this.processor.captureDrain().ended;
       await this.maintenance.dispose();

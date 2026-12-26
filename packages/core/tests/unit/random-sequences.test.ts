@@ -2,16 +2,18 @@ import { EventEmitter } from "node:events";
 import { setImmediate as yieldImmediate } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
-import type { ChangeStream, Collection, Document, Filter, FindOptions } from "mongodb";
+import type { ChangeStream, Collection, Db, Document, Filter, FindOptions } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { JobStatus } from "@/jobs";
 import type { PersistedJob } from "@/jobs";
+import { Monque } from "@/scheduler/monque.js";
 import { ChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import { PendingNotificationRouter } from "@/scheduler/services/pending-notification-router.js";
+import { SchedulerStateError } from "@/shared";
 import { createMockContext, JobFactoryHelpers } from "@tests/factories";
 import { readClaimIds } from "@tests/setup/claims.js";
 import { createManualClock } from "@tests/setup/clock.js";
@@ -443,6 +445,125 @@ const afterTwoClaims = (jobs: number) => [
   "respondFirst" as const,
 ];
 
+const prepareInitialization = async () => {
+  const { collection, mockCollection } = createMockContext();
+  let lastCommand: PromiseWithResolvers<null> | null = null;
+  let disposeDuringStart = false;
+  let ready = false;
+  let disposed = false;
+  let openDisposals = 0;
+
+  // The initialization ends with a search for jobs of another scheduler with the same ID.
+  mockCollection.findOne.mockImplementation(async (filter) => {
+    if (!("claimedBy" in filter)) {
+      return null;
+    }
+
+    lastCommand = Promise.withResolvers();
+
+    return await lastCommand.promise;
+  });
+
+  const track = async (disposal: Promise<void>) => {
+    openDisposals += 1;
+    await Promise.allSettled([disposal]);
+    openDisposals -= 1;
+  };
+
+  const dispose = () => {
+    disposed = true;
+    void track(monque.dispose());
+  };
+
+  const monque = new Monque(fromPartial<Db>({ collection: () => collection }), {
+    skipIndexCreation: true,
+    instrumentation: {
+      start: () => {
+        if (disposeDuringStart) {
+          disposeDuringStart = false;
+          dispose();
+        }
+
+        return {
+          run: (body) => {
+            body();
+          },
+          end: () => {},
+        };
+      },
+    },
+  });
+
+  const initialize = async (step: string) => {
+    const [result] = await Promise.race([
+      Promise.allSettled([monque.initialize()]),
+      yieldImmediate([{ status: "pending" } as const]),
+    ]);
+
+    if (result.status !== "rejected") {
+      return step;
+    }
+
+    return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
+  };
+
+  const endCommand = async (step: string, end: (open: NonNullable<typeof lastCommand>) => void) => {
+    if (!lastCommand) {
+      return null;
+    }
+
+    end(lastCommand);
+    lastCommand = null;
+    await yieldImmediate();
+
+    return step;
+  };
+
+  return await Promise.resolve({
+    observe: async () => {
+      const [read] = await Promise.allSettled([monque.getJob(new ObjectId())]);
+      ready = read.status === "fulfilled";
+
+      return {
+        ready,
+        disposed,
+        open: lastCommand !== null,
+        closed: disposed && openDisposals === 0,
+      };
+    },
+    perform: {
+      initialize: async () => await initialize("initialize"),
+      initializeAndDispose: async () => {
+        if (disposed || ready || lastCommand) {
+          return null;
+        }
+
+        disposeDuringStart = true;
+
+        return await initialize("initialize_and_dispose");
+      },
+      finish: async () =>
+        await endCommand("finish", ({ resolve }) => {
+          resolve(null);
+        }),
+      fail: async () =>
+        await endCommand("fail", ({ reject }) => {
+          reject(new Error("offline"));
+        }),
+      dispose: async () => {
+        dispose();
+        await yieldImmediate();
+
+        return "dispose";
+      },
+    },
+    cleanup: async () => {
+      lastCommand?.resolve(null);
+      await monque.dispose();
+    },
+  });
+};
+
 describe("random call sequences", () => {
   it.each([
     { claims: "for single jobs", single: 10, first: [] },
@@ -531,6 +652,30 @@ describe("random call sequences", () => {
             runs: 40,
           },
           prepareChangeStream,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    SEQUENCES_TIMEOUT,
+  );
+
+  it(
+    "disposes a scheduler only after its initialization ended",
+    async () => {
+      await expect(
+        checkSequences(
+          "initialization",
+          {
+            actions: [
+              "initialize",
+              "initialize",
+              "initializeAndDispose",
+              "finish",
+              "fail",
+              "dispose",
+            ],
+            runs: 40,
+          },
+          prepareInitialization,
         ),
       ).resolves.toBeUndefined();
     },

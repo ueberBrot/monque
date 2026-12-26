@@ -2,7 +2,7 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import * as fc from "fast-check";
 import type { AggregationCursor, Collection, Db, FindCursor } from "mongodb";
-import { MongoServerError, ObjectId } from "mongodb";
+import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
@@ -25,6 +25,9 @@ import { rejectionOf } from "@tests/setup/rejection.js";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
 const invalidDate = new Date(Number.NaN);
+
+const connect = (writeConcern: number) => () =>
+  new Monque(new MongoClient(`mongodb://localhost:27017/jobs?w=${writeConcern}`).db());
 
 describe(Monque, () => {
   let mockCollection: ReturnType<typeof createMockContext>["mockCollection"];
@@ -279,6 +282,11 @@ describe(Monque, () => {
     );
   });
 
+  it("needs a database with acknowledged writes", () => {
+    expect(connect(1)).not.toThrow();
+    expect(connect(0)).toThrow(MonqueError);
+  });
+
   describe("dispose", () => {
     it("ends a scheduler that was never initialized", async () => {
       const disposing = monque.dispose();
@@ -368,6 +376,16 @@ describe(Monque, () => {
       write.resolve({ acknowledged: true, insertedId });
       await expect(enqueued).resolves.toHaveProperty("_id", insertedId);
       await disposing;
+    });
+
+    it("rejects every call with the error of a stop() that throws at once", async () => {
+      const problem = new Error("Stop failed");
+      vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+        throw problem;
+      });
+      const disposing = monque.dispose();
+      expect(monque.dispose()).toBe(disposing);
+      await expect(disposing).rejects.toBe(problem);
     });
 
     describe("with a running job", () => {
@@ -462,13 +480,57 @@ describe(Monque, () => {
         await disposing;
       });
 
-      it("ends the processing if stop() fails before it does anything", async () => {
+      it("stops at once and keeps the shutdown timeout if stop() fails before it does anything", async () => {
         vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
         const disposing = Promise.allSettled([monque.dispose()]);
-        await vi.advanceTimersByTimeAsync(10);
         expect(monque.isRunning()).toBe(false);
+        await vi.advanceTimersByTimeAsync(9);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal?.aborted).toBe(true);
         release();
         await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
+      });
+
+      it("aborts it after the shutdown timeout if stop() waits for it", async () => {
+        const stop = monque.stop.bind(monque);
+        const ended = Promise.withResolvers<null>();
+        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
+          await ended.promise;
+          await stop();
+        });
+        signal?.addEventListener("abort", () => {
+          release();
+          ended.resolve(null);
+        });
+        const disposed = vi.fn<() => void>();
+        const disposing = monque.dispose().then(disposed);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(disposed).toHaveBeenCalledOnce();
+        await disposing;
+      });
+
+      it("starts no job that MongoDB hands out after a stop() that throws at once", async () => {
+        const claim = Promise.withResolvers<ReturnType<typeof JobFactoryHelpers.processing>>();
+        const read = Promise.withResolvers<null>();
+        const lateHandler = vi.fn<() => void>();
+        monque.register("late", lateHandler);
+        mockCollection.findOneAndUpdate.mockReturnValueOnce(claim.promise);
+        await vi.advanceTimersByTimeAsync(1000);
+        mockCollection.findOne.mockReturnValueOnce(read.promise);
+        const reading = monque.getJob(new ObjectId());
+
+        vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+          throw new Error("Stop failed");
+        });
+        const disposing = Promise.allSettled([monque.dispose()]);
+        await vi.advanceTimersByTimeAsync(10);
+        claim.resolve(JobFactoryHelpers.processing({ name: "late" }));
+        await vi.advanceTimersByTimeAsync(10);
+        read.resolve(null);
+        release();
+        await Promise.all([reading, disposing]);
+        expect(lateHandler).not.toHaveBeenCalled();
       });
 
       it("waits for it in every call of stop()", async () => {

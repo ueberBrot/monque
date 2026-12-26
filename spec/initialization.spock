@@ -1,0 +1,72 @@
+// Initialization and disposal of one scheduler. `open` lasts from the call of `initialize()` until
+// its last database command ends. A `ready` scheduler accepts operations, and `closed` means that
+// every `dispose()` settled.
+struct Initialization {
+    open: Bool,
+    ready: Bool,
+    disposed: Bool,
+    closed: Bool,
+}
+
+impl Initialization {
+    action init() -> Initialization {
+        Initialization { open: false, ready: false, disposed: false, closed: false }
+    }
+
+    action initialize(self) -> Initialization {
+        require !self.disposed;
+        Self { ..self, open: !self.ready }
+    }
+
+    // The instrumentation disposes the scheduler before `initialize()` returns.
+    action initialize_and_dispose(self) -> Initialization {
+        require !self.disposed && !self.ready && !self.open;
+        Self { ..self, open: true, disposed: true }
+    }
+
+    action rejected_initialize(self) -> Initialization {
+        require self.disposed;
+        self
+    }
+
+    action finish(self) -> Initialization {
+        require self.open;
+        Self { ..self, open: false, ready: !self.disposed, closed: self.disposed }
+    }
+
+    action fail(self) -> Initialization {
+        require self.open;
+        Self { ..self, open: false, closed: self.disposed }
+    }
+
+    action dispose(self) -> Initialization {
+        Self { ..self, ready: false, disposed: true, closed: !self.open }
+    }
+
+    action next(self) -> Initialization {
+        any {
+            self.initialize(),
+            self.initialize_and_dispose(),
+            self.rejected_initialize(),
+            self.finish(),
+            self.fail(),
+            self.dispose(),
+        }
+    }
+
+    fn closes_after_initialization(self) -> Bool { self.closed ==> (self.disposed && !self.open) }
+
+    fn always_closes(self) -> Bool { (self.disposed && !self.open) ==> self.closed }
+
+    fn initializes_once(self) -> Bool { !(self.ready && self.open) }
+}
+
+model initialization {
+    init = Initialization::init;
+    next = Initialization::next;
+    invariants = [
+        Initialization::closes_after_initialization,
+        Initialization::always_closes,
+        Initialization::initializes_once,
+    ];
+}

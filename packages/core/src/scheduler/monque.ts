@@ -24,7 +24,7 @@ import type {
   QueueViewSummary,
   ScheduleOptions,
 } from "@/jobs";
-import { SchedulerStateError, toConnectionError } from "@/shared";
+import { MonqueError, SchedulerStateError, toConnectionError } from "@/shared";
 
 import { toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
@@ -105,8 +105,20 @@ export class Monque extends EventEmitter {
   #disposal: Promise<void> | null = null;
   readonly #stops = new Set<Promise<unknown>>();
   readonly #pendingPromises = new Set<Promise<unknown>>();
+  /**
+   * @param db - Database of the jobs. Its writes must be acknowledged, so `w: 0` does not work
+   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range
+   */
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
+
+    if (db.writeConcern?.w === 0) {
+      throw new MonqueError(
+        "Monque needs acknowledged writes, but the write concern of its database is `w: 0`. " +
+          'Pass another one, for example `client.db(name, { writeConcern: { w: "majority" } })`.',
+      );
+    }
+
     this.setMaxListeners(20);
     this.db = db;
     this.#clock = options.clock ?? systemClock;
@@ -136,7 +148,10 @@ export class Monque extends EventEmitter {
       return;
     }
 
-    this.#initialization = this.#connect();
+    const completion: PromiseWithResolvers<void> = Promise.withResolvers();
+    this.#initialization = completion.promise;
+    // Publish it before the instrumentation can call `dispose()`, which waits for it.
+    completion.resolve(this.#connect());
 
     try {
       await this.#initialization;
@@ -659,6 +674,9 @@ export class Monque extends EventEmitter {
    * ```
    */
   async stop(): Promise<void> {
+    await this.#stopProcessing();
+  }
+  async #stopProcessing(): Promise<void> {
     if (!this.#initialized) {
       return;
     }
@@ -682,8 +700,8 @@ export class Monque extends EventEmitter {
    *
    * It stops like `stop()`. After `shutdownTimeout` it aborts the `signal` of every handler that
    * still runs. Then it waits for these handlers and for started writes, so a handler that ignores
-   * its signal delays it, and a handler must not await it. Side effects of an aborted handler can
-   * still finish. The MongoDB connection of the application stays open.
+   * its signal delays it. A handler and an overridden `stop()` must not await it. Side effects of an
+   * aborted handler can still finish. The MongoDB connection of the application stays open.
    */
   // oxlint-disable-next-line typescript/promise-function-async -- An async method would wrap the shared disposal Promise and lose identity.
   dispose(): Promise<void> {
@@ -694,19 +712,29 @@ export class Monque extends EventEmitter {
     const completion: PromiseWithResolvers<void> = Promise.withResolvers();
     this.#disposal = completion.promise;
     // Publish completion before stop listeners can reenter disposal.
-    completion.resolve(this.#finishDisposal(this.stop()));
+    completion.resolve(this.#finishDisposal());
 
     return this.#disposal;
   }
-  async #finishDisposal(stopping: Promise<void>): Promise<void> {
-    // Only a failed stop rejects the disposal, and it must not skip the steps in between.
-    await Promise.allSettled([this.#initialization, stopping]);
+  async #finishDisposal(): Promise<void> {
+    // A subclass can override `stop()` with a method that throws at once.
+    const callStop = async () => {
+      await this.stop();
+    };
+
+    const stopping = callStop();
+    // Such a method can also fail, or wait for the handlers before it stops the processing.
+    const processingStopped = this.#stopProcessing();
+    const stops = Promise.allSettled([stopping, processingStopped]);
+    await Promise.allSettled([this.#initialization, processingStopped]);
     const initialized = this.#initialized;
     initialized?.processing.abortRunning();
     // Keep admitted reads and writes alive until their native results settle.
     await Promise.allSettled(this.#pendingPromises);
     await initialized?.processing.dispose();
-    await stopping;
+    // Only a failed stop rejects the disposal, and it must not skip the steps above.
+    await stops;
+    await Promise.all([stopping, processingStopped]);
   }
   /**
    * Whether the scheduler is started. It does not ask MongoDB, so ping the database in your health

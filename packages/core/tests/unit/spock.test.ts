@@ -35,6 +35,15 @@ const failedStream: Counterexample["steps"] = [
 
 const counterexamples: Counterexample[] = [
   {
+    fault: "a disposal that ends during the initialization",
+    model: "initialization",
+    start: { open: false, ready: false, disposed: false, closed: false },
+    steps: [
+      ["initialize_and_dispose", { open: true, disposed: true }],
+      ["dispose", { closed: true }],
+    ],
+  },
+  {
     fault: "a second claim on a claimed job",
     model: "ownership",
     start: { first: false, second: false, done: false },
