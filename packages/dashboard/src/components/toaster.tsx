@@ -5,20 +5,25 @@ import {
   OctagonXIcon,
   TriangleAlertIcon,
 } from "lucide-react";
+import type { CSSProperties } from "react";
 import { Toaster as Sonner } from "sonner";
 import type { ToasterProps } from "sonner";
 
-const toasterStyle: React.CSSProperties & Record<`--${string}`, string> = {
+const toasterStyle: CSSProperties & Record<`--${string}`, string> = {
   "--normal-bg": "var(--popover)",
   "--normal-text": "var(--popover-foreground)",
   "--normal-border": "var(--border)",
   "--border-radius": "var(--radius)",
 };
 
-const Toaster = ({ ...props }: ToasterProps) => (
+/** Takes the theme as a prop, because the shadcn version reads it from `next-themes`. */
+export const Toaster = ({ theme }: Required<Pick<ToasterProps, "theme">>) => (
   <Sonner
-    theme="system"
-    className="toaster group"
+    theme={theme}
+    className="group z-40!"
+    closeButton
+    duration={5000}
+    position="bottom-right"
     icons={{
       success: <CircleCheckIcon className="size-4" />,
       info: <InfoIcon className="size-4" />,
@@ -27,13 +32,5 @@ const Toaster = ({ ...props }: ToasterProps) => (
       loading: <Loader2Icon className="size-4 animate-spin" />,
     }}
     style={toasterStyle}
-    toastOptions={{
-      classNames: {
-        toast: "cn-toast",
-      },
-    }}
-    {...props}
   />
 );
-
-export { Toaster };

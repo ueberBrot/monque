@@ -21,6 +21,11 @@ for each new rule.
 `spec/` holds Spock models of the queue. Run `vp run check:models` after you
 change one, or change the order of steps that it describes.
 
+### Dashboard components
+
+Do not edit `packages/dashboard/src/components/ui`. [`DESIGN.md`](./DESIGN.md)
+describes how to change and update these components.
+
 ### Dependency skills
 
 Before changing code that uses a dependency, run `vp run skills list` from the

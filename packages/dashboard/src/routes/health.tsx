@@ -3,13 +3,14 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { cn } from "cn";
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { listDashboardCapabilityStates } from "@/capabilities";
 import { DashboardState, RetryButton } from "@/components/dashboard-state";
 import { ProcessingControls } from "@/components/processing-controls";
 import { QueryFreshness, RefreshButton } from "@/components/query-freshness";
-import { Badge } from "@/components/ui/badge";
+import { StatusBadge } from "@/components/status-badge";
+import type { StatusTone } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -64,7 +65,7 @@ const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCa
         heading: "Scheduler running",
         description: "The scheduler is started.",
         badgeLabel: "Running",
-        badgeVariant: "success",
+        tone: "success",
         icon: <CheckCircle2 className="size-4" />,
       }
     : {
@@ -72,7 +73,7 @@ const getSchedulerSummary = ({ scheduler }: SchedulerHealthDto): HealthSummaryCa
         heading: "Scheduler not running",
         description: "The scheduler is not started, or it is stopped.",
         badgeLabel: "Not running",
-        badgeVariant: "danger",
+        tone: "danger",
         icon: <AlertTriangle className="size-4" />,
       };
 
@@ -83,7 +84,7 @@ const getManagementApiSummary = (refreshFailed: boolean): HealthSummaryCardProps
         heading: "Last refresh failed",
         description: "This page shows the data of an earlier refresh.",
         badgeLabel: "Refresh failed",
-        badgeVariant: "warning",
+        tone: "warning",
         icon: <AlertTriangle className="size-4" />,
       }
     : {
@@ -91,7 +92,7 @@ const getManagementApiSummary = (refreshFailed: boolean): HealthSummaryCardProps
         heading: "Management API reachable",
         description: "Connected. Health and permissions are available.",
         badgeLabel: "Reachable",
-        badgeVariant: "success",
+        tone: "success",
         icon: <RefreshCw className="size-4" />,
       };
 
@@ -102,7 +103,7 @@ const getManagementModeSummary = (capabilities: CapabilitiesDto): HealthSummaryC
       heading: "Read-only access",
       description: "You can inspect jobs. Changes are disabled.",
       badgeLabel: "Read only",
-      badgeVariant: "warning",
+      tone: "warning",
       icon: <Lock className="size-4" />,
     };
   }
@@ -112,7 +113,7 @@ const getManagementModeSummary = (capabilities: CapabilitiesDto): HealthSummaryC
     heading: "Job actions enabled",
     description: "Your permissions determine which job actions are available.",
     badgeLabel: "Writable",
-    badgeVariant: "outline",
+    tone: "neutral",
     icon: <Lock className="size-4" />,
   };
 };
@@ -124,20 +125,20 @@ const HealthSummaryCard = ({
   heading,
   description,
   badgeLabel,
-  badgeVariant,
+  tone,
   icon,
 }: HealthSummaryCardProps) => (
   <HealthPanel>
     <div className="flex items-center justify-between gap-3">
       <p className={HEALTH_SECTION_LABEL_CLASS_NAME}>{title}</p>
-      <Badge variant={badgeVariant}>{badgeLabel}</Badge>
+      <StatusBadge tone={tone}>{badgeLabel}</StatusBadge>
     </div>
     <div className="mt-4 flex items-start gap-3">
       <div
         className={cn(
           "rounded-full bg-muted p-2 text-muted-foreground",
-          badgeVariant === "danger" && "bg-destructive/10 text-destructive",
-          badgeVariant === "success" && "bg-success/10 text-success",
+          tone === "danger" && "bg-destructive/10 text-destructive",
+          tone === "success" && "bg-success/10 text-success",
         )}
       >
         {icon}
@@ -244,9 +245,11 @@ const HealthRouteContent = ({
               Permissions are set by your host application.
             </p>
           </div>
-          <Badge variant={availableActionCount === capabilityStates.length ? "success" : "warning"}>
+          <StatusBadge
+            tone={availableActionCount === capabilityStates.length ? "success" : "warning"}
+          >
             {availableActionCount} of {capabilityStates.length} available
-          </Badge>
+          </StatusBadge>
         </div>
         <ul className="mt-5 grid gap-x-6 sm:grid-cols-2">
           {capabilityStates.map((capability) => (
@@ -258,9 +261,9 @@ const HealthRouteContent = ({
                     <p className="mt-2 text-sm text-muted-foreground">{capability.reason}</p>
                   )}
                 </div>
-                <Badge variant={capability.available ? "success" : "outline"}>
+                <StatusBadge tone={capability.available ? "success" : "neutral"}>
                   {capability.available ? "Available" : "Unavailable"}
-                </Badge>
+                </StatusBadge>
               </div>
             </li>
           ))}
@@ -344,6 +347,6 @@ interface HealthSummaryCardProps {
   readonly heading: string;
   readonly description: string;
   readonly badgeLabel: string;
-  readonly badgeVariant: ComponentProps<typeof Badge>["variant"];
+  readonly tone: StatusTone;
   readonly icon: ReactNode;
 }

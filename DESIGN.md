@@ -41,12 +41,18 @@ Commands supports search and keyboard selection, with no direct destructive-acti
 
 ## Components
 
-Generate UI primitives with `vp dlx shadcn@latest add <component>` from `packages/dashboard`.
-Use the configured `base-nova` registry. Keep generated Base UI behavior, named exports, and
-Oxfmt formatting. Status badge variants are a project extension. Command uses the registry's
-cmdk implementation inside a Base UI dialog. Use shadcn controls for forms, menus, dialogs,
-tables, and collapsibles. Avoid native confirm/prompt dialogs.
-Use `class-variance-authority` (CVA) for component variants, matching the installed shadcn components.
+`packages/dashboard/src/components/ui` holds the unchanged shadcn components of the `base-nova`
+registry. Put your changes in a component outside this folder, because an update overwrites it.
+`StatusBadge`, `Toaster` and `DateCalendar` are examples.
+
+To add or update a component:
+
+1. Run `vp exec shadcn add <component> --overwrite --yes` in `packages/dashboard`.
+2. Run `vp fmt`.
+3. Review the changes in `package.json`, because the command can also update a dependency.
+
+Command uses the registry's cmdk implementation inside a Base UI dialog. Use shadcn controls for
+forms, menus, dialogs, tables, and collapsibles. Avoid native confirm/prompt dialogs.
 
 ## Interaction and accessibility
 

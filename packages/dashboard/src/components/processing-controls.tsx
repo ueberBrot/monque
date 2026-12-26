@@ -11,7 +11,7 @@ import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import type { DashboardManagementApi } from "@/management-client";
 import { resolveDashboardReadState } from "@/management-errors";
 
-import { Badge } from "./ui/badge.js";
+import { StatusBadge } from "./status-badge.js";
 import { Button } from "./ui/button.js";
 import { Skeleton } from "./ui/skeleton.js";
 
@@ -122,9 +122,9 @@ export const ProcessingControls = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-sm font-semibold">Processing</h2>
-          <Badge variant={state.paused ? "warning" : "outline"} aria-live="polite">
+          <StatusBadge tone={state.paused ? "warning" : "neutral"} aria-live="polite">
             {state.paused ? "Paused" : "Not paused"}
-          </Badge>
+          </StatusBadge>
         </div>
         <Button
           variant="outline"

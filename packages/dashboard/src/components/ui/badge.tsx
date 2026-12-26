@@ -1,7 +1,6 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
-import { cva } from "class-variance-authority";
-import type { VariantProps } from "class-variance-authority";
+import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 
 const badgeVariants = cva(
@@ -9,10 +8,6 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        success: "bg-success/10 text-success",
-        info: "bg-info/10 text-info",
-        warning: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        danger: "bg-destructive/10 text-destructive",
         default: "bg-primary text-primary-foreground [a]:hover:bg-primary/80",
         secondary: "bg-secondary text-secondary-foreground [a]:hover:bg-secondary/80",
         destructive:
@@ -28,13 +23,13 @@ const badgeVariants = cva(
   },
 );
 
-const Badge = ({
+function Badge({
   className,
   variant = "default",
   render,
   ...props
-}: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) =>
-  useRender({
+}: useRender.ComponentProps<"span"> & VariantProps<typeof badgeVariants>) {
+  return useRender({
     defaultTagName: "span",
     props: mergeProps<"span">(
       {
@@ -48,5 +43,6 @@ const Badge = ({
       variant,
     },
   });
+}
 
 export { Badge, badgeVariants };

@@ -1,15 +1,11 @@
+import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { format } from "date-fns";
 import { CalendarIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
+import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { getOperatorTimeZoneLabel, parseDateTime } from "@/lib/dates";
 
 const DateTimeEditor = lazy(async () => {
@@ -17,6 +13,25 @@ const DateTimeEditor = lazy(async () => {
 
   return { default: module.DateTimeEditor };
 });
+
+/** Moves over the trigger if the calendar does not fit. `PopoverContent` can only flip its side. */
+const PickerPopup = ({ children }: { readonly children: ReactNode }) => (
+  <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Positioner
+      align="start"
+      sideOffset={4}
+      collisionAvoidance={{ side: "shift", align: "shift" }}
+      className="isolate z-50"
+    >
+      <PopoverPrimitive.Popup
+        data-slot="popover-content"
+        className="flex max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] origin-(--transform-origin) flex-col gap-3 overflow-y-auto overscroll-contain rounded-lg bg-popover p-3 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10 outline-hidden duration-100 data-[side=bottom]:slide-in-from-top-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95"
+      >
+        {children}
+      </PopoverPrimitive.Popup>
+    </PopoverPrimitive.Positioner>
+  </PopoverPrimitive.Portal>
+);
 
 const DateTimePicker = ({
   id,
@@ -52,11 +67,7 @@ const DateTimePicker = ({
           </Button>
         }
       />
-      <PopoverContent
-        align="start"
-        collisionAvoidance={{ side: "shift", align: "shift" }}
-        className="max-h-(--available-height) w-80 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto overscroll-contain p-3"
-      >
+      <PickerPopup>
         <div className="grid gap-1">
           <PopoverTitle>{label}</PopoverTitle>
           <PopoverDescription>Local time · {getOperatorTimeZoneLabel()}</PopoverDescription>
@@ -74,7 +85,7 @@ const DateTimePicker = ({
             />
           </Suspense>
         ) : null}
-      </PopoverContent>
+      </PickerPopup>
     </Popover>
   );
 };
