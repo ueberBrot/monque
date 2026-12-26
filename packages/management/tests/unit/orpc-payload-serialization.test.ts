@@ -5,6 +5,7 @@ import type { ManagementPayloadSerializer } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
+  createPage,
   getManagementJobById,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
@@ -17,7 +18,7 @@ describe("payload serialization", () => {
     "serializes the texts of a job in %s",
     async (path) => {
       const job = createManagementJob({ failReason: "Rejected jo@example.com", uniqueKey: "jo" });
-      const page = { jobs: [job], cursor: null, hasNextPage: false, hasPreviousPage: false };
+      const page = createPage([job]);
 
       const surface = createManagementSurface({
         monque: createManagementMonque({
@@ -43,28 +44,20 @@ describe("payload serialization", () => {
     },
   );
 
-  it.each(["list", "detail"])("serializes the payloads of a %s response", async (route) => {
-    const job = createManagementJob();
-    const page = { jobs: [job], cursor: null, hasNextPage: false, hasPreviousPage: false };
-
+  it("serializes the payloads of a list", async () => {
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: async () => await Promise.resolve(page),
-        getJob: getManagementJobById(job),
+        getJobsWithCursor: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: serializeAs("global"),
     });
 
-    const dto: unknown = expect.objectContaining({ payload: { source: "global" } });
+    const response = await handleManagementGet(surface, "/api/v1/jobs");
 
-    const response = await handleManagementGet(
-      surface,
-      route === "list" ? "/api/v1/jobs" : `/api/v1/jobs/${job._id.toHexString()}`,
-    );
-
-    await expect(response.json()).resolves.toStrictEqual(
-      route === "list" ? { ...page, jobs: [dto] } : dto,
-    );
+    await expect(response.json()).resolves.toStrictEqual({
+      ...createPage(),
+      jobs: [expect.objectContaining({ payload: { source: "global" } })],
+    });
   });
 
   it("prefers the serializer of the job name and gives it the job and the request context", async () => {

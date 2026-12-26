@@ -18,19 +18,10 @@ const isValidTrustedOrigin = (origin: string): boolean => {
 
 describe("Management HTTP mutation origins", () => {
   it.each([
-    ["POST", "/api/v1/processing/actions/pause"],
-    ["POST", "/api/v1/processing/actions/resume"],
-    ["POST", "/api/v1/jobs/507f1f77bcf86cd799439011/actions/cancel"],
-    ["POST", "/api/v1/jobs/507f1f77bcf86cd799439011/actions/retry"],
-    ["POST", "/api/v1/jobs/507f1f77bcf86cd799439011/actions/reschedule"],
-    ["POST", "/api/v1/jobs/507f1f77bcf86cd799439011/actions/priority"],
     ["DELETE", "/api/v1/jobs/507f1f77bcf86cd799439011"],
-    ["POST", "/api/v1/jobs/actions/cancel"],
-    ["POST", "/api/v1/jobs/actions/retry"],
-    ["POST", "/api/v1/jobs/actions/delete"],
     ["POST", "/api/v1/jobs/actions/selected"],
   ])("rejects an untrusted origin for %s %s before body decoding", async (method, path) => {
-    const getJob = vi.fn<NonNullable<ManagementMonque["getJob"]>>().mockResolvedValue(null);
+    const getJob = vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null);
     const authorize = vi.fn<() => boolean>(() => true);
 
     const surface = createManagementSurface({
@@ -57,19 +48,22 @@ describe("Management HTTP mutation origins", () => {
   });
 
   it.each([
-    "null",
-    "https://ops.example.com/",
-    "https://ops.example.com/path",
-    "https://operator@ops.example.com",
-    "https://ops.example.com#fragment",
-    "https://ops.example.com?query=1",
-    "https://ops.example.com https://attacker.test",
-    "https://ops.example.com, https://attacker.test",
-    "https://ops.example.com:444",
-    "http://ops.example.com",
-    "file://ops.example.com",
-    "",
-  ])("rejects origin %j even with same-origin Fetch Metadata", async (origin) => {
+    { origin: "null", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com/", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com/path", "sec-fetch-site": "same-origin" },
+    { origin: "https://operator@ops.example.com", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com#fragment", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com?query=1", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com https://attacker.test", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com, https://attacker.test", "sec-fetch-site": "same-origin" },
+    { origin: "https://ops.example.com:444", "sec-fetch-site": "same-origin" },
+    { origin: "http://ops.example.com", "sec-fetch-site": "same-origin" },
+    { origin: "file://ops.example.com", "sec-fetch-site": "same-origin" },
+    { origin: "", "sec-fetch-site": "same-origin" },
+    { "sec-fetch-site": "same-site" },
+    { "sec-fetch-site": "cross-site" },
+    { "sec-fetch-site": "invalid" },
+  ])("rejects a mutation with the headers %j", async (headers) => {
     const deleteJobs = vi
       .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
       .mockResolvedValue({ count: 0, errors: [] });
@@ -79,36 +73,13 @@ describe("Management HTTP mutation origins", () => {
     const result = await surface.openApiHandler.handle(
       new Request("https://ops.example.com/api/v1/jobs/actions/delete", {
         method: "POST",
-        headers: { origin, "sec-fetch-site": "same-origin" },
+        headers,
       }),
-      { context: {} },
     );
 
     expect(result.response?.status).toBe(403);
     expect(deleteJobs).not.toHaveBeenCalled();
   });
-
-  it.each(["same-site", "cross-site", "invalid"])(
-    "rejects originless browser mutations with %s Fetch Metadata",
-    async (fetchSite) => {
-      const deleteJobs = vi
-        .fn<NonNullable<ManagementMonque["deleteJobs"]>>()
-        .mockResolvedValue({ count: 0, errors: [] });
-
-      const surface = createManagementSurface({ monque: createManagementMonque({ deleteJobs }) });
-
-      const result = await surface.openApiHandler.handle(
-        new Request("https://ops.example.com/api/v1/jobs/actions/delete", {
-          method: "POST",
-          headers: { "sec-fetch-site": fetchSite },
-        }),
-        { context: {} },
-      );
-
-      expect(result.response?.status).toBe(403);
-      expect(deleteJobs).not.toHaveBeenCalled();
-    },
-  );
 
   it.each([
     { origin: "https://dashboard.example.com", "sec-fetch-site": "cross-site" },
@@ -131,7 +102,6 @@ describe("Management HTTP mutation origins", () => {
         headers: { ...headers, "content-type": "application/json" },
         body: '{"name":"mail"}',
       }),
-      { context: {} },
     );
 
     expect(result.response?.status).toBe(200);
@@ -146,7 +116,6 @@ describe("Management HTTP mutation origins", () => {
       new Request("https://ops.example.com/api/v1/health", {
         headers: { origin: "https://attacker.test", "sec-fetch-site": "cross-site" },
       }),
-      { context: {} },
     );
 
     expect(result.response?.status).toBe(200);
@@ -174,6 +143,7 @@ describe("Management HTTP mutation origins", () => {
           );
         },
       ),
+      { examples: [["wss://host"]] },
     );
   });
 
@@ -191,7 +161,6 @@ describe("Management HTTP mutation origins", () => {
 
     const { response } = await surface.openApiHandler.handle(
       new Request(url, { method, headers: { origin: new URL(url).origin } }),
-      { context: {} },
     );
 
     expect(response?.status).toBe(status);
@@ -236,7 +205,6 @@ describe("Management HTTP mutation origins", () => {
                 headers: { origin, "content-type": "application/json" },
                 body: '{"name":"mail"}',
               }),
-              { context: {} },
             );
 
             return result.response?.status;

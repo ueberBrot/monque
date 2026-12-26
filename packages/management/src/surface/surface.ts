@@ -76,8 +76,6 @@ export const createManagementSurface = function createManagementSurface<TContext
 
   const denials = new WeakMap<object, string>();
 
-  type Handler = RPCHandler<C>;
-
   type HandleOptions = Partial<FriendlyStandardHandlerHandleOptions<C>>;
 
   const prepare = (request: Request, handleOptions: HandleOptions) => {
@@ -102,7 +100,7 @@ export const createManagementSurface = function createManagementSurface<TContext
     return { request: createLimitedRequest(request, maxBodySize), options: preparedOptions };
   };
 
-  const protect = <T extends Handler>(handler: T): T => {
+  const protect = <T extends RPCHandler<C>>(handler: T): T => {
     const handle = handler.handle.bind(handler);
     handler.handle = async (request: Request, handleOptions: HandleOptions = {}) => {
       const path = new URL(request.url).pathname.slice(handleOptions.prefix?.length);

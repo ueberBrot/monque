@@ -4,7 +4,7 @@ import {
   InvalidJobQueryError,
   JobStateError,
 } from "@monque/core";
-import type { CursorOptions, CursorPage, PersistedJob } from "@monque/core";
+import type { CursorOptions, CursorPage, JobSummary, PersistedJob } from "@monque/core";
 import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
 
@@ -173,10 +173,7 @@ export const createManagementOperations = function createManagementOperations<TC
     );
   };
 
-  const serializeSummary = async (
-    job: Omit<PersistedJob, "data">,
-    context: TContext,
-  ): Promise<JobDto> => {
+  const serializeSummary = async (job: JobSummary, context: TContext): Promise<JobDto> => {
     const { uniqueKey, ...dto } = toJobSummaryDto(job);
     const serializeText = options.serializeText?.bind(options);
 

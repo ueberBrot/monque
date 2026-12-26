@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-/* oxlint-disable anti-slop/no-known-value-widening -- Package names are collected dynamically from packed workspace archives. */
 import { expect, it, describe } from "vitest";
 
 import rootManifest from "../../../../package.json" with { type: "json" };
@@ -17,20 +16,19 @@ describe("isolated package consumption", () => {
       execFileSync(command, args, { cwd: temporary, stdio: "inherit" });
 
     try {
-      const dependencies: Record<string, string> = { effect: "4.2.1", mongodb: "7.10.1" };
-
       const archives = await packRelease(
         root,
         ["core", "effect", "management", "management-effect"],
         temporary,
       );
 
-      Object.assign(
-        dependencies,
-        Object.fromEntries(
+      const dependencies = {
+        effect: "4.2.1",
+        mongodb: "7.10.1",
+        ...Object.fromEntries(
           Object.entries(archives).map(([name, archive]) => [name, `file:${archive}`]),
         ),
-      );
+      };
 
       writeFileSync(
         path.join(temporary, "package.json"),
@@ -46,18 +44,7 @@ describe("isolated package consumption", () => {
           },
         }),
       );
-      // npm 10.9.9 crashes resolving Vitest's optional Vite peers (npm/cli#9787).
-      run("npm", [
-        "exec",
-        "--yes",
-        "--package=npm@12.2.3",
-        "--",
-        "npm",
-        "install",
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-      ]);
+      run("npm", ["install", "--ignore-scripts", "--no-audit", "--no-fund"]);
 
       for (const file of ["consumer/consumer.test.mts", "setup/scheduler.ts"]) {
         cpSync(path.join(import.meta.dirname, "..", file), path.join(temporary, file));

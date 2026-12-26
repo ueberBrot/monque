@@ -5,15 +5,14 @@
       {
         "name": "@effect/language-service",
         "diagnostics": true,
+        "allowedUnstableApis": ["effect/http"],
         "diagnosticSeverity": {
           "floatingEffect": "error",
           "missingEffectContext": "error",
           "missingEffectError": "error",
           "missingStarInYieldEffectGen": "error",
           "returnEffectInGen": "error",
-          "promiseInEffectSuccess": "error",
-          "apiStabilityLeak": "off",
-          "unstableApiUsage": "off"
+          "promiseInEffectSuccess": "error"
         }
       }
     ]

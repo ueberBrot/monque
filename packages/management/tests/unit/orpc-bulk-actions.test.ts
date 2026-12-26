@@ -14,12 +14,7 @@ import {
   handleManagementPost,
 } from "@tests/unit/management-test-utils";
 
-interface Selected {
-  readonly job: PersistedJob;
-  readonly id: string;
-}
-
-const createSelected = (): Selected => {
+const createSelected = () => {
   const job = createManagementJob({ status: "failed" });
 
   return { job, id: job._id.toHexString() };
@@ -123,7 +118,6 @@ describe("bulk job actions", () => {
         body: JSON.stringify({ action: "retry", ids: jobs.map((job) => job._id.toHexString()) }),
         signal: client.signal,
       }),
-      { context: {} },
     );
 
     await expect.poll(() => started.length).toBe(5);

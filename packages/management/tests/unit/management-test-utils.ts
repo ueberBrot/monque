@@ -1,4 +1,4 @@
-import type { PersistedJob } from "@monque/core";
+import type { CursorPage, PersistedJob } from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, expect } from "vite-plus/test";
 
@@ -7,6 +7,13 @@ import type { ManagementMonque, ManagementOpenApiContext, ManagementSurface } fr
 interface CreateManagementMonqueOptions {
   mutations?: boolean;
 }
+
+export const createPage = (jobs: PersistedJob[] = []): CursorPage => ({
+  jobs,
+  cursor: null,
+  hasNextPage: false,
+  hasPreviousPage: false,
+});
 
 export const createManagementMonque = function createManagementMonque(
   overrides: Partial<ManagementMonque> = {},
@@ -35,18 +42,13 @@ export const createManagementMonque = function createManagementMonque(
 
   return {
     isRunning: () => true,
-    getQueueViewSummaries: vi
-      .fn<NonNullable<ManagementMonque["getQueueViewSummaries"]>>()
-      .mockResolvedValue([]),
-    getJobsWithCursor: vi.fn<ManagementMonque["getJobsWithCursor"]>().mockResolvedValue({
-      jobs: [],
-      cursor: null,
-      hasNextPage: false,
-      hasPreviousPage: false,
-    }),
+    getQueueViewSummaries: vi.fn<ManagementMonque["getQueueViewSummaries"]>().mockResolvedValue([]),
+    getJobsWithCursor: vi
+      .fn<ManagementMonque["getJobsWithCursor"]>()
+      .mockResolvedValue(createPage()),
     getJobSummariesWithCursor: vi
       .fn<ManagementMonque["getJobSummariesWithCursor"]>()
-      .mockResolvedValue({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
+      .mockResolvedValue(createPage()),
     getJob: vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null),
     getQueueStats: vi.fn<ManagementMonque["getQueueStats"]>().mockResolvedValue({
       pending: 0,

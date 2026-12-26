@@ -6,6 +6,7 @@ import { createManagementSurface } from "@/index";
 import { JobStatusDtoSchema } from "@/schemas";
 import {
   createManagementMonque,
+  createPage,
   handleManagementGet,
   handleManagementPost,
 } from "@tests/unit/management-test-utils";
@@ -52,12 +53,7 @@ describe("request mapping", () => {
         getJobsWithCursor: async (options) => {
           received = options;
 
-          return await Promise.resolve({
-            jobs: [],
-            cursor: null,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          });
+          return await Promise.resolve(createPage());
         },
       }),
     });
@@ -74,21 +70,16 @@ describe("request mapping", () => {
 
         const response = await handleManagementGet(surface, `/api/v1/jobs?${query.toString()}`);
         const { cursor, limit = 50, sortBy = "createdAt", sortDirection = "desc" } = options;
+        const [status, ...others] = filter.status ?? [];
 
         const expected: CursorOptions = {
           limit: Math.min(limit, 100),
           sort: { by: sortBy, direction: sortDirection },
-          filter: { ...filter },
+          filter: status !== undefined && others.length === 0 ? { ...filter, status } : filter,
         };
 
         if (cursor !== undefined) {
           expected.cursor = cursor;
-        }
-
-        const [status, ...others] = filter.status ?? [];
-
-        if (status !== undefined && others.length === 0) {
-          expected.filter = { ...filter, status };
         }
 
         expect(response.status).toBe(200);
