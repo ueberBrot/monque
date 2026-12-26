@@ -400,6 +400,15 @@ describe(Monque, () => {
         expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
       });
 
+      it("ends the processing if stop() fails before it does anything", async () => {
+        vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
+        const disposing = Promise.allSettled([monque.dispose()]);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(monque.isRunning()).toBe(false);
+        release();
+        await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
+      });
+
       it("waits for it in every call of stop()", async () => {
         const stopping = monque.stop();
         const stoppedAgain = vi.fn<() => void>();
