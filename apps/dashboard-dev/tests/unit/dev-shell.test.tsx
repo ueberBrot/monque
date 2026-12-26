@@ -10,7 +10,6 @@ const storageKey = "monque-dashboard-dev-scenario";
 describe(DashboardDevShellApp, () => {
   afterEach(() => {
     localStorage.clear();
-    vi.unstubAllGlobals();
   });
 
   it.each([

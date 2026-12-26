@@ -24,8 +24,6 @@ describe("command menu", () => {
   afterEach(() => {
     cleanup();
     HotkeyManager.resetInstance();
-    vi.restoreAllMocks();
-    invalidateQueries.mockClear();
   });
 
   it.each([

@@ -53,6 +53,8 @@ const config = defineConfig({
     name: "@monque/dashboard",
     include: ["tests/unit/**/*.test.{ts,tsx}"],
     setupFiles: ["../core/tests/setup/property-seed.ts", "./tests/setup/browser.ts"],
+    restoreMocks: true,
+    unstubEnvs: true,
   },
   pack: {
     ...packagePack,

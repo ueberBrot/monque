@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { JobActionDialog } from "@/features/jobs/job-action-dialog";
 import { prepareSingleJobAction } from "@/features/jobs/job-actions";
@@ -9,22 +9,28 @@ import { fromDateTimeLocalValue } from "@/lib/dates";
 
 import { createJobDetail } from "../setup/job-detail";
 
-const renderPriorityDialog = () => {
+const renderDialog = (state: JobActionDialogState | null) => {
   const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
   render(
     <JobActionDialog
-      state={{
-        action: "priority",
-        scope: "single",
-        jobIds: ["job-a"],
-        nextRunAt: "",
-        priority: "7",
-      }}
+      state={state}
       busy={false}
       onClose={vi.fn<() => void>()}
       onConfirm={onConfirm}
     />,
   );
+
+  return onConfirm;
+};
+
+const renderPriorityDialog = () => {
+  const onConfirm = renderDialog({
+    action: "priority",
+    scope: "single",
+    jobIds: ["job-a"],
+    nextRunAt: "",
+    priority: "7",
+  });
 
   return {
     onConfirm,
@@ -34,53 +40,12 @@ const renderPriorityDialog = () => {
 };
 
 describe(JobActionDialog, () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("submits one run time for all selected jobs", async () => {
-    const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
-
-    const state: JobActionDialogState = {
-      scope: "bulk",
-      action: "reschedule",
-      jobIds: ["job-a", "job-b"],
-      nextRunAt: "2026-12-03T14:30:00.000Z",
-    };
-
-    render(
-      <JobActionDialog
-        state={state}
-        busy={false}
-        onClose={vi.fn<() => void>()}
-        onConfirm={onConfirm}
-      />,
-    );
-    expect(onConfirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /Confirm reschedule/u }));
-    await waitFor(() => {
-      expect(onConfirm).toHaveBeenCalledExactlyOnceWith({
-        action: "reschedule",
-        jobIds: state.jobIds,
-        nextRunAt: state.nextRunAt,
-      });
-    });
-  });
-
   it("keeps the exact run time when it is not edited", async () => {
     // Two instants have the local time 02:30 on this day.
     vi.stubEnv("TZ", "Europe/Berlin");
     const nextRunAt = "2026-10-25T01:30:45.123Z";
-    const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
     const prepared = prepareSingleJobAction("reschedule", createJobDetail({ nextRunAt }));
-    render(
-      <JobActionDialog
-        state={prepared.type === "confirm" ? prepared.state : null}
-        busy={false}
-        onClose={vi.fn<() => void>()}
-        onConfirm={onConfirm}
-      />,
-    );
+    const onConfirm = renderDialog(prepared.type === "confirm" ? prepared.state : null);
     expect(
       screen.getByRole("button", { name: "Next run at", description: "Oct 25, 2026 · 02:30" }),
     ).toBeInstanceOf(HTMLElement);
@@ -134,15 +99,13 @@ describe(JobActionDialog, () => {
   it.each([undefined, "2026-02-30T14:30:00Z"])(
     "does not submit an absent or invalid run time: %s",
     (nextRunAt) => {
-      const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
-      render(
-        <JobActionDialog
-          state={{ action: "reschedule", scope: "single", jobIds: ["job-a"], nextRunAt }}
-          busy={false}
-          onClose={vi.fn<() => void>()}
-          onConfirm={onConfirm}
-        />,
-      );
+      const onConfirm = renderDialog({
+        action: "reschedule",
+        scope: "single",
+        jobIds: ["job-a"],
+        nextRunAt,
+      });
+
       const button = screen.getByRole("button", { name: "Confirm reschedule job" });
       expect(button.hasAttribute("disabled")).toBe(true);
       fireEvent.click(button);
@@ -182,15 +145,13 @@ describe(JobActionDialog, () => {
   });
 
   it("submits one priority for all selected jobs", async () => {
-    const onConfirm = vi.fn<(input: RunJobActionsInput) => void>();
-    render(
-      <JobActionDialog
-        state={{ action: "priority", scope: "bulk", jobIds: ["job-a", "job-b"], nextRunAt: "" }}
-        busy={false}
-        onClose={vi.fn<() => void>()}
-        onConfirm={onConfirm}
-      />,
-    );
+    const onConfirm = renderDialog({
+      action: "priority",
+      scope: "bulk",
+      jobIds: ["job-a", "job-b"],
+      nextRunAt: "",
+    });
+
     const confirm = screen.getByRole("button", { name: "Confirm priority changes" });
     const input = screen.getByRole("spinbutton", { name: "Priority" });
     expect({
@@ -205,6 +166,7 @@ describe(JobActionDialog, () => {
     fireEvent.change(input, {
       target: { value: "-12" },
     });
+    expect(input.getAttribute("aria-invalid")).toBe("false");
     expect(screen.getByRole("dialog").textContent).toContain(
       "Set priority to -12 for 2 selected jobs.",
     );

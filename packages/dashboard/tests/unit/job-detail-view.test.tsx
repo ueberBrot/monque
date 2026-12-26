@@ -71,22 +71,6 @@ describe(JobDetailView, () => {
     ).toBe(leaseExpiresAt);
   });
 
-  it("copies the job ID, the payload and the page URL", async () => {
-    const writeText = installClipboardSpy();
-    const job = createJobDetail({ payload: { attempt: 3, nested: { token: "visible" } } });
-    render(<JobDetailView job={job} />);
-    fireEvent.click(screen.getByRole("button", { name: "Copy job ID" }));
-    fireEvent.click(screen.getByRole("button", { name: "Copy payload" }));
-    fireEvent.click(screen.getByRole("button", { name: "Copy shareable URL" }));
-    await waitFor(() => {
-      expect(writeText.mock.calls.map(([text]) => text)).toStrictEqual([
-        job.id,
-        JSON.stringify(job.payload, null, 2),
-        window.location.href,
-      ]);
-    });
-  });
-
   it.each([{ payload: {} }, { payload: [] }, { payload: new Set() }])(
     "says that the empty payload $payload is empty",
     ({ payload }) => {

@@ -1,4 +1,3 @@
-import type { JobDto } from "@monque/management/contract";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { jobActionMutationOptions } from "@/features/jobs/job-action-mutation";
@@ -6,25 +5,12 @@ import { getActionSuccessFeedback } from "@/features/jobs/job-actions";
 import { createDashboardManagementApi } from "@/management-client";
 import { createDashboardQueryClient } from "@/query-client";
 
+import { createJobDetail } from "../setup/job-detail";
 import { rpcResponse, rpcInput } from "../setup/rpc";
 
 describe(jobActionMutationOptions, () => {
   it("stores the returned job after a single selected job is retried", async () => {
-    const job: JobDto = {
-      id: "000000000000000000000001",
-      name: "email",
-      status: "pending",
-      priority: 0,
-      payload: { recipient: "person@example.test" },
-      nextRunAt: "2026-09-19T12:00:00.000Z",
-      createdAt: "2026-09-19T11:00:00.000Z",
-      updatedAt: "2026-09-19T12:00:00.000Z",
-      lockedAt: null,
-      claimedBy: null,
-      lastHeartbeat: null,
-      failCount: 0,
-      failureReason: null,
-    };
+    const job = createJobDetail({ id: "000000000000000000000001" });
 
     const api = createDashboardManagementApi({
       apiBaseUrl: "/",

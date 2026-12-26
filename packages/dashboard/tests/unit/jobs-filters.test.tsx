@@ -1,16 +1,12 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import { JobsFilters } from "@/features/jobs/jobs-filters";
 
 describe(JobsFilters, () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
   it("keeps the exact date of a filter that is applied without a change", async () => {
     // Two instants have the local time 02:30 on this day.
     vi.stubEnv("TZ", "Europe/Berlin");
