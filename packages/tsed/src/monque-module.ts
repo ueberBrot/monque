@@ -1,4 +1,5 @@
 import { Monque, WorkerRegistrationError } from "@monque/core";
+import type { DefinedWorkerOptions } from "@monque/core";
 import { Configuration, Inject, InjectorService, LOGGER, Module, ProviderScope } from "@tsed/di";
 import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 
@@ -142,7 +143,9 @@ export class MonqueModule implements OnInit, OnDestroy {
           logger.debug(`Monque: Registering job "${fullName}"`);
 
           if (definition) {
-            monque.register(definition, handler, opts);
+            // SAFETY: `@Job` allows no schema in the options of a definition.
+            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The metadata does not have this rule in its type.
+            monque.register(definition, handler, opts as DefinedWorkerOptions);
           } else {
             monque.register(fullName, handler, opts);
           }

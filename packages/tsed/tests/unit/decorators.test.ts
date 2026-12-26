@@ -62,9 +62,18 @@ describe("job decorators", () => {
     const schema = z.object({ width: z.string().transform(Number) });
     const resize = defineJob("image.resize", { schema });
 
+    class Settings {
+      readonly #concurrency = 2;
+      get concurrency() {
+        return this.#concurrency;
+      }
+    }
+
+    const settings = new Settings();
+
     @JobController("mail")
     class ImageJobs {
-      @Job(resize, { concurrency: 2 })
+      @Job(resize, settings)
       resize(_job: JobOf<typeof resize>) {}
 
       // @ts-expect-error -- The schema returns a number.
@@ -81,7 +90,7 @@ describe("job decorators", () => {
       fullName: "image.resize",
       definition: resize,
       method: "resize",
-      opts: { concurrency: 2 },
+      opts: settings,
     });
   });
 });
