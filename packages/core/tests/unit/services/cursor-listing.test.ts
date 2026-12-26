@@ -26,11 +26,7 @@ interface CursorPayload {
 const cursorOf = (payload: CursorPayload): string =>
   Buffer.from(JSON.stringify(payload)).toString("base64url");
 
-const readOptions = (sort: Record<string, number>, limit = 50) => ({
-  sort,
-  limit: limit + 1,
-  maxTimeMS: 30_000,
-});
+const readOptions = (sort: Record<string, number>) => ({ sort, limit: 51, maxTimeMS: 30_000 });
 
 describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;

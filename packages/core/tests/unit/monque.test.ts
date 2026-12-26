@@ -36,8 +36,6 @@ describe(Monque, () => {
     const ctx = createMockContext();
     ({ mockCollection } = ctx);
     openCollection = vi.fn<(name: string) => Collection>(() => ctx.collection);
-    mockCollection.createIndexes.mockResolvedValue([]);
-    mockCollection.findOne.mockResolvedValue(null);
     mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
     monque = createMonque();
   });
@@ -342,14 +340,6 @@ describe(Monque, () => {
         vi.useFakeTimers();
         const handler: PromiseWithResolvers<void> = Promise.withResolvers();
         release = handler.resolve;
-        mockCollection.watch.mockReturnValue(
-          fromPartial({
-            on: () => {},
-            close: async () => {
-              await Promise.resolve();
-            },
-          }),
-        );
         mockCollection.aggregate.mockImplementation((pipeline) =>
           fakeCursor(everyNameIsDue(pipeline)),
         );

@@ -46,9 +46,7 @@ describe(JobManager, () => {
   });
 
   const returnFromFind = (cursor: AsyncIterable<unknown>) => {
-    ctx.mockCollection.find.mockReturnValueOnce(
-      fromPartial<ReturnType<typeof ctx.mockCollection.find>>(cursor),
-    );
+    ctx.mockCollection.find.mockReturnValueOnce(fromPartial(cursor));
   };
 
   /** A bulk retry writes `count` jobs. It first reads those with a unique key, then all retried ones. */
@@ -188,7 +186,7 @@ describe(JobManager, () => {
 
     it("reports the retried jobs, and then wakes the scheduler for each one that it reads", async () => {
       const runAt = new Date("2026-01-01T00:00:01.000Z");
-      const wakeups: (number | string)[] = [];
+      const wakeups: number[] = [];
       retryMany(3, async function* jobs() {
         wakeups.push(ctx.emitHistory.length);
         yield { name: "first", nextRunAt: runAt };

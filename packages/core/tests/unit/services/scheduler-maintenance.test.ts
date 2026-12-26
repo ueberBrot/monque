@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { JobStatus } from "@/jobs";
 import { SchedulerMaintenance } from "@/scheduler/services/scheduler-maintenance.js";
-import type { MaintenanceRun } from "@/scheduler/services/scheduler-maintenance.js";
 import { systemClock } from "@/scheduler/system-clock.js";
 import { createMockContext, updateResult } from "@tests/factories";
 import { renewals } from "@tests/setup/claims.js";
@@ -26,7 +25,6 @@ const createMaintenance = (ctx: ReturnType<typeof createMockContext>, clock = sy
 describe("scheduler maintenance", () => {
   let ctx: ReturnType<typeof createMockContext>;
   let manager: SchedulerMaintenance;
-  let run: MaintenanceRun;
 
   beforeEach(() => {
     vi.useFakeTimers({ now: 0 });
@@ -46,7 +44,7 @@ describe("scheduler maintenance", () => {
     ctx = createMockContext();
     ctx.mockCollection.updateMany.mockResolvedValue(writeResult);
     manager = createMaintenance(ctx);
-    run = manager.start();
+    manager.start();
     await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 3);
     expect(ctx.mockCollection.updateMany.mock.calls.map(([filter]) => filter)).toStrictEqual(
       Array.from({ length: 3 }, () => objectContainingMatcher({ $or: anyMatcher(Array) })),
@@ -58,7 +56,7 @@ describe("scheduler maintenance", () => {
       ctx.options.jobRetention = { completed: 60_000, interval: ctx.options.heartbeatInterval };
       manager.start().beginDrain();
       manager.start();
-      run = manager.start();
+      const run = manager.start();
       ctx.mockCollection.deleteMany.mockClear();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(1);
@@ -73,7 +71,7 @@ describe("scheduler maintenance", () => {
       ctx.mockCollection.updateMany
         .mockReturnValueOnce(heartbeat.promise)
         .mockReturnValueOnce(recovery.promise);
-      run = manager.start();
+      manager.start();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.mockCollection.updateMany).toHaveBeenCalledOnce();
       heartbeat.resolve(writeResult);
@@ -116,7 +114,7 @@ describe("scheduler maintenance", () => {
       manager = createMaintenance(ctx, { ...systemClock, now: () => systemClock.now() - shift });
 
       for (let restart = 0; restart < 4; restart += 1) {
-        run = manager.start();
+        const run = manager.start();
         // oxlint-disable-next-line eslint/no-await-in-loop -- Each restart follows the previous wait.
         await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 0.75);
         run.stop();
@@ -129,7 +127,7 @@ describe("scheduler maintenance", () => {
     it("keeps sending heartbeats while earlier ones wait for a response, up to a limit", async () => {
       const heartbeat = Promise.withResolvers<typeof writeResult>();
       ctx.mockCollection.updateMany.mockReturnValue(heartbeat.promise);
-      run = manager.start();
+      manager.start();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 3);
       expect(renewals(ctx.mockCollection.updateMany)).toHaveLength(3);
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval * 20);
@@ -152,7 +150,7 @@ describe("scheduler maintenance", () => {
 
         return await Promise.resolve(writeResult);
       });
-      run = manager.start();
+      manager.start();
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
       expect(ctx.emitHistory).toContainEqual({ event: "scheduler:error", payload: { error } });
       await vi.advanceTimersByTimeAsync(ctx.options.heartbeatInterval);
@@ -204,7 +202,7 @@ describe("scheduler maintenance", () => {
 
       return await Promise.resolve(deleteResult);
     });
-    run = manager.start();
+    manager.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(ctx.mockCollection.deleteMany).toHaveBeenCalledOnce();
   });
@@ -214,11 +212,11 @@ describe("scheduler maintenance", () => {
     const pending = Promise.withResolvers<typeof deleteResult>();
     const error = new Error("Completed retention failed");
     ctx.mockCollection.deleteMany.mockRejectedValueOnce(error).mockReturnValueOnce(pending.promise);
-    run = manager.start();
+    const run = manager.start();
     await vi.advanceTimersByTimeAsync(5000);
     expect(ctx.emitHistory).toStrictEqual([{ event: "scheduler:error", payload: { error } }]);
     run.stop();
-    run = manager.start();
+    manager.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(2);
     pending.resolve(deleteResult);
@@ -230,7 +228,7 @@ describe("scheduler maintenance", () => {
     ctx.options.heartbeatInterval = 86_400_000;
     ctx.options.jobRetention = { completed: 60_000, failed: 120_000, cancelled: 180_000 };
     vi.setSystemTime(new Date("2025-06-01T12:00:00.000Z"));
-    run = manager.start();
+    manager.start();
     await vi.advanceTimersByTimeAsync(3_599_999);
     expect(ctx.mockCollection.deleteMany).toHaveBeenCalledTimes(3);
     await vi.advanceTimersByTimeAsync(1);

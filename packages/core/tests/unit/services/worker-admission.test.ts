@@ -9,12 +9,9 @@ describe("worker admission", () => {
     const { admission, options } = createMockContext();
     options.instanceConcurrency = 2;
     admission.register("work", () => {}, { concurrency: 2 });
-    const [running, claiming] = admission.occupy("work", 2);
-
-    if (!running || !claiming) {
-      throw new Error("Expected two slots");
-    }
-
+    const slots = admission.occupy("work", 2);
+    const running = requireValue(slots[0]);
+    const claiming = requireValue(slots[1]);
     running.running = true;
     const before = admission.workerSummaries("work").get("work");
     admission.pause("work");

@@ -85,13 +85,6 @@ describe(JobProcessor, () => {
     ctx.mockCollection.updateMany.mockResolvedValueOnce(updateResult(jobs.length));
   };
 
-  /** Run one job until its slot is free again. The database answers the result with `stored`. */
-  const runJob = async (job: PersistedJob, stored: PersistedJob | null) => {
-    ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job).mockResolvedValueOnce(stored);
-    await poll(job.name);
-    await settle();
-  };
-
   beforeEach(() => {
     vi.useFakeTimers();
     ctx = createMockContext();
@@ -850,7 +843,9 @@ describe(JobProcessor, () => {
             throw new Error("Handler failed");
           }
         });
-        await runJob(job, next);
+        ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job).mockResolvedValueOnce(next);
+        await poll(job.name);
+        await settle();
 
         const outcome =
           result === "failed"

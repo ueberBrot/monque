@@ -147,7 +147,6 @@ describe(JobIntake, () => {
     async ({ message }) => {
       const native = nativeConflict(message);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(native);
-      ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
 
       const failure = await rejectionOf(
         intake.enqueueMany([

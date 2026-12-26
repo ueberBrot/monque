@@ -59,7 +59,6 @@ describe(ChangeStreamHandler, () => {
   });
   afterEach(async () => {
     await handler.close();
-    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
