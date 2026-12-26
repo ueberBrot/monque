@@ -89,6 +89,8 @@ const serializePage = async <Job>(
   hasPreviousPage,
 });
 
+const DENIAL_CODES: ReadonlySet<unknown> = new Set(["FORBIDDEN", "UNAUTHORIZED"]);
+
 /** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
 export const createManagementOperations = function createManagementOperations<TContext>(
   options: ManagementOptions<TContext>,
@@ -348,7 +350,7 @@ export const createManagementOperations = function createManagementOperations<TC
 
       return true;
     } catch (error) {
-      if (error instanceof ORPCError) {
+      if (error instanceof ORPCError && DENIAL_CODES.has(error.code)) {
         return false;
       }
 

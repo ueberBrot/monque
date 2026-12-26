@@ -3,7 +3,7 @@
 import { generateManagementOpenApiDocument } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
 import * as Effect from "effect/Effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 
 import { ManagementTransportError } from "./errors.js";
@@ -17,6 +17,16 @@ import { createEffectSurface } from "./surface.js";
  */
 const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
   !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
+
+/** Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. */
+const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
+  HttpServerRequest.toURL(
+    request.headers["host"] === undefined && request.source instanceof Request
+      ? request.modify({
+          headers: Headers.set(request.headers, "host", new URL(request.source.url).host),
+        })
+      : request,
+  );
 
 const isBelow = (basePath: string | undefined, pathname: string): boolean =>
   basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
@@ -40,7 +50,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
   return Effect.gen(function* managementRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const url = HttpServerRequest.toURL(request);
+    const url = readUrl(request);
 
     if (Option.isNone(url)) {
       return yield* new ManagementTransportError({ cause: new Error("Invalid request URL") });

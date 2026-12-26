@@ -120,7 +120,10 @@ describe("single job actions", () => {
     },
   );
 
-  it("does not change the job if the hook for reads fails", async () => {
+  it.each([
+    [new Error("The role service does not answer"), 500],
+    [new ORPCError("SERVICE_UNAVAILABLE"), 503],
+  ])("does not change the job if the hook for reads fails with %s", async (failure, status) => {
     const job = createManagementJob();
     const cancelJob = mutateTo(job);
 
@@ -128,7 +131,7 @@ describe("single job actions", () => {
       monque: createManagementMonque({ getJob: getManagementJobById(job), cancelJob }),
       authorize: ({ action }) => {
         if (action === "read") {
-          throw new Error("The role service does not answer");
+          throw failure;
         }
 
         return true;
@@ -139,7 +142,7 @@ describe("single job actions", () => {
 
     const response = await handleManagementPost(surface, path);
 
-    expect(response.status).toBe(500);
+    expect(response.status).toBe(status);
     expect(cancelJob).not.toHaveBeenCalled();
   });
 

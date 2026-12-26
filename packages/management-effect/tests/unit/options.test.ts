@@ -137,11 +137,23 @@ describe("options that change while the handler runs", () => {
 });
 
 describe("options", () => {
-  it.effect("can limit the hosts of the API", () =>
+  it.effect.each([
+    ["https://ops.example.com:3000", undefined, 200],
+    ["https://evil.example", undefined, 403],
+    ["https://ops.example.com", "evil.example", 403],
+  ] as const)("can limit the hosts for %s with the header %s", ([origin, host, status]) =>
     Effect.gen(function* limitHosts() {
-      const send = makeClient(yield* makeOptions({ allowedHosts: ["ops.example.com"] }));
+      const options = yield* makeOptions({ allowedHosts: ["ops.example.com"] });
+      const headers = new Headers(host === undefined ? {} : { host });
 
-      expect((yield* send("/api/v1/health")).status).toBe(403);
+      const response = yield* createManagementEffectHandler(options).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(`${origin}/api/v1/health`, { headers })),
+        ),
+      );
+
+      expect(response.status).toBe(status);
     }),
   );
 
