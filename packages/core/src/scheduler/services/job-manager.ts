@@ -78,7 +78,10 @@ const restrictStatus = (
   return query;
 };
 
-/** Changes jobs that no worker holds, one at a time or by filter. */
+/**
+ * Changes and deletes jobs, one at a time or by filter. Only a delete also affects jobs that a worker
+ * holds.
+ */
 export class JobManager {
   private readonly ctx: JobManagerDependencies;
   constructor(ctx: JobManagerDependencies) {

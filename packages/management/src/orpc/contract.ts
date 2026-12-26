@@ -11,7 +11,6 @@ import {
   JobListQueryDtoSchema,
   JobSelectorDtoSchema,
   JobStatsQueryDtoSchema,
-  ManagementErrorDtoSchema,
   ProcessingActionDtoSchema,
   ProcessingQueryDtoSchema,
   ProcessingStateDtoSchema,
@@ -24,6 +23,13 @@ import {
   SelectedJobActionsDtoSchema,
 } from "../schemas/index.js";
 
+/** Every route can return these. An adapter answers 400 to an invalid `Host` header, also for `/health`. */
+const CommonErrors = { BAD_REQUEST: {}, FORBIDDEN: {}, INTERNAL_SERVER_ERROR: {} };
+
+const ActionErrors = { PAYLOAD_TOO_LARGE: {}, CONFLICT: {} };
+
+const JobActionErrors = { ...ActionErrors, NOT_FOUND: {} };
+
 /** A route with an ID in its path takes `{ params, body }` as input, and every other route a flat object. */
 const route = (
   method: "GET" | "POST" | "DELETE",
@@ -31,27 +37,18 @@ const route = (
   operationId: string,
   successDescription = "Successful response",
 ) =>
-  oc.meta(
-    openapi({
-      method,
-      path,
-      operationId,
-      successDescription,
-      successStatus: 200,
-      ...(path.includes("{id}") && { inputStructure: "detailed" as const }),
-    }),
-  );
-
-const error = { data: ManagementErrorDtoSchema };
-
-const ManagementMutationErrors = {
-  BAD_REQUEST: error,
-  FORBIDDEN: error,
-  CONFLICT: error,
-  INTERNAL_SERVER_ERROR: error,
-};
-
-const SingleJobActionErrors = { ...ManagementMutationErrors, NOT_FOUND: error };
+  oc
+    .meta(
+      openapi({
+        method,
+        path,
+        operationId,
+        successDescription,
+        successStatus: 200,
+        ...(path.includes("{id}") && { inputStructure: "detailed" as const }),
+      }),
+    )
+    .errors(CommonErrors);
 
 /**
  * oRPC contract of the Management API. Use it to create a typed oRPC client.
@@ -64,15 +61,14 @@ const SingleJobActionErrors = { ...ManagementMutationErrors, NOT_FOUND: error };
 export const managementContract = {
   processingState: route("GET", "/api/v1/processing", "getProcessingState")
     .input(ProcessingQueryDtoSchema.optional())
-    .errors(ManagementMutationErrors)
     .output(ProcessingStateDtoSchema),
   pauseProcessing: route("POST", "/api/v1/processing/actions/pause", "pauseProcessing")
     .input(ProcessingActionDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors(ActionErrors)
     .output(ProcessingStateDtoSchema),
   resumeProcessing: route("POST", "/api/v1/processing/actions/resume", "resumeProcessing")
     .input(ProcessingActionDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors(ActionErrors)
     .output(ProcessingStateDtoSchema),
   selectedJobActions: route(
     "POST",
@@ -81,7 +77,7 @@ export const managementContract = {
     "Per-job action outcomes",
   )
     .input(SelectedJobActionsDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors({ PAYLOAD_TOO_LARGE: {} })
     .output(BulkActionResultDtoSchema),
   health: route("GET", "/api/v1/health", "getSchedulerHealth").output(SchedulerHealthDtoSchema),
   capabilities: route("GET", "/api/v1/capabilities", "getCapabilities")
@@ -98,38 +94,39 @@ export const managementContract = {
     .output(QueueStatsDtoSchema),
   job: route("GET", "/api/v1/jobs/{id}", "getJob")
     .input(JobDetailInputDtoSchema)
+    .errors({ NOT_FOUND: {} })
     .output(JobDtoSchema),
   cancelJob: route("POST", "/api/v1/jobs/{id}/actions/cancel", "cancelJob")
     .input(JobDetailInputDtoSchema)
-    .errors(SingleJobActionErrors)
+    .errors(JobActionErrors)
     .output(JobDtoSchema),
   retryJob: route("POST", "/api/v1/jobs/{id}/actions/retry", "retryJob")
     .input(JobDetailInputDtoSchema)
-    .errors(SingleJobActionErrors)
+    .errors(JobActionErrors)
     .output(JobDtoSchema),
   rescheduleJob: route("POST", "/api/v1/jobs/{id}/actions/reschedule", "rescheduleJob")
     .input(RescheduleJobInputDtoSchema)
-    .errors(SingleJobActionErrors)
+    .errors(JobActionErrors)
     .output(JobDtoSchema),
   setJobPriority: route("POST", "/api/v1/jobs/{id}/actions/priority", "setJobPriority")
     .input(SetJobPriorityInputDtoSchema)
-    .errors(SingleJobActionErrors)
+    .errors(JobActionErrors)
     .output(JobDtoSchema),
   deleteJob: route("DELETE", "/api/v1/jobs/{id}", "deleteJob")
     .input(JobDetailInputDtoSchema)
-    .errors(SingleJobActionErrors)
+    .errors(JobActionErrors)
     .output(DeleteJobDtoSchema),
   cancelJobs: route("POST", "/api/v1/jobs/actions/cancel", "cancelJobs")
     .input(JobSelectorDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors(ActionErrors)
     .output(BulkActionResultDtoSchema),
   retryJobs: route("POST", "/api/v1/jobs/actions/retry", "retryJobs")
     .input(JobSelectorDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors(ActionErrors)
     .output(BulkActionResultDtoSchema),
   deleteJobs: route("POST", "/api/v1/jobs/actions/delete", "deleteJobs")
     .input(JobSelectorDtoSchema)
-    .errors(ManagementMutationErrors)
+    .errors(ActionErrors)
     .output(BulkActionResultDtoSchema),
 };
 

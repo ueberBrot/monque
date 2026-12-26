@@ -109,6 +109,21 @@ describe("Dashboard Express Adapter", () => {
     });
   });
 
+  it("keeps `this` of a resolver that is a method", async () => {
+    class Options implements DashboardExpressRouterOptions {
+      private readonly prefix = "/tenant";
+
+      public apiBaseUrl(): string {
+        return this.prefix;
+      }
+    }
+
+    const app = express().use("/dashboard", createDashboardExpressRouter(new Options()));
+    const response = await request(app).get("/dashboard").expect(200);
+
+    expect(readRuntimeConfig(response.text).apiBaseUrl).toBe("/tenant");
+  });
+
   it.each<[string, DashboardExpressRouterOptions["apiBaseUrl"], string]>([
     ["an invalid API base URL", () => "https://[", "apiBaseUrl must be"],
     [

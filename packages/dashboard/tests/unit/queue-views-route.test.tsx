@@ -86,6 +86,7 @@ describe("Queue View routes", () => {
 
     expect(alert.textContent).toContain("Queue Views could not be refreshed");
     expect(screen.getByRole("heading", { name: job.name })).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText("1 job name")).toBeInstanceOf(HTMLElement);
   });
 
   it.each(["/rpc/queueViews", "/rpc/jobs"])(

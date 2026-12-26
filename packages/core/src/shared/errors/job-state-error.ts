@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -33,6 +32,5 @@ export class JobStateError extends MonqueError {
     this.currentStatus = currentStatus;
     this.attemptedAction = attemptedAction;
     this.name = "JobStateError";
-    captureErrorStack(this, JobStateError);
   }
 }

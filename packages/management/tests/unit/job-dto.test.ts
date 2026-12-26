@@ -129,4 +129,21 @@ describe("job DTO", () => {
     const dto = JobDtoSchema.parse(await response.json());
     expect(Object.keys(dto).filter((key) => optionalFields.includes(key))).toStrictEqual([]);
   });
+
+  it.each([null, undefined])(
+    "returns the first date for a job whose dates are %s",
+    async (value) => {
+      const job = createManagementJob();
+      const dates = ["nextRunAt", "createdAt", "updatedAt"];
+
+      for (const field of dates) {
+        Object.defineProperty(job, field, { value });
+      }
+
+      const response = await handleManagementGet(createSurface(job), "/api/v1/jobs");
+      const { jobs } = JobCursorPageDtoSchema.parse(await response.json());
+
+      expect(jobs).toMatchObject([Object.fromEntries(dates.map((field) => [field, FIRST_DATE]))]);
+    },
+  );
 });

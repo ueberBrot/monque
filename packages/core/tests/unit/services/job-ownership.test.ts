@@ -28,4 +28,14 @@ describe(JobOwnership, () => {
     await ownership.failOwned(JobFactoryHelpers.processing(), error, RETRY);
     expect(findOneAndUpdate.mock.calls[0]?.[1]).toMatchObject({ $set: { failReason: "404" } });
   });
+
+  it("looks for another scheduler with the same ID on the primary", async () => {
+    const ctx = createMockContext();
+    ctx.mockCollection.findOne.mockResolvedValueOnce(null);
+    await new JobOwnership(ctx).findActiveInstanceJob();
+    expect(ctx.mockCollection.findOne.mock.calls[0]?.[1]).toStrictEqual({
+      readPreference: "primary",
+      readConcern: { level: "local" },
+    });
+  });
 });

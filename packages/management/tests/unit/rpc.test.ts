@@ -1,4 +1,4 @@
-import { createORPCClient } from "@orpc/client";
+import { createORPCClient, safe } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -71,6 +71,29 @@ describe("Management RPC transport", () => {
       await expect(client.jobs({})).rejects.toMatchObject({
         code: mode === "deny" ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
       });
+    },
+  );
+
+  it.each([
+    [{}, 1, "NOT_FOUND", "Job not found"],
+    [{}, 0.5, "BAD_REQUEST", "Input validation failed"],
+    [{ readOnly: true }, 1, "FORBIDDEN", "Management surface is read-only"],
+    [{ maxBodySize: 2 }, 1, "PAYLOAD_TOO_LARGE", "Payload Too Large"],
+  ])(
+    "sends a declared error as defined (%j, priority %d, %s)",
+    async (options, priority, code, message) => {
+      const setJobPriority = vi.fn<NonNullable<ManagementMonque["setJobPriority"]>>();
+
+      const { client } = connect({
+        monque: createManagementMonque({ setJobPriority }),
+        ...options,
+      });
+
+      const { definedError } = await safe(
+        client.setJobPriority({ params: { id: "0".repeat(24) }, body: { priority } }),
+      );
+
+      expect(definedError).toMatchObject({ code, message });
     },
   );
 

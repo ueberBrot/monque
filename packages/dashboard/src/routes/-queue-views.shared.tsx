@@ -173,7 +173,9 @@ const QueueViewsOverview = ({
         </p>
       </div>
       <div className="grid gap-2 sm:justify-items-end">
-        <span className="text-sm text-muted-foreground">{queueViews.length} job names</span>
+        <span className="text-sm text-muted-foreground">
+          {`${queueViews.length} ${queueViews.length === 1 ? "job name" : "job names"}`}
+        </span>
         {refresh}
       </div>
     </div>

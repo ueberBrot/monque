@@ -10,7 +10,9 @@ import type { CursorOptions, CursorPage, JobCursorSort, JobSummaryPage } from "@
 import { InvalidJobQueryError, toConnectionError } from "@/shared";
 
 import { buildCursorFilterQuery } from "../job-filter.js";
-import { encodeCursor, seek } from "./job-cursor.js";
+import { cursorDate, encodeCursor, seek } from "./job-cursor.js";
+
+type ListedDocument = WithId<Document> & { readonly cursorDate: string | null };
 
 const MAX_PAGE_SIZE = 1000;
 
@@ -66,39 +68,43 @@ export class CursorListing {
   }
   /** Does not read the payloads. */
   async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    const page = await this.readPage(options, { data: 0 });
+    const page = await this.readPage(options, [{ $unset: "data" }]);
 
     return { ...page, jobs: page.jobs.map(({ data: _data, ...summary }) => summary) };
   }
   private async readPage<T>(
     options: CursorOptions,
-    projection?: { readonly data: 0 },
+    projection: readonly { readonly $unset: "data" }[] = [],
   ): Promise<CursorPage<T>> {
     const { limit, sort, isForward, hasStart, query, mongoSort } = prepareRead(options);
-    let documents: WithId<Document>[];
+    let documents: ListedDocument[];
 
     try {
       documents = await this.collection
-        .find(query, {
-          sort: mongoSort,
-          // One more tells whether there is another page.
-          limit: limit + 1,
-          maxTimeMS: 30_000,
-          ...(projection && { projection }),
-        })
+        .aggregate<ListedDocument>(
+          [
+            { $match: query },
+            { $sort: mongoSort },
+            // One more tells whether there is another page.
+            { $limit: limit + 1 },
+            ...projection,
+            { $set: { cursorDate: cursorDate(sort.by) } },
+          ],
+          { maxTimeMS: 30_000 },
+        )
         .toArray();
     } catch (error) {
       throw toConnectionError("list jobs", error);
     }
 
     const hasMore = documents.length > limit;
-    const jobs = documents.slice(0, limit).map((document) => documentToPersistedJob<T>(document));
+    const page = documents.slice(0, limit);
+    const last = page.at(-1);
+    const jobs = page.map((document) => documentToPersistedJob<T>(document));
 
     if (!isForward) {
       jobs.reverse();
     }
-
-    const last = isForward ? jobs.at(-1) : jobs[0];
 
     return {
       jobs,
