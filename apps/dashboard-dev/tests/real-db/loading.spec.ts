@@ -31,3 +31,25 @@ for (const [view, label, heading] of [
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   });
 }
+
+test("skeletons stand still if the user prefers reduced motion", async ({ page, app }) => {
+  const { promise: pending, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/rpc/**", async (request) => {
+    await pending;
+    await request.continue();
+  });
+  await page.goto(`${app.base}/dashboard/health`);
+
+  const loading = page.getByRole("status", { name: "Loading Health…" });
+  await expect(loading).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await loading.evaluate((element) => element.getAnimations({ subtree: true }).length),
+    )
+    .toBe(0);
+  release();
+});

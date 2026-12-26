@@ -11,10 +11,14 @@ import * as FileSystem from "effect/FileSystem";
 import { HttpEffect, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 
 import type { DashboardEffectOptions } from "./options.js";
 
 const ASSETS_PREFIX = "/assets/";
+
+/** Reasons that mean a wrong path in the request. The others are failures of the host. */
+const WRONG_PATH_REASONS = new Set<string>(["NotFound", "BadArgument", "BadResource"]);
 
 /**
  * Creates a Layer that adds the Dashboard to the `HttpRouter` of your application.
@@ -51,12 +55,21 @@ export const createDashboardEffectLayer = <E = never, R = never>(
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
 
+      const isBelow = (relative: string): boolean =>
+        relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+
       return yield* Effect.gen(function* serveAsset() {
         const root = yield* fs.realPath(path.join(getDashboardAssetDirectory(), "assets"));
-        const target = yield* fs.realPath(path.join(root, pathname.slice(ASSETS_PREFIX.length)));
-        const relative = path.relative(root, target);
+        const file = path.join(root, pathname.slice(ASSETS_PREFIX.length));
 
-        if (relative.startsWith("..") || path.isAbsolute(relative) || relative === "") {
+        // The file system can fail for a path outside, so the status must not depend on it.
+        if (!isBelow(path.relative(root, file))) {
+          return HttpServerResponse.empty({ status: 404 });
+        }
+
+        const target = yield* fs.realPath(file);
+
+        if (!isBelow(path.relative(root, target))) {
           return HttpServerResponse.empty({ status: 404 });
         }
 
@@ -64,8 +77,12 @@ export const createDashboardEffectLayer = <E = never, R = never>(
           headers: { "cache-control": "public, max-age=31536000, immutable" },
         });
       }).pipe(
-        Effect.catchTag("PlatformError", () =>
-          Effect.succeed(HttpServerResponse.empty({ status: 404 })),
+        Effect.catchIf(
+          ({ reason }) =>
+            WRONG_PATH_REASONS.has(reason._tag) ||
+            // Effect has no reason of its own for a path that is too long.
+            (Predicate.hasProperty(reason.cause, "code") && reason.cause.code === "ENAMETOOLONG"),
+          () => Effect.succeed(HttpServerResponse.empty({ status: 404 })),
         ),
       );
     }

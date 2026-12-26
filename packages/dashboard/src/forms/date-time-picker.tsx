@@ -41,11 +41,14 @@ const DateTimePicker = ({
           <Button
             id={id}
             aria-label={label}
+            aria-describedby={`${id}-value`}
             variant="outline"
             className="w-full justify-start text-left font-normal"
           >
             <CalendarIcon className="size-4 text-muted-foreground" />
-            {current ? format(current, "MMM d, yyyy · HH:mm") : "Choose date and time"}
+            <span id={`${id}-value`}>
+              {current ? format(current, "MMM d, yyyy · HH:mm") : "Choose date and time"}
+            </span>
           </Button>
         }
       />

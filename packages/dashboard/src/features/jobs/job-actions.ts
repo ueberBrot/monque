@@ -221,16 +221,19 @@ const getJobActionAvailability = (
   const definition = JOB_ACTION_DEFINITIONS[action];
   const bulk = scope === "bulk";
 
+  if (!capabilities) {
+    return { disabled: true, reason: "Your permissions have not loaded yet." };
+  }
+
   if (
-    capabilities?.actions[definition.capability] !== true ||
+    !capabilities.actions[definition.capability] ||
     (bulk && !capabilities.actions[definition.bulkCapability])
   ) {
     return {
       disabled: true,
-      reason:
-        capabilities?.readOnly === true
-          ? "This dashboard is read-only."
-          : "Your host application has not enabled this action for you.",
+      reason: capabilities.readOnly
+        ? "This dashboard is read-only."
+        : "Your host application has not enabled this action for you.",
     };
   }
 
