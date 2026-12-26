@@ -95,7 +95,6 @@
     },
     {
       "description": "Group Ts.ED updates (manual)",
-      "matchFileNames": ["packages/tsed/**"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "tsed (non-major)",
       "automerge": false,
