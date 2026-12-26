@@ -71,5 +71,6 @@ Display and edit in the operator's browser timezone, label that zone, and send U
 timestamps to the Management API. Reject invalid dates and nonexistent daylight-saving
 times. Date inputs use the shadcn Calendar and Popover composition.
 
-Show relative time alongside the exact timestamp. Update relative labels every 30 seconds
-while visible and immediately when returning to the tab, independently of API polling.
+Show relative time alongside the exact timestamp. While the tab is visible, update a label
+every second in its first minute and then every minute. Update all labels immediately when the
+tab becomes visible again. These updates are independent of API polling.
