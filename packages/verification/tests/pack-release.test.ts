@@ -63,16 +63,7 @@ describe("release packing", () => {
         await writeFile(path.join(root, "bun.lock"), "{}\n");
         await writeFile(
           path.join(root, ".changeset/config.json"),
-          JSON.stringify({
-            baseBranch: "main",
-            changelog: false,
-            commit: false,
-            fixed: [],
-            linked: [],
-            access: "public",
-            updateInternalDependencies: "patch",
-            ignore: [],
-          }),
+          JSON.stringify({ changelog: false, access: "public" }),
         );
 
         await Promise.all(
@@ -88,6 +79,9 @@ describe("release packing", () => {
             );
           }),
         );
+
+        // An editor can leave a folder in packages/ that is not a package.
+        await mkdir(path.join(root, "packages/.editor"));
 
         const assets = path.join(root, "packages/adapter/dist/client/.vite");
         await mkdir(assets, { recursive: true });
