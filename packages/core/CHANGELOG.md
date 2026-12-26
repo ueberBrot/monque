@@ -1,5 +1,145 @@
 # @monque/core
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#734](https://github.com/ueberBrot/monque/pull/734) [`06299e9`](https://github.com/ueberBrot/monque/commit/06299e9edc0c6d6fb5a80840274985956349f084) - Job handlers receive `{ signal }` as a second argument, and `dispose()` aborts it when a job outlasts `shutdownTimeout`. If your code calls a `JobHandler` itself, pass a signal as well.
+
+- [#796](https://github.com/ueberBrot/monque/pull/796) [`f93d33f`](https://github.com/ueberBrot/monque/commit/f93d33f83f16d47fdd278f50250afff0a25ef256) - `new Monque(db)` throws a `MonqueError` if the write concern of the database is `w: 0`. Before, workers claimed jobs with it but never ran them, and each `enqueue()` with a `uniqueKey` failed. This also applies to processes that only enqueue jobs. Pass the same database with another write concern.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - `avgProcessingDurationMs` in job counts is now `avgTimeToCompletionMs`, because it includes the time that a job waits. This also applies to responses of the Management API.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - The `workerConcurrency` option is now `defaultWorkerConcurrency`. The deprecated `defaultConcurrency` and `maxConcurrency` are gone, use `defaultWorkerConcurrency` and `instanceConcurrency`. 2.0 ignores the old names without a warning.
+
+- [#763](https://github.com/ueberBrot/monque/pull/763) [`e284cdc`](https://github.com/ueberBrot/monque/commit/e284cdc8521ebb3af03276f97516c2f3ed78d446) - `schedule()`, `getNextCronDate()` and `validateCronExpression()` reject cron expressions that do not have five fields, `@secondly`, and expressions with `H`. Before, an expression with a missing field, such as `9 * * 1`, ran every minute for an hour, and `H` got another random value after each run. Stored jobs with such an expression continue to run.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - Cursors have one format now, so 1.x and 2.0 can reject each other's cursors with `InvalidCursorError`. Start again from the first page after the upgrade, and also while both versions run side by side.
+
+- [#732](https://github.com/ueberBrot/monque/pull/732) [`b50ed9f`](https://github.com/ueberBrot/monque/commit/b50ed9f4f025188e2c61fba9c3f42f21c26e60e0) - Every claim is now a lease of 5 minutes that heartbeats renew, so a healthy job can run longer than 30 minutes without starting a second time, and a job of a crashed instance runs again within about 5 minutes. Upgrade from 1.15 or later, and set `leaseDuration` on your 1.x schedulers first if jobs run longer than 30 minutes or you set a longer `lockTimeout`.
+
+- [#735](https://github.com/ueberBrot/monque/pull/735) [`2501b5e`](https://github.com/ueberBrot/monque/commit/2501b5edbb564773959542094e6ff5d081a80f60) - The Effect API moved to the new `@monque/effect` package: `@monque/core/effect`, `monque.effects`, `Monque.scoped()` and the `MonqueEffect` export of `@monque/core` are gone. Use `MonqueScheduler.make()` instead of `Monque.scoped()` and `MonqueSchedulerOptions` instead of `MonqueEffectOptions`, and call operations on the scheduler that it returns, also in the `setup` callback of `MonqueScheduler.layer()`.
+
+- [#748](https://github.com/ueberBrot/monque/pull/748) [`4623957`](https://github.com/ueberBrot/monque/commit/4623957e030c01e165dc694ce96d09561f1b2a63) - `initialize()` creates three fewer indexes, which makes writes cheaper: `name_1_status_1`, `lastHeartbeat_1_status_1` and `status_1_lockedAt_1_lastHeartbeat_1`. Existing collections keep them until you drop them.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - Remove `getJobs()`, its Effect version and `GetJobsFilter`. Use `getJobsWithCursor()`, which takes the same conditions in `filter`, sorts by ID unless you pass `sort`, returns 50 jobs per page by default, and pages with a cursor instead of `skip`.
+
+- [#736](https://github.com/ueberBrot/monque/pull/736) [`70db430`](https://github.com/ueberBrot/monque/commit/70db4308af6f513a2ecf9770a19491ca2a5d4bf4) - The `instrumentation` option is a plain hook, `start(operation, { background })`, without Effect types, so you can connect Monque to any tracing or metrics library.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - Remove the exports `applyJitter`, `calculateBackoff`, `calculateBackoffDelay`, `DEFAULT_BASE_INTERVAL`, `DEFAULT_MAX_BACKOFF_DELAY`, `DEFAULT_JITTER_FACTOR`, `validateJobName` and `validateUniqueKey`. Monque applies backoff itself, and `enqueue()` rejects invalid names and keys.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - `isHealthy()` is now `isRunning()`. It tells whether the scheduler is started and does not ask MongoDB. The health response of the Management API contains `scheduler.running` instead of `scheduler.healthy`.
+
+- [#752](https://github.com/ueberBrot/monque/pull/752) [`c5e6bce`](https://github.com/ueberBrot/monque/commit/c5e6bce9e790fd066c682e27a09b4e0ecd69fe35) - A listener that throws no longer makes a scheduler method reject. The other listeners still run, and the `scheduler:error` event reports the error, also if the promise of an async listener rejects. Without a listener for `scheduler:error`, it becomes an uncaught exception.
+
+- [#762](https://github.com/ueberBrot/monque/pull/762) [`d27cc96`](https://github.com/ueberBrot/monque/commit/d27cc96bd76a90454fec5d50cf760532cfb7d106) - `failReason` keeps the first 10,000 characters of an error message. Before, a very long message could make the document too large for MongoDB. The failure was then not stored, and the job ran again without end. The event `job:fail` still has the complete error.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - `maxRetries` is now `maxAttempts`, because it always counted the first attempt too. Keep your value, but replace `0` with `1`. 2.0 ignores the old name.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - `initialize()` no longer adds a priority to jobs that were created before 1.18. Start 1.22 once before you upgrade, otherwise these jobs run after all others.
+
+- [#736](https://github.com/ueberBrot/monque/pull/736) [`70db430`](https://github.com/ueberBrot/monque/commit/70db4308af6f513a2ecf9770a19491ca2a5d4bf4) - `openTelemetry()` takes `{ tracerProvider, meterProvider }`, uses the global providers by default, and only needs `@opentelemetry/api`. Remove `@effect/opentelemetry`, the `metrics` option and `metricProducer`: metrics now reach your meter provider directly, under the scope `@monque/core` for all schedulers.
+
+- [#762](https://github.com/ueberBrot/monque/pull/762) [`d27cc96`](https://github.com/ueberBrot/monque/commit/d27cc96bd76a90454fec5d50cf760532cfb7d106) - A payload can have at most 16,711,680 bytes, also without `maxPayloadSize`, and the option does not accept more. Before, a job of almost 16 MB was stored, but MongoDB had no room for the fields of its claim. The job could never run, and it blocked the later jobs of its name.
+
+- [#732](https://github.com/ueberBrot/monque/pull/732) [`b50ed9f`](https://github.com/ueberBrot/monque/commit/b50ed9f4f025188e2c61fba9c3f42f21c26e60e0) - Remove the `lockTimeout`, `heartbeatInterval` and `recoverStaleJobs` options. Use `leaseDuration` instead: the heartbeat runs every tenth of it, but at least every 30 seconds, and every instance recovers expired leases.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - The `job:error` event is now `scheduler:error`. It reports errors of the scheduler, and failed jobs still emit `job:fail`.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - A scheduler that is not initialized, is disposed or has the `schedulerInstanceId` of another active scheduler throws a `SchedulerStateError` instead of a `ConnectionError`.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - Bulk actions select jobs with `createdBefore` and `createdAfter` instead of `olderThan` and `newerThan`. This also applies to requests to the Management API. All methods with a filter now throw an `InvalidJobQueryError` for an unknown key or a filter that is not a plain object, and bulk actions also for a key without a value, instead of matching every job.
+
+- [#749](https://github.com/ueberBrot/monque/pull/749) [`c3099bc`](https://github.com/ueberBrot/monque/commit/c3099bcb16d2cfe66df45a597a603a156f2858f4) - The `statsCacheTtlMs` option is now `statsCacheTtl`, like the other options in milliseconds. 2.0 ignores the old name.
+
+- [#793](https://github.com/ueberBrot/monque/pull/793) [`567ac0d`](https://github.com/ueberBrot/monque/commit/567ac0d2f5191aa5300cb319cb5924c58dd4c8cc) - Remove `isPendingJob`, `isProcessingJob`, `isCompletedJob`, `isFailedJob` and `isCancelledJob`. Compare the status instead, for example `job.status === JobStatus.FAILED`.
+
+- [#773](https://github.com/ueberBrot/monque/pull/773) [`9aed660`](https://github.com/ueberBrot/monque/commit/9aed660d43bef1ad8dbf621595c183e8f17e3b1f) - You need Node.js 22.24 or later. Older versions of Node.js 22 have known security problems.
+
+- [#793](https://github.com/ueberBrot/monque/pull/793) [`567ac0d`](https://github.com/ueberBrot/monque/commit/567ac0d2f5191aa5300cb319cb5924c58dd4c8cc) - `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` are now required for each worker in the queue views. If you pass your own scheduler object to the Management API, return all five, otherwise the request fails with status 500.
+
+- [#731](https://github.com/ueberBrot/monque/pull/731) [`917ea3c`](https://github.com/ueberBrot/monque/commit/917ea3c4a9a853b89cc37cde243455bf534f9283) - All Monque packages now share one version and require each other at that version or later. Upgrade them together.
+
+### Minor Changes
+
+- [#734](https://github.com/ueberBrot/monque/pull/734) [`06299e9`](https://github.com/ueberBrot/monque/commit/06299e9edc0c6d6fb5a80840274985956349f084) - Telemetry reports a worker that rejects with an `AbortError` as `interrupted` instead of `failure`. The job is retried as before.
+
+- [#734](https://github.com/ueberBrot/monque/pull/734) [`06299e9`](https://github.com/ueberBrot/monque/commit/06299e9edc0c6d6fb5a80840274985956349f084) - Set `clock` to control timers and dates in tests, and `random` to get the same retry delays on every run.
+
+- [#773](https://github.com/ueberBrot/monque/pull/773) [`9aed660`](https://github.com/ueberBrot/monque/commit/9aed660d43bef1ad8dbf621595c183e8f17e3b1f) - Update `cron-parser` to 5.12, which corrects dates at a clock change around midnight. In spring, a recurring job no longer skips a day. In autumn, a job in the repeated hour after midnight runs at the first occurrence, as at any other hour.
+
+- [#783](https://github.com/ueberBrot/monque/pull/783) [`c8d4761`](https://github.com/ueberBrot/monque/commit/c8d47613d1a5be286f6676f43876576107b3a465) - `@monque/core` exports `CursorDirectionType`, the type of the `direction` option of `getJobsWithCursor()`.
+
+- [#751](https://github.com/ueberBrot/monque/pull/751) [`68fa71c`](https://github.com/ueberBrot/monque/commit/68fa71c270233b19a4650bda730da031c87a16fb) - `defineJob()` connects a job name with the type or the schema of its payload. Pass the definition instead of the name to `register()`, `enqueue()`, `enqueueMany()`, `now()`, `schedule()` and the `@Job` decorator of Ts.ED, and TypeScript checks the payload everywhere. The schema of a definition belongs in `defineJob()`. TypeScript rejects a `schema` in the options of `register()` or `@Job` next to a definition.
+
+- [#758](https://github.com/ueberBrot/monque/pull/758) [`4d16a06`](https://github.com/ueberBrot/monque/commit/4d16a06fa300cfa96bb91387b6bf0e0b8364b0cc) - `deleteJob(id, { status })` deletes a job only if it still has this status, and fails with a `JobStateError` otherwise. The Management API uses it, so it answers `409` if the status of a job changes while `authorize` decides about its deletion. If you pass your own facade to the Management API, its `deleteJob` must pass the second argument on.
+
+- [#735](https://github.com/ueberBrot/monque/pull/735) [`2501b5e`](https://github.com/ueberBrot/monque/commit/2501b5edbb564773959542094e6ff5d081a80f60) - The job that a handler receives is now typed as `PersistedJob`, so `job._id` is always defined.
+
+- [#732](https://github.com/ueberBrot/monque/pull/732) [`b50ed9f`](https://github.com/ueberBrot/monque/commit/b50ed9f4f025188e2c61fba9c3f42f21c26e60e0) - The result of a job now counts even if its lease expired, as long as no scheduler recovered the job in the meantime.
+
+- [#753](https://github.com/ueberBrot/monque/pull/753) [`0d304cc`](https://github.com/ueberBrot/monque/commit/0d304cc10069bc5f8aaebe6d09067f5bc0de1b18) - `getJobsWithCursor()` and `getJobSummariesWithCursor()` accept `null` as `cursor`, so you can pass on the `cursor` of any page. An empty page has `null`, and the next call then starts at the first page.
+
+- [#748](https://github.com/ueberBrot/monque/pull/748) [`4623957`](https://github.com/ueberBrot/monque/commit/4623957e030c01e165dc694ce96d09561f1b2a63) - Jobs start sooner, and each slot runs more of them. The scheduler no longer collects jobs for 100 to 200 milliseconds before it claims them, it claims jobs for all free slots at the same time, and one update can claim many jobs. Workers that share `instanceConcurrency` divide its free slots, and a claimed job runs with the worker that is registered when it starts.
+
+- [#775](https://github.com/ueberBrot/monque/pull/775) [`dd64c38`](https://github.com/ueberBrot/monque/commit/dd64c38ad3920b1c9f958f33a8196b4f1f442ae2) - `retryJob(id, { status })` retries a job only if it still has this status, and fails with a `JobStateError` otherwise.
+
+- [#762](https://github.com/ueberBrot/monque/pull/762) [`d27cc96`](https://github.com/ueberBrot/monque/commit/d27cc96bd76a90454fec5d50cf760532cfb7d106) - A job that still runs after `shutdownTimeout` keeps its lease until its handler ends. Before, its heartbeats stopped, so another scheduler could run the same job at the same time. If you use your own `clock`, its `setTimer` gets a third argument: with `{ keepAlive: false }`, the timer must not keep the process running.
+
+- [#740](https://github.com/ueberBrot/monque/pull/740) [`4789765`](https://github.com/ueberBrot/monque/commit/4789765c65cbe0d63fe4ccb450e14cd94a183093) - `@monque/core` no longer installs `effect`. A project that does not use Effect installs much less.
+
+### Patch Changes
+
+- [#758](https://github.com/ueberBrot/monque/pull/758) [`4d16a06`](https://github.com/ueberBrot/monque/commit/4d16a06fa300cfa96bb91387b6bf0e0b8364b0cc) - `avgTimeToCompletionMs` is never negative, also if the clocks of two servers differ. A negative average made the queue views of the Management API fail.
+
+- [#736](https://github.com/ueberBrot/monque/pull/736) [`70db430`](https://github.com/ueberBrot/monque/commit/70db4308af6f513a2ecf9770a19491ca2a5d4bf4) - Dispatching and recovering jobs start their own traces instead of joining the trace of the request that started the scheduler.
+
+- [#732](https://github.com/ueberBrot/monque/pull/732) [`b50ed9f`](https://github.com/ueberBrot/monque/commit/b50ed9f4f025188e2c61fba9c3f42f21c26e60e0) - Fix a single scheduler that ran jobs twice after its handlers blocked the event loop longer than the lease. A scheduler also checks that it still owns a job before it starts one when the claim took a tenth of the lease or 30 seconds.
+
+- [#797](https://github.com/ueberBrot/monque/pull/797) [`9a04acd`](https://github.com/ueberBrot/monque/commit/9a04acd56cfcbdf50490b324a54c3ee487a814da) - `register()` and `now()` read options that a class instance has as getters. Before, they ignored them without a warning, so a worker ran with the default concurrency, and `now()` could store a job outside its transaction. `now()` reads only `priority` and `session`, as its type says.
+
+- [#732](https://github.com/ueberBrot/monque/pull/732) [`b50ed9f`](https://github.com/ueberBrot/monque/commit/b50ed9f4f025188e2c61fba9c3f42f21c26e60e0) - `stop()` and `dispose()` now wait for claims that are still on their way to MongoDB. Before, closing the MongoDB client right after `dispose()` could leave a job in `processing` until its lease expired. A job whose handler did not start before the shutdown goes back to `pending` and uses no attempt.
+
+- [#796](https://github.com/ueberBrot/monque/pull/796) [`f93d33f`](https://github.com/ueberBrot/monque/commit/f93d33f83f16d47fdd278f50250afff0a25ef256) - If your instrumentation calls `dispose()` while `initialize()` starts, `dispose()` now waits until the initialization ended. Before, it could settle while a command to MongoDB still ran.
+
+- [#796](https://github.com/ueberBrot/monque/pull/796) [`f93d33f`](https://github.com/ueberBrot/monque/commit/f93d33f83f16d47fdd278f50250afff0a25ef256) - `dispose()` works if a subclass overrides `stop()` and it throws, rejects or waits. From the call on, no other job starts, running handlers keep the `shutdownTimeout`, and a failed `stop()` rejects the disposal after its last step. Before, jobs could still start, and after a `stop()` that threw at once, every later `dispose()` waited forever.
+
+- [#763](https://github.com/ueberBrot/monque/pull/763) [`e284cdc`](https://github.com/ueberBrot/monque/commit/e284cdc8521ebb3af03276f97516c2f3ed78d446) - Unique keys, `enqueueMany()`, and `retryJobs()` now handle write conflicts on a connection from another installed copy of the `mongodb` package, for example that of Mongoose. Before, a conflict rejected the call.
+
+- [#762](https://github.com/ueberBrot/monque/pull/762) [`d27cc96`](https://github.com/ueberBrot/monque/commit/d27cc96bd76a90454fec5d50cf760532cfb7d106) - The scheduler opens another Change Stream if MongoDB ends the current one, for example at a failover or after the collection was dropped. Before, it noticed nothing and found jobs of other processes only with the safety poll, every 30 seconds by default.
+
+- [#783](https://github.com/ueberBrot/monque/pull/783) [`c8d4761`](https://github.com/ueberBrot/monque/commit/c8d47613d1a5be286f6676f43876576107b3a465) - The stack of a `NonRetryableError`, or of your own class that extends a Monque error, starts at the line that creates the error. Before, it started in a constructor.
+
+- [#748](https://github.com/ueberBrot/monque/pull/748) [`4623957`](https://github.com/ueberBrot/monque/commit/4623957e030c01e165dc694ce96d09561f1b2a63) - `job:complete` and `job:fail` no longer read the payload back from MongoDB, which makes jobs with large payloads faster. Their `job.data` is the object that the scheduler claimed. If your handler changes this object, the events show the change.
+
+- [#758](https://github.com/ueberBrot/monque/pull/758) [`4d16a06`](https://github.com/ueberBrot/monque/commit/4d16a06fa300cfa96bb91387b6bf0e0b8364b0cc) - `cancelJobs()`, `retryJobs()` and `deleteJobs()` change only the jobs with the exact `name`, also in a collection with a collation that ignores case.
+
+- [#795](https://github.com/ueberBrot/monque/pull/795) [`13b84ca`](https://github.com/ueberBrot/monque/commit/13b84ca3b4085506c2b2364aad48bc0e893c9795) - If a job handler freezes its `signal`, `dispose()` still aborts the other handlers. Before, they were not aborted, and `dispose()` rejected.
+
+- [#783](https://github.com/ueberBrot/monque/pull/783) [`c8d4761`](https://github.com/ueberBrot/monque/commit/c8d47613d1a5be286f6676f43876576107b3a465) - The check for another scheduler with the same `schedulerInstanceId` reads from the primary, whatever the read preference of your client. Before, a secondary that lags behind could hide a running scheduler, or report one that had already stopped.
+
+- [#783](https://github.com/ueberBrot/monque/pull/783) [`c8d4761`](https://github.com/ueberBrot/monque/commit/c8d47613d1a5be286f6676f43876576107b3a465) - `getJobsWithCursor()` and `getJobSummariesWithCursor()` read on past stored jobs whose sort date is missing, null, or outside the range of a JavaScript `Date`. Before, the cursor of such a job threw an `InvalidCursorError`, and a descending listing left out jobs without a date.
+
+- [#769](https://github.com/ueberBrot/monque/pull/769) [`be962a4`](https://github.com/ueberBrot/monque/commit/be962a418ccfbecc8f7f27931c50dc1d0d0f354e) - If MongoDB is not available when a handler succeeds, the scheduler tries to store the result again for up to `leaseDuration`. Before, the job counted as failed or ran again after its lease. If a result was stored but its response got lost, the scheduler now emits `job:complete` or `job:fail`.
+
+- [#762](https://github.com/ueberBrot/monque/pull/762) [`d27cc96`](https://github.com/ueberBrot/monque/commit/d27cc96bd76a90454fec5d50cf760532cfb7d106) - A second `stop()` waits for the running jobs like the first one. Before, it returned at once, so code that then closed the MongoDB client could lose the result of a job.
+
+- [#753](https://github.com/ueberBrot/monque/pull/753) [`0d304cc`](https://github.com/ueberBrot/monque/commit/0d304cc10069bc5f8aaebe6d09067f5bc0de1b18) - `isRecurringJob()` returns false for a stored job with an empty `repeatInterval`, because the scheduler never repeats it.
+
+- [#774](https://github.com/ueberBrot/monque/pull/774) [`53784d2`](https://github.com/ueberBrot/monque/commit/53784d2543ef57bb69a0b4d0e835fe6a2945ff44) - A daily job runs only once on the day of the clock change in autumn. Before, a job at 2:30 in Berlin ran again at the second 2:30, if its first run ended after the clock change. The same applies to a job such as `*/5 0-22 * * *`. Only a job that runs in all 24 hours also runs in the repeated hour.
+
+- [#756](https://github.com/ueberBrot/monque/pull/756) [`d6b402e`](https://github.com/ueberBrot/monque/commit/d6b402e7466b59c595263331954cee7d2a2ee81d) - If the write of a job's result fails, the scheduler now sends it a second time, unless no MongoDB server is available. Before, one failed write counted as a failed attempt, although the handler had succeeded.
+
+- [#792](https://github.com/ueberBrot/monque/pull/792) [`ab9ee7d`](https://github.com/ueberBrot/monque/commit/ab9ee7d241200adbbb2d5a82e6048d2c254fd917) - If you change the `jobRetention` object after you created the scheduler, the change has no effect. Before, the scheduler used the new values without a check, and an invalid age could delete finished jobs too early.
+
+- [#737](https://github.com/ueberBrot/monque/pull/737) [`96fa2dd`](https://github.com/ueberBrot/monque/commit/96fa2ddc22f15a888622d14513ef49ff3367b947) - Retrying a job whose unique key is in use by another pending or processing job now fails with a `JobStateError`. `retryJobs()` retries all other jobs and reports such jobs in `errors`.
+
+- [#775](https://github.com/ueberBrot/monque/pull/775) [`dd64c38`](https://github.com/ueberBrot/monque/commit/dd64c38ad3920b1c9f958f33a8196b4f1f442ae2) - `getJobsWithCursor()` and `getJobSummariesWithCursor()` throw an `InvalidJobQueryError` for an unknown sort or `direction`. Before, an application that passed a sort from a request could reveal the order of payload values, and an unknown `direction` read the pages backward.
+
+- [#739](https://github.com/ueberBrot/monque/pull/739) [`27ef637`](https://github.com/ueberBrot/monque/commit/27ef637e67f39fab5b5edc932436daa15961d808) - A stored job with a `nextRunAt` that JavaScript cannot represent no longer makes the scheduler query MongoDB ten times a second.
+
+- [#743](https://github.com/ueberBrot/monque/pull/743) [`43cc92e`](https://github.com/ueberBrot/monque/commit/43cc92e765df2b2e3ae9b1290e639156a5e10ac8) - The average duration in `getQueueViewSummaries()` leaves out completed jobs without a creation or update date, like the one in `getQueueStats()`. Before, such jobs counted as 0 milliseconds.
+
 ## 1.22.0
 
 ### Minor Changes

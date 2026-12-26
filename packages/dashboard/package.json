@@ -1,6 +1,6 @@
 {
   "name": "@monque/dashboard",
-  "version": "0.9.1",
+  "version": "2.0.0-next.0",
   "description": "Asset-only operator Dashboard for Monque",
   "keywords": [
     "dashboard",
