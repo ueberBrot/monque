@@ -1,3 +1,4 @@
 [install]
 # Ignore npm releases that are younger than three days. Most malicious releases are found earlier.
+# For an urgent security update, add the package to `minimumReleaseAgeExcludes`.
 minimumReleaseAge = 259200
