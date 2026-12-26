@@ -11,7 +11,7 @@ import { routeTree } from "./routeTree.gen";
 
 const getRouter = (
   context: DashboardRouterContext,
-  options: { readonly history?: RouterHistory } = {},
+  { history }: { readonly history?: RouterHistory } = {},
 ) =>
   createTanStackRouter({
     routeTree,
@@ -20,7 +20,7 @@ const getRouter = (
     defaultNotFoundComponent: DashboardRouteNotFound,
     basepath: context.runtimeConfig.basePath,
     context,
-    ...options,
+    ...(history && { history }),
     scrollRestoration: true,
     scrollToTopSelectors: ["#main-content"],
     defaultPreload: "intent",

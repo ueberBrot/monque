@@ -135,6 +135,20 @@ describe("Management RPC transport", () => {
     await expect(client.jobs({ limit: "0" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
+  it("reads the prefix from a class with getters", async () => {
+    class HandleOptions {
+      readonly #prefix = "/custom/rpc" as const;
+      get prefix() {
+        return this.#prefix;
+      }
+    }
+
+    const { surface } = connect({ monque: createManagementMonque() });
+    const request = new Request("https://management.test/custom/rpc/health", { method: "POST" });
+    const { matched } = await surface.rpcHandler.handle(request, new HandleOptions());
+    expect(matched).toBe(true);
+  });
+
   it("does not mount mutations on GET or match other spellings of a path", async () => {
     const { surface } = connect({ monque: createManagementMonque() });
 

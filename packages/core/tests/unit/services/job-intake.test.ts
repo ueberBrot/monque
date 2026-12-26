@@ -18,6 +18,7 @@ import { ConnectionError } from "@/shared";
 import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
+import { inherited } from "@tests/setup/inherited.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
 interface BulkResultFixture {
@@ -108,6 +109,20 @@ describe(JobIntake, () => {
     ctx = createMockContext();
     intake = new JobIntake(ctx);
   });
+  it("reads only the options of now() from a class instance", async () => {
+    const session = fromPartial<ClientSession>({ inTransaction: () => false });
+
+    ctx.mockCollection.insertOne.mockResolvedValueOnce({
+      acknowledged: true,
+      insertedId: new ObjectId(),
+    });
+    await intake.now("work", {}, inherited({ session, priority: 5, uniqueKey: "shared" }));
+    const [job, options] = ctx.mockCollection.insertOne.mock.lastCall ?? [];
+    expect(job).toMatchObject({ priority: 5 });
+    expect(job).not.toHaveProperty("uniqueKey");
+    expect(options?.session).toBe(session);
+  });
+
   it("wakes up once for each name of a batch, for its earliest job", async () => {
     const [early, late] = [new Date(1000), new Date(2000)];
     ctx.mockCollection.bulkWrite.mockResolvedValue(
