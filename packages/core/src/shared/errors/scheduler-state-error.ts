@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -10,6 +9,5 @@ export class SchedulerStateError extends MonqueError {
   constructor(message: string) {
     super(message);
     this.name = "SchedulerStateError";
-    captureErrorStack(this, SchedulerStateError);
   }
 }
