@@ -17,7 +17,6 @@ import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
 import { resolveDashboardReadState } from "@/management-errors";
 
 const routeApi = getRouteApi("/health");
-const SUMMARY_SKELETON_CARD_COUNT = 3;
 
 const HealthPanel = ({ children }: { readonly children: ReactNode }) => (
   <section className="rounded-lg border border-border bg-card p-5">{children}</section>
@@ -31,8 +30,8 @@ const HealthRoutePendingState = () => (
     </div>
     <div className="grid min-w-0 gap-4">
       <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-        {Array.from({ length: SUMMARY_SKELETON_CARD_COUNT }, (_, index) => (
-          <HealthPanel key={String(index)}>
+        {[0, 1, 2].map((card) => (
+          <HealthPanel key={card}>
             <Skeleton className="h-4 w-20" />
             <Skeleton className="mt-4 h-6 w-40" />
             <Skeleton className="mt-3 h-10 w-full" />

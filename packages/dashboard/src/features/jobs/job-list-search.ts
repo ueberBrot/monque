@@ -11,8 +11,6 @@ import { parseDashboardDate } from "@/lib/dates";
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
 
-const FilterTextSchema = z.string().min(1).optional().catch(undefined);
-
 const FilterDateSchema = z
   .string()
   .transform((value) => parseDashboardDate(value)?.toISOString())
@@ -27,7 +25,7 @@ const JobsRouteSearchSchema = z.object({
     .positive()
     .catch(DEFAULT_LIMIT)
     .transform((limit) => Math.min(limit, MAX_LIMIT)),
-  name: FilterTextSchema,
+  name: z.string().min(1).optional().catch(undefined),
   status: z
     .unknown()
     .optional()
