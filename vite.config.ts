@@ -9,17 +9,11 @@ import { defineConfig } from "vite-plus";
 import type { OxlintConfig } from "vite-plus/lint";
 
 const ignoredFiles = [
-  "**/dist/**",
-  "**/.astro/**",
-  "**/.vitest/**",
   "**/.agents/**",
   "**/.claude/skills/**",
   "**/.opencode/**",
   ".deepsec/**",
   "**/routeTree.gen.ts",
-  "**/playwright-report/**",
-  "**/test-results/**",
-  "apps/docs/src/content/docs/api*/**",
 ];
 
 const typedLint = process.env.MONQUE_FAST_LINT !== "1";
@@ -72,17 +66,12 @@ const vitestPreset: OxlintConfig = {
 
 export default defineConfig({
   fmt: {
-    ignorePatterns: [...ignoredFiles, "bun.lock"],
+    ignorePatterns: ignoredFiles,
     sortImports: {
       newlinesBetween: false,
       internalPattern: ["@/", "@tests/", "@test-utils/"],
-      customGroups: [
-        // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- Import sorting recognizes HTTP and HTTPS URL specifiers.
-        { groupName: "url", elementNamePattern: ["https://**", "http://**"] },
-        { groupName: "protocol", elementNamePattern: ["node:*", "bun:*", "npm:*"] },
-      ],
+      customGroups: [{ groupName: "protocol", elementNamePattern: ["node:*", "bun:*", "npm:*"] }],
       groups: [
-        "url",
         ["protocol", "builtin"],
         ["external"],
         { newlinesBetween: true },
@@ -97,7 +86,6 @@ export default defineConfig({
   lint: {
     env: ultraciteCore.env,
     extends: [ultraciteCore, ultraciteTanstack, ultraciteAntiSlop, vitestPreset, sonarJs],
-    jsPlugins: [...(ultraciteAntiSlop.jsPlugins ?? []), ...(sonarJs.jsPlugins ?? [])],
     ignorePatterns: [
       ...(ultraciteCore.ignorePatterns ?? []),
       ...ignoredFiles,
@@ -118,8 +106,6 @@ export default defineConfig({
           ],
         },
       ],
-      // Public Promise<void> and Effect fiber APIs use void generic arguments.
-      "typescript/no-invalid-void-type": ["error", { allowInGenericTypeArguments: true }],
     },
     overrides: [
       {
@@ -138,7 +124,6 @@ export default defineConfig({
       },
       {
         files: ["**/tests/**"],
-        env: { vitest: true },
         // Fixtures and exact assertions distinguish undefined from null and absent keys.
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },
@@ -177,11 +162,7 @@ export default defineConfig({
         rules: { "oxc/no-async-endpoint-handlers": "off" },
       },
       {
-        files: [
-          "packages/dashboard/vite.config.ts",
-          "apps/dashboard-dev/tests/**/*.ts",
-          "scripts/**/*.{ts,mts}",
-        ],
+        files: ["packages/dashboard/vite.config.ts", "scripts/**/*.{ts,mts}"],
         // Development tools run from the PATH that the developer or CI controls.
         rules: { "sonarjs/no-os-command-from-path": "off" },
       },
@@ -201,7 +182,6 @@ export default defineConfig({
       },
       {
         files: ["packages/dashboard/src/**/*.{ts,tsx}", "apps/dashboard-dev/src/**/*.{ts,tsx}"],
-        excludeFiles: ["**/components/ui/**", "**/routeTree.gen.ts"],
         jsPlugins: ["@shadcn/lint"],
         rules: { "shadcn/no-unknown-classes": "error" },
       },
@@ -224,7 +204,6 @@ export default defineConfig({
           "vp run --filter @monque/effect --filter @monque/management-effect --filter @monque/dashboard-effect lint:effect",
         cache: false,
       },
-      benchmark: { command: "vp run @monque/verification#benchmark", cache: false },
       "benchmark:footprint": {
         command: "vp run @monque/verification#benchmark:footprint",
         cache: false,
@@ -239,10 +218,6 @@ export default defineConfig({
       },
       "release:version": {
         command: "vp exec changeset version && vp install --lockfile-only --ignore-scripts",
-        cache: false,
-      },
-      "changeset:renovate": {
-        command: "bun scripts/renovate-generate-changeset.ts",
         cache: false,
       },
       "check:unused": { command: "knip", cache: false },

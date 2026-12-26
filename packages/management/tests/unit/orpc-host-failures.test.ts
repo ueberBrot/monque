@@ -7,6 +7,7 @@ import type { ManagementOptions, ManagementPayloadSerializer } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
+  createPage,
   expectJsonResponse,
   getManagementJobById,
   handleManagementGet,
@@ -110,11 +111,9 @@ describe("failures of host code", () => {
   );
 
   it("does not blame the client for an error of a serializer", async () => {
-    const page = { jobs: [createManagementJob()], cursor: null, hasNextPage: false };
-
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: async () => await Promise.resolve({ ...page, hasPreviousPage: false }),
+        getJobsWithCursor: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: () => {
         throw new InvalidJobQueryError("Serializer failed");
@@ -137,13 +136,7 @@ describe("failures of host code", () => {
     const client = createRouterClient(
       createManagementRouter({
         monque: createManagementMonque({
-          getJobsWithCursor: async () =>
-            await Promise.resolve({
-              jobs,
-              cursor: null,
-              hasNextPage: false,
-              hasPreviousPage: false,
-            }),
+          getJobsWithCursor: async () => await Promise.resolve(createPage(jobs)),
         }),
         serializePayload: async ({ job, payload }) => {
           serialized.push(job.name);

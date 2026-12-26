@@ -1,29 +1,31 @@
 import type { ManagementOptions } from "../operations/index.js";
 
 const isCanonicalOrigin = function isCanonicalOrigin(origin: string): boolean {
-  try {
-    const url = new URL(origin);
+  const url = URL.parse(origin);
 
-    return (
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      url.origin === origin &&
-      !url.hostname.includes("*")
-    );
-  } catch {
-    return false;
-  }
+  return (
+    url !== null &&
+    ["https:", "http:"].includes(url.protocol) &&
+    url.origin === origin &&
+    !url.hostname.includes("*")
+  );
 };
 
-const parseTrustedOrigins = function parseTrustedOrigins(
-  origins: readonly string[],
-): ReadonlySet<string> {
-  for (const origin of origins) {
-    if (!isCanonicalOrigin(origin)) {
-      throw new TypeError(`Invalid trusted origin: ${origin}`);
+const isCanonicalHost = (host: string): boolean =>
+  URL.parse(`http://${host}`)?.hostname === host && !host.includes("*");
+
+const parseValues = (
+  values: readonly string[],
+  isCanonical: (value: string) => boolean,
+  label: string,
+): ReadonlySet<string> => {
+  for (const value of values) {
+    if (!isCanonical(value)) {
+      throw new TypeError(`Invalid ${label}: ${value}`);
     }
   }
 
-  return new Set(origins);
+  return new Set(values);
 };
 
 const isTrustedMutationRequest = function isTrustedMutationRequest(
@@ -48,26 +50,6 @@ const isTrustedMutationRequest = function isTrustedMutationRequest(
   return fetchSite === null || fetchSite === "same-origin" || fetchSite === "none";
 };
 
-const isCanonicalHost = function isCanonicalHost(host: string): boolean {
-  try {
-    return new URL(`http://${host}`).hostname === host && !host.includes("*");
-  } catch {
-    return false;
-  }
-};
-
-const parseAllowedHosts = function parseAllowedHosts(
-  hosts: readonly string[],
-): ReadonlySet<string> {
-  for (const host of hosts) {
-    if (!isCanonicalHost(host)) {
-      throw new TypeError(`Invalid allowed host: ${host}`);
-    }
-  }
-
-  return new Set(hosts);
-};
-
 /** Returns a function that tells why the API must reject a request from a browser. */
 export const createRequestCheck = function createRequestCheck({
   allowedHosts,
@@ -75,8 +57,8 @@ export const createRequestCheck = function createRequestCheck({
 }: Pick<ManagementOptions, "allowedHosts" | "trustedOrigins">): (
   request: Request,
 ) => string | undefined {
-  const origins = parseTrustedOrigins(trustedOrigins);
-  const hosts = allowedHosts && parseAllowedHosts(allowedHosts);
+  const origins = parseValues(trustedOrigins, isCanonicalOrigin, "trusted origin");
+  const hosts = allowedHosts && parseValues(allowedHosts, isCanonicalHost, "allowed host");
 
   return (request) => {
     if (hosts?.has(new URL(request.url).hostname) === false) {

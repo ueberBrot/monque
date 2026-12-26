@@ -1,5 +1,3 @@
-/* This adapter exposes effect/http types so hosts can mount its routes. */
-// @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import { HttpRouter } from "effect/http";
 
 import { createManagementEffectHandler } from "./handler.js";

@@ -101,7 +101,6 @@ describe("a request to a Node.js host", () => {
       });
 
       yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
-      // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Exercise an external client AbortSignal.
       // @effect-diagnostics-next-line abortControllerInEffect:off
       const controller = new AbortController();
 

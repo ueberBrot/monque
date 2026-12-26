@@ -7,13 +7,9 @@
       "disableThanks": true
     }
   ],
-  "commit": false,
   "fixed": [["@monque/*"]],
-  "linked": [],
   "access": "public",
-  "baseBranch": "main",
   "updateInternalDependencies": "minor",
-  "ignore": ["@monque/dashboard-dev"],
   "privatePackages": {
     "version": false,
     "tag": false

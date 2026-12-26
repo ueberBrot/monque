@@ -1,7 +1,4 @@
-/* This adapter exposes effect/http types so hosts can mount its routes. */
-// @effect-diagnostics apiStabilityLeak:off unstableApiUsage:off
 import { generateManagementOpenApiDocument } from "@monque/management";
-import type { ManagementOpenApiContext } from "@monque/management";
 import * as Effect from "effect/Effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
@@ -97,8 +94,8 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
     const original = yield* HttpServerRequest.toWeb(request);
 
-    const managementContext =
-      options.context === undefined ? undefined : yield* options.context(request);
+    const context =
+      options.context === undefined ? {} : { managementContext: yield* options.context(request) };
 
     const rpcPrefix = `${basePath ?? ""}/rpc` as const;
     const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
@@ -110,15 +107,9 @@ export const createManagementEffectHandler = function createManagementEffectHand
       catch: (cause) => new ManagementTransportError({ cause }),
     });
 
-    const transportContext: ManagementOpenApiContext<TContext> = {};
-
-    if (managementContext !== undefined) {
-      transportContext.managementContext = managementContext;
-    }
-
     const response = yield* rpc
-      ? surface.handle("rpcHandler", web, { prefix: rpcPrefix, context: transportContext })
-      : surface.handle("openApiHandler", web, { prefix: basePath, context: transportContext });
+      ? surface.handle("rpcHandler", web, { prefix: rpcPrefix, context })
+      : surface.handle("openApiHandler", web, { prefix: basePath, context });
 
     return response
       ? HttpServerResponse.fromWeb(response)
