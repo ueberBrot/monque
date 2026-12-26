@@ -28,7 +28,7 @@
       ]
     },
     "packages/*": {
-      "entry": ["src/index.ts", "vite*.config.ts"],
+      "entry": ["vite*.config.ts"],
       "project": ["src/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}"]
     },
     "apps/dashboard-dev": {
@@ -39,9 +39,9 @@
       "entry": ["vite*.config.ts"]
     },
     "packages/verification": {
-      "entry": ["vite*.config.ts"],
-      "project": ["tests/**/*.ts"],
-      "ignoreDependencies": ["@monque/dashboard-effect", "@monque/management-effect"]
+      "entry": ["vite*.config.ts", "{consumer-types,legacy-jobs,telemetry-consumer}.mts"],
+      "project": ["**/*.{ts,mts}"],
+      "ignoreDependencies": ["@monque/dashboard-effect", "@monque/management-effect", "mongoose"]
     },
     "packages/dashboard": {
       "project": ["src/**/*.{ts,tsx,css}", "tests/**/*.{ts,tsx}"],

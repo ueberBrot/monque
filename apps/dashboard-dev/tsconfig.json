@@ -5,8 +5,7 @@
     "declarationMap": false,
     "paths": {
       "@/*": ["../../packages/dashboard/src/*"],
-      "@dashboard-dev/*": ["./src/*"],
-      "@monque/management/contract": ["../../packages/management/src/contract.ts"]
+      "@dashboard-dev/*": ["./src/*"]
     }
   },
   "include": [
