@@ -38,6 +38,7 @@ import type { JobsColumnsOptions } from "@/features/jobs/jobs-table";
 import { useJobsActionMutation } from "@/features/jobs/use-jobs-action-mutation";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { useCapabilitiesQuery } from "@/lib/use-capabilities-query";
 import { resolveDashboardReadState } from "@/management-errors";
 import type { resolveDashboardApiErrorState } from "@/management-errors";
 
@@ -306,15 +307,7 @@ const JobsListRoute = () => {
     }),
   );
 
-  const capabilitiesInterval = useDocumentVisiblePollingInterval(
-    runtimeConfig.pollingIntervalMs,
-    6,
-  );
-
-  const capabilitiesQuery = useQuery({
-    ...managementApi.orpc.capabilities.queryOptions(),
-    refetchInterval: capabilitiesInterval,
-  });
+  const capabilitiesQuery = useCapabilitiesQuery(managementApi, runtimeConfig.pollingIntervalMs);
 
   const resultsPending = namePending || jobsQuery.isPlaceholderData;
   const jobsPage = jobsQuery.data;

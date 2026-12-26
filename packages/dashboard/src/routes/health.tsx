@@ -1,5 +1,5 @@
 import type { CapabilitiesDto, SchedulerHealthDto } from "@monque/management/contract";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
 import { cn } from "cn";
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw } from "lucide-react";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { useCapabilitiesQuery } from "@/lib/use-capabilities-query";
 import { resolveDashboardReadState } from "@/management-errors";
 
 const routeApi = getRouteApi("/health");
@@ -273,17 +274,8 @@ const HealthRoute = () => {
   const { managementApi, runtimeConfig } = routeApi.useRouteContext();
   const refetchInterval = useDocumentVisiblePollingInterval(runtimeConfig.pollingIntervalMs, 3);
 
-  const capabilitiesInterval = useDocumentVisiblePollingInterval(
-    runtimeConfig.pollingIntervalMs,
-    6,
-  );
-
-  const [healthQuery, capabilitiesQuery] = useQueries({
-    queries: [
-      { ...managementApi.orpc.health.queryOptions(), refetchInterval },
-      { ...managementApi.orpc.capabilities.queryOptions(), refetchInterval: capabilitiesInterval },
-    ],
-  });
+  const healthQuery = useQuery({ ...managementApi.orpc.health.queryOptions(), refetchInterval });
+  const capabilitiesQuery = useCapabilitiesQuery(managementApi, runtimeConfig.pollingIntervalMs);
 
   const fetching = healthQuery.isFetching || capabilitiesQuery.isFetching;
 

@@ -18,25 +18,20 @@ interface DashboardCapabilityState {
   readonly action: (typeof CAPABILITY_LABELS)[number][0];
   readonly available: boolean;
   readonly label: string;
-  readonly reason: string;
+  readonly reason: string | null;
 }
 
-const getCapabilityReason = (available: boolean, readOnly: boolean): string => {
-  if (available) {
-    return "Available to you.";
-  }
-
-  return readOnly
+export const getDenialReason = (readOnly: boolean): string =>
+  readOnly
     ? "This dashboard is read-only."
     : "Your host application has not enabled this action for you.";
-};
 
 export const listDashboardCapabilityStates = (
   capabilities: CapabilitiesDto,
 ): readonly DashboardCapabilityState[] =>
   CAPABILITY_LABELS.map(([action, label]) => {
     const available = capabilities.actions[action];
-    const reason = getCapabilityReason(available, capabilities.readOnly && action !== "read");
+    const reason = available ? null : getDenialReason(capabilities.readOnly && action !== "read");
 
     return { action, available, label, reason };
   });

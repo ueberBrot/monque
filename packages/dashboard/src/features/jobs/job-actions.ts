@@ -1,6 +1,7 @@
 import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
 import { ResponseError } from "@orpc/client";
 
+import { getDenialReason } from "@/capabilities";
 import type { DashboardManagementApi } from "@/management-client";
 import { readManagementError } from "@/management-errors";
 
@@ -227,12 +228,7 @@ const getJobActionAvailability = (
     !capabilities.actions[definition.capability] ||
     (bulk && !capabilities.actions[definition.bulkCapability])
   ) {
-    return {
-      disabled: true,
-      reason: capabilities.readOnly
-        ? "This dashboard is read-only."
-        : "Your host application has not enabled this action for you.",
-    };
+    return { disabled: true, reason: getDenialReason(capabilities.readOnly) };
   }
 
   if (action === "delete" || jobs.every((job) => definition.statuses.has(job.status))) {
