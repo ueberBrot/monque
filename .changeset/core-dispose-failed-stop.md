@@ -2,4 +2,4 @@
 "@monque/core": patch
 ---
 
-If a subclass overrides `stop()` and it throws at once, `dispose()` still ends the scheduler and rejects with this error. Before, it threw, and every later call of `dispose()` waited forever. It also starts no job that MongoDB hands out during such a disposal.
+`dispose()` works if a subclass overrides `stop()` and it throws, rejects or waits. From the call on, no other job starts, running handlers keep the `shutdownTimeout`, and a failed `stop()` rejects the disposal after its last step. Before, jobs could still start, and after a `stop()` that threw at once, every later `dispose()` waited forever.

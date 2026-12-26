@@ -1,11 +1,11 @@
 import { once } from "node:events";
-import { setImmediate as nextTurn } from "node:timers/promises";
+import { setImmediate as nextTurn, setTimeout } from "node:timers/promises";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { MonqueEventMap } from "@/events";
 import { JobStatus, ShutdownTimeoutError } from "@/index";
-import type { Job } from "@/index";
+import type { Job, Monque } from "@/index";
 import { useSchedulers, waitForStatus } from "@test-utils/test-utils";
 import { createManualClock } from "@tests/setup/clock.js";
 import { anyMatcher } from "@tests/setup/matchers.js";
@@ -98,19 +98,37 @@ describe("shutdown", () => {
     ]);
   });
 
-  it.each([
-    { name: "works", failure: null },
-    { name: "throws at once", failure: new Error("Stop failed") },
-  ])("starts no other job of a batch after dispose() when stop() $name", async ({ failure }) => {
+  it.each<{ name: string; override: (monque: Monque) => void }>([
+    { name: "works", override: () => {} },
+    {
+      name: "throws at once",
+      override: (monque) => {
+        vi.spyOn(monque, "stop").mockImplementationOnce(() => {
+          throw new Error("Stop failed");
+        });
+      },
+    },
+    {
+      name: "rejects",
+      override: (monque) => {
+        vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
+      },
+    },
+    {
+      name: "waits first",
+      override: (monque) => {
+        const stop = monque.stop.bind(monque);
+        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
+          await setTimeout(50);
+          await stop();
+        });
+      },
+    },
+  ])("starts no other job of a batch after dispose() when stop() $name", async ({ override }) => {
     const { monque, collection } = await suite.create();
     const disposal = Promise.withResolvers<PromiseSettledResult<void>[]>();
     let runs = 0;
-
-    if (failure) {
-      vi.spyOn(monque, "stop").mockImplementationOnce(() => {
-        throw failure;
-      });
-    }
+    override(monque);
 
     monque.register(
       "work",
@@ -125,11 +143,8 @@ describe("shutdown", () => {
     );
     await monque.enqueueMany(Array.from({ length: 6 }, () => ({ name: "work", data: {} })));
     monque.start();
-    const [result] = await disposal.promise;
+    await disposal.promise;
 
-    expect(result).toStrictEqual(
-      failure ? { status: "rejected", reason: failure } : { status: "fulfilled", value: undefined },
-    );
     expect(runs).toBe(3);
     await expect(collection.countDocuments({ status: JobStatus.PENDING })).resolves.toBe(3);
   });

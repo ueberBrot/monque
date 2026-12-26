@@ -16,7 +16,7 @@ import {
   SchedulerStateError,
 } from "@/shared";
 import { createMockContext, fakeCursor, JobFactoryHelpers } from "@tests/factories";
-import { everyNameIsDue, renewals } from "@tests/setup/claims.js";
+import { everyNameIsDue } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -464,16 +464,14 @@ describe(Monque, () => {
         await disposing;
       });
 
-      it("ends the processing if stop() fails before it does anything", async () => {
+      it("stops at once and keeps the shutdown timeout if stop() fails before it does anything", async () => {
         vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
         const disposing = Promise.allSettled([monque.dispose()]);
-        await vi.advanceTimersByTimeAsync(10);
         expect(monque.isRunning()).toBe(false);
-        mockCollection.updateMany.mockClear();
-        await vi.advanceTimersByTimeAsync(60_000);
-        const { updateMany } = mockCollection;
-        expect(renewals(updateMany).length).toBeGreaterThan(0);
-        expect(updateMany).toHaveBeenCalledTimes(renewals(updateMany).length);
+        await vi.advanceTimersByTimeAsync(9);
+        expect(signal?.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal?.aborted).toBe(true);
         release();
         await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
       });

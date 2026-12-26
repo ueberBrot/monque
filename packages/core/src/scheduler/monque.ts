@@ -674,6 +674,9 @@ export class Monque extends EventEmitter {
    * ```
    */
   async stop(): Promise<void> {
+    await this.#stopProcessing();
+  }
+  async #stopProcessing(): Promise<void> {
     if (!this.#initialized) {
       return;
     }
@@ -714,21 +717,18 @@ export class Monque extends EventEmitter {
     return this.#disposal;
   }
   async #finishDisposal(): Promise<void> {
-    // A subclass can override `stop()`. If it fails, no other job can start from that moment on.
-    const stop = async () => {
-      try {
-        await this.stop();
-      } catch (error) {
-        this.#initialized?.processing.abort();
-        throw error;
-      }
+    // A subclass can override `stop()` with a method that throws at once.
+    const callStop = async () => {
+      await this.stop();
     };
 
-    const stopping = stop();
+    const stopping = callStop();
+    // Such a method can also fail or wait before it stops the processing.
+    const processingStopped = this.#stopProcessing();
     // Only a failed stop rejects the disposal, and it must not skip the steps in between.
-    await Promise.allSettled([this.#initialization, stopping]);
+    await Promise.allSettled([this.#initialization, stopping, processingStopped]);
     const initialized = this.#initialized;
-    initialized?.processing.abort();
+    initialized?.processing.abortRunning();
     // Keep admitted reads and writes alive until their native results settle.
     await Promise.allSettled(this.#pendingPromises);
     await initialized?.processing.dispose();
