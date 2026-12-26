@@ -84,7 +84,7 @@ export const createManagementSurface = function createManagementSurface<TContext
     // SAFETY: The context factory below is always present, satisfying the official required/optional context union.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Normalize a conditional generic options type.
     const preparedOptions = {
-      ...handleOptions,
+      prefix: handleOptions.prefix,
       context: async (standardRequest: StandardHandlerInterceptorOptions<C>["request"]) => {
         if (denial !== undefined) {
           denials.set(standardRequest, denial);
