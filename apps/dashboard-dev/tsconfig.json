@@ -9,5 +9,11 @@
       "@monque/management/contract": ["../../packages/management/src/contract.ts"]
     }
   },
-  "include": ["src/**/*", "tests/**/*", "vite.config.ts", "playwright*.config.ts"]
+  "include": [
+    "src/**/*",
+    "tests/**/*",
+    "vite.config.ts",
+    "vite.plugins.config.ts",
+    "playwright.config.ts"
+  ]
 }
