@@ -64,9 +64,7 @@ const getSystemThemeQuery = (): MediaQueryList => window.matchMedia("(prefers-co
 
 const applyThemeMode = (themeMode: DashboardThemeMode): void => {
   const dark = themeMode === "dark" || (themeMode === "system" && getSystemThemeQuery().matches);
-  const rootElement = document.documentElement;
-  rootElement.classList.toggle("dark", dark);
-  rootElement.dataset["theme"] = themeMode;
+  document.documentElement.classList.toggle("dark", dark);
 };
 
 const DashboardNavigation = ({
