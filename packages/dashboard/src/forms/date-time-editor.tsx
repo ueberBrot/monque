@@ -2,10 +2,11 @@ import { format } from "date-fns";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { getOperatorTimeZoneLabel, parseDateTime } from "@/lib/dates";
+
+import { DateCalendar } from "./date-calendar.js";
 
 export const DateTimeEditor = ({
   id,
@@ -36,7 +37,7 @@ export const DateTimeEditor = ({
 
   return (
     <>
-      <Calendar
+      <DateCalendar
         mode="single"
         timeZone={getOperatorTimeZoneLabel()}
         selected={selectedDay}

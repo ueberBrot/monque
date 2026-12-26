@@ -13,6 +13,7 @@ import { ButtonLink } from "@/components/button-link";
 import { DashboardState, RetryButton } from "@/components/dashboard-state";
 import { JobTimestamp } from "@/components/job-timestamp";
 import { RefreshButton } from "@/components/query-freshness";
+import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -264,10 +265,10 @@ const QueueViewDetailHeader = ({
           <h1 className="text-2xl font-semibold">{name}</h1>
           <Badge variant="outline">Job Name</Badge>
           {queueView?.hasRegisteredWorker === true ? (
-            <Badge variant="success">
+            <StatusBadge tone="success">
               <ServerCog className="size-3.5" />
               Worker registered
-            </Badge>
+            </StatusBadge>
           ) : null}
         </div>
         <p className="max-w-3xl text-sm text-muted-foreground">

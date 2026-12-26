@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import monqueLogo from "@/assets/monque.svg";
+import { Toaster } from "@/components/toaster";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -19,7 +20,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Toaster } from "@/components/ui/sonner";
 
 const THEME_STORAGE_KEY = "monque-dashboard-theme";
 
@@ -167,13 +167,7 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground">
-      <Toaster
-        className="group z-40!"
-        theme={themeMode}
-        closeButton
-        duration={5000}
-        position="bottom-right"
-      />
+      <Toaster theme={themeMode} />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-background focus:p-4"
