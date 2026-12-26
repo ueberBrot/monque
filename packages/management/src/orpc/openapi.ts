@@ -2,6 +2,7 @@ import { OpenAPIGenerator } from "@orpc/openapi";
 import type { OpenAPIV3_1 as OpenAPI } from "@orpc/openapi";
 import { ZodToJsonSchemaConverter } from "@orpc/zod";
 
+import { ManagementErrorDtoSchema } from "../schemas/index.js";
 import { managementContract } from "./contract.js";
 
 declare const __MONQUE_MANAGEMENT_PACKAGE_VERSION__: string;
@@ -15,7 +16,9 @@ const MANAGEMENT_OPENAPI_VERSION =
 let cachedDocument: Promise<OpenAPI.OpenAPIObject> | null = null;
 
 const generateDocument = async (): Promise<OpenAPI.OpenAPIObject> => {
-  const generator = new OpenAPIGenerator({ converters: [new ZodToJsonSchemaConverter()] });
+  const converter = new ZodToJsonSchemaConverter();
+  const generator = new OpenAPIGenerator({ converters: [converter] });
+  const [errorSchema] = converter.convert(ManagementErrorDtoSchema, "output");
 
   return await generator.generate(managementContract, {
     version: "3.1.1",
@@ -25,7 +28,7 @@ const generateDocument = async (): Promise<OpenAPI.OpenAPIObject> => {
         version: MANAGEMENT_OPENAPI_VERSION,
       },
     },
-    errorResponseBodySchema: () => ({ $ref: "#/components/schemas/ManagementError" }),
+    errorResponseBodySchema: errorSchema,
   });
 };
 

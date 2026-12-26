@@ -200,6 +200,31 @@ describe("Express Management Adapter", () => {
     }
   });
 
+  it.each(["a b", "ops.example.com:99999", "user@ops.example.com", "ops.example.com/path", ""])(
+    "answers 400 to the invalid Host header '%s'",
+    async (host) => {
+      const isRunning = vi.fn<ManagementMonque["isRunning"]>();
+
+      const apps = [undefined, ["ops.example.com"]].map((allowedHosts) =>
+        createManagementApp({
+          monque: createManagementMonque({ isRunning }),
+          ...(allowedHosts && { allowedHosts }),
+        }),
+      );
+
+      await Promise.all(
+        apps.map(async (app) => {
+          await request(app)
+            .get("/monque/api/v1/health")
+            .set("Host", host)
+            .expect(400, { error: "Invalid request URL" });
+        }),
+      );
+
+      expect(isRunning).not.toHaveBeenCalled();
+    },
+  );
+
   it("leaves requests that it does not know to the host", async () => {
     const app = createManagementApp({ monque: createManagementMonque() });
     app.post("/monque/host-feature", (_req, res) => res.status(202).json({ accepted: true }));
@@ -209,7 +234,10 @@ describe("Express Management Adapter", () => {
       .set("Origin", "https://other.example.com")
       .send({});
 
+    const withInvalidHost = await request(app).post("/monque/host-feature").set("Host", "a b");
+
     expect(response).toMatchObject({ status: 202, body: { accepted: true } });
+    expect(withInvalidHost.status).toBe(202);
   });
 
   it("serves management routes only under the mount path", async () => {
