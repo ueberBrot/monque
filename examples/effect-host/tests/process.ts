@@ -15,7 +15,6 @@ export const launchHost = (env: Record<string, string>, entry = "src/main.ts") =
       PORT: "0",
       READ_ONLY: "false",
       MONQUE_TRACING: "false",
-      MONGO_DATABASE: "monque_effect_example_test",
       ...env,
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -35,9 +34,9 @@ export const launchHost = (env: Record<string, string>, entry = "src/main.ts") =
     child,
     exited,
     output: () => output,
-    stop: async (signal: NodeJS.Signals = "SIGTERM") => {
+    stop: async () => {
       if (child.exitCode === null && child.signalCode === null) {
-        child.kill(signal);
+        child.kill();
       }
 
       const escalation = setTimeout(() => {

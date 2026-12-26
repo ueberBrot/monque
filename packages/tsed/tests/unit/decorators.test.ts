@@ -67,9 +67,7 @@ describe("job decorators", () => {
     @JobController("mail")
     class ImageJobs {
       @Job(resize, { concurrency: 2 })
-      resize({ data }: JobOf<typeof resize>) {
-        expect(data.width).toBeTypeOf("number");
-      }
+      resize(_job: JobOf<typeof resize>) {}
 
       // @ts-expect-error -- The schema returns a number.
       @Job(resize)

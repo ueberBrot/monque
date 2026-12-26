@@ -15,28 +15,13 @@ export const uniqueCollectionName = (baseName: string): string => `${baseName}_$
 
 /** Polls until the condition is true, and throws after the timeout. */
 export const waitFor = async (
-  condition: () => boolean | PromiseLike<boolean>,
+  condition: () => boolean | Promise<boolean>,
   options: {
     timeout?: number;
     interval?: number;
   } = {},
 ): Promise<void> => {
-  const { timeout = 10_000, interval = 100 } = options;
-  const startTime = Date.now();
-
-  while (Date.now() - startTime < timeout) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Poll sequentially so an async probe cannot overlap the next attempt.
-    if (await condition()) {
-      return;
-    }
-
-    const pause: PromiseWithResolvers<void> = Promise.withResolvers();
-    setTimeout(pause.resolve, interval);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Every failed probe must wait its interval before another attempt starts.
-    await pause.promise;
-  }
-
-  throw new Error(`The condition was not met within ${timeout} ms`);
+  await vi.waitUntil(condition, { timeout: 10_000, interval: 100, ...options });
 };
 
 /**
@@ -112,11 +97,10 @@ export const waitForStatus = async (
   monque: Monque,
   id: ObjectId,
   status: JobStatusType,
-  options?: Parameters<typeof waitFor>[1],
 ): Promise<void> => {
   await waitFor(async () => {
     const job = await monque.getJob(id);
 
     return job?.status === status;
-  }, options);
+  });
 };

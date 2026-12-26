@@ -306,7 +306,7 @@ describe("workers", () => {
     const heartbeats: NodeJS.Timeout[] = [];
     const startTimer = globalThis.setTimeout;
 
-    const timers = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
+    vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
       const timer = startTimer(callback, delay);
 
       if (delay === heartbeatInterval) {
@@ -340,7 +340,6 @@ describe("workers", () => {
     await started.promise;
     await runtime.runPromise(scheduler.stop);
 
-    timers.mockRestore();
     expect(heartbeats.map((timer) => timer.hasRef())).toStrictEqual([false]);
     await runtime.dispose();
   });
@@ -465,7 +464,7 @@ describe("workers", () => {
 describe("events", () => {
   it.effect("does not warn about a memory leak when many readers run", () =>
     Effect.gen(function* manyReaders() {
-      const warnings = vi.spyOn(process, "emitWarning").mockReturnValue(undefined);
+      const warnings = vi.spyOn(process, "emitWarning");
       const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
       yield* Effect.replicateEffect(
         observe(scheduler, () => {}),
@@ -565,7 +564,6 @@ describe("events", () => {
 
       const scheduler = yield* MonqueScheduler.make(
         fakeDb({
-          findOne: vi.fn<Collection["findOne"]>().mockResolvedValue(null),
           findOneAndUpdate: vi
             .fn<Collection["findOneAndUpdate"]>()
             .mockResolvedValue({ ...job, status: "cancelled" }),

@@ -6,19 +6,7 @@ WORKDIR /app
 ENV VP_GIT_HOOKS=0
 ENV PATH="/app/node_modules/.bin:${PATH}"
 COPY package.json bun.lock .node-version tsconfig.json vite.config.ts ./
-COPY packages/verification/package.json ./packages/verification/
-COPY packages/core/package.json ./packages/core/
-COPY packages/tsed/package.json ./packages/tsed/
-COPY packages/management/package.json ./packages/management/
-COPY packages/management-express/package.json ./packages/management-express/
-COPY packages/effect/package.json ./packages/effect/
-COPY packages/management-effect/package.json ./packages/management-effect/
-COPY packages/dashboard/package.json ./packages/dashboard/
-COPY packages/dashboard-express/package.json ./packages/dashboard-express/
-COPY packages/dashboard-effect/package.json ./packages/dashboard-effect/
-COPY apps/docs/package.json ./apps/docs/
-COPY apps/dashboard-dev/package.json ./apps/dashboard-dev/
-COPY examples/effect-host/package.json ./examples/effect-host/
+COPY --parents packages/*/package.json apps/*/package.json examples/*/package.json ./
 RUN bun install --frozen-lockfile
 COPY . .
 RUN vp run @monque/dashboard#build

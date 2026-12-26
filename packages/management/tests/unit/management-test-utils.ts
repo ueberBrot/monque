@@ -146,7 +146,6 @@ export const handleManagementPost = async function handleManagementPost(
 export const handleManagementDelete = async function handleManagementDelete(
   surface: ManagementSurface,
   path: string,
-  context?: ManagementOpenApiContext,
 ): Promise<Response> {
-  return await handleManagementRequest(surface, path, { method: "DELETE", context });
+  return await handleManagementRequest(surface, path, { method: "DELETE" });
 };

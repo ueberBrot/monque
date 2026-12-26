@@ -2,12 +2,12 @@ import type { MonqueOptions } from "@monque/core";
 import type { TokenProvider } from "@tsed/di";
 import type { Db } from "mongodb";
 
-interface MongooseConnection {
+export interface MongooseConnection {
   /** Not typed as `Db`, because Mongoose can bring its own version of the MongoDB driver. */
   readonly db?: object | undefined;
 }
 
-interface MongooseService {
+export interface MongooseService {
   readonly get: (id?: string) => MongooseConnection | undefined;
 }
 

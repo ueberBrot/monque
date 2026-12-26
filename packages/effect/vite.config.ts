@@ -22,5 +22,6 @@ export default defineConfig({
     include: ["tests/{unit,integration}/**/*.test.ts"],
     testTimeout: 10_000,
     hookTimeout: 120_000,
+    restoreMocks: true,
   },
 });
