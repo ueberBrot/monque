@@ -1,5 +1,13 @@
 # @monque/management-express
 
+## 0.9.2
+
+### Patch Changes
+
+- [#778](https://github.com/ueberBrot/monque/pull/778) [`a5f6c88`](https://github.com/ueberBrot/monque/commit/a5f6c88d088df988387c8b1eaf1d0a2f7d808a24) - The router no longer answers API paths with `%`, with segments like `..`, or with a slash at the end. Before, a path such as `/health/../jobs` could pass a rule of the host application for `/jobs`.
+
+- [#778](https://github.com/ueberBrot/monque/pull/778) [`a5f6c88`](https://github.com/ueberBrot/monque/commit/a5f6c88d088df988387c8b1eaf1d0a2f7d808a24) - `createManagementExpressRouter()` keeps options that a class instance inherits. Before, it ignored them without a warning, so an `authorize` or `serializePayload` method of a class was never called.
+
 ## 0.9.1
 
 ### Patch Changes
