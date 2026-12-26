@@ -50,7 +50,8 @@ const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void
 /**
  * Creates an oRPC router for `managementContract`.
  *
- * The router does not check the request origin or the body size. `createManagementSurface()` does.
+ * The router does not check the request origin, `allowedHosts` or the body size.
+ * `createManagementSurface()` does.
  *
  * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
  * change it.
