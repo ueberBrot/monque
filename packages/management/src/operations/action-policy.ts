@@ -77,7 +77,8 @@ export const createManagementActionPolicy = function createManagementActionPolic
   ): Promise<string | undefined> => {
     const denial = getSupportDenial(action, supported);
 
-    if (denial !== undefined || !options.authorize) {
+    // `null` from an untyped caller must fail, not allow every action.
+    if (denial !== undefined || options.authorize === undefined) {
       return denial;
     }
 

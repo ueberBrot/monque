@@ -298,6 +298,19 @@ describe("defects", () => {
   );
 });
 
+it.effect.each(["authorize", "serializePayload", "serializeText"])(
+  "does not treat null as a missing %s",
+  (hook) =>
+    Effect.gen(function* nullHook() {
+      const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
+      Object.defineProperty(options, hook, { value: null });
+      const send = makeClient(options);
+      const response = yield* send(jobPath);
+
+      expect(response.status).toBe(500);
+    }),
+);
+
 describe("parallel hooks", () => {
   it.live.each(["interrupted", "failed"] as const)(
     "finish before the request scope closes when the request is %s",

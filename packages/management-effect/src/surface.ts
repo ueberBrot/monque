@@ -107,9 +107,14 @@ const toPromiseOptions = <TContext, R>(
       const { name } = input.job;
       const byName = options.serializePayloadByJobName ?? {};
       const named = Object.hasOwn(byName, name) ? byName[name]?.bind(byName) : undefined;
-      const serializer = named ?? options.serializePayload?.bind(options);
 
-      return serializer ? serializer(input) : Effect.succeed(input.payload);
+      if (named) {
+        return named(input);
+      }
+
+      return options.serializePayload === undefined
+        ? Effect.succeed(input.payload)
+        : options.serializePayload(input);
     });
 
   const { allowedHosts, maxBodySize, trustedOrigins } = options;
