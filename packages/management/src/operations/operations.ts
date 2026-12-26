@@ -178,9 +178,7 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<JobDto> => {
     const { uniqueKey, ...dto } = toJobSummaryDto(job);
-
-    const serializeText =
-      options.serializeText === undefined ? undefined : options.serializeText.bind(options);
+    const serializeText = options.serializeText?.bind(options);
 
     const serialize = async (
       field: ManagementTextSerializationInput["field"],
@@ -199,14 +197,10 @@ export const createManagementOperations = function createManagementOperations<TC
     const dto = await serializeSummary(job, context);
     const serializers = options.serializePayloadByJobName;
 
-    const named =
-      serializers && Object.hasOwn(serializers, job.name)
-        ? serializers[job.name]?.bind(serializers)
-        : undefined;
-
     const serializePayload =
-      named ??
-      (options.serializePayload === undefined ? undefined : options.serializePayload.bind(options));
+      (serializers && Object.hasOwn(serializers, job.name)
+        ? serializers[job.name]?.bind(serializers)
+        : undefined) ?? options.serializePayload?.bind(options);
 
     const payload = await (serializePayload
       ? serializePayload({ job, context, payload: job.data })

@@ -107,14 +107,9 @@ const toPromiseOptions = <TContext, R>(
       const { name } = input.job;
       const byName = options.serializePayloadByJobName ?? {};
       const named = Object.hasOwn(byName, name) ? byName[name]?.bind(byName) : undefined;
+      const serializer = named ?? options.serializePayload?.bind(options);
 
-      if (named) {
-        return named(input);
-      }
-
-      return options.serializePayload === undefined
-        ? Effect.succeed(input.payload)
-        : options.serializePayload(input);
+      return serializer ? serializer(input) : Effect.succeed(input.payload);
     });
 
   const { allowedHosts, maxBodySize, trustedOrigins } = options;
@@ -194,6 +189,15 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
 export const createEffectSurface = <TContext, R>(
   options: Omit<ManagementEffectOptions<TContext, R>, "context">,
 ) => {
+  // `createManagementSurface()` checks the other options, but it does not see these two.
+  for (const name of ["serializePayload", "serializePayloadByJobName"] as const) {
+    const option: unknown = options[name];
+
+    if (option === null) {
+      throw new TypeError(`${name} must not be null`);
+    }
+  }
+
   const requests = new AsyncLocalStorage<RunEffect<R>>();
 
   const surface = createManagementSurface(

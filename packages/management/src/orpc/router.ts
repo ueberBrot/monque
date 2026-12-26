@@ -29,6 +29,23 @@ const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): 
   options.serializeText !== undefined ||
   Object.keys(options.serializePayloadByJobName ?? {}).length > 0;
 
+/** `null` from an untyped caller must not turn off a check. */
+const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void => {
+  for (const name of [
+    "allowedHosts",
+    "authorize",
+    "serializePayload",
+    "serializePayloadByJobName",
+    "serializeText",
+  ] as const) {
+    const option: unknown = options[name];
+
+    if (option === null) {
+      throw new TypeError(`${name} must not be null`);
+    }
+  }
+};
+
 /**
  * Creates an oRPC router for `managementContract`.
  *
@@ -40,6 +57,8 @@ const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): 
 export const createManagementRouter = function createManagementRouter<TContext = unknown>(
   options: ManagementOptions<TContext>,
 ): ManagementRouter<TContext> {
+  rejectNullOptions(options);
+
   const os = implement(managementContract).$context<ManagementOpenApiContext<TContext>>();
   const operations = createManagementOperations(options);
   const requireContext = usesManagementContext(options);

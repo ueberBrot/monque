@@ -43,20 +43,20 @@ describe("failures of host code", () => {
     });
   });
 
-  it.each(["authorize", "serializePayload", "serializeText"])(
-    "does not treat null as a missing %s",
-    async (hook) => {
-      const job = createManagementJob();
-      const getJob = async () => await Promise.resolve(job);
-      const options: ManagementOptions = { monque: createManagementMonque({ getJob }) };
-      Object.defineProperty(options, hook, { value: null });
-      const surface = createManagementSurface(options);
+  it.each([
+    "allowedHosts",
+    "authorize",
+    "serializePayload",
+    "serializePayloadByJobName",
+    "serializeText",
+  ])("does not treat null as a missing %s", (name) => {
+    const options: ManagementOptions = { monque: createManagementMonque() };
+    Object.defineProperty(options, name, { value: null });
 
-      const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
-
-      expect(response.status).toBe(500);
-    },
-  );
+    expect(() => createManagementSurface(options)).toThrow(
+      new TypeError(`${name} must not be null`),
+    );
+  });
 
   it("does not blame the client for an error of a serializer", async () => {
     const page = { jobs: [createManagementJob()], cursor: null, hasNextPage: false };

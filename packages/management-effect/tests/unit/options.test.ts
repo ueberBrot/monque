@@ -298,17 +298,21 @@ describe("defects", () => {
   );
 });
 
-it.effect.each(["authorize", "serializePayload", "serializeText"])(
-  "does not treat null as a missing %s",
-  (hook) =>
-    Effect.gen(function* nullHook() {
-      const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
-      Object.defineProperty(options, hook, { value: null });
-      const send = makeClient(options);
-      const response = yield* send(jobPath);
+it.effect.each([
+  "allowedHosts",
+  "authorize",
+  "serializePayload",
+  "serializePayloadByJobName",
+  "serializeText",
+])("does not treat null as a missing %s", (name) =>
+  Effect.gen(function* nullOption() {
+    const options = yield* makeOptions();
+    Object.defineProperty(options, name, { value: null });
 
-      expect(response.status).toBe(500);
-    }),
+    expect(() => createManagementEffectHandler(options)).toThrow(
+      new TypeError(`${name} must not be null`),
+    );
+  }),
 );
 
 describe("parallel hooks", () => {
