@@ -32,7 +32,11 @@ expect_invalid_configuration() {
   container=$(docker create --read-only --tmpfs /tmp "$@" "$image")
   docker start "$container" > /dev/null
   local exit_code
-  exit_code=$(timeout 10s docker wait "$container")
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$container")" == false ]]; then break; fi
+    sleep 0.2
+  done
+  exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
   if [[ "$exit_code" == 0 ]]; then
     echo "Expected invalid startup configuration to fail: $*" >&2
     exit 1
