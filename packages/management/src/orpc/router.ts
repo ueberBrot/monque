@@ -27,7 +27,7 @@ const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): 
   options.authorize !== undefined ||
   options.serializePayload !== undefined ||
   options.serializeText !== undefined ||
-  Object.keys(options.serializePayloadByJobName ?? {}).length > 0;
+  Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0;
 
 /** `null` from an untyped caller must not turn off a check. */
 const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void => {
