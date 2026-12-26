@@ -7,7 +7,7 @@
     "helpers:pinGitHubActionDigests",
     "security:minimumReleaseAgeNpm"
   ],
-  "enabledManagers": ["bun", "github-actions", "docker-compose", "dockerfile"],
+  "enabledManagers": ["bun", "github-actions", "docker-compose", "dockerfile", "nodenv"],
   "timezone": "Europe/Berlin",
   "schedule": ["* 6-18 1,15 * *"],
   "labels": ["dependencies"],
@@ -47,10 +47,26 @@
       "automerge": true
     },
     {
-      "description": "Wait three days before a base image update, as security:minimumReleaseAgeNpm does for packages",
-      "matchManagers": ["dockerfile"],
+      "description": "Wait three days before a base image or Node.js update, as security:minimumReleaseAgeNpm does for packages",
+      "matchManagers": ["dockerfile", "nodenv"],
       "minimumReleaseAge": "3 days",
       "internalChecksFilter": "strict"
+    },
+    {
+      "description": "Update the Node.js image together with .node-version",
+      "matchManagers": ["dockerfile", "nodenv"],
+      "matchPackageNames": ["node"],
+      "groupName": "Node.js runtime"
+    },
+    {
+      "description": "Update the Bun image together with the package manager",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "groupName": "Bun"
+    },
+    {
+      "description": "Stay on stable nginx releases, which have an even minor version",
+      "matchPackageNames": ["nginx"],
+      "allowedVersions": "/^\\d+\\.\\d*[02468]\\./"
     },
     {
       "description": "Keep the Node.js types on the oldest supported Node.js major",
@@ -60,7 +76,7 @@
     },
     {
       "description": "Ignore minor/patch/pin updates for Node.js to keep ranges wide and avoid aggressive pinning",
-      "matchManagers": ["!dockerfile"],
+      "matchManagers": ["!dockerfile", "!nodenv"],
       "matchPackageNames": ["node"],
       "matchUpdateTypes": ["minor", "patch", "pin"],
       "enabled": false
