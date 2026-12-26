@@ -14,7 +14,7 @@ const { payload } = fc.letrec<{ payload: unknown }>((tie) => ({
     fc.date(),
     fc.constant(new ObjectId()),
     fc.array(tie("payload"), { maxLength: 12 }),
-    fc.dictionary(fc.stringMatching(/^[^\0]*$/u), tie("payload")),
+    fc.dictionary(fc.stringMatching(/^[^\0]*$/u), tie("payload"), { noNullPrototype: true }),
   ),
 }));
 
@@ -23,7 +23,9 @@ describe(boundPayloadSize, () => {
     await fc.assert(
       fc.property(payload, (data) => {
         const { length } = BSON.serialize({ data }, { ignoreUndefined: false });
-        expect(boundPayloadSize(data)).toBeGreaterThanOrEqual(length);
+        const bound = boundPayloadSize(data);
+        expect(bound).toBeGreaterThanOrEqual(length);
+        expect(bound).toBeLessThan(Infinity);
       }),
     );
   });

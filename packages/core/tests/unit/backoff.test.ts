@@ -10,8 +10,8 @@ const longest = () => 1 - Number.EPSILON;
 describe(calculateBackoffDelay, () => {
   it("doubles the delay after each failure", () => {
     expect(
-      [0, 1, 2, 3, 10].map((failures) => calculateBackoffDelay(noJitter, failures, 500)),
-    ).toStrictEqual([500, 1000, 2000, 4000, 512_000]);
+      [0, 1, 2, 3, 26].map((failures) => calculateBackoffDelay(noJitter, failures, 1)),
+    ).toStrictEqual([1, 2, 4, 8, 67_108_864]);
   });
 
   it("retries at once when the base interval is zero", () => {
@@ -30,7 +30,7 @@ describe(calculateBackoffDelay, () => {
     expect(calculateBackoffDelay(random, 0, 10_000)).toBe(expected);
   });
 
-  it("stays within the jitter range and the maximum", async () => {
+  it("doubles up to the maximum and stays within the jitter range", async () => {
     await fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 1100 }),
@@ -39,12 +39,14 @@ describe(calculateBackoffDelay, () => {
         fc.integer({ min: 0, max: 9999 }),
         (failures, base, max, sample) => {
           const delay = calculateBackoffDelay(noJitter, failures, base, max);
+          const next = calculateBackoffDelay(noJitter, failures + 1, base, max);
           const jittered = calculateBackoffDelay(() => sample / 10_000, failures, base, max);
 
           assert.isAtLeast(delay, Math.min(base, max));
-          assert.isAtMost(delay, max);
-          assert.isAtLeast(jittered, Math.floor(delay * 0.75));
-          assert.isAtMost(jittered, Math.min(max, Math.ceil(delay * 1.25)));
+          assert.strictEqual(next, Math.min(delay * 2, max));
+          assert.isTrue(Number.isInteger(jittered));
+          assert.isAtLeast(jittered, Math.round(delay * 0.75));
+          assert.isAtMost(jittered, Math.min(max, Math.round(delay * 1.25)));
         },
       ),
       { numRuns: 250 },

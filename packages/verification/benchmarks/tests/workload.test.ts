@@ -2,7 +2,7 @@ import type { CommandStartedEvent } from "mongodb";
 import { MongoClient } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { runBenchmark } from "../workload.mts";
+import { benchmarkOptionsSchema, runBenchmark } from "../workload.mts";
 
 describe("benchmark", () => {
   it("measures public processing and Dashboard reads and removes only its isolated dataset", async () => {
@@ -88,8 +88,11 @@ describe("benchmark", () => {
 
     try {
       await expect(
-        runBenchmark(client, { jobs: 1, history: 1, payloadBytes: 17_000_000 }),
-      ).rejects.toThrow(/too large/iu);
+        runBenchmark(
+          client,
+          benchmarkOptionsSchema.parse({ jobs: 1, history: 1, payloadBytes: 17_000_000 }),
+        ),
+      ).rejects.toThrow(/exceeds maximum size/iu);
       expect(databases.size).toBe(1);
 
       const [databaseName] = [...databases];

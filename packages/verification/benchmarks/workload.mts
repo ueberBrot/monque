@@ -49,10 +49,6 @@ interface Meter {
 const measureProcessing = async (db: Db, instances: Monque[], options: Options, meter: Meter) => {
   const [producer] = instances;
 
-  if (producer === undefined) {
-    throw new Error("At least one Scheduler Instance is required");
-  }
-
   const payload = "x".repeat(options.payloadBytes);
   const processing = [];
   let activeLatencies: number[] = [];
@@ -67,9 +63,8 @@ const measureProcessing = async (db: Db, instances: Monque[], options: Options, 
     errors.push(error);
   };
 
-  const handler = async (job: { data: { enqueuedAt: number; payload: string } }) => {
+  const handler = (job: { data: { enqueuedAt: number; payload: string } }) => {
     activeLatencies.push(performance.now() - job.data.enqueuedAt);
-    await Promise.resolve();
   };
 
   for (const monque of instances) {
@@ -194,12 +189,7 @@ const measurePolling = async (producer: Monque, options: Options, meter: Meter) 
   return polling;
 };
 
-export const runBenchmark = async (
-  client: MongoClient,
-  input: z.input<typeof benchmarkOptionsSchema> = {},
-) => {
-  const options = benchmarkOptionsSchema.parse(input);
-
+export const runBenchmark = async (client: MongoClient, options: Options) => {
   assert.equal(
     client.options.monitorCommands,
     true,
@@ -241,10 +231,6 @@ export const runBenchmark = async (
     }
 
     const [producer] = instances;
-
-    if (producer === undefined) {
-      throw new Error("At least one Scheduler Instance is required");
-    }
 
     const setupMs = performance.now() - setupStarted;
 

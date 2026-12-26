@@ -1,27 +1,11 @@
-import { fromPartial } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
-import type { Db } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { JobHandler } from "@/jobs";
-import { Monque } from "@/scheduler/monque.js";
 import type { MonqueInstrumentation, MonqueOperation, WorkerOptions } from "@/scheduler/types.js";
-import { createMockContext, JobFactoryHelpers } from "@tests/factories";
+import { fakeCursor, JobFactoryHelpers, makeScheduler } from "@tests/factories";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
 const NAME = "email";
-
-const makeScheduler = (instrumentation: MonqueInstrumentation) => {
-  const { collection, mockCollection } = createMockContext();
-  mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
-
-  const scheduler = new Monque(fromPartial<Db>({ collection: () => collection }), {
-    skipIndexCreation: true,
-    instrumentation,
-  });
-
-  return { scheduler, mockCollection };
-};
 
 /** A scheduler that finds one job and calls this handler. */
 const makeSchedulerWithJob = async (
@@ -31,9 +15,7 @@ const makeSchedulerWithJob = async (
 ) => {
   const { scheduler, mockCollection } = makeScheduler(instrumentation);
   const due = [{ worker: NAME, nextRunAt: new Date(0) }];
-  mockCollection.aggregate
-    .mockReturnValueOnce(fromPartial({ toArray: async () => await Promise.resolve(due) }))
-    .mockReturnValue(fromPartial({ toArray: async () => await Promise.resolve([]) }));
+  mockCollection.aggregate.mockReturnValueOnce(fakeCursor(due)).mockReturnValue(fakeCursor([]));
   mockCollection.findOneAndUpdate
     .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: NAME }))
     .mockResolvedValue(null);

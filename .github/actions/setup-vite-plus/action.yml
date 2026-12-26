@@ -2,9 +2,6 @@ name: "Setup Vite+"
 description: "Setup the pinned Vite+ toolchain, Bun, dependencies, and task cache"
 
 inputs:
-  node-version:
-    description: "Node.js runtime (defaults to .node-version)"
-    default: ""
   registry-url:
     description: "Optional npm registry URL for release authentication"
     default: ""
@@ -21,7 +18,6 @@ runs:
     - name: Setup Vite+ and Bun
       uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
       with:
-        node-version: ${{ inputs.node-version }}
         node-version-file: .node-version
         registry-url: ${{ inputs.registry-url }}
         cache: ${{ inputs.cache }}
@@ -39,15 +35,15 @@ runs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules/.vite/task-cache
-        key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
+        key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-
+          ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('bun.lock', '.node-version') }}-
 
     - name: Restore Vite Task cache
       if: inputs.task-cache == 'true' && !(github.event_name == 'push' && github.ref == 'refs/heads/main')
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: node_modules/.vite/task-cache
-        key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
+        key: ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('bun.lock', '.node-version') }}-${{ github.sha }}
         restore-keys: |
-          ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ inputs.node-version || 'pinned' }}-${{ hashFiles('bun.lock', '.node-version') }}-
+          ${{ runner.os }}-${{ runner.arch }}-vite-task-${{ github.workflow }}-${{ github.job }}-${{ hashFiles('bun.lock', '.node-version') }}-

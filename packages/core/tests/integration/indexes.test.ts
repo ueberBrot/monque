@@ -1,6 +1,6 @@
 import { Long } from "mongodb";
 import type { Document } from "mongodb";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import { JobStatus } from "@/jobs";
@@ -37,9 +37,6 @@ const readExplanation = (value: unknown) => {
 
 describe("indexes", () => {
   const suite = useSchedulers("indexes");
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
 
   it("creates the indexes of the job collection", async () => {
     const { collection } = await suite.create();

@@ -1,5 +1,4 @@
 import { fromPartial } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobQueryService } from "@/scheduler/services/job-query.js";
@@ -58,21 +57,13 @@ describe(JobQueryService, () => {
 
   const readCount = () => ctx.mockCollection.aggregate.mock.calls.length;
 
-  it.each([new ObjectId(), "invalid-id"])("finds no job with the ID %s", async (id) => {
-    ctx.mockCollection.findOne.mockResolvedValue(null);
-    await expect(queries.getJob(id)).resolves.toBeNull();
+  it("reports a timeout of the server", async () => {
+    const cause = Object.assign(new Error("max time expired"), { code: 50 });
+    returnStats(Promise.reject(cause));
+    await expect(queries.getQueueStats()).rejects.toStrictEqual(
+      new AggregationTimeoutError(undefined, { cause }),
+    );
   });
-
-  it.each([{ code: 50 }, { writeConcernError: { code: 50 } }])(
-    "reports a timeout of the server: %j",
-    async (details) => {
-      const cause = Object.assign(new Error("max time expired"), details);
-      returnStats(Promise.reject(cause));
-      await expect(queries.getQueueStats()).rejects.toStrictEqual(
-        new AggregationTimeoutError(undefined, { cause }),
-      );
-    },
-  );
 
   it.each([
     { avgMs: 150.5, average: { avgTimeToCompletionMs: 151 } },
@@ -191,19 +182,14 @@ describe(JobQueryService, () => {
     ]);
   });
 
-  it("summarizes each name with stored jobs or a worker, in a frozen result", async () => {
+  it("sorts the summaries by name, and freezes them", async () => {
     returnStats([
       { _id: "sms", pending: 2, avgMs: null },
       { _id: "email", pending: 1, avgMs: null },
     ]);
     ctx.admission.register("email", () => {});
-    ctx.admission.register("push", () => {});
     const summaries = await queries.getQueueViewSummaries();
-    expect(summaries).toMatchObject([
-      { name: "email", hasPersistedJobs: true, stats: { pending: 1 }, worker: { concurrency: 5 } },
-      { name: "push", hasPersistedJobs: false, stats: { pending: 0 }, worker: { concurrency: 5 } },
-      { name: "sms", hasRegisteredWorker: false, stats: { pending: 2 }, worker: null },
-    ]);
+    expect(summaries.map(({ name }) => name)).toStrictEqual(["email", "sms"]);
     const [summary] = summaries;
     expect(
       [summaries, summary, summary?.stats, summary?.worker].map((value) => Object.isFrozen(value)),

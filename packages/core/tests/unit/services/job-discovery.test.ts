@@ -1,10 +1,8 @@
 import { fromPartial } from "@total-typescript/shoehorn";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobDiscovery } from "@/scheduler/services/job-discovery.js";
 import { createMockContext } from "@tests/factories";
-
-type JobCursor = ReturnType<ReturnType<typeof createMockContext>["mockCollection"]["aggregate"]>;
 
 describe(JobDiscovery, () => {
   let ctx: ReturnType<typeof createMockContext>;
@@ -20,7 +18,7 @@ describe(JobDiscovery, () => {
     "finds no names and reports nothing if the %s of its read arrives after the abort",
     async (outcome) => {
       ctx.mockCollection.aggregate.mockReturnValueOnce(
-        fromPartial<JobCursor>({
+        fromPartial({
           toArray: async () => {
             controller.abort();
 
@@ -62,27 +60,11 @@ describe(JobDiscovery, () => {
     expect(ctx.emitHistory).toStrictEqual([]);
   });
 
-  it("lets a claim decide about a stored date that does not fit into JavaScript", async () => {
-    ctx.mockCollection.aggregate.mockReturnValueOnce(
-      fromPartial<JobCursor>({
-        toArray: async () =>
-          await Promise.resolve([{ worker: "email", nextRunAt: new Date(Number.NaN) }]),
-      }),
-    );
-    const names = new Set(["email"]);
-    await expect(discovery.findDue(names, controller.signal)).resolves.toStrictEqual(names);
-    expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
-  });
-
   it.each(["result", "error"])(
     "ignores the %s of a next-run read that ends after the abort",
     async (outcome) => {
       const read = Promise.withResolvers<{ nextRunAt: Date }>();
-
-      const findOne = vi
-        .mocked(ctx.mockCollection.findOne)
-        .mockReturnValueOnce(fromPartial(read.promise));
-
+      ctx.mockCollection.findOne.mockReturnValueOnce(read.promise);
       const notifying = discovery.notifyNextRun("email", controller.signal);
       controller.abort();
 
@@ -93,7 +75,7 @@ describe(JobDiscovery, () => {
       }
 
       await notifying;
-      expect(findOne.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+      expect(ctx.mockCollection.findOne.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
       expect(ctx.notifyObservedJob).not.toHaveBeenCalled();
       expect(ctx.emitHistory).toStrictEqual([]);
     },

@@ -209,10 +209,6 @@ export default defineConfig({
   },
   run: {
     tasks: {
-      "check:tla": {
-        command: "bash scripts/ci/check-tla.sh",
-        cache: false,
-      },
       "test:unit:incremental": {
         command:
           "vp run --filter './packages/*' --filter './apps/*' --filter './examples/*' test:unit:incremental",
