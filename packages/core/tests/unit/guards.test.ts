@@ -2,19 +2,8 @@ import { fromAny } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  isCancelledJob,
-  isCompletedJob,
-  isFailedJob,
-  isPendingJob,
-  isPersistedJob,
-  isProcessingJob,
-  isRecurringJob,
-  isValidJobStatus,
-  JobStatus,
-} from "@/jobs";
+import { isPersistedJob, isRecurringJob, isValidJobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
-import { JobFactory } from "@tests/factories";
 
 type StoredFields = Record<string, ObjectId | string | null>;
 
@@ -38,24 +27,5 @@ describe("job guards", () => {
     const statuses = ["pending", "processing", "completed", "failed", "cancelled"];
     const values = [...statuses, "PENDING", "", 1, null, undefined, {}, ["pending"]];
     expect(values.filter(isValidJobStatus)).toStrictEqual(statuses);
-  });
-
-  it.each(Object.values(JobStatus))("only the guard for %s accepts a job that is %s", (status) => {
-    const job = JobFactory.build({ status });
-
-    expect({
-      pending: isPendingJob(job),
-      processing: isProcessingJob(job),
-      completed: isCompletedJob(job),
-      failed: isFailedJob(job),
-      cancelled: isCancelledJob(job),
-    }).toStrictEqual({
-      pending: false,
-      processing: false,
-      completed: false,
-      failed: false,
-      cancelled: false,
-      [status]: true,
-    });
   });
 });

@@ -37,11 +37,11 @@ export const QueueViewWorkerDtoSchema = z
   .object({
     concurrency: z.number().int().nonnegative(),
     activeCount: z.number().int().nonnegative(),
-    paused: z.boolean().optional(),
-    hasSchema: z.boolean().optional(),
-    maxAttempts: z.number().int().positive().optional(),
-    baseRetryInterval: z.number().nonnegative().optional(),
-    maxBackoffDelay: z.number().nonnegative().optional(),
+    paused: z.boolean(),
+    hasSchema: z.boolean(),
+    maxAttempts: z.number().int().positive(),
+    baseRetryInterval: z.number().nonnegative(),
+    maxBackoffDelay: z.number().nonnegative(),
   })
   .strict();
 

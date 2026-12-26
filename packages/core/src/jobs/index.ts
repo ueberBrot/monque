@@ -1,15 +1,6 @@
 export { documentToPersistedJob } from "./document-to-persisted-job.js";
 
-export {
-  isCancelledJob,
-  isCompletedJob,
-  isFailedJob,
-  isPendingJob,
-  isPersistedJob,
-  isProcessingJob,
-  isRecurringJob,
-  isValidJobStatus,
-} from "./guards.js";
+export { isPersistedJob, isRecurringJob, isValidJobStatus } from "./guards.js";
 
 export {
   type BulkOperationResult,

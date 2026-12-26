@@ -11,7 +11,6 @@ export const appendJobMetadata = function appendJobMetadata(
   const store = Store.from(target.constructor);
 
   const existing = store.get<JobStore | undefined>(MONQUE) ?? {
-    type: "controller",
     jobs: [],
     cronJobs: [],
   };

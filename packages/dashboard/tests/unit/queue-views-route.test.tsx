@@ -27,6 +27,8 @@ const answers = new Map<string, object>([
             paused: false,
             hasSchema: false,
             maxAttempts: 3,
+            baseRetryInterval: 1000,
+            maxBackoffDelay: 60_000,
           },
         },
       ],
