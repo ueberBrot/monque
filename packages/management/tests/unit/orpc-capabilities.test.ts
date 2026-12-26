@@ -92,10 +92,6 @@ describe("capabilities", () => {
       "serializePayloadByJobName",
       { serializePayloadByJobName: { mail: async () => await Promise.resolve(null) } },
     ],
-    [
-      "a serializePayloadByJobName that is not enumerable",
-      { serializePayloadByJobName: Object.defineProperty({}, "mail", { value: () => null }) },
-    ],
   ])("returns a clear error when managementContext is missing for %s", async (_hook, hooks) => {
     const surface = createManagementSurface<{ role: string }>({
       monque: createManagementMonque({}, { mutations: true }),

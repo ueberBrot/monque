@@ -146,8 +146,8 @@ export class JobIntake {
     });
   }
   private createJob<T>(name: string, data: T, options: EnqueueOptions): NewJob<T> {
-    this.validate(name, data, options);
     const { runAt } = options;
+    this.validate(name, data, options);
 
     if (runAt !== undefined) {
       validateJobRunAt(runAt);

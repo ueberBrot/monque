@@ -72,5 +72,5 @@ timestamps to the Management API. Reject invalid dates and nonexistent daylight-
 times. Date inputs use the shadcn Calendar and Popover composition.
 
 Show relative time alongside the exact timestamp. While the tab is visible, update a label
-every second in its first minute and then every minute. Update all labels immediately when the
-tab becomes visible again. These updates are independent of API polling.
+every second within one minute of its timestamp, and otherwise every minute. Update all labels
+immediately when the tab becomes visible again. These updates are independent of API polling.

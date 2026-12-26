@@ -128,7 +128,13 @@ describe(Monque, () => {
     await monque.initialize();
     mockCollection.aggregate.mockReturnValue(fakeCursor([]));
 
-    const options = { concurrency: 0, maxAttempts: 4, baseRetryInterval: 0, maxBackoffDelay: 6 };
+    const options = {
+      concurrency: 0,
+      maxAttempts: 4,
+      baseRetryInterval: 0,
+      maxBackoffDelay: 172_800_000,
+    };
+
     monque.register("work", () => {});
     monque.register("work", () => {}, inherited({ ...options, schema: z.string(), replace: true }));
     const [summary] = await monque.getQueueViewSummaries();
