@@ -38,7 +38,7 @@ const CommandMenu = () => {
     setOpen((current) => !current);
   });
   useHotkey(REFRESH_HOTKEY, refresh);
-  useHotkey({ key: "/", shift: true }, () => {
+  useHotkey("?", () => {
     setOpen(true);
   });
 

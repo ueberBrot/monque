@@ -10,6 +10,8 @@ const CAPABILITY_LABELS = [
   ["setJobPriority", "Change job priority"],
   ["delete", "Delete job"],
   ["deleteBulk", "Delete selected jobs"],
+  ["pause", "Pause processing"],
+  ["resume", "Resume processing"],
 ] as const satisfies readonly (readonly [keyof CapabilityActionsDto, string])[];
 
 interface DashboardCapabilityState {
