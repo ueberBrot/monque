@@ -90,7 +90,6 @@
     "jsdom": "catalog:",
     "lucide-react": "^1.96.0",
     "oxc-transform-react": "catalog:",
-    "publint": "catalog:",
     "react": "catalog:",
     "react-day-picker": "^10.0.3",
     "react-dom": "catalog:",
