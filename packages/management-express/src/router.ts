@@ -17,6 +17,8 @@ const copyManagementOptions = function copyManagementOptions<TContext>(
     trustedOrigins,
     readOnly,
     parallelCapabilityChecks,
+    authorize,
+    serializePayload,
     serializePayloadByJobName,
   } = options;
 
@@ -27,10 +29,8 @@ const copyManagementOptions = function copyManagementOptions<TContext>(
     ...(readOnly !== undefined && { readOnly }),
     ...(parallelCapabilityChecks !== undefined && { parallelCapabilityChecks }),
     ...(serializePayloadByJobName !== undefined && { serializePayloadByJobName }),
-    ...(options.authorize !== undefined && { authorize: options.authorize.bind(options) }),
-    ...(options.serializePayload !== undefined && {
-      serializePayload: options.serializePayload.bind(options),
-    }),
+    ...(authorize !== undefined && { authorize: authorize.bind(options) }),
+    ...(serializePayload !== undefined && { serializePayload: serializePayload.bind(options) }),
   };
 };
 
@@ -101,8 +101,8 @@ export const createManagementExpressRouter = function createManagementExpressRou
 >(options: ManagementExpressRouterOptions<TContext>): Router {
   const router = Router();
   const surface = createManagementSurface(copyManagementOptions(options));
-  const context = options.context?.bind(options);
-  mountOpenApiRoute(router, options.openApi);
+  const { context, openApi } = options;
+  mountOpenApiRoute(router, openApi);
 
   // oxlint-disable-next-line oxc/no-async-endpoint-handlers -- Express 5 supports Promise-returning handlers.
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -115,7 +115,10 @@ export const createManagementExpressRouter = function createManagementExpressRou
         url &&
         (await handler.handle(createRequest(url, req), {
           prefix: rpc ? "/rpc" : undefined,
-          context: context ? { managementContext: await context({ req, res }) } : {},
+          context:
+            context === undefined
+              ? {}
+              : { managementContext: await context.call(options, { req, res }) },
         }));
 
       if (result?.matched !== true) {
