@@ -160,7 +160,12 @@ describe("options", () => {
   it.effect("can have a serializer that is not enumerable", () =>
     Effect.gen(function* hiddenSerializer() {
       const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};
-      Object.defineProperty(serializers, "mail", { value: () => Effect.succeed("redacted") });
+      Object.defineProperty(serializers, "hidden", { value: "redacted" });
+      Object.defineProperty(serializers, "mail", {
+        value(this: { hidden: string }) {
+          return Effect.succeed(this.hidden);
+        },
+      });
 
       const options = yield* makeOptions({
         serializePayloadByJobName: serializers,

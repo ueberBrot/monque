@@ -146,6 +146,36 @@ describe("single job actions", () => {
     expect(cancelJob).not.toHaveBeenCalled();
   });
 
+  it("passes the status that the job had before the hook ran", async () => {
+    const job = createManagementJob({ status: "failed" });
+    const retryJob = mutateTo(job);
+    const deleteJob = vi.fn<NonNullable<ManagementMonque["deleteJob"]>>().mockResolvedValue(true);
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque({
+        getJob: async () => {
+          job.status = "failed";
+
+          return await Promise.resolve(job);
+        },
+        retryJob,
+        deleteJob,
+      }),
+      authorize: () => {
+        job.status = "cancelled";
+
+        return true;
+      },
+    });
+
+    const id = job._id.toHexString();
+    await handleManagementPost(surface, `/api/v1/jobs/${id}/actions/retry`);
+    await handleManagementDelete(surface, `/api/v1/jobs/${id}`);
+
+    expect(retryJob).toHaveBeenCalledExactlyOnceWith(id, { status: "failed" });
+    expect(deleteJob).toHaveBeenCalledExactlyOnceWith(id, { status: "failed" });
+  });
+
   it("does not tell a caller without the permission whether a job exists", async () => {
     const job = createManagementJob();
 

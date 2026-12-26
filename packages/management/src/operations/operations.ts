@@ -198,8 +198,9 @@ export const createManagementOperations = function createManagementOperations<TC
     const serializers = options.serializePayloadByJobName;
 
     const serializePayload =
-      (serializers && Object.hasOwn(serializers, job.name) ? serializers[job.name] : undefined) ??
-      options.serializePayload?.bind(options);
+      (serializers && Object.hasOwn(serializers, job.name)
+        ? serializers[job.name]?.bind(serializers)
+        : undefined) ?? options.serializePayload?.bind(options);
 
     const payload = await (serializePayload
       ? serializePayload({ job, context, payload: job.data })
@@ -267,26 +268,28 @@ export const createManagementOperations = function createManagementOperations<TC
     return await serializeJob(job, context);
   };
 
-  /** Find the job and make sure that the caller may change it. */
+  /** Make sure that the caller may change the job. The returned status is the one before `authorize`. */
   const authorizeJobMutation = async (
     action: Exclude<ManagementAction, "read">,
     idInput: string,
     context: TContext,
-  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+  ): Promise<{ readonly id: string; readonly status: PersistedJob["status"] }> => {
     const { id, job } = await findJob(idInput);
+    // A facade can return an object that changes later.
+    const status = job?.status;
     // A caller without the permission must not learn whether the job exists.
     await policy.requireAction(action, context, job ? { job } : {});
 
-    if (!job) {
+    if (status === undefined) {
       throw jobNotFound();
     }
 
-    return { id, job };
+    return { id, status };
   };
 
   const findJobMutator = (
     input: SingleJobMutationInput,
-  ): ((id: string, seen: PersistedJob) => Promise<PersistedJob | null>) | undefined => {
+  ): ((id: string, status: PersistedJob["status"]) => Promise<PersistedJob | null>) | undefined => {
     const { monque } = options;
 
     if (input.action === "reschedule") {
@@ -307,7 +310,7 @@ export const createManagementOperations = function createManagementOperations<TC
       const retryJob = monque.retryJob?.bind(monque);
 
       // Core retries failed and cancelled jobs, but the caller may only retry the job that `authorize` saw.
-      return retryJob && (async (id, { status }) => await retryJob(id, { status }));
+      return retryJob && (async (id, status) => await retryJob(id, { status }));
     }
 
     const cancelJob = monque.cancelJob?.bind(monque);
@@ -322,10 +325,10 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<() => Promise<PersistedJob>> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
-    const { id, job } = await authorizeJobMutation(input.action, idInput, context);
+    const { id, status } = await authorizeJobMutation(input.action, idInput, context);
 
     return async () => {
-      const updated = await exposeError(async () => await mutate(id, job));
+      const updated = await exposeError(async () => await mutate(id, status));
 
       if (!updated) {
         throw jobNotFound();
@@ -380,10 +383,9 @@ export const createManagementOperations = function createManagementOperations<TC
 
   const executeJobDeletion = async (idInput: string, context: TContext): Promise<void> => {
     const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));
-    const { id, job } = await authorizeJobMutation("delete", idInput, context);
-    // Core deletes jobs in every status, but the caller may only delete the job as `authorize` saw it.
-    const { status } = job;
+    const { id, status } = await authorizeJobMutation("delete", idInput, context);
 
+    // Core deletes jobs in every status, but the caller may only delete the job as `authorize` saw it.
     if (!(await exposeError(async () => await remove(id, { status })))) {
       throw jobNotFound();
     }

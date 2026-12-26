@@ -89,6 +89,27 @@ describe("payload serialization", () => {
     expect(serializePayload).toHaveBeenCalledExactlyOnceWith({ job, context, payload: job.data });
   });
 
+  it("keeps the object that owns the serializers of the job names", async () => {
+    const job = createManagementJob({ name: "mail" });
+
+    const serializers: Record<string, ManagementPayloadSerializer> = {};
+    Object.defineProperty(serializers, "hidden", { value: "redacted" });
+    Object.defineProperty(serializers, "mail", {
+      async value(this: { hidden: string }) {
+        return await Promise.resolve(this.hidden);
+      },
+    });
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
+      serializePayloadByJobName: serializers,
+    });
+
+    const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
+
+    await expect(response.json()).resolves.toMatchObject({ payload: "redacted" });
+  });
+
   // `{}` inherits a `constructor`, which would return its input: the job and the request context.
   it.each(["constructor", "__proto__", "send-email"])(
     "uses the global serializer when the job name %s has none of its own",

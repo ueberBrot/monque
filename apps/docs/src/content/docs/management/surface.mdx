@@ -150,7 +150,7 @@ const management = createManagementSurface({
 ```
 
 A request to another host gets `403`, also a read or the health check. Only the OpenAPI document of the
-adapters is not checked. Write host names without a port. Any
+adapters is not checked. Write host names in lower case and without a port. Any
 other value throws a `TypeError`. The API reads the host from the URL of the `Request`. Without the option,
 every host is allowed.
 
