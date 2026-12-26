@@ -28,7 +28,6 @@ interface DashboardExpressRouterOptions {
 
 export type {
   DashboardExpressApiBaseUrlResolver,
-  DashboardExpressApiBaseUrlResolverContext,
   DashboardExpressApiBaseUrlValue,
   DashboardExpressRouterOptions,
 };

@@ -31,7 +31,6 @@ const useJobsActionMutation = ({
           description: `${count} succeeded, ${failed.length} failed. ${errorFeedback.description}`,
         });
       } else {
-        setFeedback(null);
         const success = getActionSuccessFeedback(action, count);
         toast.success(success.title, { description: success.description });
       }

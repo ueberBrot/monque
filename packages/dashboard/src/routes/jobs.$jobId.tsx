@@ -26,6 +26,7 @@ import { JobDetailView } from "@/features/jobs/job-detail-view";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { useCapabilitiesQuery } from "@/lib/use-capabilities-query";
 import { resolveDashboardReadState } from "@/management-errors";
 
 /** Search parameters of the link back. An invalid value falls back to its default. */
@@ -151,15 +152,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     refetchInterval,
   });
 
-  const capabilitiesInterval = useDocumentVisiblePollingInterval(
-    runtimeConfig.pollingIntervalMs,
-    6,
-  );
-
-  const capabilitiesQuery = useQuery({
-    ...managementApi.orpc.capabilities.queryOptions(),
-    refetchInterval: capabilitiesInterval,
-  });
+  const capabilitiesQuery = useCapabilitiesQuery(managementApi, runtimeConfig.pollingIntervalMs);
 
   const mutation = useMutation({
     ...jobActionMutationOptions(managementApi, queryClient),

@@ -61,11 +61,8 @@ const parseLocalDateTime = (value: string, timeZone: string): Date | undefined =
     : undefined;
 };
 
-const parseDateTime = (
-  date: string,
-  time: string,
-  timeZone = getOperatorTimeZoneLabel(),
-): Date | undefined => parseLocalDateTime(`${date}T${time}`, timeZone);
+const parseDateTime = (date: string, time: string): Date | undefined =>
+  parseLocalDateTime(`${date}T${time}`, getOperatorTimeZoneLabel());
 
 const fromDateTimeLocalValue = (
   value: string,

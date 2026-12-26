@@ -3,24 +3,17 @@ import { RefreshCw } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { formatDashboardDate } from "@/lib/dates";
-import { useDocumentVisible } from "@/lib/document-visibility";
 import { useNow } from "@/lib/use-now";
 
 const getRefreshNote = ({
   paused,
-  visible,
   pollingIntervalMs,
 }: {
   readonly paused: boolean;
-  readonly visible: boolean;
   readonly pollingIntervalMs: number | undefined;
 }): string => {
   if (paused) {
     return " · Updates paused while offline";
-  }
-
-  if (!visible) {
-    return " · Updates paused while hidden";
   }
 
   return pollingIntervalMs === undefined ? " · Auto-refresh off" : "";
@@ -38,7 +31,6 @@ const QueryFreshness = ({
   readonly paused: boolean;
 }) => {
   const now = useNow();
-  const visible = useDocumentVisible();
   const updated = new Date(updatedAt);
   const age = now.getTime() - updatedAt;
 
@@ -56,7 +48,7 @@ const QueryFreshness = ({
       ) : (
         "Waiting for an update"
       )}
-      {getRefreshNote({ paused, visible, pollingIntervalMs })}
+      {getRefreshNote({ paused, pollingIntervalMs })}
     </p>
   );
 };
@@ -68,7 +60,7 @@ const RefreshButton = ({
   readonly onRefresh: () => void;
   readonly fetching?: boolean;
 }) => (
-  <Button type="button" variant="outline" onClick={onRefresh} aria-busy={fetching}>
+  <Button variant="outline" onClick={onRefresh} aria-busy={fetching}>
     <RefreshCw className="size-4" />
     Refresh
   </Button>

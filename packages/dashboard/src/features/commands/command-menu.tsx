@@ -2,7 +2,7 @@ import { useFormatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Search } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -26,6 +26,8 @@ const REFRESH_HOTKEY = "Mod+Shift+R";
 
 const CommandMenu = () => {
   const [open, setOpen] = useState(false);
+  // The search input takes the focus before the dialog can remember where it was.
+  const focusBeforeOpen = useRef<HTMLElement | null>(null);
   const formatForDisplay = useFormatForDisplay();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -34,12 +36,20 @@ const CommandMenu = () => {
     void queryClient.invalidateQueries();
   };
 
+  const changeOpen = (nextOpen: boolean) => {
+    if (nextOpen && !open) {
+      focusBeforeOpen.current = document.querySelector<HTMLElement>(":focus");
+    }
+
+    setOpen(nextOpen);
+  };
+
   useHotkey(COMMAND_HOTKEY, () => {
-    setOpen((current) => !current);
+    changeOpen(!open);
   });
   useHotkey(REFRESH_HOTKEY, refresh);
   useHotkey("?", () => {
-    setOpen(true);
+    changeOpen(true);
   });
 
   const commands = [
@@ -79,7 +89,7 @@ const CommandMenu = () => {
 
   return (
     <div className="mb-5 flex min-h-8 items-center justify-end gap-3">
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={changeOpen}>
         <DialogTrigger
           render={
             <Button variant="ghost" size="sm" className="text-muted-foreground">
@@ -94,7 +104,7 @@ const CommandMenu = () => {
             </Button>
           }
         />
-        <DialogContent>
+        <DialogContent finalFocus={focusBeforeOpen}>
           <DialogTitle>Commands</DialogTitle>
           <DialogDescription>
             Navigate or update your view. {formatForDisplay(REFRESH_HOTKEY)} refreshes; ? opens this
@@ -105,6 +115,8 @@ const CommandMenu = () => {
               <CommandSearch
                 commands={commands}
                 onClose={() => {
+                  // A command can open another page, which removes the element.
+                  focusBeforeOpen.current = null;
                   setOpen(false);
                 }}
               />

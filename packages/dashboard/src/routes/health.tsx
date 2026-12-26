@@ -1,6 +1,7 @@
 import type { CapabilitiesDto, SchedulerHealthDto } from "@monque/management/contract";
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, getRouteApi } from "@tanstack/react-router";
+import { cn } from "cn";
 import { AlertTriangle, CheckCircle2, Lock, RefreshCw } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -13,20 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
-import { cn } from "@/lib/utils";
+import { useCapabilitiesQuery } from "@/lib/use-capabilities-query";
 import { resolveDashboardReadState } from "@/management-errors";
 
 const routeApi = getRouteApi("/health");
-const SUMMARY_SKELETON_CARD_COUNT = 3;
-const HEALTH_PANEL_CLASS_NAME = "rounded-lg border border-border bg-card p-5";
 
-const HealthPanel = ({
-  children,
-  className,
-}: {
-  readonly children: ReactNode;
-  readonly className?: string;
-}) => <section className={cn(HEALTH_PANEL_CLASS_NAME, className)}>{children}</section>;
+const HealthPanel = ({ children }: { readonly children: ReactNode }) => (
+  <section className="rounded-lg border border-border bg-card p-5">{children}</section>
+);
 
 const HealthRoutePendingState = () => (
   <output aria-label="Loading Health…" className="grid min-w-0 gap-6">
@@ -36,8 +31,8 @@ const HealthRoutePendingState = () => (
     </div>
     <div className="grid min-w-0 gap-4">
       <div className="grid min-w-0 gap-4 lg:grid-cols-3">
-        {Array.from({ length: SUMMARY_SKELETON_CARD_COUNT }, (_, index) => (
-          <HealthPanel key={String(index)}>
+        {[0, 1, 2].map((card) => (
+          <HealthPanel key={card}>
             <Skeleton className="h-4 w-20" />
             <Skeleton className="mt-4 h-6 w-40" />
             <Skeleton className="mt-3 h-10 w-full" />
@@ -279,17 +274,8 @@ const HealthRoute = () => {
   const { managementApi, runtimeConfig } = routeApi.useRouteContext();
   const refetchInterval = useDocumentVisiblePollingInterval(runtimeConfig.pollingIntervalMs, 3);
 
-  const capabilitiesInterval = useDocumentVisiblePollingInterval(
-    runtimeConfig.pollingIntervalMs,
-    6,
-  );
-
-  const [healthQuery, capabilitiesQuery] = useQueries({
-    queries: [
-      { ...managementApi.orpc.health.queryOptions(), refetchInterval },
-      { ...managementApi.orpc.capabilities.queryOptions(), refetchInterval: capabilitiesInterval },
-    ],
-  });
+  const healthQuery = useQuery({ ...managementApi.orpc.health.queryOptions(), refetchInterval });
+  const capabilitiesQuery = useCapabilitiesQuery(managementApi, runtimeConfig.pollingIntervalMs);
 
   const fetching = healthQuery.isFetching || capabilitiesQuery.isFetching;
 

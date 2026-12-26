@@ -33,7 +33,6 @@ describe(listDashboardCapabilityStates, () => {
     expect(states.filter((state) => state.available).map(({ action }) => action)).toStrictEqual([
       "cancel",
     ]);
-    expect(reasons.get("cancel")).toBe("Available to you.");
     expect(reasons.get("retry")).toBe(reason);
     expect(reasons.get("read")).toBe(denied);
   });

@@ -14,14 +14,7 @@ interface DashboardDevtoolsProps {
 
 const DashboardDevtools = ({ queryClient, router }: DashboardDevtoolsProps) => (
   <TanStackDevtools
-    config={{
-      hideUntilHover: true,
-      panelLocation: "bottom",
-      position: "bottom-right",
-    }}
-    eventBusConfig={{
-      connectToServerBus: false,
-    }}
+    config={{ hideUntilHover: true }}
     plugins={[
       formDevtoolsPlugin(),
       tableDevtoolsPlugin(),

@@ -19,7 +19,9 @@ const createDashboardContent = (
     const router = getRouter({ managementApi, queryClient, runtimeConfig });
 
     return <DashboardProviders queryClient={queryClient} router={router} />;
-  } catch {
+  } catch (error) {
+    console.error(error);
+
     return (
       <main className="mx-auto max-w-2xl p-6">
         <DashboardState
@@ -28,7 +30,6 @@ const createDashboardContent = (
           tone="danger"
         >
           <Button
-            type="button"
             variant="outline"
             onClick={() => {
               window.location.reload();

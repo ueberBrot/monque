@@ -15,8 +15,6 @@ export const jobActionMutationOptions = (api: DashboardManagementApi, queryClien
         queryClient.setQueryData(api.orpc.job.queryKey({ input: { params: { id: job.id } } }), job);
       }
 
-      const ids = input.jobIds;
-
       const authorizationChanged =
         result?.authorizationChanged === true || readManagementError(error).status === 403;
 
@@ -24,7 +22,7 @@ export const jobActionMutationOptions = (api: DashboardManagementApi, queryClien
         api.orpc.jobs.key(),
         api.orpc.jobStats.key(),
         api.orpc.queueViews.key(),
-        ...ids.map((id) => api.orpc.job.key({ input: { params: { id } } })),
+        ...input.jobIds.map((id) => api.orpc.job.key({ input: { params: { id } } })),
       ];
 
       if (authorizationChanged) {
