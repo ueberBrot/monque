@@ -72,8 +72,6 @@ const finishJob = Effect.fnUntraced(function* finishJob<E>(
   yield* scheduler.start;
   yield* Deferred.await(finished);
   yield* scheduler.dispose;
-
-  return scheduler;
 });
 
 /** The OpenTelemetry setup of an application, with the spans that finished. */

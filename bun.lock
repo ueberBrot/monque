@@ -367,7 +367,6 @@
         "@opentelemetry/api": "catalog:",
         "@opentelemetry/context-async-hooks": "catalog:",
         "@opentelemetry/sdk-trace": "catalog:",
-        "@testcontainers/mongodb": "catalog:",
         "@total-typescript/shoehorn": "catalog:",
         "@tsed/core": "^8.53.5",
         "@tsed/di": "catalog:",

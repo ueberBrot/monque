@@ -3,10 +3,9 @@ import { nameOf } from "@tsed/core";
 import type { InjectorService } from "@tsed/di";
 import type { Db } from "mongodb";
 
-import type { MonqueTsedConfig } from "@/config";
+import type { MongooseConnection, MongooseService, MonqueTsedConfig } from "@/config";
 
 import { isDatabase, isMongooseConnection, isMongooseService } from "./guards.js";
-import type { MongooseConnection, MongooseService } from "./guards.js";
 
 const describeToken = (token: MonqueTsedConfig["dbToken"]) =>
   nameOf(token) || "a token without a name";
@@ -32,7 +31,6 @@ const findMongooseConnection = (
   return connection;
 };
 
-/** Find the database of the configuration. The container resolves `dbToken`. */
 export const resolveDatabase = async function resolveDatabase(
   config: MonqueTsedConfig,
   injector: Pick<InjectorService, "get">,
@@ -66,7 +64,7 @@ export const resolveDatabase = async function resolveDatabase(
     );
   }
 
-  let db = resolved;
+  let db: unknown = resolved;
 
   // A Mongoose connection also has a `get` method, so it looks like a MongooseService.
   if (isMongooseConnection(resolved)) {

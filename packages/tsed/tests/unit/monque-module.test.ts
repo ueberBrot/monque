@@ -22,11 +22,9 @@ describe(MonqueModule, () => {
 
     @JobController("slow")
     class SlowJobs {
-      readonly run = run;
-
       @Job("run")
       work(): void {
-        this.run();
+        run();
       }
     }
 

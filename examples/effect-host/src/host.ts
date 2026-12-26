@@ -109,7 +109,7 @@ const acquireHost = (options: HostOptions) =>
         // SAFETY: `validateOptions` made sure that the path starts with a slash.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
         basePath: options.managementPath as `/${string}`,
-        readOnly: options.readOnly ?? false,
+        readOnly: options.readOnly,
         context: () => Identity,
         authorize: ({ action, context }) =>
           Effect.succeed(
@@ -146,9 +146,6 @@ const acquireHost = (options: HostOptions) =>
     }
 
     return {
-      scheduler,
-      db,
-      client,
       url: `http://127.0.0.1:${address.port}`,
       jobId: job._id.toHexString(),
     };

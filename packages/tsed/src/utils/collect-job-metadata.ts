@@ -4,7 +4,6 @@ import type { Provider } from "@tsed/di";
 import { MONQUE } from "@/constants";
 import type { CronMetadata, JobMetadata, JobStore } from "@/decorators";
 
-/** Collect every `@Job` and `@Cron` method of a `@JobController` class. */
 export const collectJobMetadata = (
   target: Provider["useClass"],
 ): ((JobMetadata | CronMetadata) & { fullName: string })[] => {

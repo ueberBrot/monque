@@ -7,12 +7,11 @@ import {
   TracerProvider,
 } from "@opentelemetry/sdk-trace";
 import { PlatformTest } from "@tsed/platform-http/testing";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobController, Job as MonqueJob } from "@/decorators";
 import { MonqueService } from "@/services";
 
-import { waitFor } from "../test-utils.js";
 import { bootstrapMonque, resetMonque } from "./helpers/bootstrap.js";
 
 const exporter = new InMemorySpanExporter();
@@ -47,7 +46,7 @@ describe("OpenTelemetry", () => {
     });
     await PlatformTest.get<MonqueService>(MonqueService).enqueue("telemetry.trace", {});
 
-    await waitFor(() => find("monque.worker") !== undefined);
+    await vi.waitUntil(() => find("monque.worker") !== undefined, 5000);
     expect(find("send mail")?.parentSpanContext?.spanId).toBe(
       find("monque.worker")?.spanContext().spanId,
     );

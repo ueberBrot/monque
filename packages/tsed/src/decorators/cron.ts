@@ -1,4 +1,4 @@
-import type { CronDecoratorOptions, CronMetadata, JobDecoratorTarget } from "@/decorators/types.js";
+import type { CronDecoratorOptions } from "@/decorators/types.js";
 
 import { appendJobMetadata } from "./append-job-metadata.js";
 
@@ -25,18 +25,12 @@ export const Cron = function Cron(
   pattern: string,
   options?: CronDecoratorOptions,
 ): MethodDecorator {
-  return <T>(
-    target: JobDecoratorTarget,
-    propertyKey: string | symbol,
-    _descriptor: TypedPropertyDescriptor<T>,
-  ): void => {
-    const cronMetadata: CronMetadata = {
+  return (target, method) => {
+    appendJobMetadata(target, {
       pattern,
-      name: options?.name === undefined || options.name === "" ? String(propertyKey) : options.name,
-      method: propertyKey,
+      method,
+      name: options?.name === undefined || options.name === "" ? String(method) : options.name,
       opts: options ?? {},
-    };
-
-    appendJobMetadata(target, cronMetadata);
+    });
   };
 };

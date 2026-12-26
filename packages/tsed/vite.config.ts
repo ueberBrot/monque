@@ -25,7 +25,7 @@ export default defineConfig({
   test: {
     name: "@monque/tsed",
     include: ["tests/**/*.test.ts"],
-    globalSetup: ["./tests/integration/helpers/global-setup.ts"],
+    globalSetup: ["../core/tests/setup/global-setup.ts"],
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

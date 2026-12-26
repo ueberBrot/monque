@@ -2,14 +2,7 @@
 languages = ["typescript"]
 
 [files]
-exclude = [
-  "**/dist/**",
-  "**/*.gen.ts",
-  "**/coverage/**",
-  "**/node_modules/**",
-  "**/playwright-report/**",
-  "**/test-results/**",
-]
+exclude = ["**/*.gen.ts"]
 
 [rules]
 packs = ["structure", "spock", "typescript"]
