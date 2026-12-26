@@ -3,6 +3,7 @@ import { createRouterClient, ORPCError } from "@orpc/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createManagementRouter, createManagementSurface } from "@/index";
+import type { ManagementOptions } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
@@ -40,6 +41,22 @@ describe("failures of host code", () => {
 
       await expect(client.job({ params: { id: job._id.toHexString() } })).rejects.toBe(failure);
     });
+  });
+
+  it.each([
+    "allowedHosts",
+    "authorize",
+    "readOnly",
+    "serializePayload",
+    "serializePayloadByJobName",
+    "serializeText",
+  ])("does not treat null as a missing %s", (name) => {
+    const options: ManagementOptions = { monque: createManagementMonque() };
+    Object.defineProperty(options, name, { value: null });
+
+    expect(() => createManagementSurface(options)).toThrow(
+      new TypeError(`${name} must not be null`),
+    );
   });
 
   it("does not blame the client for an error of a serializer", async () => {

@@ -189,6 +189,15 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
 export const createEffectSurface = <TContext, R>(
   options: Omit<ManagementEffectOptions<TContext, R>, "context">,
 ) => {
+  // `createManagementSurface()` checks the other options, but it does not see the value of these.
+  for (const name of ["readOnly", "serializePayload", "serializePayloadByJobName"] as const) {
+    const option: unknown = options[name];
+
+    if (option === null) {
+      throw new TypeError(`${name} must not be null`);
+    }
+  }
+
   const requests = new AsyncLocalStorage<RunEffect<R>>();
 
   const surface = createManagementSurface(

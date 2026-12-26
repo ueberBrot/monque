@@ -298,6 +298,24 @@ describe("defects", () => {
   );
 });
 
+it.effect.each([
+  "allowedHosts",
+  "authorize",
+  "readOnly",
+  "serializePayload",
+  "serializePayloadByJobName",
+  "serializeText",
+])("does not treat null as a missing %s", (name) =>
+  Effect.gen(function* nullOption() {
+    const options = yield* makeOptions();
+    Object.defineProperty(options, name, { value: null });
+
+    expect(() => createManagementEffectHandler(options)).toThrow(
+      new TypeError(`${name} must not be null`),
+    );
+  }),
+);
+
 describe("parallel hooks", () => {
   it.live.each(["interrupted", "failed"] as const)(
     "finish before the request scope closes when the request is %s",
