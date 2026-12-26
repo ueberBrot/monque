@@ -40,15 +40,15 @@ export const createManagementExpressRouter = function createManagementExpressRou
 
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const origin = readOrigin(req);
+    const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
 
-    if (origin === undefined) {
+    if (origin === undefined && (rpc || req.path.startsWith("/api/v1/"))) {
       res.status(400).json({ error: "Invalid request URL" });
 
       return;
     }
 
-    const url = createUrl(origin, req);
-    const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
+    const url = origin === undefined ? undefined : createUrl(origin, req);
     const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
 
     const result =

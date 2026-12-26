@@ -18,18 +18,29 @@ import { createEffectSurface } from "./surface.js";
 const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
   !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
 
-/**
- * Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. A
- * `Host` header with credentials is not valid, and a web `Request` cannot have such a URL.
- */
-const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
-  HttpServerRequest.toURL(
-    request.headers["host"] === undefined && request.source instanceof Request
+/** `toURL` also accepts credentials, a path or a query in the header. */
+const isHost = (header: string): boolean => {
+  const url = URL.parse(`http://${header}`);
+
+  return url?.href === `${url?.origin}/`;
+};
+
+/** Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. */
+const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> => {
+  const { host } = request.headers;
+
+  if (host !== undefined) {
+    return isHost(host) ? HttpServerRequest.toURL(request) : Option.none();
+  }
+
+  return HttpServerRequest.toURL(
+    request.source instanceof Request
       ? request.modify({
           headers: Headers.set(request.headers, "host", new URL(request.source.url).host),
         })
       : request,
-  ).pipe(Option.filter(({ username, password }) => username === "" && password === ""));
+  );
+};
 
 const isBelow = (basePath: string | undefined, pathname: string): boolean =>
   basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);

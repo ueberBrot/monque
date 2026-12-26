@@ -234,7 +234,10 @@ describe("Express Management Adapter", () => {
       .set("Origin", "https://other.example.com")
       .send({});
 
+    const withInvalidHost = await request(app).post("/monque/host-feature").set("Host", "a b");
+
     expect(response).toMatchObject({ status: 202, body: { accepted: true } });
+    expect(withInvalidHost.status).toBe(202);
   });
 
   it("serves management routes only under the mount path", async () => {
