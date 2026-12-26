@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -58,6 +58,7 @@ describe("isolated package consumption", () => {
     });
 
     const packageManifestSchema = z.object({ name: z.string(), version: z.string() });
+    const sourceMapSchema = z.object({ sources: z.array(z.string()).min(1) });
 
     const run = async (
       command: string,
@@ -182,6 +183,24 @@ describe("isolated package consumption", () => {
 
     try {
       const tarballs = await packRelease(root, packageNames, scratch);
+
+      // Editors follow these maps from a type to the source in the package.
+      for (const name of packageNames) {
+        const dist = nodePath.join(scratch, "release", name, "dist");
+
+        for (const file of ["index.d.mts.map", "index.d.cts.map"]) {
+          const { sources } = sourceMapSchema.parse(
+            JSON.parse(readFileSync(nodePath.join(dist, file), "utf-8")),
+          );
+
+          for (const source of sources) {
+            assert.ok(
+              existsSync(nodePath.join(dist, source)),
+              `${name}/dist/${file} names the missing source ${source}`,
+            );
+          }
+        }
+      }
 
       const versions = Object.fromEntries(
         await Promise.all(
