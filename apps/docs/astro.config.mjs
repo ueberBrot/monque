@@ -13,12 +13,9 @@ import { z } from "zod";
 
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
 
-const parsedPackage = z
+const { version: coreVersion } = z
   .object({ version: z.string() })
-  .safeParse(JSON.parse(readFileSync(corePackageJsonUrl, "utf-8")));
-
-const corePackage = parsedPackage.success ? parsedPackage.data : { version: "unknown" };
-const coreVersion = corePackage.version;
+  .parse(JSON.parse(readFileSync(corePackageJsonUrl, "utf-8")));
 
 const apiReferences = [
   { package: "core", output: "api", label: "Core API" },
@@ -72,7 +69,6 @@ export default defineConfig({
       },
       logo: {
         src: "./src/assets/icon.svg",
-        replacesTitle: false,
       },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/ueberbrot/monque" }],
       editLink: {
@@ -168,19 +164,14 @@ export default defineConfig({
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),
-        ...apiReferences.map(({ package: name, output, label, entry = "index" }) =>
+        ...apiReferences.map(({ package: name, output, entry = "index" }) =>
           starlightTypeDoc({
             output,
             entryPoints: [`../../packages/${name}/src/${entry}.ts`],
             tsconfig: `../../packages/${name}/tsconfig.json`,
-            sidebar: { label, collapsed: true },
             typeDoc: {
               // TypeDoc writes no declarations, so internal types need no portable name.
               compilerOptions: { declaration: false, declarationMap: false },
-              excludePrivate: true,
-              excludeProtected: true,
-              excludeInternal: true,
-              readme: "none",
               parametersFormat: "table",
               enumMembersFormat: "table",
               useCodeBlocks: true,
