@@ -176,7 +176,7 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<JobDto> => {
     const { uniqueKey, ...dto } = toJobSummaryDto(job);
-    const { serializeText } = options;
+    const serializeText = options.serializeText?.bind(options);
 
     const serialize = async (
       field: ManagementTextSerializationInput["field"],
@@ -197,7 +197,7 @@ export const createManagementOperations = function createManagementOperations<TC
 
     const serializePayload =
       (serializers && Object.hasOwn(serializers, job.name) ? serializers[job.name] : undefined) ??
-      options.serializePayload;
+      options.serializePayload?.bind(options);
 
     const payload = await (serializePayload
       ? serializePayload({ job, context, payload: job.data })
@@ -245,11 +245,35 @@ export const createManagementOperations = function createManagementOperations<TC
     );
   };
 
-  const readPersistedJob = async (
+  /** The returned ID is normalized. */
+  const findJob = async (
     idInput: string,
-  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+  ): Promise<{ readonly id: string; readonly job: PersistedJob | null }> => {
     const id = parseJobId(idInput);
-    const job = await exposeError(async () => await options.monque.getJob(idInput));
+
+    return { id, job: await exposeError(async () => await options.monque.getJob(idInput)) };
+  };
+
+  const readJob = async (idInput: string, context: TContext): Promise<JobDto> => {
+    await policy.requireAction("read", context);
+    const { job } = await findJob(idInput);
+
+    if (!job) {
+      throw jobNotFound();
+    }
+
+    return await serializeJob(job, context);
+  };
+
+  /** Find the job and make sure that the caller may change it. */
+  const authorizeJobMutation = async (
+    action: Exclude<ManagementAction, "read">,
+    idInput: string,
+    context: TContext,
+  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
+    const { id, job } = await findJob(idInput);
+    // A caller without the permission must not learn whether the job exists.
+    await policy.requireAction(action, context, job ? { job } : {});
 
     if (!job) {
       throw jobNotFound();
@@ -258,28 +282,9 @@ export const createManagementOperations = function createManagementOperations<TC
     return { id, job };
   };
 
-  const readJob = async (idInput: string, context: TContext): Promise<JobDto> => {
-    await policy.requireAction("read", context);
-    const { job } = await readPersistedJob(idInput);
-
-    return await serializeJob(job, context);
-  };
-
-  /** Find the job and make sure that the caller may change it. The returned ID is normalized. */
-  const authorizeJobMutation = async (
-    action: Exclude<ManagementAction, "read">,
-    idInput: string,
-    context: TContext,
-  ): Promise<{ readonly id: string; readonly job: PersistedJob }> => {
-    const found = await readPersistedJob(idInput);
-    await policy.requireAction(action, context, { job: found.job });
-
-    return found;
-  };
-
   const findJobMutator = (
     input: SingleJobMutationInput,
-  ): ((id: string) => Promise<PersistedJob | null>) | undefined => {
+  ): ((id: string, seen: PersistedJob) => Promise<PersistedJob | null>) | undefined => {
     const { monque } = options;
 
     if (input.action === "reschedule") {
@@ -296,7 +301,16 @@ export const createManagementOperations = function createManagementOperations<TC
       return setJobPriority && (async (id) => await setJobPriority(id, priority));
     }
 
-    return monque[ACTION_METHODS[input.action]]?.bind(monque);
+    if (input.action === "retry") {
+      const retryJob = monque.retryJob?.bind(monque);
+
+      // Core retries failed and cancelled jobs, but the caller may only retry the job that `authorize` saw.
+      return retryJob && (async (id, { status }) => await retryJob(id, { status }));
+    }
+
+    const cancelJob = monque.cancelJob?.bind(monque);
+
+    return cancelJob && (async (id) => await cancelJob(id));
   };
 
   const executeJobMutation = async (
@@ -305,8 +319,8 @@ export const createManagementOperations = function createManagementOperations<TC
     context: TContext,
   ): Promise<PersistedJob> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
-    const { id } = await authorizeJobMutation(input.action, idInput, context);
-    const updated = await exposeError(async () => await mutate(id));
+    const { id, job } = await authorizeJobMutation(input.action, idInput, context);
+    const updated = await exposeError(async () => await mutate(id, job));
 
     if (!updated) {
       throw jobNotFound();
@@ -315,12 +329,36 @@ export const createManagementOperations = function createManagementOperations<TC
     return updated;
   };
 
+  const mayRead = async (context: TContext): Promise<boolean> => {
+    try {
+      await policy.requireAction("read", context);
+
+      return true;
+    } catch (error) {
+      if (error instanceof ORPCError) {
+        return false;
+      }
+
+      throw error;
+    }
+  };
+
+  /** Without the permission to read, the result has no payload and no text that can repeat it. */
   const mutateJob = async (
     input: SingleJobMutationInput,
     idInput: string,
     context: TContext,
-  ): Promise<JobDto> =>
-    await serializeJob(await executeJobMutation(input, idInput, context), context);
+  ): Promise<JobDto> => {
+    const job = await executeJobMutation(input, idInput, context);
+
+    if (await mayRead(context)) {
+      return await serializeJob(job, context);
+    }
+
+    const { uniqueKey: _uniqueKey, ...dto } = toJobSummaryDto(job);
+
+    return { ...dto, failureReason: null };
+  };
 
   const executeJobDeletion = async (idInput: string, context: TContext): Promise<void> => {
     const remove = policy.requireMutation("delete", options.monque.deleteJob?.bind(options.monque));

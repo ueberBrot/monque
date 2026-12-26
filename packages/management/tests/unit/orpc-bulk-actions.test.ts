@@ -202,9 +202,10 @@ describe("bulk job actions", () => {
         { jobId: limited.id, status: 400, error: "Quota reached" },
       ],
     });
-    expect(retryJob.mock.calls).not.toContainEqual([denied.id]);
+    expect(retryJob.mock.calls.map(([id]) => id)).not.toContain(denied.id);
     expect(authorizations).toStrictEqual([
       { action: "retryBulk", context, ids },
+      { action: "retry", context },
       ...jobs.map(({ job }) => ({ action: "retry", context, job })),
     ]);
   });

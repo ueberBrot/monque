@@ -1,5 +1,6 @@
 import { JobStateError } from "@monque/core";
 import type { PersistedJob } from "@monque/core";
+import { ORPCError } from "@orpc/server";
 import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -18,7 +19,13 @@ const nextRunAt = "2026-02-01T10:30:00.000Z";
 
 const mutations = [
   { route: "cancel", method: "cancelJob", action: "cancel", body: undefined, args: [] },
-  { route: "retry", method: "retryJob", action: "retry", body: undefined, args: [] },
+  {
+    route: "retry",
+    method: "retryJob",
+    action: "retry",
+    body: undefined,
+    args: [{ status: "pending" }],
+  },
   {
     route: "reschedule",
     method: "rescheduleJob",
@@ -77,9 +84,63 @@ describe("single job actions", () => {
         updatedAt: updatedAt.toISOString(),
       });
       expect(mutate).toHaveBeenCalledExactlyOnceWith(id, ...args);
-      expect(authorizations).toStrictEqual([{ action, context, job: target }]);
+      expect(authorizations).toStrictEqual([
+        { action, context, job: target },
+        { action: "read", context },
+      ]);
     },
   );
+
+  it.each(["returns false", "throws an ORPCError"])(
+    "hides the content of the changed job when the hook for reads %s",
+    async (denial) => {
+      const job = createManagementJob({ failReason: "Rejected jo@example.com", uniqueKey: "jo" });
+
+      const surface = createManagementSurface({
+        monque: createManagementMonque({
+          getJob: getManagementJobById(job),
+          cancelJob: mutateTo({ ...job, status: "cancelled" }),
+        }),
+        authorize: ({ action }) => {
+          if (action === "read" && denial === "throws an ORPCError") {
+            throw new ORPCError("UNAUTHORIZED");
+          }
+
+          return action === "cancel";
+        },
+      });
+
+      const id = job._id.toHexString();
+      const response = await handleManagementPost(surface, `/api/v1/jobs/${id}/actions/cancel`);
+      const dto = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(dto).toMatchObject({ id, status: "cancelled", payload: null, failureReason: null });
+      expect(dto).not.toHaveProperty("uniqueKey");
+    },
+  );
+
+  it("does not tell a caller without the permission whether a job exists", async () => {
+    const job = createManagementJob();
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque({ getJob: getManagementJobById(job) }, { mutations: true }),
+      authorize: () => false,
+    });
+
+    const [existing, missing] = [job._id, new ObjectId()].map(
+      (id) => `/api/v1/jobs/${id.toHexString()}`,
+    );
+
+    const responses = await Promise.all([
+      handleManagementPost(surface, `${existing}/actions/cancel`),
+      handleManagementPost(surface, `${missing}/actions/cancel`),
+      handleManagementDelete(surface, `${existing}`),
+      handleManagementDelete(surface, `${missing}`),
+    ]);
+
+    expect(responses.map(({ status }) => status)).toStrictEqual([403, 403, 403, 403]);
+  });
 
   it.each(mutations)(
     "reports a job that disappears before $method as not found",
