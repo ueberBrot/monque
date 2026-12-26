@@ -122,7 +122,8 @@ export interface MonqueOptions {
    */
   maxBackoffDelay?: number | undefined;
   /**
-   * How long `stop()` and `dispose()` wait for running jobs, in milliseconds.
+   * How long `stop()` waits for running jobs, in milliseconds. After this time, `dispose()` aborts
+   * their signals and waits until the handlers end.
    * @default 30000
    */
   shutdownTimeout?: number;
