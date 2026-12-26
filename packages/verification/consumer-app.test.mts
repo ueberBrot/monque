@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
@@ -131,7 +131,6 @@ describe("isolated package consumption", () => {
     const db = client.db(upgrade ? "upgrade" : "driver_6");
     const jobs = db.collection<VerificationJob>("monque_jobs");
     const snapshotPath = nodePath.join(process.env.MONQUE_VERIFY_SCRATCH, "legacy.json");
-    const checks = [];
     let monque: Monque | undefined;
     let server: Server | undefined;
     let resetTsed: (() => Promise<void>) | undefined;
@@ -208,7 +207,6 @@ describe("isolated package consumption", () => {
           beforeRestart,
           "Repeated initialization changed Jobs",
         );
-        checks.push("Upgrade and repeated initialization preserve Jobs and existing indexes");
 
         const managed = new Monque(db, {
           collectionName: "managed_jobs",
@@ -223,7 +221,6 @@ describe("isolated package consumption", () => {
         try {
           await managed.initialize();
           assert.deepEqual(await db.collection("managed_jobs").indexes(), managedIndexes);
-          checks.push("Managed indexes stay unchanged");
         } finally {
           await managed.stop();
         }
@@ -296,10 +293,6 @@ describe("isolated package consumption", () => {
 
       const rpcCapabilities = await rpc.capabilities();
       assert.deepEqual(rpcCapabilities, capabilities);
-      checks.push(
-        "Actual RPC capabilities match public HTTP",
-        "Authenticated Express reads, OpenAPI, and supported priority capabilities",
-      );
       const openapi = await request("/openapi.json");
       assert.strictEqual(openapi.status, 200);
       const openApiPayload: unknown = await openapi.json();
@@ -323,9 +316,7 @@ describe("isolated package consumption", () => {
           assert.ok(content.byteLength > 0);
         }),
       );
-      checks.push(
-        "Packed Dashboard serves deep links, runtime configuration, and entry assets under a nested mount",
-      );
+
       const require = createRequire(import.meta.url);
       const coreEntry: unknown = require("@monque/core");
       const managementEntry: unknown = require("@monque/management-express");
@@ -333,7 +324,6 @@ describe("isolated package consumption", () => {
       assert.ok(isCoreEntry(coreEntry));
       assert.ok(isManagementEntry(managementEntry));
       assert.ok(isDashboardEntry(dashboardEntry));
-      checks.push("ESM and CommonJS package entrypoints load");
 
       const driverManifest: unknown = require("mongodb/package.json");
       assert.ok(isVersionedPackage(driverManifest));
@@ -346,9 +336,6 @@ describe("isolated package consumption", () => {
       assert.ok(isDriverEntry(coreDriver));
       assert.strictEqual(coreDriver.MongoClient, MongoClient);
       await verifyMongoDB(monque, db, client);
-      checks.push(
-        "BSON round trips, concurrent deduplication, partial bulk failures, transactions, pagination, claims and scoped Change Streams",
-      );
 
       const { Configuration } = await import("@tsed/di");
       const { PlatformTest } = await import("@tsed/platform-http/testing");
@@ -380,9 +367,6 @@ describe("isolated package consumption", () => {
         service.isRunning(),
         false,
         "Producer-only Ts.ED instance started processing",
-      );
-      checks.push(
-        "Installed Ts.ED module bootstraps through DI and forwards priority intake and changes",
       );
 
       if (upgrade) {
@@ -419,26 +403,7 @@ describe("isolated package consumption", () => {
         assert.ok(connection !== undefined && connection.db !== undefined);
         const scheduler = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
         await verifyMongoDB(scheduler.monque, connection.db, connection.getClient(), false);
-        checks.push("Ts.ED/Mongoose 9.12 shares driver 7.8, BSON, sessions and native bulk errors");
       }
-
-      const versions: Record<string, string> = {};
-      await Promise.all(
-        ["core", "management", "management-express", "dashboard", "dashboard-express", "tsed"].map(
-          async (name) => {
-            const manifest: unknown = JSON.parse(
-              await readFile(`node_modules/@monque/${name}/package.json`, "utf-8"),
-            );
-
-            assert.ok(isVersionedPackage(manifest));
-            versions[`@monque/${name}`] = manifest.version;
-          },
-        ),
-      );
-      await writeFile(
-        "result.json",
-        `${JSON.stringify({ scenario, versions, checks, mongodb: driverManifest.version, runtime: { node: process.version } }, null, 2)}\n`,
-      );
     } finally {
       const serverToClose = server;
 

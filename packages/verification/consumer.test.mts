@@ -52,8 +52,6 @@ describe("isolated package consumption", () => {
       packages: z.record(z.string(), z.object({ name: z.string().optional() })),
     });
 
-    const packageManifestSchema = z.object({ name: z.string(), version: z.string() });
-
     const run = async (
       command: string,
       commandArgs: string[],
@@ -129,30 +127,10 @@ describe("isolated package consumption", () => {
     };
 
     const scratch = await mkdtemp(nodePath.join(tmpdir(), "monque-consumer-"));
-    const reportDirectory = nodePath.join(root, ".verification");
-
-    await mkdir(reportDirectory, { recursive: true });
-
-    await rm(nodePath.join(reportDirectory, "consumer.json"), { force: true });
-
     let container: StartedMongoDBContainer | undefined;
 
     try {
       const tarballs = await packRelease(root, packageNames, scratch);
-
-      const versions = Object.fromEntries(
-        await Promise.all(
-          packageNames.map(async (name) => {
-            const manifest = packageManifestSchema.parse(
-              JSON.parse(
-                await readFile(nodePath.join(scratch, "release", name, "package.json"), "utf-8"),
-              ),
-            );
-
-            return [manifest.name, manifest.version] as const;
-          }),
-        ),
-      );
 
       const cases = [
         { name: "current", mongodb: "7.8.0" },
@@ -256,8 +234,6 @@ describe("isolated package consumption", () => {
       await verifyTelemetry("1.9.0", "2.0.0");
       await verifyTelemetry("1.10.0", "3.0.0");
 
-      const results: unknown[] = [];
-
       const verifyCase = async (index: number): Promise<void> => {
         const scenario = cases[index];
 
@@ -350,28 +326,10 @@ describe("isolated package consumption", () => {
           },
         );
 
-        const result: unknown = JSON.parse(
-          await readFile(nodePath.join(directory, "result.json"), "utf-8"),
-        );
-
-        results.push(result);
         await verifyCase(index + 1);
       };
 
       await verifyCase(0);
-
-      const report = {
-        checkedAt: new Date().toISOString(),
-        orchestrator: { node: process.versions.node },
-        packages: versions,
-        results,
-      };
-
-      await writeFile(
-        nodePath.join(reportDirectory, "consumer.json"),
-        `${JSON.stringify(report, null, 2)}\n`,
-      );
-      console.log(JSON.stringify(report, null, 2));
     } finally {
       for (const { signal, handler } of signalHandlers) {
         process.off(signal, handler);
