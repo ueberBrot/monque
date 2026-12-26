@@ -13,8 +13,8 @@ describe("isolated package consumption", () => {
     const root = path.resolve(import.meta.dirname, "../../../..");
     const temporary = mkdtempSync(path.join(tmpdir(), "management-effect-consumer-"));
 
-    const run = (command: string, args: string[], cwd = temporary) =>
-      execFileSync(command, args, { cwd, stdio: "inherit" });
+    const run = (command: string, args: string[]) =>
+      execFileSync(command, args, { cwd: temporary, stdio: "inherit" });
 
     try {
       const dependencies: Record<string, string> = { effect: "4.2.1", mongodb: "7.10.1" };
