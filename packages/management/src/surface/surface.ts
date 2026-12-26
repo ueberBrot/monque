@@ -107,8 +107,8 @@ export const createManagementSurface = function createManagementSurface<TContext
     handler.handle = async (request: Request, handleOptions: HandleOptions = {}) => {
       const path = new URL(request.url).pathname.slice(handleOptions.prefix?.length);
 
-      // No route needs an escape, and a rule of the host for `/api/v1/jobs` misses `/api/v1/%6Aobs`.
-      if (path.includes("%")) {
+      // A rule of the host for `/api/v1/jobs` can miss `/api/v1/%6Aobs` and `/api/v1/jobs/`.
+      if (path.includes("%") || path.endsWith("/")) {
         return { matched: false };
       }
 

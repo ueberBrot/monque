@@ -66,8 +66,8 @@ The input of the hook always contains `action` and `context`. The other fields d
 The capabilities endpoint also calls the hook, to find out which buttons the Dashboard shows. These calls
 have no `job`, `ids` or `selector`.
 
-If a job does not exist, the API calls the hook without `job` before it answers `404`. A user without the
-permission gets `403` for every job ID, so the answer does not tell which jobs exist.
+If a job does not exist, the API calls the hook without `job` before it answers `404`. If the hook denies the
+action in this case too, the user gets `403` for every job ID and does not learn which jobs exist.
 
 The result of an action on one job is the changed job. If the hook denies `read` to this user, the result
 has no payload, failure reason or unique key.
@@ -149,7 +149,8 @@ const management = createManagementSurface({
 });
 ```
 
-A request to another host gets `403`, also a read or the health check. Write host names without a port. Any
+A request to another host gets `403`, also a read or the health check. Only the OpenAPI document of the
+adapters is not checked. Write host names without a port. Any
 other value throws a `TypeError`. The API reads the host from the URL of the `Request`. Without the option,
 every host is allowed.
 
@@ -265,7 +266,8 @@ Content-Type: application/json
 `action` is `cancel`, `retry`, `delete`, `reschedule` or `priority`. `reschedule` needs `nextRunAt` as an
 ISO string, and `priority` needs `priority`.
 
-The API calls `authorize` once with all `ids`, and then once for each `job`. For `cancel`, `retry` and
+The API calls `authorize` once with all `ids`, and then once for each job, as
+for an action on one job. For `cancel`, `retry` and
 `delete`, the first call uses the bulk name, for example `retryBulk`.
 
 If one job fails, the changes to the others stay. Check `errors` also if the status is `200`:

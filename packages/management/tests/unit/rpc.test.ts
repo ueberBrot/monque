@@ -123,20 +123,23 @@ describe("Management RPC transport", () => {
     await expect(client.jobs({ limit: "0" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
-  it("does not mount mutations on GET or match sibling prefixes and escaped paths", async () => {
+  it("does not mount mutations on GET or match other spellings of a path", async () => {
     const { surface } = connect({ monque: createManagementMonque() });
 
     await Promise.all(
-      ["/custom/rpc/cancelJobs", "/custom/rpc-other/health", "/custom/rpc/%68ealth"].map(
-        async (path) => {
-          const result = await surface.rpcHandler.handle(
-            new Request(`https://management.test${path}`),
-            { prefix: "/custom/rpc" },
-          );
+      [
+        "/custom/rpc/cancelJobs",
+        "/custom/rpc-other/health",
+        "/custom/rpc/%68ealth",
+        "/custom/rpc/health/",
+      ].map(async (path) => {
+        const result = await surface.rpcHandler.handle(
+          new Request(`https://management.test${path}`),
+          { prefix: "/custom/rpc" },
+        );
 
-          expect(result.matched).toBe(false);
-        },
-      ),
+        expect(result.matched).toBe(false);
+      }),
     );
   });
 });

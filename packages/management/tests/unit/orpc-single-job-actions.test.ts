@@ -120,6 +120,29 @@ describe("single job actions", () => {
     },
   );
 
+  it("does not change the job if the hook for reads fails", async () => {
+    const job = createManagementJob();
+    const cancelJob = mutateTo(job);
+
+    const surface = createManagementSurface({
+      monque: createManagementMonque({ getJob: getManagementJobById(job), cancelJob }),
+      authorize: ({ action }) => {
+        if (action === "read") {
+          throw new Error("The role service does not answer");
+        }
+
+        return true;
+      },
+    });
+
+    const path = `/api/v1/jobs/${job._id.toHexString()}/actions/cancel`;
+
+    const response = await handleManagementPost(surface, path);
+
+    expect(response.status).toBe(500);
+    expect(cancelJob).not.toHaveBeenCalled();
+  });
+
   it("does not tell a caller without the permission whether a job exists", async () => {
     const job = createManagementJob();
 

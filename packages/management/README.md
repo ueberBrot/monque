@@ -104,7 +104,8 @@ Send up to 100 job IDs to `/jobs/actions/selected`:
 `action` is `cancel`, `retry`, `delete`, `reschedule` or `priority`. `reschedule` needs `nextRunAt` as an
 ISO string.
 
-The API calls `authorize` once for the whole request with `ids`, and once for each job with `job`. The
+The API calls `authorize` once for the whole request with `ids`, and once for each job with `job`, or without
+it if the job does not exist. The
 response is `{ count, errors }`. If one job fails, the changes to the other jobs stay.
 
 ### Pause and resume

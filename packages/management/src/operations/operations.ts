@@ -313,20 +313,33 @@ export const createManagementOperations = function createManagementOperations<TC
     return cancelJob && (async (id) => await cancelJob(id));
   };
 
+  /** Returns a function that changes the job, if the caller has the permission. */
+  const prepareJobMutation = async (
+    input: SingleJobMutationInput,
+    idInput: string,
+    context: TContext,
+  ): Promise<() => Promise<PersistedJob>> => {
+    const mutate = policy.requireMutation(input.action, findJobMutator(input));
+    const { id, job } = await authorizeJobMutation(input.action, idInput, context);
+
+    return async () => {
+      const updated = await exposeError(async () => await mutate(id, job));
+
+      if (!updated) {
+        throw jobNotFound();
+      }
+
+      return updated;
+    };
+  };
+
   const executeJobMutation = async (
     input: SingleJobMutationInput,
     idInput: string,
     context: TContext,
-  ): Promise<PersistedJob> => {
-    const mutate = policy.requireMutation(input.action, findJobMutator(input));
-    const { id, job } = await authorizeJobMutation(input.action, idInput, context);
-    const updated = await exposeError(async () => await mutate(id, job));
-
-    if (!updated) {
-      throw jobNotFound();
-    }
-
-    return updated;
+  ): Promise<void> => {
+    const changeJob = await prepareJobMutation(input, idInput, context);
+    await changeJob();
   };
 
   const mayRead = async (context: TContext): Promise<boolean> => {
@@ -349,9 +362,12 @@ export const createManagementOperations = function createManagementOperations<TC
     idInput: string,
     context: TContext,
   ): Promise<JobDto> => {
-    const job = await executeJobMutation(input, idInput, context);
+    const changeJob = await prepareJobMutation(input, idInput, context);
+    // An error of the hook must reach the client before the job changes.
+    const readable = await mayRead(context);
+    const job = await changeJob();
 
-    if (await mayRead(context)) {
+    if (readable) {
       return await serializeJob(job, context);
     }
 
