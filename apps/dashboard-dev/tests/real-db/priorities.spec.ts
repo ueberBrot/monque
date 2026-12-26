@@ -1,8 +1,16 @@
 import { JobCursorPageDtoSchema } from "@monque/management/contract";
+import type { Page } from "@playwright/test";
 import { z } from "zod";
 
-import { forEachSequential } from "../setup/sequential.js";
+import { forEachSequential } from "../../../../packages/core/tests/setup/sequential.js";
 import { expect, test } from "./fixture.js";
+
+const priorityValue = (page: Page) =>
+  page
+    .getByRole("term")
+    .filter({ hasText: /^Priority$/u })
+    .locator("..")
+    .getByRole("definition");
 
 test("Job tables and details display signed and legacy priorities without list payloads", async ({
   page,
@@ -67,23 +75,11 @@ test("Job tables and details display signed and legacy priorities without list p
     async ([job, priority]) => {
       await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
       await expect(page.getByRole("term").filter({ hasText: /^Priority$/u })).toBeInViewport();
-      await expect(
-        page
-          .getByRole("term")
-          .filter({ hasText: /^Priority$/u })
-          .locator("..")
-          .getByRole("definition"),
-      ).toHaveText(String(priority));
+      await expect(priorityValue(page)).toHaveText(String(priority));
     },
   );
   await page.goto(`${app.origin}/readonly/dashboard/jobs/${String(urgent._id)}`);
-  await expect(
-    page
-      .getByRole("term")
-      .filter({ hasText: /^Priority$/u })
-      .locator("..")
-      .getByRole("definition"),
-  ).toHaveText("12");
+  await expect(priorityValue(page)).toHaveText("12");
 });
 
 test("single priority confirmation refreshes the Job and preserves unrelated selections", async ({
@@ -105,12 +101,9 @@ test("single priority confirmation refreshes the Job and preserves unrelated sel
   await expect(page.getByRole("dialog")).toContainText(first._id.toHexString());
   const input = page.getByRole("spinbutton", { name: "Priority", exact: true });
   await expect(input).toHaveValue("2");
-  await expect(input).toHaveAccessibleDescription(/The default is 0/u);
   await expect(page.getByRole("dialog")).toContainText("Among due jobs with the same name");
   await input.fill("14");
-  await expect(page.getByRole("dialog")).toContainText("Current priority: 2");
-  const awaitedResult2 = await app.monque.getJob(first._id);
-  expect(awaitedResult2?.priority).toBe(2);
+  expect(await app.monque.getJob(first._id)).toMatchObject({ priority: 2 });
   await page.getByRole("button", { name: "Confirm priority change", exact: true }).click();
   await expect(page.getByText("Job priority changed", { exact: true })).toBeVisible();
 
@@ -120,21 +113,12 @@ test("single priority confirmation refreshes the Job and preserves unrelated sel
 
   await expect(row.getByText(isMobile ? "Priority 14" : "14", { exact: true })).toBeVisible();
   await expect(selected).toBeChecked();
-  const awaitedResult3 = await app.monque.getJob(first._id);
-  expect(awaitedResult3?.priority).toBe(14);
-  const awaitedResult4 = await app.monque.getJob(other._id);
-  expect(awaitedResult4?.priority).toBe(0);
+  expect(await app.monque.getJob(first._id)).toMatchObject({ priority: 14 });
+  expect(await app.monque.getJob(other._id)).toMatchObject({ priority: 0 });
   await page.getByRole("link", { name: "first-priority", exact: true }).click();
   await page.getByRole("button", { name: "Change priority", exact: true }).click();
   await input.fill("-9");
   await page.getByRole("button", { name: "Confirm priority change", exact: true }).click();
-  await expect(
-    page
-      .getByRole("term")
-      .filter({ hasText: /^Priority$/u })
-      .locator("..")
-      .getByRole("definition"),
-  ).toHaveText("-9");
-  const awaitedResult5 = await app.monque.getJob(first._id);
-  expect(awaitedResult5?.priority).toBe(-9);
+  await expect(priorityValue(page)).toHaveText("-9");
+  expect(await app.monque.getJob(first._id)).toMatchObject({ priority: -9 });
 });

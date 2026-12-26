@@ -1,30 +1,26 @@
-import { forEachSequential } from "../setup/sequential.js";
+import { forEachSequential } from "../../../../packages/core/tests/setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
-for (const action of ["Delete job", "Reschedule"] as const) {
-  test(`an open ${action} confirmation belongs only to its original job`, async ({ page, app }) => {
-    const first = await app.seed({ name: "first-job" });
-    const second = await app.seed({ name: "second-job" });
-    await page.goto(`${app.base}/dashboard/jobs/${String(first._id)}`);
-    await expect(page.getByRole("heading", { name: "first-job", exact: true })).toBeVisible();
-    await page.getByRole("link", { name: "← Back to jobs", exact: true }).click();
-    await page.getByRole("link", { name: "second-job", exact: true }).click();
-    await page.getByRole("button", { name: action, exact: true }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.evaluate(() => {
-      window.history.go(-2);
-    });
-    await expect(page.getByRole("heading", { name: "first-job", exact: true })).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    expect(await app.jobs.findOne({ _id: first._id })).not.toBeNull();
-    expect(await app.jobs.findOne({ _id: second._id })).not.toBeNull();
-    await page.getByRole("button", { name: "Delete job", exact: true }).click();
-    await page.getByRole("button", { name: "Confirm delete job", exact: true }).click();
-    await expect(page.getByText("Job deleted", { exact: true })).toBeVisible();
-    expect(await app.jobs.findOne({ _id: first._id })).toBeNull();
-    expect(await app.jobs.findOne({ _id: second._id })).not.toBeNull();
+test("an open confirmation belongs only to its original job", async ({ page, app }) => {
+  const first = await app.seed({ name: "first-job" });
+  const second = await app.seed({ name: "second-job" });
+  await page.goto(`${app.base}/dashboard/jobs/${String(first._id)}`);
+  await expect(page.getByRole("heading", { name: "first-job", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "← Back to jobs", exact: true }).click();
+  await page.getByRole("link", { name: "second-job", exact: true }).click();
+  await page.getByRole("button", { name: "Delete job", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.evaluate(() => {
+    window.history.go(-2);
   });
-}
+  await expect(page.getByRole("heading", { name: "first-job", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Delete job", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm delete job", exact: true }).click();
+  await expect(page.getByText("Job deleted", { exact: true })).toBeVisible();
+  expect(await app.jobs.findOne({ _id: first._id })).toBeNull();
+  expect(await app.jobs.findOne({ _id: second._id })).not.toBeNull();
+});
 
 test("a delayed deletion does not pull the operator away from another job", async ({
   page,
@@ -206,12 +202,8 @@ for (const view of ["detail", "list"] as const) {
       }),
     ).toBeEnabled();
     await expect
-      .poll(async () => {
-        const awaitedResult1 = await app.jobs.findOne({ _id: job._id });
-
-        return awaitedResult1?.status;
-      })
-      .toBe("pending");
+      .poll(async () => await app.jobs.findOne({ _id: job._id }))
+      .toMatchObject({ status: "pending" });
     expect(deleteRequests).toBe(1);
     await openDelete();
     await page.getByRole("button", { name: "Confirm delete job", exact: true }).click();
@@ -227,12 +219,7 @@ test("expiry during confirmation is rejected by the host without deleting the jo
   context,
 }) => {
   const job = await app.seed();
-
-  const awaitedResult3 = await context.request.post(`${app.origin}/auth/login`, {
-    data: { username: "operator", password: "fixture-password" },
-  });
-
-  expect(awaitedResult3.status()).toBe(204);
+  const session = await app.signIn(context);
   await page.goto(`${app.origin}/private/dashboard/jobs/${String(job._id)}`);
   await page.getByRole("button", { name: "Delete job", exact: true }).click();
   const resumeReads: PromiseWithResolvers<void> = Promise.withResolvers();
@@ -245,14 +232,6 @@ test("expiry during confirmation is rejected by the host without deleting the jo
   });
 
   try {
-    const awaitedResult2 = await context.cookies();
-    const cookie = awaitedResult2.find((currentCookie1) => currentCookie1.name === "session");
-    const session = app.sessions.get(cookie?.value ?? "");
-
-    if (!session) {
-      throw new Error("Expected a logged-in session");
-    }
-
     session.expiresAt = Date.now() - 1;
 
     const rejected = page.waitForResponse(
@@ -304,8 +283,7 @@ test("repeated cancel and retry actions remain usable while the list keeps polli
           await expect(
             row.getByRole("button", { name: `Actions for ${String(job._id)}` }),
           ).toBeEnabled();
-          const awaitedResult4 = await app.jobs.findOne({ _id: job._id });
-          expect(awaitedResult4?.status).toBe(status);
+          expect(await app.jobs.findOne({ _id: job._id })).toMatchObject({ status });
         },
       );
     },

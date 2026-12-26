@@ -5,6 +5,7 @@ import type { Job } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
 import { test as base, expect } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import express from "express";
 import type { Request, RequestHandler } from "express";
 import { MongoClient } from "mongodb";
@@ -171,6 +172,23 @@ const createApp = async () => {
       await jobs.deleteMany({});
       sessions.clear();
       deniedPriorityJobIds.clear();
+    },
+    /** Signs the browser context in and returns its session, which a test can change. */
+    async signIn(context: BrowserContext, username: Role = "operator") {
+      const response = await context.request.post(`${origin}/auth/login`, {
+        data: { username, password: "fixture-password" },
+      });
+
+      expect(response.status()).toBe(204);
+      const cookies = await context.cookies();
+      const token = cookies.find((cookie) => cookie.name === "session")?.value;
+      const session = sessions.get(token ?? "");
+
+      if (!session) {
+        throw new Error("Missing server session");
+      }
+
+      return session;
     },
     async seed(overrides: Partial<Job> = {}) {
       const job = createJob(overrides);

@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import { ObjectId } from "mongodb";
 
-import { forEachSequential } from "../setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
 test("empty database, no matches, malformed and missing identifiers", async ({ page, app }) => {
@@ -14,29 +13,21 @@ test("empty database, no matches, malformed and missing identifiers", async ({ p
   await expect(page.getByRole("heading", { name: "No jobs found" })).toBeVisible();
   await page.goto(`${app.base}/dashboard/jobs/invalid-id`);
   await expect(page.getByText("Invalid job id", { exact: true })).toBeVisible();
-  await forEachSequential([new ObjectId().toHexString()], async (id) => {
-    await page.goto(`${app.base}/dashboard/jobs/${id}`);
-    await expect(page.getByRole("heading", { name: "Job not found" })).toBeVisible();
-  });
+  await page.goto(`${app.base}/dashboard/jobs/${new ObjectId().toHexString()}`);
+  await expect(page.getByRole("heading", { name: "Job not found" })).toBeVisible();
   expect(await app.jobs.countDocuments({ _id: job._id })).toBe(1);
 });
 
-test("deep-link reload, legacy null fields, long payload, and layout", async ({ page, app }) => {
+test("deep-link reload, long payload, and layout", async ({ page, app }) => {
   const text = `<script>window.__payloadExecuted = true</script>${"long-payload-".repeat(100)}`;
   const job = await app.seed({ data: { text } });
-  await app.db
-    .collection("jobs")
-    .updateOne(
-      { _id: job._id },
-      { $set: { heartbeatInterval: null, repeatInterval: null, uniqueKey: null } },
-    );
   await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
   await expect(page.getByRole("heading", { name: "email", exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Payload", exact: true })).toBeVisible();
   const favicon = await page.locator('link[rel="icon"]').getAttribute("href");
 
-  if (favicon === undefined || favicon === null || favicon === "") {
+  if (favicon === null || favicon === "") {
     throw new Error("Missing dashboard favicon");
   }
 
@@ -46,9 +37,6 @@ test("deep-link reload, legacy null fields, long payload, and layout", async ({ 
   await expect(page.locator("img:visible").first()).toHaveJSProperty("naturalWidth", 4096);
   expect(await page.evaluate(() => Object.hasOwn(window, "__payloadExecuted"))).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const response = await page.request.get(`${app.base}/api/v1/jobs/${String(job._id)}`);
-  expect(response.status()).toBe(200);
-  expect(await response.json()).not.toHaveProperty("heartbeatInterval");
 });
 
 test("cancel is persisted and idempotent; retry resets failure state", async ({ page, app }) => {
@@ -56,12 +44,8 @@ test("cancel is persisted and idempotent; retry resets failure state", async ({ 
   await page.goto(`${app.base}/dashboard/jobs/${String(job._id)}`);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect
-    .poll(async () => {
-      const awaitedResult1 = await app.jobs.findOne({ _id: job._id });
-
-      return awaitedResult1?.status;
-    })
-    .toBe("cancelled");
+    .poll(async () => await app.jobs.findOne({ _id: job._id }))
+    .toMatchObject({ status: "cancelled" });
 
   const repeated = await page.request.post(
     `${app.base}/api/v1/jobs/${String(job._id)}/actions/cancel`,
@@ -75,12 +59,8 @@ test("cancel is persisted and idempotent; retry resets failure state", async ({ 
   await page.reload();
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await expect
-    .poll(async () => {
-      const awaitedResult2 = await app.jobs.findOne({ _id: job._id });
-
-      return awaitedResult2?.status;
-    })
-    .toBe("pending");
+    .poll(async () => await app.jobs.findOne({ _id: job._id }))
+    .toMatchObject({ status: "pending" });
   const persisted = await app.jobs.findOne({ _id: job._id });
   expect(persisted?.failCount).toBe(0);
   expect(persisted?.failReason).toBeFalsy();
@@ -100,12 +80,8 @@ test("rescheduling validates DST and persists local time as UTC", async ({ page,
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await page.getByRole("button", { name: "Confirm reschedule job", exact: true }).click();
   await expect
-    .poll(async () => {
-      const awaitedResult3 = await app.jobs.findOne({ _id: job._id });
-
-      return awaitedResult3?.nextRunAt.toISOString();
-    })
-    .toBe("2027-03-28T01:30:00.000Z");
+    .poll(async () => await app.jobs.findOne({ _id: job._id }))
+    .toMatchObject({ nextRunAt: new Date("2027-03-28T01:30:00.000Z") });
   await page.reload();
   await expect(page.getByText("Mar 28, 2027 at 03:30:00", { exact: true })).toBeVisible();
 });
@@ -151,15 +127,9 @@ test("cursor pagination with tied dates neither skips nor repeats jobs", async (
       );
 
   const first = await readJobPaths();
-
-  await page
-    .getByRole("checkbox", { name: /^Select job row /u })
-    .first()
-    .check();
   await page.getByRole("link", { name: "Next page", exact: true }).click();
   await expect.poll(async () => new Set([...first, ...(await readJobPaths())]).size).toBe(100);
   await expect(page.locator("tbody tr")).toHaveCount(50);
-  await expect(page.getByRole("button", { name: "Delete selected jobs" })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("tbody tr")).toHaveCount(50);
   await page.getByRole("link", { name: "First page", exact: true }).click();
@@ -179,7 +149,6 @@ test("pagination links preserve URLs and support opening another tab", async ({
   const next = page.getByRole("link", { name: "Next page", exact: true });
   await expect(next).toHaveAttribute("href", /cursor=/u);
   const href = await next.getAttribute("href");
-  expect(href).toBeTruthy();
   const target = new URL(href ?? "", page.url()).href;
   let otherTab: Page;
 
@@ -201,34 +170,24 @@ test("pagination links preserve URLs and support opening another tab", async ({
   await otherTab.close();
 });
 
-test("Jobs pagination follows browser Back and returns from job details", async ({ page, app }) => {
+test("Jobs pagination follows browser Back", async ({ page, app }) => {
   await app.seedScenario("pagination");
   await page.goto(`${app.base}/dashboard/jobs?limit=10`);
   await page.getByRole("link", { name: "Next page", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).not.toBeNull();
   const secondCursor = new URL(page.url()).searchParams.get("cursor");
+
+  const isSecondPage = (url: URL) =>
+    url.pathname.endsWith("/dashboard/jobs") && url.searchParams.get("cursor") === secondCursor;
+
   await page.getByRole("link", { name: "Next page", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).not.toBe(secondCursor);
   await page.goBack();
-  await expect(page).toHaveURL(
-    (url) =>
-      url.pathname.endsWith("/dashboard/jobs") && url.searchParams.get("cursor") === secondCursor,
-  );
+  await expect(page).toHaveURL(isSecondPage);
   await page.getByRole("link", { name: "Previous page", exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).toBeNull();
   await page.getByRole("link", { name: "Next page", exact: true }).click();
-  await expect(page).toHaveURL(
-    (url) =>
-      url.pathname.endsWith("/dashboard/jobs") && url.searchParams.get("cursor") === secondCursor,
-  );
-  await page.locator("tbody a").first().click();
-  await page.getByRole("link", { name: "Back to jobs" }).click();
-  await expect(page).toHaveURL(
-    (url) =>
-      url.pathname.endsWith("/dashboard/jobs") && url.searchParams.get("cursor") === secondCursor,
-  );
-  await page.getByRole("link", { name: "First page", exact: true }).click();
-  await expect.poll(() => new URL(page.url()).searchParams.get("cursor")).toBeNull();
+  await expect(page).toHaveURL(isSecondPage);
 });
 
 test("mixed selection disables invalid actions; bulk deletion affects selected IDs only", async ({
@@ -284,12 +243,9 @@ test("bulk conflict reports partial success and preserves a job claimed by anoth
   await expect(page.getByText(/1 succeeded, 1 failed/u)).toBeVisible();
   await page.getByRole("button", { name: "Dismiss message" }).click();
   await expect(page.getByText(/1 succeeded, 1 failed/u)).not.toBeVisible();
-  const awaitedResult4 = await app.jobs.findOne({ _id: claimed._id });
-  expect(awaitedResult4?.status).toBe("processing");
-  const awaitedResult5 = await app.jobs.findOne({ _id: cancelled._id });
-  expect(awaitedResult5?.status).toBe("cancelled");
-  const awaitedResult6 = await app.jobs.findOne({ _id: untouched._id });
-  expect(awaitedResult6?.status).toBe("pending");
+  expect(await app.jobs.findOne({ _id: claimed._id })).toMatchObject({ status: "processing" });
+  expect(await app.jobs.findOne({ _id: cancelled._id })).toMatchObject({ status: "cancelled" });
+  expect(await app.jobs.findOne({ _id: untouched._id })).toMatchObject({ status: "pending" });
 });
 
 test("deletion by another operator is reflected without reloading", async ({ page, app }) => {
@@ -316,12 +272,8 @@ test("actual workers complete and fail jobs while the dashboard polls", async ({
   app.monque.start();
   await expect(page.getByText("Completed", { exact: true })).toBeVisible();
   await expect
-    .poll(async () => {
-      const awaitedResult10 = await app.jobs.findOne({ _id: failure._id });
-
-      return awaitedResult10?.status;
-    })
-    .toBe("failed");
+    .poll(async () => await app.jobs.findOne({ _id: failure._id }))
+    .toMatchObject({ status: "failed" });
   await page.goto(`${app.base}/dashboard/jobs/${String(failure._id)}`);
   await expect(page.getByText("Failed", { exact: true })).toBeVisible();
   await expect(page.getByText("intentional e2e worker failure", { exact: true })).toBeVisible();

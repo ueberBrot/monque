@@ -45,7 +45,7 @@ test("development MongoDB mode starts its scheduler and processes live demo jobs
   await expect(page.locator("tbody tr").first()).toContainText("Processing", { timeout: 15_000 });
   const reportLink = await page.locator("tbody tr").first().getByRole("link").getAttribute("href");
 
-  if (reportLink === undefined || reportLink === null || reportLink === "") {
+  if (reportLink === null || reportLink === "") {
     throw new Error("Missing report job link");
   }
 
@@ -63,7 +63,7 @@ test("development MongoDB mode starts its scheduler and processes live demo jobs
     await jobs.countDocuments({ name: "demo-webhook", status: "completed", failCount: 1 }),
   ).toBeGreaterThan(0);
   await expect
-    .poll(async () => await Promise.resolve(jobs.countDocuments({ name: "demo-report" })), {
+    .poll(async () => await jobs.countDocuments({ name: "demo-report" }), {
       timeout: 20_000,
     })
     .toBeGreaterThan(1);

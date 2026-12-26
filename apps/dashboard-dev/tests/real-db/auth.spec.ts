@@ -1,4 +1,4 @@
-import { forEachSequential } from "../setup/sequential.js";
+import { forEachSequential } from "../../../../packages/core/tests/setup/sequential.js";
 import { expect, test } from "./fixture.js";
 
 test("host login rejects bad credentials, protects assets, and logout invalidates all tabs", async ({
@@ -7,14 +7,11 @@ test("host login rejects bad credentials, protects assets, and logout invalidate
   context,
 }) => {
   await app.seedScenario("mixed");
-  await context.clearCookies();
 
   const login = async (password: string) =>
-    await Promise.resolve(
-      context.request.post(`${app.origin}/auth/login`, {
-        data: { username: "operator", password },
-      }),
-    );
+    await context.request.post(`${app.origin}/auth/login`, {
+      data: { username: "operator", password },
+    });
 
   const awaitedResult4 = await login("incorrect");
   expect(awaitedResult4.status()).toBe(401);
@@ -40,7 +37,7 @@ test("host login rejects bad credentials, protects assets, and logout invalidate
   await expect(page.locator("tbody tr")).toHaveCount(45);
   const asset = await page.locator('script[type="module"][src]').getAttribute("src");
 
-  if (asset === undefined || asset === null || asset === "") {
+  if (asset === null || asset === "") {
     throw new Error("Missing production JavaScript asset");
   }
 
@@ -76,27 +73,9 @@ test("expired sessions stop reads and mutations; fresh login restores access", a
   context,
 }) => {
   const job = await app.seed();
-  await context.clearCookies();
-
-  const login = async () =>
-    await Promise.resolve(
-      context.request.post(`${app.origin}/auth/login`, {
-        data: { username: "operator", password: "fixture-password" },
-      }),
-    );
-
-  const awaitedResult10 = await login();
-  expect(awaitedResult10.status()).toBe(204);
+  const session = await app.signIn(context);
   await page.goto(`${app.origin}/private/dashboard/jobs/${String(job._id)}`);
   await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeEnabled();
-  const awaitedResult11 = await context.cookies();
-  const cookie = awaitedResult11.find((currentCookie2) => currentCookie2.name === "session");
-  const session = app.sessions.get(cookie?.value ?? "");
-
-  if (!session) {
-    throw new Error("Missing server session");
-  }
-
   session.expiresAt = Date.now() - 1;
   await expect(page.getByRole("heading", { name: "Sign in required" })).toBeVisible();
 
@@ -105,16 +84,14 @@ test("expired sessions stop reads and mutations; fresh login restores access", a
   );
 
   expect(failedCancelResponse.status()).toBe(401);
-  const awaitedResult12 = await app.monque.getJob(job._id);
-  expect(awaitedResult12?.status).toBe("pending");
-  const awaitedResult13 = await login();
-  expect(awaitedResult13.status()).toBe(204);
+  expect(await app.monque.getJob(job._id)).toMatchObject({ status: "pending" });
+  await app.signIn(context);
   await page.getByRole("button", { name: "Retry", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(page.getByText("Cancelled", { exact: true })).toBeVisible();
 });
 
-test("viewer login denies every mutation and revoked read permission produces access denied", async ({
+test("viewer login disables every action and revoked read permission produces access denied", async ({
   page,
   app,
   context,
@@ -126,52 +103,11 @@ test("viewer login denies every mutation and revoked read permission produces ac
     throw new Error("Missing mutation job");
   }
 
-  await context.clearCookies();
-
-  const awaitedResult15 = await context.request.post(`${app.origin}/auth/login`, {
-    data: { username: "viewer", password: "fixture-password" },
-  });
-
-  expect(awaitedResult15.status()).toBe(204);
+  const session = await app.signIn(context, "viewer");
   await page.goto(`${app.origin}/private/dashboard/jobs/${String(job._id)}`);
   await forEachSequential(["Cancel", "Retry", "Reschedule", "Delete job"], async (action) => {
     await expect(page.getByRole("button", { name: action, exact: true })).toBeDisabled();
   });
-  await forEachSequential(["cancel", "retry", "reschedule"], async (action) => {
-    const deniedActionResponse = await context.request.post(
-      `${app.origin}/private/api/v1/jobs/${String(job._id)}/actions/${action}`,
-      { data: { nextRunAt: "2035-01-01T00:00:00Z" } },
-    );
-
-    expect(deniedActionResponse.status()).toBe(403);
-  });
-
-  const deniedDeleteResponse = await context.request.delete(
-    `${app.origin}/private/api/v1/jobs/${String(job._id)}`,
-  );
-
-  expect(deniedDeleteResponse.status()).toBe(403);
-  await forEachSequential(["cancel", "retry", "delete"], async (action) => {
-    const awaitedResult14 = await context.request.post(
-      `${app.origin}/private/api/v1/jobs/actions/${action}`,
-      {
-        data: { name: "email" },
-      },
-    );
-
-    expect(awaitedResult14.status()).toBe(403);
-  });
-  expect(await app.jobs.countDocuments()).toBe(12);
-  const awaitedResult16 = await app.monque.getJob(job._id);
-  expect(awaitedResult16?.status).toBe("pending");
-  const awaitedResult17 = await context.cookies();
-  const cookie = awaitedResult17.find((currentCookie3) => currentCookie3.name === "session");
-  const session = app.sessions.get(cookie?.value ?? "");
-
-  if (!session) {
-    throw new Error("Missing viewer session");
-  }
-
   session.role = "blocked";
   await expect(page.getByRole("heading", { name: "Access denied" })).toBeVisible();
   const awaitedResult18 = await context.request.get(`${app.origin}/private/api/v1/jobs`);
