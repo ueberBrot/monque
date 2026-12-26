@@ -217,6 +217,9 @@ db.monque_jobs.createIndex(
 );
 ```
 
+Keep the default name of the unique index, `name_1_uniqueKey_1`. `enqueueMany()` finds this name in the
+error text of MongoDB to recognize a duplicate job.
+
 If you use `jobRetention`, add these too. The second one is only for `jobRetention.cancelled`:
 
 ```javascript
