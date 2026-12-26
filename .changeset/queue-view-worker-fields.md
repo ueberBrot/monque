@@ -1,6 +1,8 @@
 ---
 "@monque/core": major
 "@monque/management": major
+"@monque/management-express": major
+"@monque/management-effect": major
 ---
 
-`paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` are now required in `QueueViewWorkerSummary` and in the queue views of the Management API. A `Monque` instance always returns them. If you pass your own scheduler object to the Management API, return all five fields for each worker. Otherwise the request for the queue views fails with status 500.
+`paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` are now required for each worker in the queue views. If you pass your own scheduler object to the Management API, return all five, otherwise the request fails with status 500.

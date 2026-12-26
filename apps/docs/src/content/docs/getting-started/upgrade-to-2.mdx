@@ -320,6 +320,8 @@ With `@monque/management-effect`:
 
 ## Dashboard
 
+- The Dashboard needs version 2.0 of the Management API. If you deploy them separately, for example with the
+  [Docker image](/monque/dashboard/docker/), upgrade both together.
 - Other websites can no longer show the Dashboard in a frame. If one of your websites does, add its origin
   to the new option `frameAncestors` of the adapter. See
   [Show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). The
@@ -347,6 +349,7 @@ With `@monque/management-effect`:
   parameter, remove it.
 - `context().get("MONQUE_JOB")` returns `undefined`. The job is the first argument of the job method, so pass it
   on to the services that need it.
+  A constructor runs before the job method. It can read the job ID from `context().id`.
 - Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
   `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. In a test that waits for a job,
   run it after `PlatformTest.create()`. See
