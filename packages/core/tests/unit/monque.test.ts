@@ -384,6 +384,22 @@ describe(Monque, () => {
         },
       );
 
+      it("aborts it and waits for it before it rejects with the error of a failed stop", async () => {
+        const stop = monque.stop.bind(monque);
+        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
+          await stop();
+          throw new Error("Stop failed");
+        });
+        const rejected = vi.fn<(error: Error) => void>();
+        const disposing = monque.dispose().catch(rejected);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(signal?.aborted).toBe(true);
+        expect(rejected).not.toHaveBeenCalled();
+        release();
+        await disposing;
+        expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
+      });
+
       it("waits for it in every call of stop()", async () => {
         const stopping = monque.stop();
         const stoppedAgain = vi.fn<() => void>();
