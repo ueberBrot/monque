@@ -43,7 +43,7 @@ export const jobIndexes = (retention: MonqueOptions["jobRetention"]): IndexDescr
     });
   }
 
-  if (retention?.cancelled !== undefined && retention.cancelled !== null) {
+  if (retention?.cancelled !== undefined) {
     indexes.push({
       key: { updatedAt: 1 },
       name: "monque_cancelled_retention",
@@ -51,7 +51,7 @@ export const jobIndexes = (retention: MonqueOptions["jobRetention"]): IndexDescr
     });
   }
 
-  return indexes.map((index) => ({ ...index, background: true }));
+  return indexes;
 };
 
 export const DUPLICATE_KEY = 11_000;

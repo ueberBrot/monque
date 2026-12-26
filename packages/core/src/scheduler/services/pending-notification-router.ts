@@ -50,16 +50,11 @@ export class PendingNotificationRouter {
   private run: NotificationRun | null = null;
   private readonly polls = new Set<Promise<void>>();
   private changeStreamActive = false;
-  private disposed = false;
   constructor(ctx: NotificationDependencies) {
     this.ctx = ctx;
   }
   /** Poll for all names now and at every interval. */
   start(): void {
-    if (!this.accepts()) {
-      return;
-    }
-
     const run = this.currentRun();
 
     if (!run.started) {
@@ -120,12 +115,8 @@ export class PendingNotificationRouter {
   }
   /** Also waits for the reads of every earlier close, because the database can close next. */
   async dispose(): Promise<void> {
-    this.disposed = true;
     this.close();
     await Promise.allSettled(this.polls);
-  }
-  private accepts(): boolean {
-    return !this.disposed && this.ctx.isRunning();
   }
   private currentRun(): NotificationRun {
     this.run ??= {
@@ -159,7 +150,7 @@ export class PendingNotificationRouter {
     nextRunAt: Date | undefined,
     pollNow: (run: NotificationRun) => void,
   ): void {
-    if (!this.accepts()) {
+    if (!this.ctx.isRunning()) {
       return;
     }
 

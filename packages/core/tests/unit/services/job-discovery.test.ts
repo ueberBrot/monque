@@ -42,7 +42,7 @@ describe(JobDiscovery, () => {
   );
 
   it.each(["answers", "fails"])("repeats a collation read that %s after the abort", async (end) => {
-    const read = Promise.withResolvers<{ collation: { locale: string } }>();
+    const read = Promise.withResolvers<Record<string, never>>();
     ctx.mockCollection.options.mockReturnValueOnce(read.promise);
     const aborted = discovery.matchesNamesExactly(controller.signal);
     controller.abort();
@@ -50,7 +50,7 @@ describe(JobDiscovery, () => {
     if (end === "fails") {
       read.reject(new Error("Connection closed"));
     } else {
-      read.resolve({ collation: { locale: "simple" } });
+      read.resolve({});
     }
 
     await expect(aborted).resolves.toBe(false);

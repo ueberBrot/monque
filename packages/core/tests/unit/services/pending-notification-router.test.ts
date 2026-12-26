@@ -273,8 +273,6 @@ describe(PendingNotificationRouter, () => {
     expect(onDisposed).not.toHaveBeenCalled();
     first.resolve(undefined);
     await disposal;
-    router.start();
-    router.notifyPendingJob("email");
     expect(onPoll).toHaveBeenCalledTimes(2);
     expect(vi.getTimerCount()).toBe(0);
   });

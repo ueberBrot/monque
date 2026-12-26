@@ -76,7 +76,6 @@ describe(ChangeStreamHandler, () => {
       tokens: replacement?.listenerCount("resumeTokenChanged"),
       closes: replacement?.listenerCount("close"),
     }).toStrictEqual({ closures: 1, changes: 0, tokens: 0, closes: 0 });
-    handler.setup();
     vi.advanceTimersByTime(10_000);
     expect(streams).toHaveLength(2);
   });

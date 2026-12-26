@@ -124,7 +124,7 @@ export class SchedulerMaintenance {
     const deletions = CLEANUP_STATUSES.map(async (status) => {
       const age = options.jobRetention?.[status];
 
-      if (age !== null && age !== undefined) {
+      if (age !== undefined) {
         await collection.deleteMany({ status, updatedAt: { $lt: new Date(now - age) } });
       }
     });

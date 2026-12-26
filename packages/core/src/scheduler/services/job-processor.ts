@@ -199,7 +199,7 @@ export class JobProcessor {
     for (const [name, streak] of this.due) {
       const openClaims = this.claimLimits.open - this.openClaims.size;
 
-      if (openClaims <= 0 || this.ctx.admission.isFull()) {
+      if (openClaims <= 0 || this.ctx.admission.freeInstanceSlots() <= 0) {
         return;
       }
 

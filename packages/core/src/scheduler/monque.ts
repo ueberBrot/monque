@@ -102,7 +102,6 @@ export class Monque extends EventEmitter {
   readonly #observe: ObserveOperation;
   #initialized: Initialized | null = null;
   #initialization: Promise<void> | null = null;
-  #disposed = false;
   #disposal: Promise<void> | null = null;
   readonly #stops = new Set<Promise<unknown>>();
   readonly #pendingPromises = new Set<Promise<unknown>>();
@@ -206,7 +205,7 @@ export class Monque extends EventEmitter {
     };
   }
   #assertLive(): void {
-    if (this.#disposed) {
+    if (this.#disposal) {
       throw new SchedulerStateError("Monque is disposed. Create a new instance.");
     }
   }
@@ -692,37 +691,22 @@ export class Monque extends EventEmitter {
       return this.#disposal;
     }
 
-    this.#disposed = true;
     const completion: PromiseWithResolvers<void> = Promise.withResolvers();
     this.#disposal = completion.promise;
     // Publish completion before stop listeners can reenter disposal.
-    const drains = Promise.allSettled([this.stop()]);
-    void this.#finishDisposal(drains).then(completion.resolve).catch(completion.reject);
+    completion.resolve(this.#finishDisposal(this.stop()));
 
     return this.#disposal;
   }
-  async #finishDisposal(drains: Promise<PromiseSettledResult<void>[]>): Promise<void> {
-    try {
-      await this.#initialization;
-    } catch {
-      // Nothing runs after a failed initialization.
-    }
-
+  async #finishDisposal(stopping: Promise<void>): Promise<void> {
+    // Only a failed stop rejects the disposal, and it must not skip the steps in between.
+    await Promise.allSettled([this.#initialization, stopping]);
     const initialized = this.#initialized;
-
-    try {
-      const results = await drains;
-      initialized?.processing.abortRunning();
-      const failure = results.find((result) => result.status === "rejected");
-
-      if (failure) {
-        throw failure.reason;
-      }
-    } finally {
-      // Keep admitted reads and writes alive until their native results settle.
-      await Promise.allSettled(this.#pendingPromises);
-      await initialized?.processing.dispose();
-    }
+    initialized?.processing.abortRunning();
+    // Keep admitted reads and writes alive until their native results settle.
+    await Promise.allSettled(this.#pendingPromises);
+    await initialized?.processing.dispose();
+    await stopping;
   }
   /**
    * Whether the scheduler is started. It does not ask MongoDB, so ping the database in your health

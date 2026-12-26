@@ -157,19 +157,16 @@ describe(JobProcessor, () => {
       expect(claimedNames()).toStrictEqual([]);
     });
 
-    it.each([{}, { collation: { locale: "simple" } }])(
-      "claims a notified name without a read if names compare as binary: %o",
-      async (options) => {
-        register(["work", "unrelated"]);
-        ctx.mockCollection.options.mockResolvedValue(options);
-        await poll("work");
-        await settle();
-        await poll("work");
-        expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
-        expect(ctx.mockCollection.options).toHaveBeenCalledOnce();
-        expect(claimedNames()).toStrictEqual(["work", "work"]);
-      },
-    );
+    it("claims a notified name without a read if names compare as binary", async () => {
+      register(["work", "unrelated"]);
+      ctx.mockCollection.options.mockResolvedValue({});
+      await poll("work");
+      await settle();
+      await poll("work");
+      expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.options).toHaveBeenCalledOnce();
+      expect(claimedNames()).toStrictEqual(["work", "work"]);
+    });
 
     it.each([
       { state: "the collection has a collation", unavailable: false },

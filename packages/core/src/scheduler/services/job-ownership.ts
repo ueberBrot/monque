@@ -21,7 +21,7 @@ const LEASE_EXPIRY = "$leaseExpiresAt";
 
 const CLAIM_ORDER = { priority: -1, nextRunAt: 1, _id: 1 } as const;
 
-const PRIMARY_READ = {
+export const PRIMARY_READ = {
   readPreference: "primary",
   readConcern: { level: "local" },
 } as const;
@@ -133,7 +133,6 @@ export class JobOwnership {
           : this.claimMany(name, claimIds, signal)),
     );
   }
-  /** Give back the jobs of these claims. */
   async releaseClaims(claimIds: readonly string[]): Promise<void> {
     const release = async () =>
       await this.ctx.collection.updateMany(this.claimFilter(claimIds), {
