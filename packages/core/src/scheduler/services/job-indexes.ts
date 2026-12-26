@@ -3,7 +3,7 @@ import type { IndexDescription, MongoServerError, WriteError } from "mongodb";
 import { JobStatus } from "@/jobs";
 import { isDriverError } from "@/shared";
 
-import type { MonqueOptions } from "../types.js";
+import type { ResolvedMonqueOptions } from "../options.js";
 
 /** Allows one pending or processing job for each name and unique key. */
 const UNIQUE_JOB_INDEX: IndexDescription = {
@@ -16,7 +16,9 @@ const UNIQUE_JOB_INDEX: IndexDescription = {
 };
 
 /** The indexes for claims, listings and cleanup. */
-export const jobIndexes = (retention: MonqueOptions["jobRetention"]): IndexDescription[] => {
+export const jobIndexes = (
+  retention: ResolvedMonqueOptions["jobRetention"],
+): IndexDescription[] => {
   const indexes: IndexDescription[] = [
     { key: { status: 1, nextRunAt: 1 } },
     UNIQUE_JOB_INDEX,

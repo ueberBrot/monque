@@ -142,7 +142,11 @@ export class JobProcessor {
   /** Abort the signal of every running handler. Their results are still recorded. */
   abortRunning(): void {
     for (const controller of this.runningHandlers) {
-      controller.abort();
+      try {
+        controller.abort();
+      } catch {
+        // A handler can freeze its signal. The scheduler waits for it, but must still abort the others.
+      }
     }
   }
   captureDrain(): ExecutionDrain {

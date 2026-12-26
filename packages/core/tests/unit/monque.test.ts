@@ -179,6 +179,20 @@ describe(Monque, () => {
       expect(indexes.map(({ name }) => name)).not.toContain("monque_cancelled_retention");
     });
 
+    it("uses the retention of a class with getters", async () => {
+      class Retention {
+        readonly #age = 10_000;
+
+        get cancelled() {
+          return this.#age;
+        }
+      }
+
+      await createMonque({ jobRetention: new Retention() }).initialize();
+      const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
+      expect(indexes.map(({ name }) => name)).toContain("monque_cancelled_retention");
+    });
+
     it.each([
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {
@@ -407,6 +421,29 @@ describe(Monque, () => {
         release();
         await disposing;
         expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
+      });
+
+      it("aborts the other jobs and waits for all if it froze its signal", async () => {
+        Object.freeze(signal);
+        const other: PromiseWithResolvers<void> = Promise.withResolvers();
+        const abortOther = vi.fn<() => void>();
+        monque.register("other", async (_job, context) => {
+          context.signal.addEventListener("abort", abortOther);
+          await other.promise;
+        });
+        mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+          JobFactoryHelpers.processing({ name: "other" }),
+        );
+        await vi.advanceTimersByTimeAsync(1000);
+        const disposed = vi.fn<() => void>();
+        const disposing = monque.dispose().then(disposed);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(abortOther).toHaveBeenCalledOnce();
+        other.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(disposed).not.toHaveBeenCalled();
+        release();
+        await disposing;
       });
 
       it("ends the processing if stop() fails before it does anything", async () => {

@@ -5,14 +5,24 @@ import { MonqueError } from "@/shared";
 import { MAX_TIMER_DELAY } from "./timers.js";
 import type { MonqueOptions, RetryOptions } from "./types.js";
 
-type OptionWithoutDefault = "maxBackoffDelay" | "jobRetention" | "instanceConcurrency";
+type OptionWithoutDefault = "maxBackoffDelay" | "instanceConcurrency";
+
+type JobRetention = {
+  readonly [Key in keyof NonNullable<MonqueOptions["jobRetention"]>]?: number | undefined;
+};
 
 /** Monque options after defaults apply. Options without a default stay optional. */
 export interface ResolvedMonqueOptions
   extends
-    Required<Omit<MonqueOptions, OptionWithoutDefault | "instrumentation" | "clock" | "random">>,
+    Required<
+      Omit<
+        MonqueOptions,
+        OptionWithoutDefault | "jobRetention" | "instrumentation" | "clock" | "random"
+      >
+    >,
     Pick<MonqueOptions, OptionWithoutDefault> {
   maxPayloadSize: number;
+  jobRetention: JobRetention | undefined;
   /** A tenth of `leaseDuration`, at most 30 seconds. */
   heartbeatInterval: number;
 }
@@ -63,6 +73,7 @@ const NON_NEGATIVE_DELAY: NumberRange = { min: 0, max: MAX_TIMER_DELAY };
 
 const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
   const leaseDuration = options.leaseDuration ?? 300_000;
+  const { jobRetention } = options;
 
   return {
     leaseDuration,
@@ -79,7 +90,13 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
     skipIndexCreation: options.skipIndexCreation ?? false,
     maxBackoffDelay: options.maxBackoffDelay,
     instanceConcurrency: options.instanceConcurrency,
-    jobRetention: options.jobRetention && { ...options.jobRetention },
+    // A spread would lose the getters of a class instance.
+    jobRetention: jobRetention && {
+      completed: jobRetention.completed,
+      failed: jobRetention.failed,
+      cancelled: jobRetention.cancelled,
+      interval: jobRetention.interval,
+    },
     maxPayloadSize: options.maxPayloadSize ?? MAX_PAYLOAD_SIZE,
   };
 };
