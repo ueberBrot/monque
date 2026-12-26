@@ -32,7 +32,11 @@ expect_invalid_configuration() {
   container=$(docker create --read-only --tmpfs /tmp "$@" "$image")
   docker start "$container" > /dev/null
   local exit_code
-  exit_code=$(timeout 10s docker wait "$container")
+  for ((attempt = 0; attempt < 50; attempt++)); do
+    if [[ "$(docker inspect --format '{{.State.Running}}' "$container")" == false ]]; then break; fi
+    sleep 0.2
+  done
+  exit_code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
   if [[ "$exit_code" == 0 ]]; then
     echo "Expected invalid startup configuration to fail: $*" >&2
     exit 1
@@ -110,7 +114,7 @@ for mount in / /ops/dashboard/ /ops.dashboard/; do
     expect_status 200 "$origin$prefix$route" --head
   done
 
-  asset=$(sed --silent --regexp-extended 's/.*src="([^"]+\.js)".*/\1/p' "$scratch/html" | head --lines=1)
+  asset=$(sed -nE 's/.*src="([^"]+\.js)".*/\1/p' "$scratch/html" | head -n 1)
   if [[ "$asset" != "$prefix"/assets/*.js ]]; then
     echo "Missing mount-aware JavaScript asset in $mount HTML: $asset" >&2
     exit 1

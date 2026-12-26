@@ -11,7 +11,11 @@ export default defineConfig({
         dependsOn: ["build"],
         cache: false,
       },
-      "lint:effect": { command: "effect-tsgo tsrs --noEmit --project tsconfig.json", cache: false },
+      "lint:effect": {
+        command: "effect-tsgo tsrs --noEmit --project tsconfig.json",
+        dependsOn: ["build"],
+        cache: false,
+      },
     },
   },
   pack: packagePack,
