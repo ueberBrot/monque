@@ -1,5 +1,11 @@
 import { setTimeout } from "node:timers/promises";
-import { defineJob, InvalidCronError, JobStatus, NonRetryableError } from "@monque/core";
+import {
+  defineJob,
+  InvalidCronError,
+  JobStatus,
+  MonqueError,
+  NonRetryableError,
+} from "@monque/core";
 import type { Job, JobHandlerContext, JobOf } from "@monque/core";
 import {
   context,
@@ -428,6 +434,12 @@ describe("MonqueModule", () => {
     await expect(bootstrapMonque({ imports: [EphemeralBlankCronJobs] })).rejects.toThrow(
       InvalidCronError,
     );
+  });
+
+  it("does not start with invalid scheduler options", async () => {
+    await expect(
+      bootstrapMonque({ monqueConfig: { defaultWorkerConcurrency: Number.NaN } }),
+    ).rejects.toThrow(MonqueError);
   });
 
   it("starts nothing when it is disabled", async () => {
