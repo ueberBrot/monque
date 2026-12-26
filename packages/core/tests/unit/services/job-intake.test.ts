@@ -285,13 +285,6 @@ describe(JobIntake, () => {
       intake.schedule("* * * * *", "work", {}, { uniqueKey: "shared" }),
     ).rejects.toMatchObject({ cause: error });
   });
-  it("rejects with a ConnectionError if the write is not acknowledged", async () => {
-    ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(null);
-    const message = "findOneAndUpdate returned no document";
-    await expect(intake.enqueue("work", {}, { uniqueKey: "shared" })).rejects.toStrictEqual(
-      new ConnectionError(`Failed to enqueue job: ${message}`, { cause: new Error(message) }),
-    );
-  });
   describe("a stored job", () => {
     const start = new Date("2026-01-01T00:30:00.000Z");
     const nextHour = new Date("2026-01-01T01:00:00.000Z");

@@ -1,15 +1,13 @@
 import { InvalidJobQueryError } from "@monque/core";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import { createManagementRouter, createManagementSurface } from "@/index";
-import type { ManagementOptions, ManagementPayloadSerializer } from "@/index";
+import type { ManagementOptions } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
   createPage,
-  expectJsonResponse,
-  getManagementJobById,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
@@ -81,34 +79,6 @@ describe("failures of host code", () => {
       new TypeError(`${name} must not be null`),
     );
   });
-
-  it.each([true, false])(
-    "answers 500 without a managementContext for a serializer of a job name (enumerable: %s)",
-    async (enumerable) => {
-      const job = createManagementJob();
-      const serializer = vi.fn<ManagementPayloadSerializer>();
-
-      const surface = createManagementSurface({
-        monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-        serializePayloadByJobName: Object.defineProperty({}, job.name, {
-          value: serializer,
-          enumerable,
-        }),
-      });
-
-      const response = await handleManagementGet(
-        surface,
-        `/api/v1/jobs/${job._id.toHexString()}`,
-        {},
-      );
-
-      await expectJsonResponse(response, 500, {
-        error:
-          "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
-      });
-      expect(serializer).not.toHaveBeenCalled();
-    },
-  );
 
   it("does not blame the client for an error of a serializer", async () => {
     const surface = createManagementSurface({

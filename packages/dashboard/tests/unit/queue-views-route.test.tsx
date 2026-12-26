@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-import { act, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createDashboardQueryClient } from "@/query-client";
 
 import { createJobDetail } from "../setup/job-detail";
-import { renderDashboardRoute } from "../setup/render-route";
-import { rpcResponse } from "../setup/rpc";
+import { refetchQueries, renderDashboardRoute } from "../setup/render-route";
+import { createRpcFetch } from "../setup/rpc";
 
 const job = createJobDetail();
 
@@ -44,28 +44,17 @@ const answers = new Map<string, object>([
 /** Opens the page, then refreshes it while the given operations fail with a status. */
 const refreshWithFailures = async (path: string, failures: Record<string, number>) => {
   const queryClient = createDashboardQueryClient();
-  let failing = false;
+  const active: Record<string, number> = {};
 
   await renderDashboardRoute({
     path,
     queryClient,
-    fetch: async (input, init) => {
-      const { pathname } = new URL(new Request(input, init).url);
-      const status = failing ? failures[pathname] : undefined;
-
-      return await Promise.resolve(
-        status === undefined
-          ? rpcResponse(answers.get(pathname))
-          : rpcResponse({ error: `Failed with ${status}` }, { status }),
-      );
-    },
+    fetch: createRpcFetch(answers, active),
   });
 
   await screen.findByRole("heading", { name: job.name });
-  failing = true;
-  await act(async () => {
-    await queryClient.refetchQueries();
-  });
+  Object.assign(active, failures);
+  await refetchQueries(queryClient);
 
   return await screen.findByRole("alert");
 };
@@ -74,10 +63,7 @@ describe("Queue View routes", () => {
   it("ignores unknown and invalid parameters in the address", async () => {
     await renderDashboardRoute({
       path: `/queue-views/${job.name}?utm_source=mail&limit=many`,
-      fetch: async (input, init) =>
-        await Promise.resolve(
-          rpcResponse(answers.get(new URL(new Request(input, init).url).pathname)),
-        ),
+      fetch: createRpcFetch(answers),
     });
 
     await expect(screen.findByRole("link", { name: job.id })).resolves.toBeInstanceOf(HTMLElement);

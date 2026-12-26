@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
-import type { QueryClient } from "@tanstack/react-query";
-import { act, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createDashboardQueryClient } from "@/query-client";
 
-import { renderDashboardRoute } from "../setup/render-route";
-import { rpcResponse } from "../setup/rpc";
+import { refetchQueries, renderDashboardRoute } from "../setup/render-route";
+import { createRpcFetch } from "../setup/rpc";
 
 const answers = new Map<string, object>([
   ["/rpc/health", { scheduler: { running: true } }],
@@ -20,16 +19,7 @@ const renderHealth = async (failures: Record<string, number>) => {
   await renderDashboardRoute({
     queryClient,
     path: "/health",
-    fetch: async (input, init) => {
-      const { pathname } = new URL(new Request(input, init).url);
-      const status = failures[pathname];
-
-      return await Promise.resolve(
-        status === undefined
-          ? rpcResponse(answers.get(pathname))
-          : rpcResponse({ error: `Failed with ${status}` }, { status }),
-      );
-    },
+    fetch: createRpcFetch(answers, failures),
   });
 
   return queryClient;
@@ -44,16 +34,10 @@ const openHealth = async () => {
   return { queryClient, failures };
 };
 
-const refresh = async (queryClient: QueryClient) => {
-  await act(async () => {
-    await queryClient.refetchQueries();
-  });
-};
-
 const refreshWithFailures = async (failures: Record<string, number>) => {
   const page = await openHealth();
   Object.assign(page.failures, failures);
-  await refresh(page.queryClient);
+  await refetchQueries(page.queryClient);
 };
 
 describe("Health route", () => {
@@ -88,9 +72,9 @@ describe("Health route", () => {
     async (status) => {
       const { queryClient, failures } = await openHealth();
       failures["/rpc/capabilities"] = status;
-      await refresh(queryClient);
+      await refetchQueries(queryClient);
       failures["/rpc/capabilities"] = 500;
-      await refresh(queryClient);
+      await refetchQueries(queryClient);
 
       await expect(
         screen.findByRole("heading", { name: "Dashboard data unavailable" }),

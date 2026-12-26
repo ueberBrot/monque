@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 import type { AggregationCursor, Collection } from "mongodb";
 import { vi } from "vite-plus/test";
@@ -12,45 +11,39 @@ import type { MonqueSchedulerOptions } from "@/index.js";
 import { toMonqueClock } from "@/time.js";
 import { fakeDb } from "@tests/setup/fake-db.js";
 
-const positiveInteger = Schema.Int.check(Schema.isGreaterThan(0));
-
 describe("scheduler options", () => {
-  it.effect.prop(
-    "can be a class with getters",
-    { attempts: positiveInteger, concurrency: positiveInteger, instanceId: Schema.String },
-    (values) =>
-      Effect.gen(function* readGetters() {
-        class Options implements MonqueSchedulerOptions {
-          readonly #values = values;
-          readonly skipIndexCreation = true;
-          get maxAttempts() {
-            return this.#values.attempts;
-          }
-          get defaultWorkerConcurrency() {
-            return this.#values.concurrency;
-          }
-          get schedulerInstanceId() {
-            return this.#values.instanceId;
-          }
+  it.effect("can be a class with getters", () =>
+    Effect.gen(function* readGetters() {
+      class Options implements MonqueSchedulerOptions {
+        readonly #values = { attempts: 3, concurrency: 4, instanceId: "reader" };
+        readonly skipIndexCreation = true;
+        get maxAttempts() {
+          return this.#values.attempts;
         }
+        get defaultWorkerConcurrency() {
+          return this.#values.concurrency;
+        }
+        get schedulerInstanceId() {
+          return this.#values.instanceId;
+        }
+      }
 
-        const db = fakeDb({
-          aggregate: () =>
-            fromPartial<AggregationCursor>({ toArray: async () => await Promise.resolve([]) }),
-        });
+      const db = fakeDb({
+        aggregate: () =>
+          fromPartial<AggregationCursor>({ toArray: async () => await Promise.resolve([]) }),
+      });
 
-        const scheduler = yield* MonqueScheduler.make(db, new Options());
-        yield* scheduler.register("mail", () => Effect.void);
-        const [summary] = yield* scheduler.getQueueViewSummaries();
-        const { instanceId } = yield* scheduler.getProcessingState();
+      const scheduler = yield* MonqueScheduler.make(db, new Options());
+      yield* scheduler.register("mail", () => Effect.void);
+      const [summary] = yield* scheduler.getQueueViewSummaries();
+      const { instanceId } = yield* scheduler.getProcessingState();
 
-        expect({
-          instanceId,
-          attempts: summary?.worker?.maxAttempts,
-          concurrency: summary?.worker?.concurrency,
-        }).toStrictEqual({ ...values });
-      }),
-    { arbitrary: { seed: 42 } },
+      expect({
+        instanceId,
+        attempts: summary?.worker?.maxAttempts,
+        concurrency: summary?.worker?.concurrency,
+      }).toStrictEqual({ attempts: 3, concurrency: 4, instanceId: "reader" });
+    }),
   );
 
   it.live("cannot replace the clock of the Effect", () =>

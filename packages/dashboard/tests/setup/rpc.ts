@@ -42,3 +42,17 @@ export const rpcInput = async (request: Request) => {
     })
     .parse(JSON.parse(text)).json;
 };
+
+/** Answers each path from `answers`, or with the status that `failures` has for it. */
+export const createRpcFetch =
+  (answers: ReadonlyMap<string, object>, failures: Record<string, number> = {}): typeof fetch =>
+  async (input, init) => {
+    const { pathname } = new URL(new Request(input, init).url);
+    const status = failures[pathname];
+
+    return await Promise.resolve(
+      status === undefined
+        ? rpcResponse(answers.get(pathname))
+        : rpcResponse({ error: `Failed with ${status}` }, { status }),
+    );
+  };

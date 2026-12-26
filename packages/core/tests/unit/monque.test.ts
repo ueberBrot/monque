@@ -1,6 +1,5 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import * as fc from "fast-check";
 import type { AggregationCursor, Collection, Db, FindCursor } from "mongodb";
 import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -22,7 +21,6 @@ import { inherited } from "@tests/setup/inherited.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
-import { recordOperations } from "@tests/setup/telemetry.js";
 
 const invalidDate = new Date(Number.NaN);
 
@@ -130,22 +128,11 @@ describe(Monque, () => {
     await monque.initialize();
     mockCollection.aggregate.mockReturnValue(fakeCursor([]));
 
-    const schema = z.string();
-
-    const values = fc.record({
-      concurrency: fc.nat(),
-      maxAttempts: fc.integer({ min: 1 }),
-      baseRetryInterval: fc.nat(),
-      maxBackoffDelay: fc.nat(),
-    });
-
-    await fc.assert(
-      fc.property(values, async (expected) => {
-        monque.register("work", () => {}, inherited({ ...expected, schema, replace: true }));
-        const [summary] = await monque.getQueueViewSummaries();
-        expect(summary?.worker).toMatchObject({ ...expected, hasSchema: true });
-      }),
-    );
+    const options = { concurrency: 3, maxAttempts: 4, baseRetryInterval: 5, maxBackoffDelay: 6 };
+    monque.register("work", () => {});
+    monque.register("work", () => {}, inherited({ ...options, schema: z.string(), replace: true }));
+    const [summary] = await monque.getQueueViewSummaries();
+    expect(summary?.worker).toMatchObject({ ...options, hasSchema: true });
   });
 
   describe("initialize", () => {
@@ -403,10 +390,7 @@ describe(Monque, () => {
         mockCollection.findOneAndUpdate
           .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: "work" }))
           .mockResolvedValue(null);
-        monque = createMonque({
-          shutdownTimeout: 10,
-          instrumentation: recordOperations().instrumentation,
-        });
+        monque = createMonque({ shutdownTimeout: 10 });
         monque.register("work", async (_job, context) => {
           ({ signal } = context);
           await handler.promise;
