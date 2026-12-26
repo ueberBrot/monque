@@ -22,9 +22,6 @@ interface DiscoveryContext {
   readonly notifyObservedJob: NotifyPendingJob;
 }
 
-const hasSimpleCollation = (value: unknown): value is { locale: "simple" } =>
-  typeof value === "object" && value !== null && "locale" in value && value.locale === "simple";
-
 /** Finds the names that have due jobs, and when the next job becomes due. */
 export class JobDiscovery {
   private exactNames: Promise<boolean> | null = null;
@@ -83,7 +80,7 @@ export class JobDiscovery {
       const collation: unknown = options["collation"];
 
       if (!signal.aborted) {
-        return collation === undefined || collation === null || hasSimpleCollation(collation);
+        return collation === undefined;
       }
     } catch (error) {
       if (!signal.aborted) {
