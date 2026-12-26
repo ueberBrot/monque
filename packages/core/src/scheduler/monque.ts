@@ -700,8 +700,8 @@ export class Monque extends EventEmitter {
    *
    * It stops like `stop()`. After `shutdownTimeout` it aborts the `signal` of every handler that
    * still runs. Then it waits for these handlers and for started writes, so a handler that ignores
-   * its signal delays it, and a handler must not await it. Side effects of an aborted handler can
-   * still finish. The MongoDB connection of the application stays open.
+   * its signal delays it. A handler and an overridden `stop()` must not await it. Side effects of an
+   * aborted handler can still finish. The MongoDB connection of the application stays open.
    */
   // oxlint-disable-next-line typescript/promise-function-async -- An async method would wrap the shared disposal Promise and lose identity.
   dispose(): Promise<void> {
