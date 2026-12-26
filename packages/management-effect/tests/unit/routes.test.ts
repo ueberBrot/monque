@@ -88,6 +88,24 @@ describe("management handler", () => {
     }),
   );
 
+  it.effect.each([
+    ["/ops/api/v1/health?verbose=1", 200],
+    ["/ops/x/../api/v1/health", 404],
+    ["/ops/x/%2e%2e/api/v1/health", 404],
+    ["/ops\\api/v1/health", 404],
+  ] as const)("answers the original path %s with %i", ([url, status]) =>
+    Effect.gen(function* originalPath() {
+      const monque = yield* makeOfflineScheduler("original-path");
+      const request = HttpServerRequest.fromWeb(new Request("http://localhost")).modify({ url });
+
+      const response = yield* createManagementEffectHandler({ monque, basePath: "/ops" }).pipe(
+        Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+      );
+
+      expect(response.status).toBe(status);
+    }),
+  );
+
   it.effect("fails with the error of the context hook", () =>
     Effect.gen(function* contextFailure() {
       const monque = yield* makeOfflineScheduler("context-error");

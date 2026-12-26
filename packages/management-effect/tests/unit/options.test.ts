@@ -137,10 +137,35 @@ describe("options that change while the handler runs", () => {
 });
 
 describe("options", () => {
+  it.effect.each([
+    ["https://ops.example.com:3000", undefined, 200],
+    ["https://evil.example", undefined, 403],
+    ["https://ops.example.com", "evil.example", 403],
+  ] as const)("can limit the hosts for %s with the header %s", ([origin, host, status]) =>
+    Effect.gen(function* limitHosts() {
+      const options = yield* makeOptions({ allowedHosts: ["ops.example.com"] });
+      const headers = new Headers(host === undefined ? {} : { host });
+
+      const response = yield* createManagementEffectHandler(options).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(`${origin}/api/v1/health`, { headers })),
+        ),
+      );
+
+      expect(response.status).toBe(status);
+    }),
+  );
+
   it.effect("can have a serializer that is not enumerable", () =>
     Effect.gen(function* hiddenSerializer() {
       const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};
-      Object.defineProperty(serializers, "mail", { value: () => Effect.succeed("redacted") });
+      Object.defineProperty(serializers, "hidden", { value: "redacted" });
+      Object.defineProperty(serializers, "mail", {
+        value(this: { hidden: string }) {
+          return Effect.succeed(this.hidden);
+        },
+      });
 
       const options = yield* makeOptions({
         serializePayloadByJobName: serializers,
@@ -378,7 +403,7 @@ describe("scheduler facade", () => {
   it.effect("keeps the object that owns a method", () =>
     Effect.gen(function* facadeOwner() {
       const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
-      const owner = { allowed: true, found: job };
+      const owner = { allowed: true, found: job, payload: "redacted" };
 
       const host: ManagementEffectOptions & typeof owner = {
         ...owner,
@@ -392,11 +417,12 @@ describe("scheduler facade", () => {
         authorize(this: typeof owner) {
           return Effect.succeed(this.allowed);
         },
+        serializePayload(this: typeof owner) {
+          return Effect.succeed(this.payload);
+        },
       };
 
-      const response = yield* makeClient(host)(jobPath);
-
-      expect(response.status).toBe(200);
+      expect(yield* readPayload(makeClient(host))).toBe("redacted");
     }),
   );
 
