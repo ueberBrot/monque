@@ -16,7 +16,7 @@ import {
   SchedulerStateError,
 } from "@/shared";
 import { createMockContext, fakeCursor, JobFactoryHelpers } from "@tests/factories";
-import { everyNameIsDue } from "@tests/setup/claims.js";
+import { everyNameIsDue, renewals } from "@tests/setup/claims.js";
 import { stringContainingMatcher } from "@tests/setup/matchers.js";
 import type { MockFunction } from "@tests/setup/mock-function.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
@@ -469,6 +469,11 @@ describe(Monque, () => {
         const disposing = Promise.allSettled([monque.dispose()]);
         await vi.advanceTimersByTimeAsync(10);
         expect(monque.isRunning()).toBe(false);
+        mockCollection.updateMany.mockClear();
+        await vi.advanceTimersByTimeAsync(60_000);
+        const { updateMany } = mockCollection;
+        expect(renewals(updateMany).length).toBeGreaterThan(0);
+        expect(updateMany).toHaveBeenCalledTimes(renewals(updateMany).length);
         release();
         await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
       });

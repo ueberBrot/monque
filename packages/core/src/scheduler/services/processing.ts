@@ -121,10 +121,8 @@ export class Processing {
     }
 
     const { clock, emit, options } = this.ctx;
-    this.run = null;
     const drain = this.processor.captureDrain();
-    this.notifications.close();
-    run.maintenance?.beginDrain();
+    this.endRun();
 
     // A job that outlasts the timeout still runs, so it must keep its claim.
     const endMaintenance = async () => {
@@ -151,8 +149,7 @@ export class Processing {
   /** Start no more jobs, and abort the signal of every running handler. */
   abort(): void {
     // A subclass can override `stop()` and fail before it stops the processing.
-    this.run = null;
-    this.notifications.close();
+    this.endRun();
     this.processor.abortRunning();
   }
   notifyPendingJob(name?: string, nextRunAt?: Date): void {
@@ -170,5 +167,12 @@ export class Processing {
       this.notifications.dispose(),
       endMaintenance(),
     ]);
+  }
+  /** Claim no more jobs. The leases of the running jobs are still renewed. */
+  private endRun(): void {
+    const { run } = this;
+    this.run = null;
+    this.notifications.close();
+    run?.maintenance?.beginDrain();
   }
 }
