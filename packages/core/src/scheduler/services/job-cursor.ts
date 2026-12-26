@@ -1,15 +1,15 @@
-import { ObjectId } from "mongodb";
+import { Long, ObjectId } from "mongodb";
 import type { Document, Filter } from "mongodb";
 
 import { JobCursorSortDirection, JobCursorSortField } from "@/jobs";
-import type { JobCursorSort, PersistedJob } from "@/jobs";
+import type { JobCursorSort } from "@/jobs";
 import { InvalidCursorError } from "@/shared";
 
 /** The place of a job in a sorted listing. */
 interface CursorPosition {
   readonly id: ObjectId;
-  /** Of the sorted field. Null in a listing sorted by ID. */
-  readonly date: Date | null;
+  /** Milliseconds of the sorted field. Null for a job without a date and in a listing sorted by ID. */
+  readonly date: Long | null;
 }
 
 interface CursorPayload {
@@ -19,8 +19,9 @@ interface CursorPayload {
   readonly date: string | null;
 }
 
-const isDate = (value: unknown): value is string =>
-  typeof value === "string" && !Number.isNaN(Date.parse(value));
+/** Tell whether a value is a date in milliseconds, or null for a job without a date. */
+const isDate = (value: unknown): value is string | null =>
+  value === null || (typeof value === "string" && /^-?\d{1,19}$/u.test(value));
 
 const isCursorPayload = (value: unknown): value is CursorPayload => {
   if (typeof value !== "object" || value === null) {
@@ -50,15 +51,31 @@ const parsePayload = (cursor: string): CursorPayload => {
   }
 };
 
+/**
+ * The expression that reads the date for a cursor. MongoDB formats it, because it can store dates that
+ * are NaN in JavaScript. A value of another type stays as it is, and its cursor is invalid.
+ */
+export const cursorDate = (by: JobCursorSort["by"]) => {
+  if (by === JobCursorSortField.IDENTIFIER) {
+    return null;
+  }
+
+  const field = `$${by}`;
+
+  return {
+    $cond: [
+      { $eq: [{ $type: field }, "date"] },
+      { $toString: { $toLong: field } },
+      { $ifNull: [field, null] },
+    ],
+  };
+};
+
 /** Encode the position of a job as an opaque string that belongs to this sort. */
 export const encodeCursor = (
-  job: Pick<PersistedJob, "_id" | "createdAt" | "updatedAt" | "nextRunAt">,
+  { _id: id, cursorDate: date }: { readonly _id: ObjectId; readonly cursorDate: string | null },
   { by, direction }: JobCursorSort,
-): string => {
-  const date = by === JobCursorSortField.IDENTIFIER ? null : job[by];
-
-  return Buffer.from(JSON.stringify({ id: job._id, by, direction, date })).toString("base64url");
-};
+): string => Buffer.from(JSON.stringify({ id, by, direction, date })).toString("base64url");
 
 const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPosition => {
   const { id, by, direction, date } = parsePayload(cursor);
@@ -67,7 +84,33 @@ const decodeCursor = (cursor: string, sort: JobCursorSort): CursorPosition => {
     throw new InvalidCursorError("Cursor does not match requested sort");
   }
 
-  return { id: new ObjectId(id), date: date === null ? null : new Date(date) };
+  return { id: new ObjectId(id), date: date === null ? null : Long.fromString(date) };
+};
+
+/** Select the jobs after a position. Jobs with a null or missing date sort before all dates. */
+const selectAfter = (
+  { id, date }: CursorPosition,
+  by: JobCursorSort["by"],
+  operator: "$gt" | "$lt",
+): Filter<Document> => {
+  const afterId = { _id: { [operator]: id } };
+
+  if (by === JobCursorSortField.IDENTIFIER) {
+    return afterId;
+  }
+
+  if (date === null) {
+    const withDate = operator === "$gt" ? [{ [by]: { $ne: null } }] : [];
+
+    return { $or: [{ [by]: null, ...afterId }, ...withDate] };
+  }
+
+  // Unlike a query operator, $lt in an expression also finds the jobs without a date.
+  const dates = [`$${by}`, { $toDate: date }];
+
+  return {
+    $or: [{ $expr: { [operator]: dates } }, { $expr: { $eq: dates }, ...afterId }],
+  };
 };
 
 /**
@@ -86,16 +129,8 @@ export const seek = (cursor: string | null, sort: JobCursorSort, isForward: bool
     _id: order,
   };
 
-  if (cursor === null) {
-    return { mongoSort, after: null };
-  }
-
-  const { id, date } = decodeCursor(cursor, sort);
-
-  const after: Filter<Document> =
-    date === null
-      ? { _id: { [operator]: id } }
-      : { $or: [{ [by]: { [operator]: date } }, { [by]: date, _id: { [operator]: id } }] };
-
-  return { mongoSort, after };
+  return {
+    mongoSort,
+    after: cursor === null ? null : selectAfter(decodeCursor(cursor, sort), by, operator),
+  };
 };

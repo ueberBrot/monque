@@ -1,4 +1,5 @@
 import { fromPartial } from "@total-typescript/shoehorn";
+import { Long } from "mongodb";
 import type { Document, WithId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
@@ -16,7 +17,7 @@ const BY_UPDATE = {
 
 const ID = "507f1f77bcf86cd799439011";
 
-const DATE = "2026-02-01T12:00:00.000Z";
+const DATE = String(Date.UTC(2026, 1, 1));
 
 interface CursorPayload {
   readonly id?: string | number | null;
@@ -28,18 +29,16 @@ interface CursorPayload {
 const cursorOf = (payload: CursorPayload): string =>
   Buffer.from(JSON.stringify(payload)).toString("base64url");
 
-const readOptions = (sort: Record<string, number>, limit = 50) => ({
-  sort,
-  limit: limit + 1,
-  maxTimeMS: 30_000,
-});
-
 describe(CursorListing, () => {
   let ctx: ReturnType<typeof createMockContext>;
 
+  /** MongoDB adds the date for the cursor to each job. */
   const returnJobs = (jobs: WithId<Document>[]) => {
-    ctx.mockCollection.find.mockReturnValue(
-      fromPartial({ toArray: async () => await Promise.resolve([...jobs]) }),
+    ctx.mockCollection.aggregate.mockReturnValue(
+      fromPartial({
+        toArray: async () =>
+          await Promise.resolve(jobs.map((job) => ({ cursorDate: null, ...job }))),
+      }),
     );
   };
 
@@ -48,6 +47,9 @@ describe(CursorListing, () => {
     ctx = createMockContext();
     listing = new CursorListing(ctx.collection);
   });
+
+  const readPipelines = () =>
+    ctx.mockCollection.aggregate.mock.calls.map(([pipeline = []]) => pipeline);
 
   const issueCursor = async (options: CursorOptions = {}) => {
     const page = await listing.getJobsWithCursor(options);
@@ -72,21 +74,23 @@ describe(CursorListing, () => {
       async ({ by, direction, read, order, operator }) => {
         const job = JobFactory.build();
         const options = { sort: { by, direction }, direction: read, filter: { name: "work" } };
-        returnJobs([job]);
+        const byDate = by === "updatedAt";
+        returnJobs([{ ...job, cursorDate: byDate ? DATE : null }]);
         const cursor = await issueCursor(options);
         await listing.getJobsWithCursor({ ...options, cursor });
-        const { _id, updatedAt } = job;
-        const byDate = by === "updatedAt";
-        const after = { _id: { [operator]: _id } };
+        const after = { _id: { [operator]: job._id } };
+        const dates = ["$updatedAt", { $toDate: Long.fromString(DATE) }];
 
         const position = byDate
-          ? { $or: [{ updatedAt: { [operator]: updatedAt } }, { updatedAt, ...after }] }
+          ? { $or: [{ $expr: { [operator]: dates } }, { $expr: { $eq: dates }, ...after }] }
           : after;
 
-        const page = readOptions({ ...(byDate && { updatedAt: order }), _id: order });
-        expect(ctx.mockCollection.find.mock.calls).toStrictEqual([
-          [{ name: "work" }, page],
-          [{ name: "work", ...position }, page],
+        const sort = { ...(byDate && { updatedAt: order }), _id: order };
+        expect(
+          readPipelines().map(([match, sorting, limit]) => [match, sorting, limit]),
+        ).toStrictEqual([
+          [{ $match: { name: "work" } }, { $sort: sort }, { $limit: 51 }],
+          [{ $match: { name: "work", ...position } }, { $sort: sort }, { $limit: 51 }],
         ]);
       },
     );
@@ -99,7 +103,10 @@ describe(CursorListing, () => {
         hasNextPage: false,
         hasPreviousPage: false,
       });
-      expect(ctx.mockCollection.find).toHaveBeenCalledWith({}, readOptions({ _id: 1 }));
+      expect(ctx.mockCollection.aggregate).toHaveBeenCalledWith(
+        [{ $match: {} }, { $sort: { _id: 1 } }, { $limit: 51 }, { $set: { cursorDate: null } }],
+        { maxTimeMS: 30_000 },
+      );
     });
     it.each([
       { problem: "no base64", cursor: "!!!InvalidBase64!!!" },
@@ -109,7 +116,7 @@ describe(CursorListing, () => {
         { id: null },
         { id: 42 },
         { id: "not-an-id" },
-        { date: null },
+        { date: "" },
         { date: 123 },
         { date: "not-a-date" },
         { by: "identifier" },
@@ -121,7 +128,7 @@ describe(CursorListing, () => {
       const error = await rejectionOf(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE }));
       expect(error).toBeInstanceOf(InvalidCursorError);
       expect(error.message).toBe("Invalid cursor payload");
-      expect(ctx.mockCollection.find).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
     });
     it.each([
       { by: "identifier", direction: "asc", date: null },
@@ -132,7 +139,7 @@ describe(CursorListing, () => {
       await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toThrow(
         new InvalidCursorError("Cursor does not match requested sort"),
       );
-      expect(ctx.mockCollection.find).not.toHaveBeenCalled();
+      expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
     });
   });
   describe("page assembly", () => {
@@ -164,10 +171,9 @@ describe(CursorListing, () => {
       const summary = await listing.getJobSummariesWithCursor();
       expect(summary.cursor).toBe(full.cursor);
       expect(summary.jobs[0]).not.toHaveProperty("data");
-      expect(ctx.mockCollection.find).toHaveBeenLastCalledWith(
-        {},
-        { ...readOptions({ _id: 1 }), projection: { data: 0 } },
-      );
+      const [fullRead, summaryRead] = readPipelines();
+      expect(fullRead).not.toContainEqual({ $unset: "data" });
+      expect(summaryRead).toContainEqual({ $unset: "data" });
     });
     it.each([0, 1.5, 1001, Number.NaN])(
       "rejects invalid page size %s before reading",
@@ -178,7 +184,7 @@ describe(CursorListing, () => {
         await expect(listing.getJobSummariesWithCursor({ limit })).rejects.toBeInstanceOf(
           InvalidJobQueryError,
         );
-        expect(ctx.mockCollection.find).not.toHaveBeenCalled();
+        expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
       },
     );
     it.each([
