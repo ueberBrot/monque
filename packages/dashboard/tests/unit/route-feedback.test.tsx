@@ -16,8 +16,8 @@ describe("Router feedback", () => {
   it.each(["loader", "render"])(
     "retries a failed route %s through router invalidation",
     async (failure) => {
-      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
       let failed = true;
       const root = createRootRoute({ component: Outlet });
 
@@ -44,19 +44,14 @@ describe("Router feedback", () => {
         defaultErrorComponent: DashboardRouteError,
       });
 
-      try {
-        render(<RouterProvider router={router} />);
-        await screen.findByRole("heading", { name: "Dashboard route failed" });
-        failed = false;
-        fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-        await expect(
-          screen.findByRole("heading", { name: "Recovered page" }),
-        ).resolves.toBeInstanceOf(HTMLElement);
-        expect(router.state.location.pathname).toBe("/queue-views");
-      } finally {
-        warn.mockRestore();
-        error.mockRestore();
-      }
+      render(<RouterProvider router={router} />);
+      await screen.findByRole("heading", { name: "Dashboard route failed" });
+      failed = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+      await expect(
+        screen.findByRole("heading", { name: "Recovered page" }),
+      ).resolves.toBeInstanceOf(HTMLElement);
+      expect(router.state.location.pathname).toBe("/queue-views");
     },
   );
 });

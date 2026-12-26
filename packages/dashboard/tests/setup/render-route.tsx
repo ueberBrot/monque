@@ -1,3 +1,4 @@
+import { createMemoryHistory } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 
 import { createDashboardManagementApi } from "@/management-client";
@@ -9,24 +10,25 @@ export const renderDashboardRoute = async ({
   path,
   fetch,
   queryClient = createDashboardQueryClient(),
+  apiBaseUrl = "/",
+  pollingIntervalMs,
 }: {
   readonly path: string;
   readonly fetch: typeof globalThis.fetch;
   readonly queryClient?: ReturnType<typeof createDashboardQueryClient>;
+  readonly apiBaseUrl?: string;
+  readonly pollingIntervalMs?: number | undefined;
 }): Promise<ReturnType<typeof getRouter>> => {
-  window.history.pushState({}, "", path);
-
   const managementApi = createDashboardManagementApi({
     fetch,
-    apiBaseUrl: "/",
+    apiBaseUrl,
     origin: window.location.origin,
   });
 
-  const router = getRouter({
-    managementApi,
-    queryClient,
-    runtimeConfig: { apiBaseUrl: "/", basePath: "/", pollingIntervalMs: 10_000 },
-  });
+  const router = getRouter(
+    { managementApi, queryClient, runtimeConfig: { apiBaseUrl, pollingIntervalMs, basePath: "/" } },
+    { history: createMemoryHistory({ initialEntries: [path] }) },
+  );
 
   await router.load();
   render(<DashboardProviders queryClient={queryClient} router={router} />);

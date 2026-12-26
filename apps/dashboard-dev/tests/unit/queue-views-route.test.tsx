@@ -3,8 +3,8 @@ import { createMockManagementFetch } from "@dashboard-dev/mock/management-server
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vite-plus/test";
 
+import { renderDashboardRoute } from "../../../../packages/dashboard/tests/setup/render-route";
 import { rpcInput } from "../../../../packages/dashboard/tests/setup/rpc";
-import { createDashboardHarness } from "../setup/dashboard-harness.js";
 
 const readSetting = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
 
@@ -13,7 +13,9 @@ describe("Queue View route", () => {
     const requests: unknown[] = [];
     const mock = createMockManagementFetch({ scenarioId: "pending-jobs" });
 
-    createDashboardHarness("/queue-views/send-email", {
+    await renderDashboardRoute({
+      path: "/queue-views/send-email",
+      apiBaseUrl: "/api",
       fetch: async (input, init) => {
         const request = new Request(input, init);
         const data = await rpcInput(request);
@@ -21,7 +23,7 @@ describe("Queue View route", () => {
 
         return await mock(request);
       },
-    }).render();
+    });
     await screen.findByRole("heading", { name: "Filtered jobs" });
     expect(
       ["Attempt limit", "Base retry delay", "Payload validation"].map(readSetting),
@@ -38,7 +40,11 @@ describe("Queue View route", () => {
   });
 
   it("offers another page only while more jobs exist", async () => {
-    createDashboardHarness("/queue-views/send-email?limit=4").render();
+    await renderDashboardRoute({
+      path: "/queue-views/send-email?limit=4",
+      apiBaseUrl: "/api",
+      fetch: createMockManagementFetch(),
+    });
     fireEvent.click(await screen.findByRole("link", { name: "Next page" }));
     await screen.findByRole("link", { name: "Back to first page" });
     expect(screen.getByText("4 jobs on this page")).toBeInstanceOf(HTMLElement);
