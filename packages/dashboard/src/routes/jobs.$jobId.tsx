@@ -26,7 +26,7 @@ import { JobDetailView } from "@/features/jobs/job-detail-view";
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
 import type { JobsRouteSearchInput } from "@/features/jobs/job-list-search";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
-import { resolveDashboardApiErrorState } from "@/management-errors";
+import { resolveDashboardReadState } from "@/management-errors";
 
 /** Search parameters of the link back. An invalid value falls back to its default. */
 const jobDetailSearchSchema = z.object({
@@ -180,11 +180,15 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     return <JobDetailPending />;
   }
 
-  const refreshErrorHeading = jobQuery.data ? "Job detail could not be refreshed" : undefined;
-
-  const readError = jobQuery.isError
-    ? resolveDashboardApiErrorState(jobQuery.error, "job", refreshErrorHeading)
-    : null;
+  const { error: readError, showContent } = resolveDashboardReadState({
+    errors: [jobQuery.error, capabilitiesQuery.error],
+    hasData: jobQuery.data !== undefined,
+    // A 404 means that the job is missing only if the job request failed.
+    resource: jobQuery.isError ? "job" : "health",
+    refreshFailureTitle: capabilitiesQuery.isLoadingError
+      ? "Your permissions could not be loaded"
+      : "Job detail could not be refreshed",
+  });
 
   const errorPanel = readError ? (
     <DashboardState {...readError}>
@@ -204,7 +208,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
     </DashboardState>
   ) : null;
 
-  if (!jobQuery.data || (readError && readError.code !== "error")) {
+  if (!showContent || !jobQuery.data) {
     return errorPanel;
   }
 
@@ -238,7 +242,7 @@ const JobDetail = ({ jobId }: { readonly jobId: string }) => {
           <JobDetailActions
             job={job}
             busy={mutation.isPending}
-            capabilities={capabilitiesQuery.isError ? undefined : capabilitiesQuery.data}
+            capabilities={capabilitiesQuery.data}
             onRunAction={(input) => {
               mutation.mutate({ ...input, jobIds: [jobId] });
             }}

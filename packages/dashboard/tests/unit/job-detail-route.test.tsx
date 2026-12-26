@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { JobDto } from "@monque/management/contract";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { parseJobsRouteSearch } from "@/features/jobs/job-list-search";
@@ -40,6 +40,30 @@ const createJobDetailFetch =
       ? rpcResponse(job)
       : createOrpcErrorResponse("NOT_FOUND", 404, "Route not found");
   };
+
+const notEnabled = "Your host application has not enabled this action for you.";
+const notLoaded = "Your permissions have not loaded yet.";
+
+const renderWithCapabilities = async (answerCapabilities: typeof fetch) => {
+  const job = createJobDetail();
+  const queryClient = createDashboardQueryClient();
+  await renderDashboardRoute({
+    queryClient,
+    path: `/jobs/${job.id}`,
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+
+      return new URL(request.url).pathname === "/rpc/capabilities"
+        ? await answerCapabilities(request)
+        : await createJobDetailFetch(job)(request);
+    },
+  });
+  await screen.findByRole("heading", { name: job.name });
+
+  return { job, queryClient };
+};
+
+const cancelButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel" });
 
 describe("Job detail route", () => {
   afterEach(() => {
@@ -185,6 +209,65 @@ describe("Job detail route", () => {
     await screen.findByRole("heading", { name: "No jobs found" });
     expect(requests.filter((path) => path === "/rpc/deleteJob")).toHaveLength(1);
     expect(requests.filter((path) => path === "/rpc/job")).toHaveLength(1);
+  });
+
+  describe("permissions", () => {
+    it("are not reported as missing while they load", async () => {
+      const pending = Promise.withResolvers<Response>();
+      await renderWithCapabilities(async () => await pending.promise);
+
+      expect(cancelButton()).toMatchObject({ disabled: true, title: notLoaded });
+      fireEvent.click(screen.getByRole("button", { name: "Why are actions unavailable?" }));
+      expect(document.body.textContent).toContain(notLoaded);
+      expect(document.body.textContent).not.toContain(notEnabled);
+    });
+
+    it("can be requested again after the first request failed", async () => {
+      let failing = true;
+      await renderWithCapabilities(async (input) => {
+        if (failing) {
+          throw new TypeError("Failed to fetch");
+        }
+
+        return await createJobDetailFetch(createJobDetail())(input);
+      });
+
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Your permissions could not be loaded");
+      expect(cancelButton()).toMatchObject({ disabled: true, title: notLoaded });
+      failing = false;
+      const panel = within(alert.closest("section") ?? alert);
+      fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+      await waitFor(() => {
+        expect(cancelButton().disabled).toBe(false);
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each([
+      ["INTERNAL_SERVER_ERROR", 500],
+      ["NOT_FOUND", 404],
+    ])("stay in use when a refresh fails with %s", async (code, status) => {
+      let failing = false;
+
+      const { job, queryClient } = await renderWithCapabilities(async (input) =>
+        failing
+          ? createOrpcErrorResponse(code, status, "Request failed.")
+          : await createJobDetailFetch(createJobDetail())(input),
+      );
+
+      await waitFor(() => {
+        expect(cancelButton().disabled).toBe(false);
+      });
+      failing = true;
+      await act(async () => {
+        await queryClient.refetchQueries();
+      });
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Job detail could not be refreshed");
+      expect(screen.getByRole("heading", { name: job.name })).toBeInstanceOf(HTMLElement);
+      expect(cancelButton().disabled).toBe(false);
+    });
   });
 
   it.each(["queueLimit=many", "queueLimit=500", "queueCursor=123"])(
