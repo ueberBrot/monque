@@ -144,7 +144,7 @@ describe("Management RPC transport", () => {
     }
 
     const { surface } = connect({ monque: createManagementMonque() });
-    const request = new Request("https://management.test/custom/rpc/health");
+    const request = new Request("https://management.test/custom/rpc/health", { method: "POST" });
     const { matched } = await surface.rpcHandler.handle(request, new HandleOptions());
     expect(matched).toBe(true);
   });
