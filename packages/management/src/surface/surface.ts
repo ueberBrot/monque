@@ -10,7 +10,7 @@ import type { ManagementOptions } from "../operations/index.js";
 import { createManagementRouter } from "../orpc/index.js";
 import type { ManagementOpenApiContext } from "../orpc/index.js";
 import { createLimitedRequest } from "./body-limit.js";
-import { isTrustedMutationRequest, parseTrustedOrigins } from "./csrf.js";
+import { createRequestCheck } from "./request-check.js";
 
 /**
  * The handlers of the Management API.
@@ -72,23 +72,25 @@ export const createManagementSurface = function createManagementSurface<TContext
     throw new TypeError("maxBodySize must be a nonnegative safe integer");
   }
 
-  const trustedOrigins = parseTrustedOrigins(options.trustedOrigins ?? []);
+  const checkRequest = createRequestCheck(options);
 
-  const trustedRequests = new WeakMap<object, boolean>();
+  const denials = new WeakMap<object, string>();
 
   type Handler = RPCHandler<C>;
 
   type HandleOptions = Partial<FriendlyStandardHandlerHandleOptions<C>>;
 
   const prepare = (request: Request, handleOptions: HandleOptions) => {
-    const trusted = isTrustedMutationRequest(request, trustedOrigins);
+    const denial = checkRequest(request);
 
     // SAFETY: The context factory below is always present, satisfying the official required/optional context union.
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Normalize a conditional generic options type.
     const preparedOptions = {
       ...handleOptions,
       context: async (standardRequest: StandardHandlerInterceptorOptions<C>["request"]) => {
-        trustedRequests.set(standardRequest, trusted);
+        if (denial !== undefined) {
+          denials.set(standardRequest, denial);
+        }
 
         // oxlint-disable-next-line anti-slop/no-runtime-typeof -- oRPC accepts a context or a function that creates it.
         return await (typeof handleOptions.context === "function"
@@ -103,6 +105,13 @@ export const createManagementSurface = function createManagementSurface<TContext
   const protect = <T extends Handler>(handler: T): T => {
     const handle = handler.handle.bind(handler);
     handler.handle = async (request: Request, handleOptions: HandleOptions = {}) => {
+      const path = new URL(request.url).pathname.slice(handleOptions.prefix?.length);
+
+      // No route needs an escape, and a rule of the host for `/api/v1/jobs` misses `/api/v1/%6Aobs`.
+      if (path.includes("%")) {
+        return { matched: false };
+      }
+
       const prepared = prepare(request, handleOptions);
 
       return await handle(prepared.request, prepared.options);
@@ -111,19 +120,21 @@ export const createManagementSurface = function createManagementSurface<TContext
     return handler;
   };
 
-  const requireTrustedOrigin = async <A>(interceptorOptions: {
+  const rejectDenied = async <A>(interceptorOptions: {
     request: object;
     next: () => Promise<A>;
   }): Promise<A> => {
-    if (trustedRequests.get(interceptorOptions.request) === false) {
-      throw new ORPCError("FORBIDDEN", { message: "Untrusted request origin" });
+    const message = denials.get(interceptorOptions.request);
+
+    if (message !== undefined) {
+      throw new ORPCError("FORBIDDEN", { message });
     }
 
     return await interceptorOptions.next();
   };
 
   return {
-    rpcHandler: protect(new RPCHandler(router, { interceptors: [requireTrustedOrigin] })),
+    rpcHandler: protect(new RPCHandler(router, { interceptors: [rejectDenied] })),
     openApiHandler: protect(
       new OpenAPIHandler(router, {
         errorResponseBodyEncoder: (error) => ({
@@ -132,7 +143,7 @@ export const createManagementSurface = function createManagementSurface<TContext
               ? "Internal server error"
               : error.message,
         }),
-        interceptors: [requireTrustedOrigin],
+        interceptors: [rejectDenied],
       }),
     ),
   };

@@ -107,17 +107,18 @@ const toPromiseOptions = <TContext, R>(
       const { name } = input.job;
       const byName = options.serializePayloadByJobName ?? {};
       const named = Object.hasOwn(byName, name) ? byName[name] : undefined;
-      const serializer = named ?? options.serializePayload;
+      const serializer = named ?? options.serializePayload?.bind(options);
 
       return serializer ? serializer(input) : Effect.succeed(input.payload);
     });
 
-  const { maxBodySize, trustedOrigins } = options;
+  const { allowedHosts, maxBodySize, trustedOrigins } = options;
   let hasSerializer = false;
 
   return {
     ...(maxBodySize !== undefined && { maxBodySize }),
     ...(trustedOrigins !== undefined && { trustedOrigins }),
+    ...(allowedHosts !== undefined && { allowedHosts }),
     get monque() {
       return readOption(() => toPromiseScheduler(options.monque, run));
     },

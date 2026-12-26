@@ -177,6 +177,38 @@ describe("Management HTTP mutation origins", () => {
     );
   });
 
+  it.each([
+    ["GET", "http://ops.example.com:3000/api/v1/jobs", 200],
+    ["GET", "http://[::1]:3000/api/v1/jobs", 200],
+    ["GET", "http://evil.example:3000/api/v1/jobs", 403],
+    ["GET", "http://evil.example:3000/api/v1/health", 403],
+    ["POST", "http://evil.example:3000/api/v1/jobs/actions/delete", 403],
+  ])("answers %s %s with %i if it allows only its own hosts", async (method, url, status) => {
+    const surface = createManagementSurface({
+      monque: createManagementMonque({}, { mutations: true }),
+      allowedHosts: ["ops.example.com", "[::1]"],
+    });
+
+    const { response } = await surface.openApiHandler.handle(
+      new Request(url, { method, headers: { origin: new URL(url).origin } }),
+      { context: {} },
+    );
+
+    expect(response?.status).toBe(status);
+  });
+
+  it.each([
+    "",
+    "*.example.com",
+    "OPS.example.com",
+    "ops.example.com:3000",
+    "http://ops.example.com",
+  ])("rejects the allowed host %j", (host) => {
+    expect(() =>
+      createManagementSurface({ monque: createManagementMonque(), allowedHosts: [host] }),
+    ).toThrow(new TypeError(`Invalid allowed host: ${host}`));
+  });
+
   it("names the invalid trusted origin", () => {
     expect(() =>
       createManagementSurface({

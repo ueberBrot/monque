@@ -12,6 +12,16 @@ import type { ManagementEffectOptions } from "./options.js";
 import { createEffectSurface } from "./surface.js";
 
 /**
+ * A URL resolves a path such as `/health/../jobs`. The router and the middleware of the host already
+ * decided with the original path whether the client can send this request.
+ */
+const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
+  !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
+
+const isBelow = (basePath: string | undefined, pathname: string): boolean =>
+  basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
+
+/**
  * Creates an Effect that answers one request of the Management API.
  *
  * Provide `HttpServerRequest`, a `Scope` and the services of your hooks for each request. The Effect
@@ -39,7 +49,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const effectiveUrl = url.value;
     const { pathname } = effectiveUrl;
 
-    if (basePath !== undefined && pathname !== basePath && !pathname.startsWith(`${basePath}/`)) {
+    if (!isOriginalPath(request.url, pathname) || !isBelow(basePath, pathname)) {
       return HttpServerResponse.empty({ status: 404 });
     }
 

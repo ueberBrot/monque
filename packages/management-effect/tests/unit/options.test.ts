@@ -137,6 +137,14 @@ describe("options that change while the handler runs", () => {
 });
 
 describe("options", () => {
+  it.effect("can limit the hosts of the API", () =>
+    Effect.gen(function* limitHosts() {
+      const send = makeClient(yield* makeOptions({ allowedHosts: ["ops.example.com"] }));
+
+      expect((yield* send("/api/v1/health")).status).toBe(403);
+    }),
+  );
+
   it.effect("can have a serializer that is not enumerable", () =>
     Effect.gen(function* hiddenSerializer() {
       const serializers: NonNullable<ManagementEffectOptions["serializePayloadByJobName"]> = {};
@@ -378,7 +386,7 @@ describe("scheduler facade", () => {
   it.effect("keeps the object that owns a method", () =>
     Effect.gen(function* facadeOwner() {
       const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
-      const owner = { allowed: true, found: job };
+      const owner = { allowed: true, found: job, payload: "redacted" };
 
       const host: ManagementEffectOptions & typeof owner = {
         ...owner,
@@ -392,11 +400,12 @@ describe("scheduler facade", () => {
         authorize(this: typeof owner) {
           return Effect.succeed(this.allowed);
         },
+        serializePayload(this: typeof owner) {
+          return Effect.succeed(this.payload);
+        },
       };
 
-      const response = yield* makeClient(host)(jobPath);
-
-      expect(response.status).toBe(200);
+      expect(yield* readPayload(makeClient(host))).toBe("redacted");
     }),
   );
 

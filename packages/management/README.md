@@ -53,6 +53,7 @@ the identity as `managementContext`. The hooks receive it as `context`.
 | `serializePayloadByJobName` | The same for single job names. It takes precedence over `serializePayload`.                           |
 | `serializeText`             | Changes `failureReason` and `uniqueKey` of each returned job. They can repeat payload values.         |
 | `trustedOrigins`            | Other origins from which a browser can send requests.                                                 |
+| `allowedHosts`              | Host names of the API. A request to another host gets `403`. The default allows every host.           |
 | `maxBodySize`               | Largest request body in bytes. The default is 65,536.                                                 |
 | `parallelCapabilityChecks`  | If `true`, the capabilities endpoint calls `authorize` for all actions at once.                       |
 

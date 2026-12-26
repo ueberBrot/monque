@@ -58,13 +58,19 @@ The input of the hook always contains `action` and `context`. The other fields d
 
 | Field                | Set for                          |
 | -------------------- | -------------------------------- |
-| `job`                | An action on one job             |
+| `job`                | An action on one job that exists |
 | `ids`                | The first check of a selection   |
 | `selector`           | An action on all jobs that match |
 | `name`, `instanceId` | Pause and resume                 |
 
 The capabilities endpoint also calls the hook, to find out which buttons the Dashboard shows. These calls
 have no `job`, `ids` or `selector`.
+
+If a job does not exist, the API calls the hook without `job` before it answers `404`. A user without the
+permission gets `403` for every job ID, so the answer does not tell which jobs exist.
+
+The result of an action on one job is the changed job. If the hook denies `read` to this user, the result
+has no payload, failure reason or unique key.
 
 A `read` is allowed or denied as a whole. You cannot hide single jobs or job names with the hook.
 
@@ -130,9 +136,26 @@ reads.
 The API compares `Origin` with the URL of the `Request`. If a reverse proxy changes the host or the
 protocol, restore them before you create the `Request`.
 
+### Allowed hosts
+
+An API without authentication on `localhost` or in an internal network needs one more check. A website can
+point its own domain to the address of your API (DNS rebinding). For the browser of a visitor, the website
+and the API then have the same origin. To prevent this, name the hosts of your API:
+
+```typescript
+const management = createManagementSurface({
+  monque,
+  allowedHosts: ["localhost", "ops.example.com"],
+});
+```
+
+A request to another host gets `403`, also a read or the health check. Write host names without a port. Any
+other value throws a `TypeError`. The API reads the host from the URL of the `Request`. Without the option,
+every host is allowed.
+
 These checks and the body limit belong to the handlers of `createManagementSurface()` and
 `createManagementExpressRouter()`. If you use `createManagementRouter()` with your own oRPC handler, add
-both yourself.
+them yourself.
 
 ## Request body limits
 
@@ -179,13 +202,13 @@ Dates are ISO 8601 strings in UTC. In a job, `payload` contains `data`, and `fai
 
 Errors have the body `{ "error": "Message" }`:
 
-| Status | Meaning                                                                                     |
-| ------ | ------------------------------------------------------------------------------------------- |
-| `400`  | The input is not valid.                                                                     |
-| `403`  | `authorize`, `readOnly` or the origin check denies it, or the scheduler has no such method. |
-| `404`  | The job does not exist.                                                                     |
-| `409`  | The job has a status that does not allow the action, or the scheduler is another one.       |
-| `413`  | The body is too large.                                                                      |
+| Status | Meaning                                                                                         |
+| ------ | ----------------------------------------------------------------------------------------------- |
+| `400`  | The input is not valid.                                                                         |
+| `403`  | `authorize`, `readOnly`, the origin or the host denies it, or the scheduler has no such method. |
+| `404`  | The job does not exist.                                                                         |
+| `409`  | The job has a status that does not allow the action, or the scheduler is another one.           |
+| `413`  | The body is too large.                                                                          |
 
 ## Job listings
 

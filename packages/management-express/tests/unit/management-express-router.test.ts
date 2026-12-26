@@ -4,7 +4,7 @@ import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout } from "node:timers/promises";
 import type { BulkOperationResult, JobSelector } from "@monque/core";
-import type { ManagementMonque } from "@monque/management";
+import type { ManagementAuthorizationInput, ManagementMonque } from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
 import express from "express";
 import type { ErrorRequestHandler, Express, RequestHandler } from "express";
@@ -143,6 +143,62 @@ describe("Express Management Adapter", () => {
       expect(deleteJobs).not.toHaveBeenCalled();
     },
   );
+
+  it("uses the options that a class instance inherits", async () => {
+    const deleteJobs = createBulkAction();
+
+    class Options implements ManagementExpressRouterOptions<string> {
+      public readonly monque = createManagementMonque({ deleteJobs });
+
+      private readonly role = "operator";
+
+      context() {
+        return this.role;
+      }
+
+      authorize({ action, context }: ManagementAuthorizationInput<string>) {
+        return action === "read" && context === this.role;
+      }
+    }
+
+    const app = createManagementApp(new Options());
+
+    await request(app).get("/monque/api/v1/jobs").expect(200);
+    await request(app)
+      .post("/monque/api/v1/jobs/actions/delete")
+      .send({ name: "mail" })
+      .expect(403, { error: "Action denied" });
+    expect(deleteJobs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/monque/api/v1/health", 200],
+    ["/monque/api/v1/jobs", 401],
+    ["/monque/api/v1/health/../jobs", 404],
+    ["/monque/api/v1/health/%2e%2e/jobs", 404],
+    ["/monque/api/v1/%6Aobs", 404],
+    ["/monque/api/v1/health/..\\jobs", 404],
+  ])("answers %s behind a sign-in for all other paths with %i", async (path, status) => {
+    const app = express();
+    app.all("/monque/api/v1/jobs", (_req, res) => {
+      res.sendStatus(401);
+    });
+    app.use("/monque", createManagementExpressRouter({ monque: createManagementMonque() }));
+    const { server, port } = await listen(app);
+
+    try {
+      const received: PromiseWithResolvers<IncomingMessage> = Promise.withResolvers();
+      httpRequest({ host: "127.0.0.1", path, port }, received.resolve)
+        .on("error", received.reject)
+        .end();
+      const incoming = await received.promise;
+      incoming.resume();
+
+      expect(incoming.statusCode).toBe(status);
+    } finally {
+      await server[Symbol.asyncDispose]();
+    }
+  });
 
   it("leaves requests that it does not know to the host", async () => {
     const app = createManagementApp({ monque: createManagementMonque() });

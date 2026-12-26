@@ -241,4 +241,5 @@ Without the unique index, two processes can add a job with the same `uniqueKey` 
 
 They do not authenticate requests. Put your authentication middleware before both. Limit the actions with
 `authorize` or `readOnly`, and remove secrets from payloads with a
-[payload serializer](/monque/management/surface/#payload-redaction).
+[payload serializer](/monque/management/surface/#payload-redaction). If the API runs in an internal network
+without authentication, set [`allowedHosts`](/monque/management/surface/#allowed-hosts).
