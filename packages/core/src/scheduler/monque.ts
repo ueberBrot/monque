@@ -115,7 +115,7 @@ export class Monque extends EventEmitter {
     if (db.writeConcern?.w === 0) {
       throw new MonqueError(
         "Monque needs acknowledged writes, but the write concern of its database is `w: 0`. " +
-          'Pass another one, for example `client.db("jobs", { writeConcern: { w: "majority" } })`.',
+          'Pass another one, for example `client.db(name, { writeConcern: { w: "majority" } })`.',
       );
     }
 

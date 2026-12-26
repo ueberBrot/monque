@@ -40,7 +40,8 @@ While both versions run, a page cursor of one version can fail in the other with
 fields of a claim.
 
 The constructor rejects a database with the write concern `w: 0`, because workers never ran jobs with it.
-If your client uses `w: 0`, pass `client.db("jobs", { writeConcern: { w: "majority" } })`.
+This also applies to processes that only enqueue jobs. If your client uses `w: 0`, keep the name of your
+database and pass `client.db(name, { writeConcern: { w: "majority" } })`.
 
 2.0 ignores the removed options without a warning, and TypeScript does not always report them. Search
 your code for each name in the first column.
