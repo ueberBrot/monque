@@ -132,6 +132,7 @@ describe("Management HTTP mutation origins", () => {
             "null",
             "*",
             "file://host",
+            "wss://host",
             "https://user@dashboard.example.com",
             "https://*.example.com",
           ),
