@@ -30,7 +30,6 @@ const createDashboardContent = (
           tone="danger"
         >
           <Button
-            type="button"
             variant="outline"
             onClick={() => {
               window.location.reload();

@@ -16,7 +16,6 @@ const createDashboardQueryClient = (): QueryClient =>
     defaultOptions: {
       mutations: {
         networkMode: "always",
-        retry: false,
       },
       queries: {
         refetchOnWindowFocus: false,

@@ -68,7 +68,7 @@ const RefreshButton = ({
   readonly onRefresh: () => void;
   readonly fetching?: boolean;
 }) => (
-  <Button type="button" variant="outline" onClick={onRefresh} aria-busy={fetching}>
+  <Button variant="outline" onClick={onRefresh} aria-busy={fetching}>
     <RefreshCw className="size-4" />
     Refresh
   </Button>

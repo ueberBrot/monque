@@ -52,12 +52,8 @@ export const ProcessingControls = ({
 
   const [stateQuery, capabilitiesQuery] = useQueries({
     queries: [
-      {
-        ...managementApi.orpc.processingState.queryOptions({ input }),
-        refetchInterval,
-        retry: false,
-      },
-      { ...managementApi.orpc.capabilities.queryOptions({ input }), refetchInterval, retry: false },
+      { ...managementApi.orpc.processingState.queryOptions({ input }), refetchInterval },
+      { ...managementApi.orpc.capabilities.queryOptions({ input }), refetchInterval },
     ],
   });
 

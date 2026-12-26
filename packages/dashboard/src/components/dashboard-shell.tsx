@@ -109,12 +109,7 @@ const ThemeModeMenu = ({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
-            aria-label="Change theme"
-          >
+          <Button variant="outline" className="w-full justify-start" aria-label="Change theme">
             <Icon />
             <span>{themeModes[themeMode].label} mode</span>
           </Button>
@@ -208,12 +203,7 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
                 <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
                   <DialogTrigger
                     render={
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="outline"
-                        aria-label="Open navigation"
-                      >
+                      <Button size="icon-sm" variant="outline" aria-label="Open navigation">
                         <Menu />
                       </Button>
                     }

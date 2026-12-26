@@ -44,13 +44,7 @@ const RetryButton = ({
   readonly onRetry: () => void;
   readonly fetching: boolean;
 }) => (
-  <Button
-    type="button"
-    variant="outline"
-    onClick={onRetry}
-    disabled={fetching}
-    aria-busy={fetching}
-  >
+  <Button variant="outline" onClick={onRetry} disabled={fetching} aria-busy={fetching}>
     <RefreshCw className="size-4" aria-hidden="true" />
     {fetching ? "Retrying…" : "Retry"}
   </Button>

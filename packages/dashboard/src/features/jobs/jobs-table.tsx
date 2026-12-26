@@ -115,7 +115,6 @@ const JobColumnSortHeader = ({
 
   return (
     <Button
-      type="button"
       variant="ghost"
       size="sm"
       className="h-auto px-0 text-left font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
@@ -297,7 +296,6 @@ const JobsTable = ({
     data: jobs,
     columns: JOB_COLUMNS,
     getRowId: (row) => row.id,
-    enableRowSelection: true,
     manualPagination: true,
     state: {
       rowSelection,

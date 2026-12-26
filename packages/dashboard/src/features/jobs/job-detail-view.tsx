@@ -107,7 +107,6 @@ const CopyButton = ({
   readonly getText: () => string;
 }) => (
   <Button
-    type="button"
     variant="ghost"
     size="sm"
     onClick={() => {
