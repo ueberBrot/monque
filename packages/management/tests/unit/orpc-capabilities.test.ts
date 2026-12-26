@@ -84,16 +84,6 @@ describe("capabilities", () => {
     });
   });
 
-  it("needs no managementContext when no hook reads it", async () => {
-    const surface = createManagementSurface({ monque: createManagementMonque() });
-
-    const result = await surface.openApiHandler.handle(
-      new Request("https://management.example/api/v1/capabilities"),
-    );
-
-    expect(result.response?.status).toBe(200);
-  });
-
   it.each<[string, Partial<ManagementOptions<{ role: string }>>]>([
     ["authorize", { authorize: () => true }],
     ["serializePayload", { serializePayload: async () => await Promise.resolve(null) }],

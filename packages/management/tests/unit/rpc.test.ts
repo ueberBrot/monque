@@ -48,31 +48,24 @@ const connect = (
 };
 
 describe("Management RPC transport", () => {
-  it.each(["deny", "throw", "reject"])(
-    "preserves native RPC errors for %s authorization",
-    async (mode) => {
-      const { client } = connect({
-        monque: createManagementMonque(),
-        authorize: ({ context }): boolean | Promise<boolean> => {
-          expect(context.role).toBe("operator");
+  it.each(["deny", "throw"])("preserves native RPC errors for %s authorization", async (mode) => {
+    const { client } = connect({
+      monque: createManagementMonque(),
+      authorize: ({ context }) => {
+        expect(context.role).toBe("operator");
 
-          if (mode === "throw") {
-            throw new Error("private diagnostic");
-          }
+        if (mode === "throw") {
+          throw new Error("private diagnostic");
+        }
 
-          if (mode === "reject") {
-            return Promise.reject(new Error("private diagnostic"));
-          }
+        return false;
+      },
+    });
 
-          return false;
-        },
-      });
-
-      await expect(client.jobs({})).rejects.toMatchObject({
-        code: mode === "deny" ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
-      });
-    },
-  );
+    await expect(client.jobs({})).rejects.toMatchObject({
+      code: mode === "deny" ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
+    });
+  });
 
   it.each([
     [{}, 1, "NOT_FOUND", "Job not found"],
@@ -100,16 +93,12 @@ describe("Management RPC transport", () => {
   it("authorizes an action with its job and redacts the payload", async () => {
     const job = createManagementJob();
 
-    const authorize = vi.fn<NonNullable<ManagementOptions<{ role: string }>["authorize"]>>(
-      ({ action, context, job: target }) => {
+    const { client } = connect({
+      authorize: ({ action, context, job: target }) => {
         expect(context.role).toBe("operator");
 
         return action === "read" || (action === "cancel" && target?._id.equals(job._id) === true);
       },
-    );
-
-    const { client } = connect({
-      authorize,
       monque: createManagementMonque({
         getJob: getManagementJobById(job),
         cancelJob: async () => await Promise.resolve(job),

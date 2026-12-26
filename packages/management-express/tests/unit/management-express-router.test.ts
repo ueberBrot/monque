@@ -1,7 +1,8 @@
 import { once } from "node:events";
-import { createServer, request as httpRequest } from "node:http";
+import { request as httpRequest } from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
+import { json } from "node:stream/consumers";
 import { setTimeout } from "node:timers/promises";
 import type { BulkOperationResult, JobSelector } from "@monque/core";
 import type { ManagementAuthorizationInput, ManagementMonque } from "@monque/management";
@@ -46,13 +47,8 @@ const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
 };
 
 const listen = async (app: Express) => {
-  const server = createServer((req, res) => {
-    app(req, res);
-  });
-
-  const listening = once(server, "listening");
-  server.listen(0, "127.0.0.1");
-  await listening;
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
   const address = server.address();
 
   const isNetworkListener = (value: ReturnType<typeof server.address>): value is AddressInfo =>
@@ -296,7 +292,7 @@ describe("Express Management Adapter", () => {
   });
 
   it("rejects an oversized chunked upload before it ends", async () => {
-    const getJob = vi.fn<NonNullable<ManagementMonque["getJob"]>>().mockResolvedValue(null);
+    const getJob = vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null);
     const cancelJob = vi.fn<NonNullable<ManagementMonque["cancelJob"]>>().mockResolvedValue(null);
     const app = createManagementApp({ monque: createManagementMonque({ getJob, cancelJob }) });
 
@@ -318,17 +314,8 @@ describe("Express Management Adapter", () => {
       client.on("error", received.reject);
       client.write(Buffer.alloc(65_537, 32));
       const incoming = await received.promise;
-      incoming.setEncoding("utf-8");
-      const chunks: string[] = [];
-
-      for await (const chunk of incoming) {
-        chunks.push(String(chunk));
-      }
-
-      const response = { status: incoming.statusCode, body: chunks.join("") };
-
-      expect(response.status).toBe(413);
-      expect(JSON.parse(response.body)).toStrictEqual({ error: "Payload Too Large" });
+      expect(incoming.statusCode).toBe(413);
+      await expect(json(incoming)).resolves.toStrictEqual({ error: "Payload Too Large" });
       expect(getJob).not.toHaveBeenCalled();
       expect(cancelJob).not.toHaveBeenCalled();
     } finally {

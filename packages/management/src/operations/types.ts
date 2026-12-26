@@ -3,6 +3,8 @@ import type {
   CursorOptions,
   CursorPage,
   JobSelector,
+  JobSummary,
+  JobSummaryPage,
   Monque,
   PersistedJob,
   ProcessingState,
@@ -35,11 +37,9 @@ export interface ManagementMonque {
   pause?: Monque["pause"] | ((name?: string) => Promise<void>) | undefined;
   resume?: Monque["resume"] | ((name?: string) => Promise<void>) | undefined;
   isRunning(): boolean | Promise<boolean>;
-  getQueueViewSummaries: Pick<Monque, "getQueueViewSummaries">["getQueueViewSummaries"];
+  getQueueViewSummaries: Monque["getQueueViewSummaries"];
   getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;
-  getJobSummariesWithCursor(
-    options?: CursorOptions,
-  ): Promise<Omit<CursorPage, "jobs"> & { jobs: Omit<PersistedJob, "data">[] }>;
+  getJobSummariesWithCursor(options?: CursorOptions): Promise<JobSummaryPage>;
   getJob(id: string): Promise<PersistedJob | null>;
   getQueueStats(filter?: { name?: string }): Promise<QueueStats>;
   cancelJob?: Monque["cancelJob"] | undefined;
@@ -114,7 +114,7 @@ export interface ManagementTextSerializationInput<TContext = unknown> {
   field: "failureReason" | "uniqueKey";
   text: string;
   /** A summary has no payload. */
-  job: Omit<PersistedJob, "data">;
+  job: JobSummary;
   context: TContext;
 }
 

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { JobDetailParamsDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "./job.js";
+import { JobDetailInputDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "./job.js";
 
 /**
  * Bulk job selector accepted by management mutation endpoints.
@@ -68,14 +68,9 @@ export const RescheduleJobRequestDtoSchema = z
 export type RescheduleJobRequestDto = z.infer<typeof RescheduleJobRequestDtoSchema>;
 
 /** Detailed oRPC input shape for the reschedule route. */
-export const RescheduleJobInputDtoSchema = z
-  .object({
-    params: JobDetailParamsDtoSchema,
-    query: z.object({}).strict().optional(),
-    headers: z.looseObject({}).optional(),
-    body: RescheduleJobRequestDtoSchema,
-  })
-  .strict();
+export const RescheduleJobInputDtoSchema = JobDetailInputDtoSchema.extend({
+  body: RescheduleJobRequestDtoSchema,
+});
 
 /** Detailed oRPC input shape for the reschedule route. */
 export type RescheduleJobInputDto = z.infer<typeof RescheduleJobInputDtoSchema>;
@@ -90,10 +85,7 @@ export const SetJobPriorityRequestDtoSchema = z
 export type SetJobPriorityRequestDto = z.infer<typeof SetJobPriorityRequestDtoSchema>;
 
 /** Detailed oRPC input shape for the priority action. */
-export const SetJobPriorityInputDtoSchema = z.strictObject({
-  params: JobDetailParamsDtoSchema,
-  query: z.object({}).strict().optional(),
-  headers: z.looseObject({}).optional(),
+export const SetJobPriorityInputDtoSchema = JobDetailInputDtoSchema.extend({
   body: SetJobPriorityRequestDtoSchema,
 });
 
@@ -110,7 +102,7 @@ export const ManagementErrorDtoSchema = z
 /** Standard management error response body. */
 export type ManagementErrorDto = z.infer<typeof ManagementErrorDtoSchema>;
 
-const SelectedJobIdsSchema = z.array(JobDetailParamsDtoSchema.shape.id).min(1).max(100);
+const SelectedJobIdsSchema = z.array(JobDtoSchema.shape.id).min(1).max(100);
 
 /** Operate only on the explicitly selected jobs, with per-job authorization. */
 export const SelectedJobActionsDtoSchema = z.discriminatedUnion("action", [

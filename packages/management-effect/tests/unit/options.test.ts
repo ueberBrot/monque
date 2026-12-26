@@ -44,7 +44,7 @@ const makeClient = (options: ManagementEffectOptions) => {
     handler.pipe(
       Effect.provideService(
         HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromWeb(new Request(`http://localhost${path}`, init)),
+        HttpServerRequest.fromWeb(new Request(new URL(path, "http://localhost"), init)),
       ),
       Effect.map((response) => HttpServerResponse.toWeb(response)),
     );
@@ -144,14 +144,10 @@ describe("options", () => {
   ] as const)("can limit the hosts for %s with the header %s", ([origin, host, status]) =>
     Effect.gen(function* limitHosts() {
       const options = yield* makeOptions({ allowedHosts: ["ops.example.com"] });
-      const headers = new Headers(host === undefined ? {} : { host });
 
-      const response = yield* createManagementEffectHandler(options).pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(new Request(`${origin}/api/v1/health`, { headers })),
-        ),
-      );
+      const response = yield* makeClient(options)(`${origin}/api/v1/health`, {
+        headers: host === undefined ? {} : { host },
+      });
 
       expect(response.status).toBe(status);
     }),

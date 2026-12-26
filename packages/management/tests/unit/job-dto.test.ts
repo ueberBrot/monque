@@ -1,4 +1,4 @@
-import type { CursorPage, PersistedJob } from "@monque/core";
+import type { PersistedJob } from "@monque/core";
 import * as fc from "fast-check";
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
@@ -8,6 +8,7 @@ import { JobCursorPageDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "@/sche
 import {
   createManagementJob,
   createManagementMonque,
+  createPage,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
@@ -62,12 +63,7 @@ const persistedJobs: fc.Arbitrary<PersistedJob> = fc
   .map((job) => ({ ...job, _id: new ObjectId() }));
 
 const createSurface = (job: PersistedJob) => {
-  const page: CursorPage = {
-    jobs: [job],
-    cursor: null,
-    hasNextPage: false,
-    hasPreviousPage: false,
-  };
+  const page = createPage([job]);
 
   return createManagementSurface({
     monque: createManagementMonque({

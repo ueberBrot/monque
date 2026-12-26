@@ -8,6 +8,7 @@ import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
   createManagementMonque,
+  createPage,
   expectJsonResponse,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
@@ -62,12 +63,10 @@ describe("read routes", () => {
   );
 
   it("does not run a payload serializer for a summary", async () => {
-    const page = { jobs: [createManagementJob()], cursor: null, hasNextPage: false };
-
     const surface = createManagementSurface({
       monque: createManagementMonque({
         getJobSummariesWithCursor: async () =>
-          await Promise.resolve({ ...page, hasPreviousPage: false }),
+          await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: () => {
         throw new Error("Summary reads must not serialize payloads");
