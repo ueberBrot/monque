@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
@@ -17,15 +16,9 @@ export default defineConfig({
   },
   pack: packagePack,
 
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("src", import.meta.url)),
-      "@tests": fileURLToPath(new URL("tests", import.meta.url)),
-    },
-  },
+  resolve: { tsconfigPaths: true },
   test: {
     name: "@monque/effect",
-    environment: "node",
     include: ["tests/{unit,integration}/**/*.test.ts"],
     testTimeout: 10_000,
     hookTimeout: 120_000,

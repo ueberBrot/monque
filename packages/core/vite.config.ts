@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
@@ -24,22 +23,13 @@ export default defineConfig({
     unused: true,
   },
 
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("src", import.meta.url)),
-      "@tests": fileURLToPath(new URL("tests", import.meta.url)),
-      "@test-utils": fileURLToPath(new URL("tests/setup", import.meta.url)),
-    },
-  },
+  resolve: { tsconfigPaths: true },
   test: {
     name: "@monque/core",
-    globals: true,
-    environment: "node",
     include: ["tests/**/*.test.ts"],
-    // Global setup for MongoDB Testcontainers (returns teardown function)
     globalSetup: ["./tests/setup/global-setup.ts"],
     setupFiles: ["./tests/setup/property-seed.ts", "./tests/setup/mongodb-cleanup.ts"],
-    // Increase timeout for integration tests (container startup can be slow)
+    // Integration tests wait up to 30 seconds for a condition.
     testTimeout: 30_000,
     hookTimeout: 60_000,
   },

@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
@@ -16,18 +15,8 @@ export default defineConfig({
     },
   },
   pack: packagePack,
-
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("src", import.meta.url)),
-      "@tests": fileURLToPath(new URL("tests", import.meta.url)),
-    },
-  },
   test: {
     name: "@monque/dashboard-effect",
-    environment: "node",
     include: ["tests/**/*.test.ts"],
-    testTimeout: 5000,
-    hookTimeout: 10_000,
   },
 });

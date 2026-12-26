@@ -16,11 +16,7 @@
           "unstableApiUsage": "off"
         }
       }
-    ],
-    "paths": {
-      "@/*": ["./src/*"],
-      "@tests/*": ["./tests/*"]
-    }
+    ]
   },
   "include": ["src/**/*", "tests/**/*"]
 }

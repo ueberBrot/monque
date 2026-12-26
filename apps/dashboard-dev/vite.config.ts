@@ -48,7 +48,6 @@ const config = defineConfig(({ mode }) => {
       },
     },
     test: {
-      environment: "node",
       include: ["tests/unit/**/*.test.{ts,tsx}"],
       setupFiles: ["../../packages/dashboard/tests/setup/browser.ts"],
     },
@@ -57,9 +56,8 @@ const config = defineConfig(({ mode }) => {
       "import.meta.env.MONQUE_DASHBOARD_DEV_CONFIG": JSON.stringify(environment),
     },
     resolve: {
+      tsconfigPaths: true,
       alias: {
-        "@": fileURLToPath(new URL("../../packages/dashboard/src", import.meta.url)),
-        "@dashboard-dev": fileURLToPath(new URL("src", import.meta.url)),
         "@monque/management/contract": fileURLToPath(
           new URL("../../packages/management/src/contract.ts", import.meta.url),
         ),

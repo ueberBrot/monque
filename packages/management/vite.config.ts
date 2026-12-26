@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
@@ -18,19 +17,10 @@ export default defineConfig({
     },
   },
 
-  resolve: {
-    alias: {
-      "@monque/management/contract": fileURLToPath(new URL("src/contract.ts", import.meta.url)),
-      "@": fileURLToPath(new URL("src", import.meta.url)),
-      "@tests": fileURLToPath(new URL("tests", import.meta.url)),
-    },
-  },
+  resolve: { tsconfigPaths: true },
   test: {
     name: "@monque/management",
-    environment: "node",
     include: ["tests/unit/**/*.test.ts"],
     setupFiles: ["../core/tests/setup/property-seed.ts"],
-    testTimeout: 5000,
-    hookTimeout: 10_000,
   },
 });

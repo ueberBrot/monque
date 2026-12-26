@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite-plus";
 
 import { packagePack, packageTasks } from "../shared.config.ts";
@@ -22,16 +21,9 @@ export default defineConfig({
     },
   },
 
-  resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("src", import.meta.url)),
-      "@tests": fileURLToPath(new URL("tests", import.meta.url)),
-    },
-  },
+  resolve: { tsconfigPaths: true },
   test: {
     name: "@monque/tsed",
-    globals: true,
-    environment: "node",
     include: ["tests/**/*.test.ts"],
     globalSetup: ["./tests/integration/helpers/global-setup.ts"],
     testTimeout: 30_000,
