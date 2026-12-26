@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -20,6 +19,5 @@ export class InvalidCursorError extends MonqueError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "InvalidCursorError";
-    captureErrorStack(this, InvalidCursorError);
   }
 }

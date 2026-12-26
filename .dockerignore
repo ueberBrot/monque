@@ -3,6 +3,7 @@
 !bun.lock
 !.node-version
 !tsconfig.json
+!tsconfig.base.json
 !vite.config.ts
 !packages/
 !packages/**

@@ -1,9 +1,11 @@
 import * as fc from "fast-check";
+import { Long } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CursorDirection, JobCursorSortDirection, JobCursorSortField, JobStatus } from "@/jobs";
-import type { CursorOptions, CursorPage, JobCursorSort, PersistedJob } from "@/jobs";
+import type { CursorOptions, CursorPage, JobCursorSort } from "@/jobs";
 import type { Monque } from "@/scheduler";
+import { InvalidCursorError } from "@/shared";
 import { useSchedulers } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
 import { requireValue } from "@tests/setup/require-value.js";
@@ -22,13 +24,34 @@ const chunk = (values: number[], size: number): number[][] =>
     values.slice(index * size, (index + 1) * size),
   );
 
+/** A place in MongoDB's order, and the expression that stores a value with this place. */
+interface SortDate {
+  readonly place: number;
+  readonly stored: string | { readonly $toDate: Long } | null;
+}
+
+const SORT_DATES: readonly SortDate[] = [
+  { place: -Infinity, stored: "$$REMOVE" },
+  { place: -Infinity, stored: null },
+  // JavaScript cannot represent the first two dates and the last two.
+  ...[-9e15, -9e15 + 1, Date.UTC(1960), Date.UTC(2026), 9e15, 9e15 + 1].map((time) => ({
+    place: time,
+    stored: { $toDate: Long.fromNumber(time) },
+  })),
+];
+
+interface ListedJob {
+  readonly data: number;
+  readonly dates: Readonly<Record<"createdAt" | "updatedAt" | "nextRunAt", SortDate>>;
+}
+
 const compareBy = (sort: JobCursorSort | undefined) => {
   const { by, direction } = sort ?? { by: JobCursorSortField.IDENTIFIER, direction: "asc" };
   const sign = direction === JobCursorSortDirection.ASC ? 1 : -1;
 
-  return (left: PersistedJob<number>, right: PersistedJob<number>) => {
+  return (left: ListedJob, right: ListedJob) => {
     const difference =
-      by === JobCursorSortField.IDENTIFIER ? 0 : left[by].getTime() - right[by].getTime();
+      by === JobCursorSortField.IDENTIFIER ? 0 : left.dates[by].place - right.dates[by].place;
 
     return sign * (difference || left.data - right.data);
   };
@@ -39,11 +62,11 @@ describe("cursor pagination", () => {
 
   it("visits each job once in the order of the sort, forward and back", async () => {
     const { monque, collection } = await suite.create({ skipIndexCreation: true });
-    const day = fc.integer({ min: 1, max: 3 }).map((date) => new Date(2026, 0, date));
+    const date = fc.constantFrom(...SORT_DATES);
 
     await fc.assert(
       fc.property(
-        fc.array(fc.record({ createdAt: day, updatedAt: day, nextRunAt: day }), {
+        fc.array(fc.record({ createdAt: date, updatedAt: date, nextRunAt: date }), {
           minLength: 1,
           maxLength: 16,
         }),
@@ -55,10 +78,26 @@ describe("cursor pagination", () => {
           }),
           { nil: undefined },
         ),
-        async (dates, limit, sort) => {
+        async (records, limit, sort) => {
           await collection.deleteMany({});
-          const jobs = dates.map((date, data) => ({ ...JobFactory.build(date), data }));
-          await collection.insertMany(jobs);
+          const jobs = records.map((dates, data) => ({ data, dates }));
+          await collection.insertMany(jobs.map(({ data }) => JobFactory.build({ data })));
+          await collection.bulkWrite(
+            jobs.map(({ data, dates: { createdAt, updatedAt, nextRunAt } }) => ({
+              updateOne: {
+                filter: { data },
+                update: [
+                  {
+                    $set: {
+                      createdAt: createdAt.stored,
+                      updatedAt: updatedAt.stored,
+                      nextRunAt: nextRunAt.stored,
+                    },
+                  },
+                ],
+              },
+            })),
+          );
           const expected = jobs.toSorted(compareBy(sort)).map(({ data }) => data);
           const options = { limit, ...(sort && { sort }) };
           const pages = await readPages(monque, options);
@@ -84,6 +123,19 @@ describe("cursor pagination", () => {
       { numRuns: 30 },
     );
   }, 60_000);
+
+  it("rejects the cursor of a job whose sort date is a string of digits", async () => {
+    const { monque, collection } = await suite.create({ skipIndexCreation: true });
+    await collection.insertMany(JobFactory.buildList(2));
+    await collection.updateMany({}, [{ $set: { nextRunAt: "1700000000000" } }]);
+    const sort = { by: "nextRunAt", direction: "desc" } as const;
+    const { cursor, hasNextPage } = await monque.getJobsWithCursor({ limit: 1, sort });
+
+    expect(hasNextPage).toBe(true);
+    await expect(monque.getJobsWithCursor({ limit: 1, sort, cursor })).rejects.toBeInstanceOf(
+      InvalidCursorError,
+    );
+  });
 
   it("reads the jobs that match a filter, page by page", async () => {
     const { monque, collection } = await suite.create();

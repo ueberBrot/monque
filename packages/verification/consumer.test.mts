@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -51,6 +51,8 @@ describe("isolated package consumption", () => {
     const lockSchema = z.object({
       packages: z.record(z.string(), z.object({ name: z.string().optional() })),
     });
+
+    const sourceMapSchema = z.object({ sources: z.array(z.string()).min(1) });
 
     const run = async (
       command: string,
@@ -282,6 +284,22 @@ describe("isolated package consumption", () => {
                 installed.startsWith(`${consumerDirectory}/`),
                 `${dependencyName} escaped the consumer install`,
               );
+
+              // Editors follow these maps from a type to the source in the package.
+              const maps = globSync("dist/**/*.d.{mts,cts}.map", { cwd: installed });
+              assert.ok(maps.length > 0, `${dependencyName} has no declaration maps`);
+
+              for (const file of maps) {
+                const map = nodePath.join(installed, file);
+                const { sources } = sourceMapSchema.parse(JSON.parse(readFileSync(map, "utf-8")));
+
+                for (const source of sources) {
+                  assert.ok(
+                    existsSync(nodePath.resolve(nodePath.dirname(map), source)),
+                    `${dependencyName}/${file} names the missing source ${source}`,
+                  );
+                }
+              }
             })
             .toArray(),
         );

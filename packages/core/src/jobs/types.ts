@@ -6,7 +6,8 @@ import type { ClientSession, ObjectId } from "mongodb";
  *
  * - Pending to processing: a worker claims the job.
  * - Processing to completed: the job succeeded. A recurring job becomes pending again.
- * - Processing to pending: the job failed and has retries left, or its lease expired.
+ * - Processing to pending: the job failed and has retries left, its lease expired, or the worker was
+ *   paused or the scheduler stopped before the handler started.
  * - Processing to failed: the job failed and has no retries left, or it cannot be retried.
  * - Pending to cancelled: `cancelJob()` or `cancelJobs()`.
  * - Failed or cancelled to pending: `retryJob()` or `retryJobs()`.
@@ -319,7 +320,10 @@ export interface JobCursorSort {
  * ```
  */
 export interface CursorOptions {
-  /** `cursor` of the page before. Null starts at the first page. */
+  /**
+   * `cursor` of the page that you read last. Null starts at the first page, or at the last page if
+   * `direction` is `backward`.
+   */
   cursor?: string | null;
   /** Jobs per page, from 1 to 1000. Defaults to 50. */
   limit?: number;

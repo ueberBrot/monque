@@ -15,10 +15,6 @@ export default defineConfig({
           },
         ],
       },
-      start: {
-        command: "astro dev",
-        cache: false,
-      },
       build: {
         command: "astro build",
         dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
@@ -29,10 +25,6 @@ export default defineConfig({
       },
       preview: {
         command: "astro preview",
-        cache: false,
-      },
-      astro: {
-        command: "astro",
         cache: false,
       },
       clean: {

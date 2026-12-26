@@ -21,7 +21,7 @@ const CLEANUP_STATUSES = [JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.CANCE
  */
 const MAX_CONCURRENT_HEARTBEATS = 10;
 
-/** When the scheduler stops, this run ends after its jobs, even if another run has started. */
+/** The timers of one `start()`. The next `start()` stops them. */
 export interface MaintenanceRun {
   /** Stops recovery and cleanup. Heartbeats continue, so draining jobs keep their leases. */
   readonly beginDrain: () => void;
