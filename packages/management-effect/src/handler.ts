@@ -65,7 +65,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
     if (discovery !== undefined && pathname === `${basePath ?? ""}${discovery}`) {
       if (request.method !== "GET" && request.method !== "HEAD") {
-        return HttpServerResponse.empty({ status: 405 });
+        return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, HEAD" } });
       }
 
       const document = yield* Effect.tryPromise({

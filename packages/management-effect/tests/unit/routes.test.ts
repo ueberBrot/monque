@@ -53,6 +53,7 @@ describe("management routes", () => {
         servers: [{ url: "https://ops.example.test" }],
       });
       expect(posted.status).toBe(405);
+      expect(posted.headers.get("allow")).toBe("GET, HEAD");
     }),
   );
 
