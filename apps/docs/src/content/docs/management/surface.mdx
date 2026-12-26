@@ -206,7 +206,7 @@ Errors have the body `{ "error": "Message" }`:
 
 | Status | Meaning                                                                                         |
 | ------ | ----------------------------------------------------------------------------------------------- |
-| `400`  | The input is not valid.                                                                         |
+| `400`  | The input or the `Host` header is not valid.                                                    |
 | `403`  | `authorize`, `readOnly`, the origin or the host denies it, or the scheduler has no such method. |
 | `404`  | The job does not exist.                                                                         |
 | `409`  | The job has a status that does not allow the action, or the scheduler is another one.           |

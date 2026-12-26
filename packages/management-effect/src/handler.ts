@@ -18,7 +18,10 @@ import { createEffectSurface } from "./surface.js";
 const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
   !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
 
-/** Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. */
+/**
+ * Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. A
+ * `Host` header with credentials is not valid, and a web `Request` cannot have such a URL.
+ */
 const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
   HttpServerRequest.toURL(
     request.headers["host"] === undefined && request.source instanceof Request
@@ -26,7 +29,7 @@ const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<UR
           headers: Headers.set(request.headers, "host", new URL(request.source.url).host),
         })
       : request,
-  );
+  ).pipe(Option.filter(({ username, password }) => username === "" && password === ""));
 
 const isBelow = (basePath: string | undefined, pathname: string): boolean =>
   basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
@@ -53,7 +56,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const url = readUrl(request);
 
     if (Option.isNone(url)) {
-      return yield* new ManagementTransportError({ cause: new Error("Invalid request URL") });
+      return HttpServerResponse.jsonUnsafe({ error: "Invalid request URL" }, { status: 400 });
     }
 
     const effectiveUrl = url.value;

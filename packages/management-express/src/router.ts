@@ -2,7 +2,7 @@ import { createManagementSurface } from "@monque/management";
 import { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 
-import { createRequest, createUrl, sendResponse } from "./http.js";
+import { createRequest, createUrl, readOrigin, sendResponse } from "./http.js";
 import { mountOpenApiRoute } from "./openapi.js";
 import type { ManagementExpressRouterOptions } from "./types.js";
 
@@ -39,7 +39,15 @@ export const createManagementExpressRouter = function createManagementExpressRou
   }
 
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const url = createUrl(req);
+    const origin = readOrigin(req);
+
+    if (origin === undefined) {
+      res.status(400).json({ error: "Invalid request URL" });
+
+      return;
+    }
+
+    const url = createUrl(origin, req);
     const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
     const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
 
