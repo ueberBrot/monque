@@ -199,6 +199,16 @@ describe(ChangeStreamHandler, () => {
       expect(streams[1]?.close).not.toHaveBeenCalled();
     });
 
+    it("reports why the collection cannot open a stream", () => {
+      ctx.mockCollection.watch.mockImplementation(() => {
+        throw new Error("Change streams not available");
+      });
+      handler.setup();
+      expect(ctx.emitHistory).toStrictEqual([
+        { event: "changestream:fallback", payload: { reason: "Change streams not available" } },
+      ]);
+    });
+
     it("closes the cursor when listener registration fails", async () => {
       vi.spyOn(stream, "on").mockImplementation(() => {
         throw new Error("Cannot register listener");

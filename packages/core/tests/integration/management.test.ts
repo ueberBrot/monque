@@ -135,7 +135,10 @@ describe("management of one job", () => {
     };
 
     const other = JobFactoryHelpers.failed();
-    await collection.insertMany([other, { ...job, ...claim, failReason: "Failed" }]);
+    await collection.insertMany([
+      other,
+      { ...job, ...claim, failReason: "Failed", updatedAt: old },
+    ]);
     const before = Date.now();
     const retried = await monque.retryJob(job._id.toHexString());
 
@@ -148,6 +151,7 @@ describe("management of one job", () => {
     });
     expect(retried?.nextRunAt.getTime()).toBeGreaterThanOrEqual(before);
     expect(retried?.nextRunAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(retried?.updatedAt).toStrictEqual(retried?.nextRunAt);
     await expect(collection.find().toArray()).resolves.toStrictEqual([other, retried]);
   });
 

@@ -16,7 +16,7 @@ describe("schedule", () => {
       clock,
       collectionName: uniqueCollectionName("schedule"),
       baseRetryInterval: 1000,
-      random: () => 0.5,
+      random: () => 0.75,
     };
 
     const { monque: producer } = await suite.create(options);
@@ -42,11 +42,11 @@ describe("schedule", () => {
     worker.start();
     await failed;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
-      nextRunAt: new Date("2026-03-07T14:00:02Z"),
+      nextRunAt: new Date("2026-03-07T14:00:02.250Z"),
       priority: -4,
       failCount: 1,
     });
-    advance(2000);
+    advance(2250);
     await completed;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
       nextRunAt: new Date("2026-03-08T13:00:00Z"),
