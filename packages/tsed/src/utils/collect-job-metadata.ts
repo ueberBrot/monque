@@ -19,6 +19,6 @@ export const collectJobMetadata = (
 
   return [...jobs, ...cronJobs].map((metadata) => ({
     ...metadata,
-    fullName: "defined" in metadata ? metadata.name : `${prefix}${metadata.name}`,
+    fullName: "definition" in metadata ? metadata.name : `${prefix}${metadata.name}`,
   }));
 };

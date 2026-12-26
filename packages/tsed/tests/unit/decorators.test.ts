@@ -79,9 +79,9 @@ describe("job decorators", () => {
     expect(collectJobMetadata(ImageJobs)[0]).toStrictEqual({
       name: "image.resize",
       fullName: "image.resize",
-      defined: true,
+      definition: resize,
       method: "resize",
-      opts: { schema, concurrency: 2 },
+      opts: { concurrency: 2 },
     });
   });
 });

@@ -138,8 +138,14 @@ export class MonqueModule implements OnInit, OnDestroy {
           // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
           await monque.schedule(pattern, fullName, {}, opts);
         } else {
+          const { definition, opts } = metadata;
           logger.debug(`Monque: Registering job "${fullName}"`);
-          monque.register(fullName, handler, metadata.opts);
+
+          if (definition) {
+            monque.register(definition, handler, opts);
+          } else {
+            monque.register(fullName, handler, opts);
+          }
         }
       }
     }

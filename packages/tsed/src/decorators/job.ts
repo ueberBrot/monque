@@ -5,16 +5,17 @@ import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./typ
 
 const toMetadata = (
   job: string | JobDefinition,
-  options: JobDecoratorOptions,
-): Omit<JobMetadata, "method"> => {
+  opts: JobDecoratorOptions,
+  method: string | symbol,
+): JobMetadata => {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A job is a name or a definition, and only this tells them apart.
   if (typeof job === "string") {
-    return { name: job, opts: options };
+    return { name: job, method, opts };
   }
 
-  const { name, schema } = job;
-
-  return { name, defined: true, opts: { ...options, ...(schema && { schema }) } };
+  // SAFETY: `OptionsOf` allows no schema with a definition.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The implementation of an overload does not see `OptionsOf`.
+  return { method, name: job.name, definition: job, opts: opts as DefinedWorkerOptions };
 };
 
 type MethodOf<Definition> =
@@ -70,9 +71,7 @@ export function Job<Definition extends string | JobDefinition>(
   options?: OptionsOf<Definition>,
 ): MethodOf<Definition>;
 export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
-  const metadata = toMetadata(job, options);
-
   return (target: JobDecoratorTarget, method: string | symbol): void => {
-    appendJobMetadata(target, { ...metadata, method });
+    appendJobMetadata(target, toMetadata(job, options, method));
   };
 }
