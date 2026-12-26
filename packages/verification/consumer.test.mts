@@ -16,7 +16,7 @@ import { listPackages, packRelease } from "../../scripts/verification/pack-relea
 const npmInstall = ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"];
 
 describe("isolated package consumption", () => {
-  it("packed package compatibility matrix", async () => {
+  it("packed package compatibility matrix", async ({ signal: testSignal }) => {
     const root = nodePath.resolve(import.meta.dirname, "../..");
 
     const packageNames = listPackages(root).filter((name) => {
@@ -44,6 +44,10 @@ describe("isolated package consumption", () => {
       process.once(signal, handler);
     }
 
+    testSignal.addEventListener("abort", () => {
+      cancellation.abort(testSignal.reason);
+    });
+
     const lockSchema = z.object({
       packages: z.record(z.string(), z.object({ name: z.string().optional() })),
     });
@@ -65,8 +69,14 @@ describe("isolated package consumption", () => {
 
       // Stop descendants before deleting their install or shutting down MongoDB.
       const killGroup = () => {
-        if (child.pid !== undefined) {
+        if (child.pid === undefined) {
+          return;
+        }
+
+        try {
           process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // The command has just ended.
         }
       };
 

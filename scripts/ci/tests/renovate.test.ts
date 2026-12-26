@@ -289,13 +289,16 @@ describe("Renovate changesets", () => {
     expect(generated).toBeNull();
   });
 
-  it("ignores a malformed manifest", () => {
-    const { writeText, write, commit, generate } = repository();
-    write("packages/core/package.json", { name: "@monque/core" });
+  it.each([
+    { path: "packages/core/package.json", text: "{not JSON" },
+    { path: "package.json", text: '{"workspaces":["packages/*"],"catalog":{"mongodb":"7.0.0"}}' },
+  ])("fails for $path with the content $text", ({ path, text }) => {
+    const { writeAll, writeText, commit, generate } = repository();
+    writeAll({ "package.json": {}, "packages/core/package.json": { name: "@monque/core" } });
     const base = commit();
-    writeText("packages/core/package.json", "{not JSON");
+    writeText(path, text);
     const { result, generated } = generate(base, commit());
-    expect(result.status, result.stderr).toBe(0);
+    expect(result.status).not.toBe(0);
     expect(generated).toBeNull();
   });
 

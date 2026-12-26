@@ -24,13 +24,10 @@ type PackageManifest = z.output<typeof packageManifestSchema>;
 const git = (args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}): string =>
   execFileSync("git", args, { encoding: "utf-8", ...options }).trim();
 
-const readManifestAt = (ref: string, filePath: string): PackageManifest | null => {
-  try {
-    return packageManifestSchema.parse(JSON.parse(git(["show", `${ref}:${filePath}`])));
-  } catch {
-    return null;
-  }
-};
+const readManifestAt = (ref: string, filePath: string): PackageManifest | null =>
+  git(["ls-tree", ref, "--", filePath]) === ""
+    ? null
+    : packageManifestSchema.parse(JSON.parse(git(["show", `${ref}:${filePath}`])));
 
 const resolveVersion = (
   depName: string,
