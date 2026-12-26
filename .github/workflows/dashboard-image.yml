@@ -12,6 +12,7 @@ on:
       - "examples/*/package.json"
       - "package.json"
       - "tsconfig.json"
+      - "tsconfig.base.json"
       - "vite.config.ts"
       - "bun.lock"
       - ".node-version"
