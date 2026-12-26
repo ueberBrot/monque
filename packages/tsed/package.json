@@ -58,7 +58,6 @@
     "@opentelemetry/sdk-trace": "catalog:",
     "@testcontainers/mongodb": "catalog:",
     "@total-typescript/shoehorn": "catalog:",
-    "@total-typescript/ts-reset": "catalog:",
     "@tsed/core": "^8.53.5",
     "@tsed/di": "catalog:",
     "@tsed/hooks": "^8.53.5",
