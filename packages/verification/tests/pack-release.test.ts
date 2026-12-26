@@ -63,16 +63,7 @@ describe("release packing", () => {
         await writeFile(path.join(root, "bun.lock"), "{}\n");
         await writeFile(
           path.join(root, ".changeset/config.json"),
-          JSON.stringify({
-            baseBranch: "main",
-            changelog: false,
-            commit: false,
-            fixed: [],
-            linked: [],
-            access: "public",
-            updateInternalDependencies: "patch",
-            ignore: [],
-          }),
+          JSON.stringify({ changelog: false, access: "public" }),
         );
 
         await Promise.all(

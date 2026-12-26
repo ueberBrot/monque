@@ -64,7 +64,7 @@ const resolveRange = (
 ) => {
   if (range.startsWith("catalog:")) {
     const group = range.slice("catalog:".length);
-    const resolved = (group ? workspace.catalogs?.[group] : workspace.catalog)?.[name];
+    const resolved = (group ? workspace.catalogs[group] : workspace.catalog)?.[name];
 
     if (resolved === undefined) {
       throw new Error(`Missing ${name} in ${range}`);
