@@ -34,13 +34,14 @@ const UNSAFE_SELECTORS: readonly unknown[] = [
   { createdAfter: new Date(Number.NaN) },
 ];
 
-/** Sorts that a caller without types can pass. The first one would reveal the order of payloads. */
-const UNSAFE_SORTS: readonly unknown[] = [
-  { by: "data.secret", direction: "asc" },
-  { by: ["createdAt"], direction: "asc" },
-  { by: "createdAt", direction: "up" },
-  { by: "createdAt" },
-  {},
+/** Orders that a caller without types can pass. The first one would reveal the order of payloads. */
+const UNSAFE_ORDERS: readonly unknown[] = [
+  { sort: { by: "data.secret", direction: "asc" } },
+  { sort: { by: ["createdAt"], direction: "asc" } },
+  { sort: { by: "createdAt", direction: "up" } },
+  { sort: { by: "createdAt" } },
+  { sort: {} },
+  { direction: "asc" },
 ];
 
 describe("query validation", () => {
@@ -93,10 +94,10 @@ describe("query validation", () => {
     expect(accepted).toStrictEqual([]);
   });
 
-  it.each(LISTINGS)("%s rejects an unknown sort", async (method) => {
+  it.each(LISTINGS)("%s rejects an unknown order", async (method) => {
     const accepted = await findAccepted(
-      UNSAFE_SORTS,
-      async (monque, sort) => await monque[method]({ sort: fromAny(sort) }),
+      UNSAFE_ORDERS,
+      async (monque, order) => await monque[method](fromAny(order)),
     );
 
     expect(accepted).toStrictEqual([]);

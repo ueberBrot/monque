@@ -73,8 +73,9 @@ does not exist.
 `retryJob()` and `deleteJob()` accept the status that you expect, for example
 `retryJob(id, { status: "failed" })`. If the status changed in the meantime, the job stays as it is.
 
-If the job has another status, they throw a `JobStateError`. `retryJob()` also throws it while another
-pending or processing job uses the same `uniqueKey`. To cancel a job twice is not an error.
+If a method does not work for the status of the job, or you expected another status, it throws a
+`JobStateError`. `retryJob()` also throws it while another pending or processing job uses the same
+`uniqueKey`. To cancel a job twice is not an error.
 
 ### Change priority
 
