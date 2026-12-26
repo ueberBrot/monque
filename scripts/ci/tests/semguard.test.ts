@@ -98,7 +98,7 @@ const cases = [
   [effect, 'import type * as E from "effect/Effect"', null],
   [src, "register(name, { ...options, schema })", "caller-options"],
   [effect, "const { timeout, ...rest } = options; new Monque({ ...rest })", "caller-options"],
-  ["packages/tsed/src/decorators/job.ts", "const opts = { ...options }", null],
+  [src, "handle({ ...handleOptions, context })", "caller-options"],
   [src, "const { limit } = options; find({ limit, ...filter })", null],
   [src, "const { names } = options; const copy = [...names]", null],
   [unit, "createScheduler({ ...options })", null],

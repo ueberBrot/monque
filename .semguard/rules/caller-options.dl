@@ -1,6 +1,5 @@
-% Read the options of a caller one by one. A copy by spread loses the getters of a class instance, so its settings are ignored without an error. `@Job` may copy, because a decorator gets a literal.
-package(File) :- ts:file(File), matchesRegex(File, "^packages/[^/]+/src/"),
-File != "packages/tsed/src/decorators/job.ts".
-options(Value) :- ts:expr(Value, _, name, "options", _, _).
-options(Value) :- ts:names(Value, Binding), ts:destructures(Binding, Source), ts:expr(Source, _, name, "options", _, _).
+% Read the options of a caller one by one. A copy by spread loses the getters of a class instance, so its settings are ignored without an error.
+package(File) :- ts:file(File), matchesRegex(File, "^packages/[^/]+/src/").
+options(Value) :- ts:expr(Value, _, name, Name, _, _), matchesRegex(Name, "(^o|O)ptions$").
+options(Value) :- ts:names(Value, Binding), ts:destructures(Binding, Source), options(Source).
 package(File), ts:spread(Copy, Value), options(Value), ts:expr(Copy, _, object, _, File, Line)
