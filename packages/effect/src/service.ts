@@ -22,11 +22,20 @@ export type MonqueSchedulerOptions = Omit<MonqueOptions, "clock" | "random" | "i
 
 const liveClock = Context.get(Context.empty(), Clock.Clock);
 
+type Runtime = {
+  readonly [Key in "clock" | "random" | "instrumentation"]: MonqueOptions[Key] | undefined;
+};
+
 /** Reads each option when core asks for it, because a copy would lose the getters of a class. */
-const withRuntime = (options: MonqueOptions, runtime: MonqueOptions): MonqueOptions =>
+const withRuntime = (options: MonqueOptions, runtime: Runtime): MonqueOptions =>
   new Proxy<MonqueOptions>(
     {},
-    { get: (_target, key: keyof MonqueOptions) => (key in runtime ? runtime : options)[key] },
+    {
+      get: (_target, key: keyof MonqueOptions) =>
+        key === "clock" || key === "random" || key === "instrumentation"
+          ? runtime[key]
+          : options[key],
+    },
   );
 
 const makeScoped = Effect.fnUntraced(function* acquireScheduler(
@@ -37,9 +46,9 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
   const random = yield* Random.Random;
   const telemetry = makeTelemetry(yield* Effect.context());
 
-  const runtime: MonqueOptions = {
+  const runtime: Runtime = {
     // The timers of the live clock keep the process running. Those of the scheduler do not.
-    ...(clock !== liveClock && { clock: toMonqueClock(clock) }),
+    clock: clock === liveClock ? undefined : toMonqueClock(clock),
     random: () => random.nextDoubleUnsafe(),
     instrumentation: telemetry.instrumentation,
   };

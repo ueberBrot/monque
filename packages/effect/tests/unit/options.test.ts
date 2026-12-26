@@ -1,11 +1,15 @@
 import { describe, expect, it } from "@effect/vitest";
 import { fromPartial } from "@total-typescript/shoehorn";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { AggregationCursor } from "mongodb";
+import { ObjectId } from "mongodb";
+import type { AggregationCursor, Collection } from "mongodb";
+import { vi } from "vite-plus/test";
 
 import { MonqueScheduler } from "@/index.js";
 import type { MonqueSchedulerOptions } from "@/index.js";
+import { toMonqueClock } from "@/time.js";
 import { fakeDb } from "@tests/setup/fake-db.js";
 
 const positiveInteger = Schema.Int.check(Schema.isGreaterThan(0));
@@ -47,5 +51,22 @@ describe("scheduler options", () => {
         }).toStrictEqual({ ...values });
       }),
     { arbitrary: { seed: 42 } },
+  );
+
+  it.live("cannot replace the clock of the Effect", () =>
+    Effect.gen(function* useLiveClock() {
+      const now = vi.fn<() => number>(() => 0);
+      const clock = { ...toMonqueClock(yield* Clock.Clock), now };
+      const options = { skipIndexCreation: true, clock };
+
+      const insertOne = vi
+        .fn<Collection["insertOne"]>()
+        .mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
+
+      const scheduler = yield* MonqueScheduler.make(fakeDb({ insertOne }), options);
+      yield* scheduler.enqueue("mail", {});
+
+      expect(now).not.toHaveBeenCalled();
+    }),
   );
 });
