@@ -87,10 +87,6 @@ const JobActionDialogForm = ({
       priority: state.priority ?? "",
     },
     onSubmit: ({ value }) => {
-      if (busy) {
-        return;
-      }
-
       if (state.action === "reschedule") {
         const nextRunAt = fromEditedDateTimeLocalValue(value.nextRunAt, state.nextRunAt);
 
@@ -185,11 +181,10 @@ const JobActionDialogForm = ({
         </div>
       ) : null}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button variant="outline" onClick={onClose}>
           Keep current state
         </Button>
         <Button
-          type="button"
           variant={state.action === "delete" ? "destructive" : "default"}
           onClick={() => {
             void form.handleSubmit();

@@ -1,4 +1,4 @@
-import type { JobDto } from "@monque/management/contract";
+import type { JobDto, JobListSortByDto } from "@monque/management/contract";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   createFileRoute,
@@ -30,7 +30,7 @@ import {
   parseJobsRouteSearch,
   toJobListQueryInput,
 } from "@/features/jobs/job-list-search";
-import type { JobListSortByDto, JobsRouteSearch } from "@/features/jobs/job-list-search";
+import type { JobsRouteSearch } from "@/features/jobs/job-list-search";
 import { JobsBulkActions } from "@/features/jobs/jobs-bulk-actions";
 import { JobsFilters } from "@/features/jobs/jobs-filters";
 import { JobsTable } from "@/features/jobs/jobs-table";
@@ -38,6 +38,7 @@ import type { JobsColumnsOptions } from "@/features/jobs/jobs-table";
 import { useJobsActionMutation } from "@/features/jobs/use-jobs-action-mutation";
 import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { useDocumentVisiblePollingInterval } from "@/lib/document-visibility";
+import { useCapabilitiesQuery } from "@/lib/use-capabilities-query";
 import { resolveDashboardReadState } from "@/management-errors";
 import type { resolveDashboardApiErrorState } from "@/management-errors";
 
@@ -271,7 +272,6 @@ const JobsPagination = ({
       <ButtonLink
         to="/jobs"
         search={{ ...search, cursor: previousCursor }}
-        variant="outline"
         disabled={!hasPreviousPage}
       >
         {previousPageLabel}
@@ -279,7 +279,6 @@ const JobsPagination = ({
       <ButtonLink
         to="/jobs"
         search={{ ...search, cursor: nextCursor }}
-        variant="outline"
         onClick={onNextPage}
         disabled={!hasNextPage}
       >
@@ -308,15 +307,7 @@ const JobsListRoute = () => {
     }),
   );
 
-  const capabilitiesInterval = useDocumentVisiblePollingInterval(
-    runtimeConfig.pollingIntervalMs,
-    6,
-  );
-
-  const capabilitiesQuery = useQuery({
-    ...managementApi.orpc.capabilities.queryOptions(),
-    refetchInterval: capabilitiesInterval,
-  });
+  const capabilitiesQuery = useCapabilitiesQuery(managementApi, runtimeConfig.pollingIntervalMs);
 
   const resultsPending = namePending || jobsQuery.isPlaceholderData;
   const jobsPage = jobsQuery.data;

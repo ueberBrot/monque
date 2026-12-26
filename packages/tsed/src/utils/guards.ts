@@ -1,14 +1,8 @@
 import type { Db } from "mongodb";
 
+import type { MongooseConnection, MongooseService } from "@/config";
+
 // @tsed/mongoose is optional, so these guards check the shape and import no class.
-
-export interface MongooseConnection {
-  db: Db;
-}
-
-export interface MongooseService {
-  readonly get: (id?: string) => MongooseConnection | undefined;
-}
 
 export const isMongooseService = function isMongooseService(
   value: unknown,
@@ -18,7 +12,6 @@ export const isMongooseService = function isMongooseService(
   );
 };
 
-/** Check for the `collection` method of a native MongoDB database. */
 export const isDatabase = (value: unknown): value is Db =>
   typeof value === "object" &&
   value !== null &&

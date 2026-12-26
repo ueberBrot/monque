@@ -11,28 +11,24 @@ import type {
   Monque,
   MonqueError,
   NowOptions,
-  PersistedJob,
   RetryJobOptions,
   ScheduleOptions,
   WorkerOptions,
 } from "@monque/core";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import type * as Scope from "effect/Scope";
 import type { ObjectId } from "mongodb";
 
 import type { makeEvents } from "./events.js";
 import { classifyWith, failure } from "./failure.js";
 import type { makeTelemetry } from "./telemetry.js";
 import { toJobHandler } from "./worker.js";
+import type { Worker } from "./worker.js";
 
 const control = <A, F extends MonqueError>(
   operation: () => A,
   classify: (error: Error) => F,
 ): Effect.Effect<A, F> => Effect.try(operation).pipe(classifyWith(classify));
-
-/** A worker as an Effect. Each attempt has its own scope. */
-type Worker<T, E, R> = (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>;
 
 type Registration<R> = Effect.Effect<void, ReturnType<typeof failure.registration>, R>;
 
@@ -87,15 +83,15 @@ export const makeScheduler = (
       job: string | JobDefinition<T, unknown>,
       data: JobPayload<T>,
       options?: EnqueueOptions,
-    ) => call(async () => await monque.enqueue<T>(job, data, options), failure.enqueue),
+    ) => call(async () => await monque.enqueue(job, data, options), failure.enqueue),
     now: <T>(job: string | JobDefinition<T, unknown>, data: JobPayload<T>, options?: NowOptions) =>
-      call(async () => await monque.now<T>(job, data, options), failure.intake),
+      call(async () => await monque.now(job, data, options), failure.intake),
     schedule: <T>(
       cron: string,
       job: string | JobDefinition<T, unknown>,
       data: JobPayload<T>,
       options?: ScheduleOptions,
-    ) => call(async () => await monque.schedule<T>(cron, job, data, options), failure.schedule),
+    ) => call(async () => await monque.schedule(cron, job, data, options), failure.schedule),
     enqueueMany: <Definitions extends readonly unknown[]>(
       jobs: EnqueueBatch<Definitions>,
       options?: JobWriteOptions,

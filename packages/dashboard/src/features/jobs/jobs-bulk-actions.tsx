@@ -39,7 +39,6 @@ const JobsBulkActions = ({
       {actions.map(({ action, actionLabel, disabled, reason }) => (
         <Button
           key={action}
-          type="button"
           size="sm"
           variant={action === "delete" ? "destructive" : "outline"}
           onClick={() => {

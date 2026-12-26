@@ -13,6 +13,7 @@ const options = {
   managementPath: "/custom/control",
   dashboardPath: "/custom/ui",
   port: 0,
+  readOnly: false,
 };
 
 describe("host configuration", () => {

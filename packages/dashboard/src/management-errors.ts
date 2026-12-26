@@ -1,4 +1,4 @@
-import { COMMON_ERROR_STATUSES, ORPCError, ResponseError } from "@orpc/client";
+import { ORPCError, ResponseError } from "@orpc/client";
 import { z } from "zod";
 
 const ErrorMessageSchema = z.string().min(1).optional().catch(undefined);
@@ -8,25 +8,13 @@ const ErrorDataSchema = z.object({ error: ErrorMessageSchema });
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Requests can reject with any value; this function is the parser.
 const readManagementError = (error: unknown) => {
-  let status: number | undefined;
+  const failure = error instanceof ORPCError ? error.cause : error;
+  const status = failure instanceof ResponseError ? failure.response.status : undefined;
 
-  if (error instanceof ResponseError) {
-    ({ status } = error.response);
-  } else if (error instanceof ORPCError) {
-    status =
-      error.cause instanceof ResponseError
-        ? error.cause.response.status
-        : Object.entries(COMMON_ERROR_STATUSES).find(([code]) => code === error.code)?.[1];
-  }
+  const hostMessage =
+    error instanceof ORPCError ? ErrorDataSchema.safeParse(error.data).data?.error : undefined;
 
-  const data = error instanceof ORPCError ? ErrorDataSchema.safeParse(error.data) : undefined;
-
-  return {
-    status,
-    message:
-      (data?.success === true ? data.data.error : undefined) ??
-      MessageSchema.safeParse(error).data?.message,
-  };
+  return { status, message: hostMessage ?? MessageSchema.safeParse(error).data?.message };
 };
 
 /** Tells whether the host denies access to the data. */

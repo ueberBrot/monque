@@ -3,15 +3,13 @@ import {
   JobListSortDirectionDtoSchema,
   JobStatusDtoSchema,
 } from "@monque/management/contract";
-import type { JobListQueryDto } from "@monque/management/contract";
+import type { JobListQueryDto, JobListSortByDto } from "@monque/management/contract";
 import { z } from "zod";
 
 import { parseDashboardDate } from "@/lib/dates";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
-
-const FilterTextSchema = z.string().min(1).optional().catch(undefined);
 
 const FilterDateSchema = z
   .string()
@@ -27,7 +25,7 @@ const JobsRouteSearchSchema = z.object({
     .positive()
     .catch(DEFAULT_LIMIT)
     .transform((limit) => Math.min(limit, MAX_LIMIT)),
-  name: FilterTextSchema,
+  name: z.string().min(1).optional().catch(undefined),
   status: z
     .unknown()
     .optional()
@@ -51,8 +49,6 @@ type JobsRouteSearch = z.output<typeof JobsRouteSearchSchema>;
 type JobsRouteSearchInput = {
   readonly [Key in keyof JobsRouteSearch]?: JobsRouteSearch[Key] | undefined;
 };
-
-type JobListSortByDto = JobsRouteSearch["sortBy"];
 
 const parseJobsRouteSearch = (search: JobsRouteSearchInput): JobsRouteSearch =>
   JobsRouteSearchSchema.parse(search);
@@ -86,7 +82,6 @@ const getNextSort = (
 export {
   getJobsSearchIdentity,
   getNextSort,
-  type JobListSortByDto,
   type JobsRouteSearch,
   type JobsRouteSearchInput,
   parseJobsRouteSearch,

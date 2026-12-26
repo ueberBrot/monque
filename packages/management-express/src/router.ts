@@ -1,6 +1,5 @@
 import { createManagementSurface } from "@monque/management";
 import { Router } from "express";
-import type { NextFunction, Request, Response } from "express";
 
 import { createRequest, createUrl, readOrigin, sendResponse } from "./http.js";
 import { mountOpenApiRoute } from "./openapi.js";
@@ -38,7 +37,7 @@ export const createManagementExpressRouter = function createManagementExpressRou
     mountOpenApiRoute(router, openApi);
   }
 
-  router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+  router.use(async (req, res, next) => {
     const origin = readOrigin(req);
     const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
 

@@ -81,4 +81,4 @@ const useDocumentVisiblePollingInterval = (
   );
 };
 
-export { useDocumentVisible, useDocumentVisiblePollingInterval };
+export { useDocumentVisiblePollingInterval };

@@ -47,9 +47,5 @@ describe("isolated package consumption", () => {
     } finally {
       await app.dispose();
     }
-
-    console.log(
-      "Isolated Node consumer: built ESM/CJS exports, HTML/assets, no Express/Bun passed",
-    );
   }, 120_000);
 });

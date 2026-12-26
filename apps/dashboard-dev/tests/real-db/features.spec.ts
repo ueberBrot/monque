@@ -391,6 +391,12 @@ test("commands, shortcuts, navigation and themes persist on the real server", as
   await expect(page.getByText("No commands found.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "Commands", exact: true })).toHaveCount(0);
+  const queueView = page.getByRole("main").getByRole("link").first();
+  await queueView.focus();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(commandSearch).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(queueView).toBeFocused();
   await page.keyboard.press("ControlOrMeta+k");
   await expect(commandSearch).toHaveValue("");
   await commandSearch.fill("Toggle theme");

@@ -1,9 +1,9 @@
+import { cn } from "cn";
 import { X } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { JobActionFeedback, JobActionFeedbackTone } from "@/features/jobs/job-actions";
-import { cn } from "@/lib/utils";
 
 const feedbackToneClasses = {
   danger: "bg-destructive/10 text-destructive",

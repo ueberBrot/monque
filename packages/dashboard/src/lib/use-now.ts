@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 const listeners = new Set<() => void>();
 let interval: ReturnType<typeof setInterval> | undefined;
@@ -43,8 +43,7 @@ const getClockSnapshot = (reference?: number): number => {
 
 /** Relative labels tick locally without refetching jobs. */
 const useNow = (reference?: number): Date => {
-  const snapshot = useCallback(() => getClockSnapshot(reference), [reference]);
-  const timestamp = useSyncExternalStore(subscribeToClock, snapshot);
+  const timestamp = useSyncExternalStore(subscribeToClock, () => getClockSnapshot(reference));
 
   return new Date(timestamp);
 };

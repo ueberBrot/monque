@@ -8,7 +8,4 @@ if (!rootElement) {
   throw new Error("Missing #app root element.");
 }
 
-if (!rootElement.innerHTML) {
-  const root = ReactDOM.createRoot(rootElement);
-  root.render(createDashboardContent(window.__MONQUE_DASHBOARD_CONFIG__));
-}
+ReactDOM.createRoot(rootElement).render(createDashboardContent(window.__MONQUE_DASHBOARD_CONFIG__));

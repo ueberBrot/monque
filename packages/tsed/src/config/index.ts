@@ -1,1 +1,1 @@
-export type { MonqueTsedConfig } from "./config.js";
+export type { MongooseConnection, MongooseService, MonqueTsedConfig } from "./config.js";

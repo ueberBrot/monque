@@ -7,9 +7,11 @@ import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 
+export type Worker<T, E, R> = (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>;
+
 /** Each attempt runs in its own scope. An aborted signal interrupts it and waits for finalizers. */
 export const toJobHandler = <T, E, R>(
-  handler: (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>,
+  handler: Worker<T, E, R>,
   services: Context.Context<R>,
   currentSpan: () => Tracer.AnySpan | undefined,
 ): JobHandler<T> => {

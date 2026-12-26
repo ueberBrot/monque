@@ -5,11 +5,10 @@ import { $asyncEmit } from "@tsed/hooks";
 import { PlatformTest } from "@tsed/platform-http/testing";
 import { MongoClient } from "mongodb";
 import type { Db } from "mongodb";
-import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobController, Job as MonqueJob } from "@/index";
 
-import { waitFor } from "../test-utils.js";
 import { getMongoUrl } from "./helpers/mongo-container.js";
 import { Server } from "./helpers/test-server.js";
 
@@ -68,7 +67,7 @@ describe("lifecycle", () => {
     await producer.dispose();
 
     await start(db);
-    await waitFor(() => actions.includes("job started"));
+    await vi.waitUntil(() => actions.includes("job started"), 5000);
 
     expect(actions).toStrictEqual(["providers initialized", "job started"]);
   });

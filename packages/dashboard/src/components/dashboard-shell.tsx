@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { cn } from "cn";
 import { Activity, LaptopMinimal, Layers, ListTodo, Menu, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
@@ -19,7 +20,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Toaster } from "@/components/ui/sonner";
-import { cn } from "@/lib/utils";
 
 const THEME_STORAGE_KEY = "monque-dashboard-theme";
 
@@ -64,9 +64,7 @@ const getSystemThemeQuery = (): MediaQueryList => window.matchMedia("(prefers-co
 
 const applyThemeMode = (themeMode: DashboardThemeMode): void => {
   const dark = themeMode === "dark" || (themeMode === "system" && getSystemThemeQuery().matches);
-  const rootElement = document.documentElement;
-  rootElement.classList.toggle("dark", dark);
-  rootElement.dataset["theme"] = themeMode;
+  document.documentElement.classList.toggle("dark", dark);
 };
 
 const DashboardNavigation = ({
@@ -109,12 +107,7 @@ const ThemeModeMenu = ({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button
-            type="button"
-            variant="outline"
-            className="w-full justify-start"
-            aria-label="Change theme"
-          >
+          <Button variant="outline" className="w-full justify-start" aria-label="Change theme">
             <Icon />
             <span>{themeModes[themeMode].label} mode</span>
           </Button>
@@ -208,12 +201,7 @@ const DashboardShell = ({ children }: { readonly children: ReactNode }): ReactEl
                 <Dialog open={mobileNavigationOpen} onOpenChange={setMobileNavigationOpen}>
                   <DialogTrigger
                     render={
-                      <Button
-                        type="button"
-                        size="icon-sm"
-                        variant="outline"
-                        aria-label="Open navigation"
-                      >
+                      <Button size="icon-sm" variant="outline" aria-label="Open navigation">
                         <Menu />
                       </Button>
                     }

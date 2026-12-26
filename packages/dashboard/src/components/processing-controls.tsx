@@ -52,12 +52,8 @@ export const ProcessingControls = ({
 
   const [stateQuery, capabilitiesQuery] = useQueries({
     queries: [
-      {
-        ...managementApi.orpc.processingState.queryOptions({ input }),
-        refetchInterval,
-        retry: false,
-      },
-      { ...managementApi.orpc.capabilities.queryOptions({ input }), refetchInterval, retry: false },
+      { ...managementApi.orpc.processingState.queryOptions({ input }), refetchInterval },
+      { ...managementApi.orpc.capabilities.queryOptions({ input }), refetchInterval },
     ],
   });
 
@@ -69,11 +65,9 @@ export const ProcessingControls = ({
       action: "pause" | "resume";
       input: ProcessingActionDto;
     }) =>
-      await Promise.resolve(
-        action === "pause"
-          ? managementApi.client.pauseProcessing(target)
-          : managementApi.client.resumeProcessing(target),
-      ),
+      await (action === "pause"
+        ? managementApi.client.pauseProcessing(target)
+        : managementApi.client.resumeProcessing(target)),
     onSuccess: async () => {
       await queryClient.invalidateQueries();
     },

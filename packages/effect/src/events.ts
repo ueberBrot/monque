@@ -62,7 +62,7 @@ export const makeEvents = (monque: Monque) => {
     addListener(monque, name, toEvent[name], publish);
   }
 
-  const stream: Stream.Stream<MonqueEvent> = Stream.callback<MonqueEvent>(
+  const stream = Stream.callback<MonqueEvent>(
     Effect.fnUntraced(function* readEvents(queue) {
       yield* Effect.acquireRelease(
         Effect.sync(() => {

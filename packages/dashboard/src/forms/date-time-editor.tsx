@@ -85,7 +85,6 @@ export const DateTimeEditor = ({
       <div className="flex justify-between gap-2">
         {allowClear ? (
           <Button
-            type="button"
             variant="ghost"
             onClick={() => {
               onApply("");
@@ -95,13 +94,10 @@ export const DateTimeEditor = ({
           </Button>
         ) : null}
         <Button
-          type="button"
           className="ml-auto"
           disabled={!draft}
           onClick={() => {
-            if (draft) {
-              onApply(format(draft, "yyyy-MM-dd'T'HH:mm"));
-            }
+            onApply(`${date}T${time}`);
           }}
         >
           Apply

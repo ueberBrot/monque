@@ -1,4 +1,4 @@
-import type { CapabilitiesDto, JobDto } from "@monque/management/contract";
+import type { CapabilitiesDto, JobDto, JobListSortByDto } from "@monque/management/contract";
 import { Link } from "@tanstack/react-router";
 import { flexRender, useTable } from "@tanstack/react-table";
 import type { CellContext, ColumnDef, RowSelectionState, Updater } from "@tanstack/react-table";
@@ -28,7 +28,7 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { getJobActionAvailability, getJobActionLabels, JOB_ACTION_ORDER } from "./job-actions.js";
 import type { JobActionKey } from "./job-actions.js";
 import { parseJobsRouteSearch } from "./job-list-search.js";
-import type { JobListSortByDto, JobsRouteSearch } from "./job-list-search.js";
+import type { JobsRouteSearch } from "./job-list-search.js";
 import { JobStatusBadge } from "./job-status-badge.js";
 import { features } from "./jobs-table-features.js";
 
@@ -115,7 +115,6 @@ const JobColumnSortHeader = ({
 
   return (
     <Button
-      type="button"
       variant="ghost"
       size="sm"
       className="h-auto px-0 text-left font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
@@ -297,8 +296,6 @@ const JobsTable = ({
     data: jobs,
     columns: JOB_COLUMNS,
     getRowId: (row) => row.id,
-    enableRowSelection: true,
-    manualPagination: true,
     state: {
       rowSelection,
       columnVisibility: {
@@ -328,9 +325,7 @@ const JobsTable = ({
                       )}
                       className={COLUMN_CLASS_NAMES.get(header.column.id)}
                     >
-                      {header.isPlaceholder
-                        ? null
-                        : flexRender(header.column.columnDef.header, header.getContext())}
+                      {flexRender(header.column.columnDef.header, header.getContext())}
                     </TableHead>
                   ))}
                 </TableRow>
