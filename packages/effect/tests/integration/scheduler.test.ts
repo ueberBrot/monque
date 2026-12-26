@@ -164,6 +164,18 @@ describe("scheduler with MongoDB", () => {
       }),
     );
 
+    it.live("keeps an error whose causes form a circle", () =>
+      Effect.gen(function* circle() {
+        const first = new Error("first");
+        const second = new Error("second", { cause: first });
+        first.cause = second;
+
+        const failure = yield* withTransaction(client, () => Effect.fail(first)).pipe(Effect.flip);
+
+        expect(failure).toBe(first);
+      }),
+    );
+
     it.live("aborts before its interruption ends", () =>
       Effect.gen(function* interruption() {
         const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });

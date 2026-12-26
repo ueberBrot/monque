@@ -15,9 +15,12 @@ const asConnectionError = classifyWith(
 /** The driver repeats a transaction only for its own errors. Typed errors have them as the cause. */
 const driverErrorOf = <E>(cause: Cause.Cause<E>) => {
   const failure = Cause.squash(cause);
+  // The causes can form a circle.
+  const visited = new Set<unknown>();
   let error = failure;
 
-  while (Predicate.isObject(error) && !("hasErrorLabel" in error)) {
+  while (Predicate.isObject(error) && !("hasErrorLabel" in error) && !visited.has(error)) {
+    visited.add(error);
     error = error["cause"];
   }
 

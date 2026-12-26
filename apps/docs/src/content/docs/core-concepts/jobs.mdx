@@ -16,7 +16,7 @@ stateDiagram-v2
     pending --> processing: worker claims the job
     pending --> cancelled: cancelJob()
     processing --> completed: success
-    processing --> pending: retry or next cron run
+    processing --> pending: retry, next cron run, expired lease or handler not started
     processing --> failed: last attempt failed
     failed --> pending: retryJob()
     cancelled --> pending: retryJob()

@@ -1,5 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
-
 /**
  * Base error class for all Monque-related errors.
  *
@@ -19,6 +17,5 @@ export class MonqueError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "MonqueError";
-    captureErrorStack(this, MonqueError);
   }
 }

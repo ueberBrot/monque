@@ -3,6 +3,7 @@ export type { MonqueEventMap } from "@/events";
 export {
   type BulkOperationResult,
   CursorDirection,
+  type CursorDirectionType,
   type CursorOptions,
   type CursorPage,
   type EnqueueBatch,
