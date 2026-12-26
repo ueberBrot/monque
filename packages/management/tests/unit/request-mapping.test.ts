@@ -78,24 +78,23 @@ describe("request mapping", () => {
         const expected: CursorOptions = {
           limit: Math.min(limit, 100),
           sort: { by: sortBy, direction: sortDirection },
+          filter: { ...filter },
         };
 
         if (cursor !== undefined) {
           expected.cursor = cursor;
         }
 
-        if (Object.keys(filter).length > 0) {
-          expected.filter = { ...filter };
-          const [status, ...others] = filter.status ?? [];
+        const [status, ...others] = filter.status ?? [];
 
-          if (status !== undefined && others.length === 0) {
-            expected.filter.status = status;
-          }
+        if (status !== undefined && others.length === 0) {
+          expected.filter = { ...filter, status };
         }
 
         expect(response.status).toBe(200);
         expect(received).toStrictEqual(expected);
       }),
+      { examples: [[{}, {}]] },
     );
   });
 

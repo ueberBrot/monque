@@ -1,7 +1,14 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "ignore": [".agents/**"],
-  "ignoreDependencies": ["@fontsource/quicksand", "vite", "vitest", "unplugin-unused"],
+  "ignoreDependencies": [
+    "@arethetypeswrong/cli",
+    "@fontsource/quicksand",
+    "publint",
+    "vite",
+    "vitest",
+    "unplugin-unused"
+  ],
   "workspaces": {
     "apps/docs": {
       "entry": [],

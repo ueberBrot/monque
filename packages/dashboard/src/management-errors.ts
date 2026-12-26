@@ -29,6 +29,14 @@ const readManagementError = (error: unknown) => {
   };
 };
 
+/** Tells whether the host denies access to the data. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Requests can reject with any value.
+const isAccessError = (error: unknown): boolean => {
+  const { status } = readManagementError(error);
+
+  return status === 401 || status === 403;
+};
+
 type DashboardErrorCode = "unauthorized" | "forbidden" | "not-found" | "error";
 
 type DashboardErrorResource = "health" | "jobs" | "job" | "queue-views";
@@ -122,4 +130,9 @@ const resolveDashboardReadState = ({
   return { error, showContent: hasData && (!error || error.code === "error") };
 };
 
-export { readManagementError, resolveDashboardApiErrorState, resolveDashboardReadState };
+export {
+  isAccessError,
+  readManagementError,
+  resolveDashboardApiErrorState,
+  resolveDashboardReadState,
+};

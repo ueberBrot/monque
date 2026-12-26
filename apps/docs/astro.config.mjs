@@ -175,6 +175,8 @@ export default defineConfig({
             tsconfig: `../../packages/${name}/tsconfig.json`,
             sidebar: { label, collapsed: true },
             typeDoc: {
+              // TypeDoc writes no declarations, so internal types need no portable name.
+              compilerOptions: { declaration: false, declarationMap: false },
               excludePrivate: true,
               excludeProtected: true,
               excludeInternal: true,

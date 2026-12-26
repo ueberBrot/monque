@@ -1,3 +1,4 @@
+import { Long } from "mongodb";
 import type { Document } from "mongodb";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
@@ -100,6 +101,48 @@ describe("indexes", () => {
       '"indexName":"claimedBy_1_status_1"',
     );
   });
+
+  it.each(["asc", "desc"] as const)(
+    "reads a page without a look at the pages before it, also of jobs without a valid date (%s)",
+    async (direction) => {
+      const collectionName = uniqueCollectionName("pages");
+      const observed = spyOnNextCollection(suite.db, collectionName);
+      const { monque, collection } = await suite.create({ collectionName });
+      await collection.insertMany(
+        Array.from({ length: 900 }, (_, data) => JobFactory.build({ data })),
+      );
+      await collection.updateMany({ data: { $lt: 300 } }, { $unset: { nextRunAt: "" } });
+      await collection.updateMany({ data: { $gte: 600 } }, [
+        { $set: { nextRunAt: { $toDate: Long.fromNumber(9e15) } } },
+      ]);
+      const reads = vi.spyOn(observed, "aggregate");
+
+      const readPages = async (cursor: string | null): Promise<void> => {
+        const page = await monque.getJobsWithCursor({
+          cursor,
+          limit: 100,
+          sort: { by: "nextRunAt", direction },
+        });
+
+        if (page.hasNextPage) {
+          await readPages(page.cursor);
+        }
+      };
+
+      await readPages(null);
+      expect(reads).toHaveBeenCalledTimes(9);
+
+      const explanations = await Promise.all(
+        reads.mock.calls.map(
+          async ([pipeline]) => await collection.aggregate(pipeline).explain("executionStats"),
+        ),
+      );
+
+      expect(
+        Math.max(...explanations.map((value) => readExplanation(value).stats.totalKeysExamined)),
+      ).toBeLessThan(110);
+    },
+  );
 
   it.each([
     { label: "its own indexes", skipIndexCreation: false },

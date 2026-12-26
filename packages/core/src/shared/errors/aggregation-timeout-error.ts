@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -23,6 +22,5 @@ export class AggregationTimeoutError extends MonqueError {
   ) {
     super(message, options);
     this.name = "AggregationTimeoutError";
-    captureErrorStack(this, AggregationTimeoutError);
   }
 }

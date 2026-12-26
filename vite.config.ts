@@ -124,7 +124,6 @@ export default defineConfig({
       },
       {
         files: ["**/tests/**"],
-        env: { vitest: true },
         // Fixtures and exact assertions distinguish undefined from null and absent keys.
         rules: { "sonarjs/no-undefined-assignment": "off" },
       },

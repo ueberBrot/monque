@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -27,6 +26,5 @@ export class WorkerRegistrationError extends MonqueError {
     super(message);
     this.jobName = jobName;
     this.name = "WorkerRegistrationError";
-    captureErrorStack(this, WorkerRegistrationError);
   }
 }

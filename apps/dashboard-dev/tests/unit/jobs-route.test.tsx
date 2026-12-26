@@ -127,7 +127,7 @@ describe("Jobs route", () => {
       });
     });
 
-    it("disable the actions of a shown job when the host denies them again", async () => {
+    it("hide a shown job and its actions when the host denies access", async () => {
       let denied = false;
 
       const { fetch } = createHost({
@@ -143,9 +143,8 @@ describe("Jobs route", () => {
         expect(isDisabled(action)).toBe(false);
       });
       denied = true;
-      await waitFor(() => {
-        expect(isDisabled(action)).toBe(true);
-      });
+      await screen.findByRole("heading", { name: "Access denied" });
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
     });
 
     it("follow the Refresh button when polling is off", async () => {

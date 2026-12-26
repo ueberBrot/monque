@@ -1,4 +1,3 @@
-import { captureErrorStack } from "./capture-error-stack.js";
 import { MonqueError } from "./monque-error.js";
 
 /**
@@ -24,6 +23,5 @@ export class InvalidJobIdentifierError extends MonqueError {
     this.field = field;
     this.value = value;
     this.name = "InvalidJobIdentifierError";
-    captureErrorStack(this, InvalidJobIdentifierError);
   }
 }

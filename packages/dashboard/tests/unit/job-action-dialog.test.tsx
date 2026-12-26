@@ -81,9 +81,9 @@ describe(JobActionDialog, () => {
         onConfirm={onConfirm}
       />,
     );
-    expect(screen.getByRole("button", { name: "Next run at" }).textContent).toBe(
-      "Oct 25, 2026 · 02:30",
-    );
+    expect(
+      screen.getByRole("button", { name: "Next run at", description: "Oct 25, 2026 · 02:30" }),
+    ).toBeInstanceOf(HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "Confirm reschedule job" }));
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ nextRunAt }));

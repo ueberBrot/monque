@@ -20,11 +20,13 @@
     "require": "complete",
   },
   "entry": [
+    // The test:unit tasks name this file in an argument of packageTasks().
+    "packages/*/vite.unit.config.ts",
     // Loaded by loadConfigFromFile or copied into isolated consumer installs.
     "apps/dashboard-dev/vite.plugins.config.ts",
   ],
-  // Lint loads this plugin by its short name.
-  "ignoreDependencies": ["eslint-plugin-sonarjs"],
+  // Lint loads the plugin by its short name, and the pack step loads attw.
+  "ignoreDependencies": ["eslint-plugin-sonarjs", "@arethetypeswrong/cli"],
   "workspaces": {
     "settings": {
       // Tasks build the listed @monque packages first. The docs Vite config names satteri as external.
