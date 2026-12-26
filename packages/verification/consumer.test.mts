@@ -184,24 +184,6 @@ describe("isolated package consumption", () => {
     try {
       const tarballs = await packRelease(root, packageNames, scratch);
 
-      // Editors follow these maps from a type to the source in the package.
-      for (const name of packageNames) {
-        const dist = nodePath.join(scratch, "release", name, "dist");
-
-        for (const file of ["index.d.mts.map", "index.d.cts.map"]) {
-          const { sources } = sourceMapSchema.parse(
-            JSON.parse(readFileSync(nodePath.join(dist, file), "utf-8")),
-          );
-
-          for (const source of sources) {
-            assert.ok(
-              existsSync(nodePath.join(dist, source)),
-              `${name}/dist/${file} names the missing source ${source}`,
-            );
-          }
-        }
-      }
-
       const versions = Object.fromEntries(
         await Promise.all(
           packageNames.map(async (name) => {
@@ -394,6 +376,22 @@ describe("isolated package consumption", () => {
                 installed.startsWith(`${consumerDirectory}/`),
                 `${dependencyName} escaped the consumer install`,
               );
+
+              // Editors follow these maps from a type to the source in the package.
+              const maps = globSync("dist/**/*.d.{mts,cts}.map", { cwd: installed });
+              assert.ok(maps.length > 0, `${dependencyName} has no declaration maps`);
+
+              for (const file of maps) {
+                const map = nodePath.join(installed, file);
+                const { sources } = sourceMapSchema.parse(JSON.parse(readFileSync(map, "utf-8")));
+
+                for (const source of sources) {
+                  assert.ok(
+                    existsSync(nodePath.resolve(nodePath.dirname(map), source)),
+                    `${dependencyName}/${file} names the missing source ${source}`,
+                  );
+                }
+              }
             })
             .toArray(),
         );
