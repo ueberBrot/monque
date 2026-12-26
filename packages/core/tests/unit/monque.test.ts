@@ -170,6 +170,15 @@ describe(Monque, () => {
       expect(mockCollection.createIndexes).not.toHaveBeenCalled();
     });
 
+    it("keeps the retention that it was created with", async () => {
+      const jobRetention: NonNullable<MonqueOptions["jobRetention"]> = { failed: 10_000 };
+      const scheduler = createMonque({ jobRetention });
+      jobRetention.cancelled = 0;
+      await scheduler.initialize();
+      const [indexes = []] = mockCollection.createIndexes.mock.calls[0] ?? [];
+      expect(indexes.map(({ name }) => name)).not.toContain("monque_cancelled_retention");
+    });
+
     it.each([
       { retention: { jobRetention: { failed: 10_000 } }, statuses: [["completed", "failed"]] },
       {
@@ -383,6 +392,31 @@ describe(Monque, () => {
           expect(vi.getTimerCount()).toBe(0);
         },
       );
+
+      it("aborts it and waits for it before it rejects with the error of a failed stop", async () => {
+        const stop = monque.stop.bind(monque);
+        vi.spyOn(monque, "stop").mockImplementationOnce(async () => {
+          await stop();
+          throw new Error("Stop failed");
+        });
+        const rejected = vi.fn<(error: Error) => void>();
+        const disposing = monque.dispose().catch(rejected);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(signal?.aborted).toBe(true);
+        expect(rejected).not.toHaveBeenCalled();
+        release();
+        await disposing;
+        expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
+      });
+
+      it("ends the processing if stop() fails before it does anything", async () => {
+        vi.spyOn(monque, "stop").mockRejectedValueOnce(new Error("Stop failed"));
+        const disposing = Promise.allSettled([monque.dispose()]);
+        await vi.advanceTimersByTimeAsync(10);
+        expect(monque.isRunning()).toBe(false);
+        release();
+        await expect(disposing).resolves.toMatchObject([{ reason: new Error("Stop failed") }]);
+      });
 
       it("waits for it in every call of stop()", async () => {
         const stopping = monque.stop();

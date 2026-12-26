@@ -20,7 +20,12 @@ const dashboardDevScenarioIds = [
 type DashboardDevScenarioId = (typeof dashboardDevScenarioIds)[number];
 
 /** The mock server adds the values that depend on the current jobs. */
-type ScenarioQueueView = Omit<QueueViewSummaryDto, "stats" | "hasPersistedJobs">;
+interface ScenarioQueueView extends Omit<
+  QueueViewSummaryDto,
+  "stats" | "hasPersistedJobs" | "worker"
+> {
+  readonly worker: Omit<NonNullable<QueueViewSummaryDto["worker"]>, "paused"> | null;
+}
 
 interface DashboardDevScenario {
   readonly label: string;

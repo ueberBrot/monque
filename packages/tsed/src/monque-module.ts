@@ -1,4 +1,4 @@
-import { Monque, MonqueError, WorkerRegistrationError } from "@monque/core";
+import { Monque, WorkerRegistrationError } from "@monque/core";
 import { Configuration, Inject, InjectorService, LOGGER, Module, ProviderScope } from "@tsed/di";
 import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 
@@ -54,7 +54,7 @@ export class MonqueModule implements OnInit, OnDestroy {
       if (config.disableJobProcessing === true) {
         this.logger.info("Monque: Job processing is disabled for this instance");
       } else {
-        await this.registerJobs();
+        await this.registerJobs(this.monque);
       }
     } catch (error) {
       this.logger.error({
@@ -86,12 +86,8 @@ export class MonqueModule implements OnInit, OnDestroy {
   }
 
   /** Register the jobs of every `@JobController` provider. */
-  protected async registerJobs(): Promise<void> {
-    if (!this.monque) {
-      throw new MonqueError("Monque instance not initialized");
-    }
-
-    const { injector, logger, monque } = this;
+  protected async registerJobs(monque: Monque): Promise<void> {
+    const { injector, logger } = this;
 
     const jobControllers: Provider<unknown>[] = injector.providers.getMany(
       ProviderTypes.JOB_CONTROLLER,

@@ -1,16 +1,16 @@
 import { CronExpressionParser } from "cron-parser";
 
 import { InvalidCronError } from "../errors/invalid-cron-error.js";
+import { toError } from "./error.js";
 
 const HOURS_PER_DAY = 24;
 const MS_PER_MINUTE = 60_000;
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- JavaScript can throw any value.
 const handleCronParseError = (expression: string, error: unknown): never => {
-  const errorMessage = error instanceof Error ? error.message : "Unknown parsing error";
   throw new InvalidCronError(
     expression,
-    `Invalid cron expression "${expression}": ${errorMessage}. ` +
+    `Invalid cron expression "${expression}": ${toError(error).message}. ` +
       'Expected 5-field format: "minute hour day-of-month month day-of-week" or predefined expression (e.g. @daily). ' +
       'Example: "0 9 * * 1" (every Monday at 9am)',
     { cause: error },

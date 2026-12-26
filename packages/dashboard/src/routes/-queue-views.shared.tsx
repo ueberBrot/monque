@@ -30,11 +30,6 @@ import { getOperatorTimeZoneLabel } from "@/lib/dates";
 import { getJobRunLabel } from "@/lib/job-detail";
 import type { resolveDashboardApiErrorState } from "@/management-errors";
 
-const payloadValidationLabels = new Map<boolean | undefined, string | undefined>([
-  [true, "Enabled"],
-  [false, "Not configured"],
-]);
-
 const OVERVIEW_STATS = [
   { key: "pending", label: "Pending" },
   { key: "processing", label: "Processing" },
@@ -136,7 +131,7 @@ const getWorkerSummary = ({ worker }: QueueViewSummaryDto): string => {
     return "No registered worker";
   }
 
-  const paused = worker.paused === true ? "Paused · " : "";
+  const paused = worker.paused ? "Paused · " : "";
 
   return `${paused}${worker.activeCount} active · Concurrency ${worker.concurrency}`;
 };
@@ -291,28 +286,16 @@ const QueueViewDetailHeader = ({
           [
             ["Concurrency", queueView.worker.concurrency],
             ["Attempt limit", queueView.worker.maxAttempts],
-            [
-              "Base retry delay",
-              queueView.worker.baseRetryInterval === undefined
-                ? undefined
-                : `${queueView.worker.baseRetryInterval} ms`,
-            ],
-            [
-              "Max backoff",
-              queueView.worker.maxBackoffDelay === undefined
-                ? undefined
-                : `${queueView.worker.maxBackoffDelay} ms`,
-            ],
-            ["Payload validation", payloadValidationLabels.get(queueView.worker.hasSchema)],
+            ["Base retry delay", `${queueView.worker.baseRetryInterval} ms`],
+            ["Max backoff", `${queueView.worker.maxBackoffDelay} ms`],
+            ["Payload validation", queueView.worker.hasSchema ? "Enabled" : "Not configured"],
           ] as const
-        ).map(([label, value]) =>
-          value === undefined ? null : (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="mt-1 font-medium tabular-nums">{value}</dd>
-            </div>
-          ),
-        )}
+        ).map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-medium tabular-nums">{value}</dd>
+          </div>
+        ))}
       </dl>
     ) : null}
   </section>

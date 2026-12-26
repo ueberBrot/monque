@@ -19,7 +19,6 @@ describe("job decorators", () => {
       scope: ProviderScope.SINGLETON,
     });
     expect(Store.from(EmptyJobs).get(MONQUE)).toStrictEqual({
-      type: "controller",
       jobs: [],
       cronJobs: [],
     });
@@ -42,7 +41,6 @@ describe("job decorators", () => {
     }
 
     expect(Store.from(MailJobs).get(MONQUE)).toStrictEqual({
-      type: "controller",
       namespace: "mail",
       jobs: [
         { name: "send", method: "send", opts: { concurrency: 5, replace: false } },

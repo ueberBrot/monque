@@ -10,11 +10,10 @@ export const isNonEmptyName = (name: unknown): name is string =>
 /**
  * Validate a public job name before it is registered or scheduled.
  *
- * @param name - The job name to validate
  * @throws {InvalidJobIdentifierError} If the job name is empty, too long, or contains unsupported characters
  */
 export const validateJobName = (name: string): void => {
-  if (name.length === 0 || name.trim().length === 0) {
+  if (name.trim().length === 0) {
     throw new InvalidJobIdentifierError(
       "name",
       name,
@@ -45,11 +44,10 @@ const CONTROL_CHARACTER_PATTERN = /\p{Cc}/u;
 /**
  * Validate a deduplication key before it is stored or used in a unique query.
  *
- * @param uniqueKey - The unique key to validate
  * @throws {InvalidJobIdentifierError} If the key is empty, too long, or contains control characters
  */
 export const validateUniqueKey = (uniqueKey: string): void => {
-  if (uniqueKey.length === 0 || uniqueKey.trim().length === 0) {
+  if (uniqueKey.trim().length === 0) {
     throw new InvalidJobIdentifierError(
       "uniqueKey",
       uniqueKey,

@@ -183,11 +183,12 @@ ID and returns 50. To keep the old order, pass
 
 ## Removed exports of core
 
-| Removed                                                                 | Instead                                                |
-| ----------------------------------------------------------------------- | ------------------------------------------------------ |
-| `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*` | Set the [retry options](/monque/core-concepts/retry/). |
-| `validateJobName`, `validateUniqueKey`                                  | `enqueue()` rejects invalid names and keys.            |
-| `@monque/core/effect`, `MonqueEffect`                                   | [`@monque/effect`](#effect-applications)               |
+| Removed                                                                              | Instead                                                            |
+| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
+| `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*`              | Set the [retry options](/monque/core-concepts/retry/).             |
+| `validateJobName`, `validateUniqueKey`                                               | `enqueue()` rejects invalid names and keys.                        |
+| `isPendingJob`, `isProcessingJob`, `isCompletedJob`, `isFailedJob`, `isCancelledJob` | Compare the status, for example `job.status === JobStatus.FAILED`. |
+| `@monque/core/effect`, `MonqueEffect`                                                | [`@monque/effect`](#effect-applications)                           |
 
 ## OpenTelemetry
 
@@ -281,8 +282,10 @@ If you pass your own scheduler object instead of a `Monque` instance:
 - Pass the second argument of `retryJob()` and `deleteJob()` on. It contains the status that the job must
   still have.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
-- Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views. `maxAttempts` is at
-  least 1.
+- Return `avgTimeToCompletionMs` in the counts.
+- Return `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` in each `worker` of
+  the queue views. `maxAttempts` replaces `maxRetries` and is at least 1. If one of these fields is missing,
+  the request for the queue views fails with status 500.
 - Await `isRunning()`, `getProcessingState()`, `pause()` and `resume()` when you call them on a value of
   type `ManagementMonque`. They can return a promise now.
 
@@ -291,7 +294,7 @@ The API uses the new names of core, so change your own clients:
 - Bulk requests take `createdBefore` and `createdAfter`. An empty selector is now an error. To change the
   jobs of every name, send a `status` or a date.
 - Counts contain `avgTimeToCompletionMs`.
-- `worker` in a queue view contains `maxAttempts`.
+- `worker` in a queue view contains `maxAttempts`, and none of its fields is optional anymore.
 - `actions` in the capabilities always contains `setJobPriority`, `pause` and `resume`.
 - The health response contains `scheduler.running` instead of `scheduler.healthy`.
 
@@ -317,6 +320,8 @@ With `@monque/management-effect`:
 
 ## Dashboard
 
+- The Dashboard needs version 2.0 of the Management API. If you deploy them separately, for example with the
+  [Docker image](/monque/dashboard/docker/), upgrade both together.
 - Other websites can no longer show the Dashboard in a frame. If one of your websites does, add its origin
   to the new option `frameAncestors` of the adapter. See
   [Show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). The
@@ -329,9 +334,8 @@ With `@monque/management-effect`:
   in the result of `getDashboardAssetMetadata()`. `manifestPath` is relative to
   `getDashboardAssetDirectory()`. `parseDashboardRuntimeConfig()` checks a
   configuration.
-- `DashboardAssetMetadata`, `DashboardExpressRouterOptions` and the argument of the `apiBaseUrl`
-  callback are interfaces. If you pass one to a parameter of type `Record<string, unknown>`, spread it
-  first: `{ ...options }`.
+- `DashboardExpressRouterOptions` and the argument of the `apiBaseUrl` callback are interfaces. If you
+  pass one to a parameter of type `Record<string, unknown>`, spread it first: `{ ...options }`.
 
 ## Ts.ED
 
@@ -343,6 +347,9 @@ With `@monque/management-effect`:
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
+- `context().get("MONQUE_JOB")` returns `undefined`. The job is the first argument of the job method, so pass it
+  on to the services that need it.
+  A constructor runs before the job method. It can read the job ID from `context().id`.
 - Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
   `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. In a test that waits for a job,
   run it after `PlatformTest.create()`. See
@@ -352,4 +359,7 @@ With `@monque/management-effect`:
 - You can no longer add properties to `JobDecoratorOptions` with declaration merging.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.
+- `JobStore` no longer has the field `type`. It was always `"controller"`, so remove the code that reads it.
+- If a subclass of `MonqueModule` calls or overrides `registerJobs()`, use the new parameter:
+  `registerJobs(monque)`.
 - `ProviderTypes.CRON` and the type `ProviderType` are gone. No provider had this type.

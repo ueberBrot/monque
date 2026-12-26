@@ -4,7 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { JobSelector } from "@/jobs";
-import { buildCursorFilterQuery, buildSelectorQuery } from "@/scheduler";
+import { buildCursorFilterQuery, buildSelectorQuery } from "@/scheduler/job-filter.js";
 
 const builders = [
   {
@@ -96,7 +96,7 @@ describe(buildSelectorQuery, () => {
     expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "constructor"');
   });
 
-  it("rejects objects that can hide a key in their prototype", () => {
+  it("rejects arrays, and objects that can hide a key in their prototype", () => {
     class OldJobs {
       readonly limit = new Date(0);
 
@@ -107,7 +107,7 @@ describe(buildSelectorQuery, () => {
 
     const prototype: unknown = Object.create(null, { olderThan: { value: new Date(0) } });
 
-    for (const selector of [new OldJobs(), Object.create(fromAny(prototype))]) {
+    for (const selector of [[], new OldJobs(), Object.create(fromAny(prototype))]) {
       expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
         "Job filter must be a plain object",
       );

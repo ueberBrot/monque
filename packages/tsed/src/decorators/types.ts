@@ -49,8 +49,6 @@ export interface CronMetadata {
  * ```
  */
 export interface JobStore {
-  type: "controller";
-
   /** Argument of `@JobController`. It becomes the first part of each job name. */
   namespace?: string;
 

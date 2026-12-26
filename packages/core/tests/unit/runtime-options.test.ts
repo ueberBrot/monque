@@ -1,8 +1,9 @@
+import { fromAny } from "@total-typescript/shoehorn";
 import { MongoClient } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
 import { Monque } from "@/index";
-import type { WorkerOptions } from "@/index";
+import type { MonqueOptions, WorkerOptions } from "@/index";
 import { objectContainingMatcher } from "@tests/setup/matchers.js";
 
 const MAX_DELAY = 2_147_483_647;
@@ -19,6 +20,14 @@ const optionsWith = (path: string, value: number) => {
 
 describe("runtime options", () => {
   const db = new MongoClient("mongodb://localhost:27017").db("options");
+
+  it.each(["completed", "failed", "cancelled"])(
+    "rejects null as the retention of %s jobs, because it would delete all of them",
+    (status) => {
+      const options = fromAny<MonqueOptions, unknown>({ jobRetention: { [status]: null } });
+      expect(() => new Monque(db, options)).toThrow(`jobRetention.${status} must be`);
+    },
+  );
 
   it.each([
     { name: "defaultWorkerConcurrency", valid: [0], invalid: NOT_A_COUNT },

@@ -133,7 +133,7 @@ export class WorkerAdmission {
         {
           concurrency: worker.concurrency,
           activeCount: countRunning(worker),
-          paused: this.paused || this.pausedNames.has(workerName),
+          paused: this.isPaused(workerName),
           hasSchema: worker.schema !== undefined,
           maxAttempts: worker.retryOptions.maxAttempts,
           baseRetryInterval: worker.retryOptions.baseRetryInterval,
@@ -141,10 +141,6 @@ export class WorkerAdmission {
         },
       ]),
     );
-  }
-  /** Whether the limit of the instance allows no other job. */
-  isFull(): boolean {
-    return this.freeInstanceSlots() <= 0;
   }
   /** How many jobs all workers together can take now. */
   freeInstanceSlots(): number {

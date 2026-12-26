@@ -19,7 +19,6 @@ export const createControllerHandler =
   async (job, context) => {
     const $ctx = new DIContext({ injector, id: job._id.toString() });
 
-    $ctx.set("MONQUE_JOB", job);
     $ctx.container.set(DIContext, $ctx);
 
     /** The job already ended, so an error in a `$onDestroy` hook must not change its result. */
