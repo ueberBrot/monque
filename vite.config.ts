@@ -217,7 +217,8 @@ export default defineConfig({
         cache: false,
       },
       "release:version": {
-        command: "vp exec changeset version && vp install --lockfile-only --ignore-scripts",
+        command:
+          "vp exec changeset version && vp install --lockfile-only --ignore-scripts && vp fmt",
         cache: false,
       },
       "check:unused": { command: "knip", cache: false },
