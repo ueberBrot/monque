@@ -14,7 +14,9 @@ permissions: {}
 jobs:
   release:
     name: Release
+    if: github.ref == 'refs/heads/release/1.x'
     runs-on: ubuntu-26.04
+    environment: npm
     permissions:
       contents: write
       pull-requests: write
