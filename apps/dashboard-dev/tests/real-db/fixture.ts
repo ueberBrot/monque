@@ -11,6 +11,7 @@ import { MongoClient } from "mongodb";
 import { z } from "zod";
 
 import { isString } from "../../../../packages/dashboard/src/lib/type-guards.js";
+import { DEFAULT_MONGO_URI } from "../../src/environment.js";
 import { createLocalDbManagementServer } from "../../src/local-db/management-server.js";
 import {
   createJob,
@@ -18,6 +19,8 @@ import {
   registerScenarioWorkers,
 } from "../../src/local-db/scenarios.js";
 import type { ScenarioName } from "../../src/local-db/scenarios.js";
+
+const mongoUri = process.env["MONQUE_DASHBOARD_TEST_MONGO_URI"] ?? DEFAULT_MONGO_URI;
 
 const sessionToken = (req: Request) =>
   req.headers.cookie
@@ -27,12 +30,7 @@ const sessionToken = (req: Request) =>
     ?.slice(8);
 
 const createApp = async () => {
-  const client = new MongoClient(
-    process.env["MONQUE_DASHBOARD_TEST_MONGO_URI"] ??
-      "mongodb://127.0.0.1:27018/?directConnection=true",
-    { serverSelectionTimeoutMS: 3000 },
-  );
-
+  const client = new MongoClient(mongoUri, { serverSelectionTimeoutMS: 3000 });
   await client.connect();
   const db = client.db(`monque_dashboard_e2e_${randomUUID().replaceAll("-", "")}`);
   const jobs = db.collection<Job>("jobs");
@@ -46,7 +44,7 @@ const createApp = async () => {
   });
 
   await monque.initialize();
-  registerScenarioWorkers(monque, db);
+  registerScenarioWorkers(monque);
 
   type Role = "operator" | "viewer" | "blocked";
 
@@ -57,10 +55,6 @@ const createApp = async () => {
 
   const sessions = new Map<string, Session>();
   const deniedPriorityJobIds = new Set<string>();
-  const operator = randomUUID();
-  const viewer = randomUUID();
-  sessions.set(operator, { role: "operator", expiresAt: Date.now() + 60_000 });
-  sessions.set(viewer, { role: "viewer", expiresAt: Date.now() + 60_000 });
 
   const sessionFor = (req: Request) => {
     const session = sessions.get(sessionToken(req) ?? "");
@@ -72,9 +66,7 @@ const createApp = async () => {
   app.disable("x-powered-by");
 
   const development = createLocalDbManagementServer({
-    mongoUri:
-      process.env["MONQUE_DASHBOARD_TEST_MONGO_URI"] ??
-      "mongodb://127.0.0.1:27018/?directConnection=true",
+    mongoUri,
     databaseName: db.databaseName,
   });
 
@@ -170,8 +162,6 @@ const createApp = async () => {
     monque,
     sessions,
     deniedPriorityJobIds,
-    operator,
-    viewer,
     development,
     async reset() {
       await development.close();
@@ -179,12 +169,8 @@ const createApp = async () => {
       await db.collection("monque_dashboard_seed").deleteMany({});
       await monque.stop();
       await jobs.deleteMany({});
-      await db.collection("effects").deleteMany({});
-      await db.collection("attempts").deleteMany({});
       sessions.clear();
       deniedPriorityJobIds.clear();
-      sessions.set(operator, { role: "operator", expiresAt: Date.now() + 60_000 });
-      sessions.set(viewer, { role: "viewer", expiresAt: Date.now() + 60_000 });
     },
     async seed(overrides: Partial<Job> = {}) {
       const job = createJob(overrides);

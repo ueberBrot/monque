@@ -33,7 +33,6 @@
         "@monque/core": "workspace:*",
         "@monque/dashboard": "workspace:*",
         "@monque/management": "workspace:*",
-        "@orpc/openapi": "catalog:",
         "@orpc/server": "catalog:",
         "mongodb": "catalog:",
         "react": "catalog:",

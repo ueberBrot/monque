@@ -14,8 +14,6 @@ import type {
   ProcessingActionDto,
   ProcessingStateDto,
 } from "@monque/management/contract";
-import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
-import { OpenAPIHandler } from "@orpc/openapi/fetch";
 import { implement, ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import { z } from "zod";
@@ -410,15 +408,14 @@ const createMockManagementHandler = () => {
 
           result.count += 1;
         } catch (error) {
+          if (!(error instanceof ORPCError)) {
+            throw error;
+          }
+
           result.errors.push({
             jobId: id,
-            error: error instanceof Error ? error.message : "Job action failed",
-            status:
-              error instanceof ORPCError
-                ? (Object.entries(COMMON_ERROR_STATUSES).find(
-                    ([code]) => code === error.code,
-                  )?.[1] ?? 400)
-                : 500,
+            error: error.message,
+            status: error.code === "NOT_FOUND" ? 404 : 409,
           });
         }
       }
@@ -498,21 +495,11 @@ const createMockManagementHandler = () => {
     ),
   });
 
-  const openApiHandler = new OpenAPIHandler(mockManagementRouter, {
-    errorResponseBodyEncoder: (error) => ({ error: error.message }),
-  });
-
   const rpcHandler = new RPCHandler(mockManagementRouter);
 
   return {
-    handle: async (request: Request, options: { context: MockManagementContext }) => {
-      const rpc = new URL(request.url).pathname.startsWith("/api/rpc/");
-
-      return await (rpc ? rpcHandler : openApiHandler).handle(request, {
-        ...options,
-        prefix: rpc ? "/api/rpc" : undefined,
-      });
-    },
+    handle: async (request: Request, options: { context: MockManagementContext }) =>
+      await rpcHandler.handle(request, { ...options, prefix: "/api/rpc" }),
   };
 };
 
@@ -522,7 +509,7 @@ const createMockManagementFetch = ({
   const handler = createMockManagementHandler();
 
   return async (input, init) => {
-    const request = new Request(input instanceof Request ? input.clone() : input, init);
+    const request = new Request(input, init);
 
     const result = await handler.handle(request, { context: { scenarioId } });
 

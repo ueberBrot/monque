@@ -37,18 +37,10 @@ const createFetchRequest = async (request: IncomingMessage): Promise<Request> =>
   );
 };
 
-const sendResponse = async (
-  request: IncomingMessage,
-  response: ServerResponse,
-  result: Response,
-): Promise<void> => {
-  const body = request.method === "HEAD" ? undefined : Buffer.from(await result.arrayBuffer());
+const sendResponse = async (response: ServerResponse, result: Response): Promise<void> => {
+  const body = Buffer.from(await result.arrayBuffer());
   response.statusCode = result.status;
-
-  for (const [name, value] of result.headers) {
-    response.appendHeader(name, value);
-  }
-
+  response.setHeaders(result.headers);
   response.end(body);
 };
 
@@ -60,7 +52,7 @@ const createManagementMiddleware =
       const result = await handle(await createFetchRequest(request));
 
       if (result) {
-        await sendResponse(request, response, result);
+        await sendResponse(response, result);
 
         return;
       }

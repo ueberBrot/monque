@@ -49,7 +49,6 @@ const readDashboardDevServerEnvironment = (
 export {
   type DashboardDevEnvironment,
   DashboardDevEnvironmentSchema,
-  DEFAULT_DATABASE_NAME,
   DEFAULT_MONGO_URI,
   readDashboardDevServerEnvironment,
 };

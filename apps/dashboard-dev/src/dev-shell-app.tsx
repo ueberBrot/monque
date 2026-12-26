@@ -47,9 +47,6 @@ const DashboardDevOverlay = ({
   readonly onScenarioChange: (scenarioId: DashboardDevScenarioId) => void;
 }): ReactElement => {
   const form = useAppForm({ defaultValues: { scenario: scenarioId } });
-  useEffect(() => {
-    form.reset({ scenario: scenarioId });
-  }, [form, scenarioId]);
 
   return (
     <Collapsible
@@ -108,28 +105,17 @@ const DashboardDevOverlay = ({
   );
 };
 
-type DevManagementApiOptions = {
-  -readonly [Key in keyof Parameters<typeof createDashboardManagementApi>[0]]: Parameters<
-    typeof createDashboardManagementApi
-  >[0][Key];
-};
-
 const createDevRuntime = (
   mode: DashboardDevEnvironment["mode"],
   scenarioId: DashboardDevScenarioId,
 ) => {
   const runtimeConfig = createDashboardRuntimeConfig({ mode, scenarioId });
 
-  const apiOptions: DevManagementApiOptions = {
+  const managementApi = createDashboardManagementApi({
     apiBaseUrl: runtimeConfig.apiBaseUrl,
-    origin: window.location.origin,
-  };
+    ...(mode === "mock" && { fetch: createScenarioHeaderFetch(scenarioId) }),
+  });
 
-  if (mode === "mock") {
-    apiOptions.fetch = createScenarioHeaderFetch(scenarioId);
-  }
-
-  const managementApi = createDashboardManagementApi(apiOptions);
   const queryClient = createDashboardQueryClient();
   const router = getRouter({ managementApi, queryClient, runtimeConfig });
 
@@ -143,12 +129,10 @@ const DashboardDevRuntime = ({
   readonly environment: DashboardDevEnvironment;
   readonly scenarioId: DashboardDevScenarioId;
 }): ReactElement => {
-  const runtime = useMemo(
+  const { router, queryClient } = useMemo(
     () => createDevRuntime(environment.mode, scenarioId),
     [environment.mode, scenarioId],
   );
-
-  const { router, queryClient } = runtime;
 
   return <DashboardProviders queryClient={queryClient} router={router} />;
 };

@@ -1,11 +1,8 @@
-import { setTimeout } from "node:timers/promises";
 import type { Job, Monque } from "@monque/core";
 import { ObjectId } from "mongodb";
-import type { Db, WithId } from "mongodb";
+import type { WithId } from "mongodb";
 
-const scenarioNames = ["mixed", "pagination", "mutations", "dates"] as const;
-
-type ScenarioName = (typeof scenarioNames)[number];
+type ScenarioName = "mixed" | "pagination" | "mutations" | "dates";
 
 const createJob = (overrides: Partial<Job> = {}): WithId<Job> => ({
   name: "email",
@@ -19,7 +16,7 @@ const createJob = (overrides: Partial<Job> = {}): WithId<Job> => ({
   _id: new ObjectId(),
 });
 
-/** The same jobs on every call, but with new IDs. */
+/** Only the IDs and the claims of processing jobs change between calls. */
 const createScenario = (name: ScenarioName): WithId<Job>[] => {
   if (name === "pagination") {
     return Array.from({ length: 125 }, (_, index) => createJob({ data: { index } }));
@@ -90,41 +87,13 @@ const createScenario = (name: ScenarioName): WithId<Job>[] => {
   );
 };
 
-/** Workers that record their attempts and effects in MongoDB, where the browser tests read them. */
-const registerScenarioWorkers = (monque: Monque, db: Db): void => {
-  for (const name of [
-    "email",
-    "send-email",
-    "sync-billing",
-    "dispatch-webhook",
-    "rebuild-search",
-  ]) {
-    monque.register(name, async (job) => {
-      await db.collection("effects").insertOne({ jobId: job._id, kind: "completed" });
-    });
-  }
-
-  monque.register("fails", async (job) => {
-    await db.collection("attempts").insertOne({ jobId: job._id, at: new Date() });
+const registerScenarioWorkers = (monque: Monque): void => {
+  monque.register("email", async () => {
+    await Promise.resolve();
+  });
+  monque.register("fails", () => {
     throw new Error("intentional e2e worker failure");
   });
-  monque.register("flaky", async (job) => {
-    await db.collection("attempts").insertOne({ jobId: job._id, at: new Date() });
-
-    if ((await db.collection("attempts").countDocuments({ jobId: job._id })) === 1) {
-      throw new Error("retry once");
-    }
-
-    await db.collection("effects").insertOne({ jobId: job._id, kind: "recovered" });
-  });
-  monque.register(
-    "slow",
-    async (job) => {
-      await setTimeout(1500);
-      await db.collection("effects").insertOne({ jobId: job._id, kind: "completed" });
-    },
-    { concurrency: 1 },
-  );
 };
 
 export { createJob, createScenario, registerScenarioWorkers, type ScenarioName };
