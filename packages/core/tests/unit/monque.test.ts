@@ -423,15 +423,27 @@ describe(Monque, () => {
         expect(rejected).toHaveBeenCalledExactlyOnceWith(new Error("Stop failed"));
       });
 
-      it("waits for it even if it froze its signal", async () => {
+      it("aborts the other jobs and waits for all if it froze its signal", async () => {
         Object.freeze(signal);
-        const settled = vi.fn<() => void>();
-        const disposing = Promise.allSettled([monque.dispose()]).then(settled);
+        const other: PromiseWithResolvers<void> = Promise.withResolvers();
+        const abortOther = vi.fn<() => void>();
+        monque.register("other", async (_job, context) => {
+          context.signal.addEventListener("abort", abortOther);
+          await other.promise;
+        });
+        mockCollection.findOneAndUpdate.mockResolvedValueOnce(
+          JobFactoryHelpers.processing({ name: "other" }),
+        );
+        await vi.advanceTimersByTimeAsync(1000);
+        const disposed = vi.fn<() => void>();
+        const disposing = monque.dispose().then(disposed);
         await vi.advanceTimersByTimeAsync(10);
-        expect(settled).not.toHaveBeenCalled();
+        expect(abortOther).toHaveBeenCalledOnce();
+        other.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(disposed).not.toHaveBeenCalled();
         release();
         await disposing;
-        expect(settled).toHaveBeenCalledOnce();
       });
 
       it("ends the processing if stop() fails before it does anything", async () => {
