@@ -5,8 +5,10 @@ import type { ManagementExpressOpenApiOptions } from "./types.js";
 
 export const mountOpenApiRoute = function mountOpenApiRoute(
   router: Router,
-  { path = "/openapi.json", serverUrl }: ManagementExpressOpenApiOptions = {},
+  options: ManagementExpressOpenApiOptions = {},
 ): void {
+  const { path = "/openapi.json", serverUrl } = options;
+
   router.get(
     path.startsWith("/") ? path : `/${path}`,
     async (req: Request, res: Response): Promise<void> => {
@@ -15,7 +17,7 @@ export const mountOpenApiRoute = function mountOpenApiRoute(
       const url =
         // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The option is a typed string or resolver, not unparsed input.
         typeof serverUrl === "function"
-          ? await serverUrl({ req, res })
+          ? await serverUrl.call(options, { req, res })
           : (serverUrl ?? req.baseUrl);
 
       res.json({ ...document, servers: [{ url: url === "" ? "/" : url }] });

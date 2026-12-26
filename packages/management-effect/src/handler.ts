@@ -3,13 +3,33 @@
 import { generateManagementOpenApiDocument } from "@monque/management";
 import type { ManagementOpenApiContext } from "@monque/management";
 import * as Effect from "effect/Effect";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 
 import { ManagementTransportError } from "./errors.js";
 import { normalizeBasePath } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
 import { createEffectSurface } from "./surface.js";
+
+/**
+ * A URL resolves a path such as `/health/../jobs`. The router and the middleware of the host already
+ * decided with the original path whether the client can send this request.
+ */
+const isOriginalPath = (requestUrl: string, pathname: string): boolean =>
+  !requestUrl.startsWith("/") || requestUrl.split(/[?#]/u, 1)[0] === pathname;
+
+/** Without a `Host` header, `toURL` uses `localhost`, but a web `Request` has the host in its URL. */
+const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<URL> =>
+  HttpServerRequest.toURL(
+    request.headers["host"] === undefined && request.source instanceof Request
+      ? request.modify({
+          headers: Headers.set(request.headers, "host", new URL(request.source.url).host),
+        })
+      : request,
+  );
+
+const isBelow = (basePath: string | undefined, pathname: string): boolean =>
+  basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
 
 /**
  * Creates an Effect that answers one request of the Management API.
@@ -30,7 +50,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
 
   return Effect.gen(function* managementRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const url = HttpServerRequest.toURL(request);
+    const url = readUrl(request);
 
     if (Option.isNone(url)) {
       return yield* new ManagementTransportError({ cause: new Error("Invalid request URL") });
@@ -39,7 +59,7 @@ export const createManagementEffectHandler = function createManagementEffectHand
     const effectiveUrl = url.value;
     const { pathname } = effectiveUrl;
 
-    if (basePath !== undefined && pathname !== basePath && !pathname.startsWith(`${basePath}/`)) {
+    if (!isOriginalPath(request.url, pathname) || !isBelow(basePath, pathname)) {
       return HttpServerResponse.empty({ status: 404 });
     }
 

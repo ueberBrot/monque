@@ -278,6 +278,8 @@ If you pass your own scheduler object instead of a `Monque` instance:
 
 - Implement `getJobSummariesWithCursor()`. The jobs list uses it.
 - Rename `isHealthy()` to `isRunning()`.
+- Pass the second argument of `retryJob()` and `deleteJob()` on. It contains the status that the job must
+  still have.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
 - Return `avgTimeToCompletionMs` in the counts and `worker.maxAttempts` in the queue views. `maxAttempts` is at
   least 1.
@@ -293,7 +295,8 @@ The API uses the new names of core, so change your own clients:
 - `actions` in the capabilities always contains `setJobPriority`, `pause` and `resume`.
 - The health response contains `scheduler.running` instead of `scheduler.healthy`.
 
-The `authorize` hook receives the selector of a bulk request with the new names too.
+The `authorize` hook receives the selector of a bulk request with the new names too. For an action on a job
+that does not exist, the API now calls it without `job`.
 
 With `@monque/management-effect`:
 

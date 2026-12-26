@@ -59,6 +59,9 @@ The API accepts actions only from its own origin and from `trustedOrigins`. Expr
 `trustedOrigins`. See
 [Browser mutation protection](/monque/management/surface/#browser-mutation-protection).
 
+[`allowedHosts`](/monque/management/surface/#allowed-hosts) uses the `Host` header too. If the proxy changes
+it, name the host that Express receives.
+
 ## OpenAPI
 
 By default, the document names the mount path as its server URL. You can change the path of the document and

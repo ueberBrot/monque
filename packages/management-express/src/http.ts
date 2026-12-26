@@ -22,11 +22,20 @@ const isFetchRequestBody = function isFetchRequestBody(value: unknown): value is
   return typeof value === "string" || Buffer.isBuffer(value) || value instanceof URLSearchParams;
 };
 
-/** As a relative URL, a path that starts with `//` would replace the host. */
-const createUrl = function createUrl(req: Request): URL {
+/**
+ * Returns `undefined` for a path that the URL changes, for example `/health/../jobs`. The host already
+ * decided with the original path whether the client can send this request.
+ */
+export const createUrl = function createUrl(req: Request): URL | undefined {
+  // As a relative URL, a path that starts with `//` would replace the host.
   const url = new URL(`${req.protocol}://${req.get("host") ?? "localhost"}`);
   const query = req.url.indexOf("?");
   url.pathname = req.path;
+
+  if (url.pathname !== req.path) {
+    return undefined;
+  }
+
   url.search = query === -1 ? "" : req.url.slice(query);
 
   return url;
@@ -34,10 +43,10 @@ const createUrl = function createUrl(req: Request): URL {
 
 /** The signal of the request aborts when the client disconnects before it has the response. */
 export const createRequest = function createRequest(
+  url: URL,
   req: Request,
   res: Response,
 ): globalThis.Request {
-  const url = createUrl(req);
   const parsedBody: unknown = req.body;
   const disconnected = new AbortController();
 

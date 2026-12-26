@@ -2,7 +2,7 @@ import { createManagementSurface } from "@monque/management";
 import { Router } from "express";
 import type { NextFunction, Request, Response } from "express";
 
-import { createRequest, sendResponse } from "./http.js";
+import { createRequest, createUrl, sendResponse } from "./http.js";
 import { mountOpenApiRoute } from "./openapi.js";
 import type { ManagementExpressRouterOptions } from "./types.js";
 
@@ -30,23 +30,27 @@ export const createManagementExpressRouter = function createManagementExpressRou
   TContext = unknown,
 >(options: ManagementExpressRouterOptions<TContext>): Router {
   const router = Router();
-  const { context, openApi, ...managementOptions } = options;
-  const surface = createManagementSurface(managementOptions);
+  // A copy would lose the options that a class instance inherits, for example `authorize`.
+  const surface = createManagementSurface(options);
+  const { openApi } = options;
 
   if (openApi !== false) {
     mountOpenApiRoute(router, openApi);
   }
 
   router.use(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    const url = createUrl(req);
     const rpc = req.path === "/rpc" || req.path.startsWith("/rpc/");
     const handler = rpc ? surface.rpcHandler : surface.openApiHandler;
 
-    const result = await handler.handle(createRequest(req, res), {
-      prefix: rpc ? "/rpc" : undefined,
-      context: context === undefined ? {} : { managementContext: await context({ req, res }) },
-    });
+    const result =
+      url &&
+      (await handler.handle(createRequest(url, req, res), {
+        prefix: rpc ? "/rpc" : undefined,
+        context: options.context ? { managementContext: await options.context({ req, res }) } : {},
+      }));
 
-    if (!result.matched) {
+    if (result?.matched !== true) {
       next();
 
       return;

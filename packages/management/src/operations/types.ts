@@ -24,7 +24,7 @@ export type ManagementAction = keyof CapabilityActionsDto;
  *
  * Pass a `Monque` instance, or a facade with the methods that you want to expose. If an action method
  * is missing, its endpoints return `403 Unsupported action`. A facade must pass all arguments on. For
- * example, `deleteJob` gets the status that the job must still have.
+ * example, `retryJob` and `deleteJob` get the status that the job must still have.
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
@@ -56,8 +56,8 @@ export interface ManagementMonque {
 /**
  * Input of the `authorize` hook.
  *
- * An action on one job has `job`. A bulk action has `selector`, or `ids` for selected jobs. A read has
- * none of them.
+ * An action on one job has `job`, if the job exists. A bulk action has `selector`, or `ids` for
+ * selected jobs. A read has none of them.
  *
  * @template TContext - Type of `managementContext`.
  */
@@ -139,6 +139,14 @@ export interface ManagementOptions<TContext = unknown> {
    * Requests from the origin of the API itself are always accepted.
    */
   trustedOrigins?: readonly string[];
+  /**
+   * Host names at which clients reach the API, without a port, for example `ops.example.com`. A
+   * request to another host gets `403`. Without it, every host is allowed.
+   *
+   * Set it if the API runs without authentication on a local or internal address. Otherwise, a
+   * website can send requests from the browser of a visitor to the API (DNS rebinding).
+   */
+  allowedHosts?: readonly string[];
   /** If `true`, every action returns `403`. Reads still work. */
   readOnly?: boolean;
   /** Called before every read and action, except the health check. Without it, all are allowed. */
