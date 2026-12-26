@@ -141,26 +141,24 @@ test("cursor pagination with tied dates neither skips nor repeats jobs", async (
   await page.goto(`${app.base}/dashboard/jobs`);
   await expect(page.locator("tbody tr")).toHaveCount(50);
 
-  const first = await page
-    .locator("tbody a")
-    .evaluateAll((links) =>
-      links.map((link) => new URL(link.getAttribute("href") ?? "", window.location.href).pathname),
-    );
+  const readJobPaths = async () =>
+    await page
+      .locator("tbody a")
+      .evaluateAll((links) =>
+        links.map(
+          (link) => new URL(link.getAttribute("href") ?? "", window.location.href).pathname,
+        ),
+      );
+
+  const first = await readJobPaths();
 
   await page
     .getByRole("checkbox", { name: /^Select job row /u })
     .first()
     .check();
   await page.getByRole("link", { name: "Next page", exact: true }).click();
+  await expect.poll(async () => new Set([...first, ...(await readJobPaths())]).size).toBe(100);
   await expect(page.locator("tbody tr")).toHaveCount(50);
-
-  const second = await page
-    .locator("tbody a")
-    .evaluateAll((links) =>
-      links.map((link) => new URL(link.getAttribute("href") ?? "", window.location.href).pathname),
-    );
-
-  expect(new Set([...first, ...second]).size).toBe(100);
   await expect(page.getByRole("button", { name: "Delete selected jobs" })).toHaveCount(0);
   await page.reload();
   await expect(page.locator("tbody tr")).toHaveCount(50);
