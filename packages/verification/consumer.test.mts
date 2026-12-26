@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { globSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
@@ -11,25 +11,21 @@ import { z } from "zod";
 
 import rootManifest from "../../package.json" with { type: "json" };
 import { isEffectPackage } from "../../scripts/ci/effect-packages.mts";
-import { packRelease } from "../../scripts/verification/pack-release.mts";
+import { listPackages, packRelease } from "../../scripts/verification/pack-release.mts";
+
+const npmInstall = ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"];
 
 describe("isolated package consumption", () => {
   it("packed package compatibility matrix", async () => {
     const root = nodePath.resolve(import.meta.dirname, "../..");
 
-    const packageNames = globSync("packages/*/package.json", { cwd: root })
-      .filter((file) => {
-        const manifest: unknown = JSON.parse(readFileSync(nodePath.join(root, file), "utf-8"));
+    const packageNames = listPackages(root).filter((name) => {
+      const manifest: unknown = JSON.parse(
+        readFileSync(nodePath.join(root, "packages", name, "package.json"), "utf-8"),
+      );
 
-        return !z.object({ private: z.boolean().default(false) }).parse(manifest).private;
-      })
-      .map((file) => nodePath.basename(nodePath.dirname(file)));
-
-    const driver = process.env.MONQUE_VERIFY_MONGODB;
-    assert.ok(
-      driver === undefined || driver === "6.22.0" || driver === "7.8.0",
-      "Unsupported MongoDB version",
-    );
+      return !z.object({ private: z.boolean().default(false) }).parse(manifest).private;
+    });
 
     const effectConsumer = "effect-consumer.test.mts";
     const esmTypes = "consumer-types.mts";
@@ -115,18 +111,28 @@ describe("isolated package consumption", () => {
       );
     };
 
-    const verifyNativeConsumer = async (directory: string, uri: string): Promise<void> => {
-      await copyFile(
-        nodePath.join(import.meta.dirname, effectConsumer),
-        nodePath.join(directory, effectConsumer),
+    const scratch = await mkdtemp(nodePath.join(tmpdir(), "monque-consumer-"));
+
+    const createConsumer = async (
+      name: string,
+      manifest: { dependencies: Record<string, string>; overrides?: Record<string, string> },
+      files: string[] = [],
+    ) => {
+      const directory = nodePath.join(scratch, name);
+      await mkdir(directory);
+      await writeFile(
+        nodePath.join(directory, "package.json"),
+        JSON.stringify({ private: true, type: "module", ...manifest }),
       );
-      await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
-        MONQUE_VERIFY_URI: uri,
-      });
-      await checkTypes(directory, esmTypes, cjsTypes);
+      await Promise.all(
+        files.map(async (file) => {
+          await copyFile(nodePath.join(import.meta.dirname, file), nodePath.join(directory, file));
+        }),
+      );
+
+      return directory;
     };
 
-    const scratch = await mkdtemp(nodePath.join(tmpdir(), "monque-consumer-"));
     let container: StartedMongoDBContainer | undefined;
 
     try {
@@ -135,38 +141,29 @@ describe("isolated package consumption", () => {
       const cases = [
         { name: "current", mongodb: "7.8.0" },
         { name: "mongodb-6", mongodb: "6.22.0" },
-      ].filter((scenario) => driver === undefined || scenario.mongodb === driver);
+      ];
 
       const mongoContainer = await new MongoDBContainer("mongo:8").start();
       container = mongoContainer;
 
       const verifyTelemetry = async (api: string, sdk: string) => {
-        const directory = nodePath.join(scratch, `telemetry-${sdk}`);
         const filename = "telemetry-consumer.mts";
-        await mkdir(directory);
-        await writeFile(
-          nodePath.join(directory, "package.json"),
-          JSON.stringify({
-            private: true,
-            type: "module",
+
+        const directory = await createConsumer(
+          `telemetry-${sdk}`,
+          {
             dependencies: {
               "@monque/core": tarballs["@monque/core"],
               "@opentelemetry/api": api,
               "@opentelemetry/sdk-metrics": sdk,
               "@types/node": rootManifest.workspaces.catalog["@types/node"],
-              mongodb: driver ?? "7.8.0",
+              mongodb: "7.8.0",
             },
-          }),
+          },
+          [filename],
         );
-        await copyFile(
-          nodePath.join(import.meta.dirname, filename),
-          nodePath.join(directory, filename),
-        );
-        await run(
-          "npm",
-          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
-          directory,
-        );
+
+        await run("npm", npmInstall, directory);
         await checkTypes(directory, filename);
         await run("node", [filename], directory, {
           MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
@@ -174,22 +171,16 @@ describe("isolated package consumption", () => {
       };
 
       const verifyInstallWithoutEffect = async () => {
-        const directory = nodePath.join(scratch, "without-effect");
-        await mkdir(directory);
-
         const packages = Object.fromEntries(
           Object.entries(tarballs).filter(([name]) => !isEffectPackage(name)),
         );
 
-        await writeFile(
-          nodePath.join(directory, "package.json"),
-          JSON.stringify({ private: true, dependencies: packages, overrides: packages }),
-        );
-        await run(
-          "npm",
-          ["install", "--strict-peer-deps", "--ignore-scripts", "--no-audit", "--no-fund"],
-          directory,
-        );
+        const directory = await createConsumer("without-effect", {
+          dependencies: packages,
+          overrides: packages,
+        });
+
+        await run("npm", npmInstall, directory);
 
         const lock = lockSchema.parse(
           JSON.parse(await readFile(nodePath.join(directory, "package-lock.json"), "utf-8")),
@@ -207,21 +198,14 @@ describe("isolated package consumption", () => {
 
       // The current case upgrades this collection.
       const writeLegacyJobs = async () => {
-        const directory = nodePath.join(scratch, "legacy");
         const filename = "legacy-jobs.mts";
-        await mkdir(directory);
-        await writeFile(
-          nodePath.join(directory, "package.json"),
-          JSON.stringify({
-            private: true,
-            type: "module",
-            dependencies: { "@monque/core": "1.16.0", mongodb: "7.8.0" },
-          }),
+
+        const directory = await createConsumer(
+          "legacy",
+          { dependencies: { "@monque/core": "1.16.0", mongodb: "7.8.0" } },
+          [filename],
         );
-        await copyFile(
-          nodePath.join(import.meta.dirname, filename),
-          nodePath.join(directory, filename),
-        );
+
         await run("bun", ["install", "--ignore-scripts"], directory);
         await run("node", [filename], directory, {
           MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
@@ -234,15 +218,7 @@ describe("isolated package consumption", () => {
       await verifyTelemetry("1.9.0", "2.0.0");
       await verifyTelemetry("1.10.0", "3.0.0");
 
-      const verifyCase = async (index: number): Promise<void> => {
-        const scenario = cases[index];
-
-        if (scenario === undefined) {
-          return;
-        }
-
-        const directory = nodePath.join(scratch, scenario.name);
-        await mkdir(directory);
+      const verifyCase = async (scenario: (typeof cases)[number]) => {
         const dependencies = new Map(Object.entries(tarballs));
         dependencies.set("@orpc/client", rootManifest.workspaces.catalog["@orpc/client"]);
         dependencies.set("vitest", rootManifest.workspaces.catalog.vitest);
@@ -264,33 +240,21 @@ describe("isolated package consumption", () => {
           dependencies.set("mongoose", "9.12.0");
         }
 
-        await writeFile(
-          nodePath.join(directory, "package.json"),
-          JSON.stringify(
-            {
-              private: true,
-              type: "module",
-              dependencies: Object.fromEntries(dependencies),
-              // Resolve transitive Monque imports to the same packages as the scenario.
-              overrides: Object.fromEntries(
-                dependencies.entries().filter(([name]) => name.startsWith("@monque/")),
-              ),
-            },
-            null,
-            2,
-          ),
+        const directory = await createConsumer(
+          scenario.name,
+          {
+            dependencies: Object.fromEntries(dependencies),
+            // Resolve transitive Monque imports to the same packages as the scenario.
+            overrides: Object.fromEntries(
+              dependencies.entries().filter(([name]) => name.startsWith("@monque/")),
+            ),
+          },
+          ["consumer-app.test.mts", "consumer-mongodb.mts", effectConsumer, esmTypes],
         );
+
         await copyFile(
-          nodePath.join(import.meta.dirname, "consumer-app.test.mts"),
-          nodePath.join(directory, "consumer-app.test.mts"),
-        );
-        await Promise.all(
-          ["consumer-mongodb.mts", esmTypes, cjsTypes].map(async (filename) => {
-            await copyFile(
-              nodePath.join(import.meta.dirname, filename === cjsTypes ? esmTypes : filename),
-              nodePath.join(directory, filename),
-            );
-          }),
+          nodePath.join(import.meta.dirname, esmTypes),
+          nodePath.join(directory, cjsTypes),
         );
         await run("bun", ["install", "--ignore-scripts"], directory);
         // Every Monque package must come from this install, even when a workspace is nearby.
@@ -312,7 +276,10 @@ describe("isolated package consumption", () => {
             .toArray(),
         );
 
-        await verifyNativeConsumer(directory, mongoContainer.getConnectionString());
+        await run("node", ["node_modules/vitest/vitest.mjs", "run", effectConsumer], directory, {
+          MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
+        });
+        await checkTypes(directory, esmTypes, cjsTypes);
 
         await run(
           "node",
@@ -325,11 +292,12 @@ describe("isolated package consumption", () => {
             MONQUE_VERIFY_MONGODB: scenario.mongodb,
           },
         );
-
-        await verifyCase(index + 1);
       };
 
-      await verifyCase(0);
+      for (const scenario of cases) {
+        // oxlint-disable-next-line no-await-in-loop -- The cases share one MongoDB server.
+        await verifyCase(scenario);
+      }
     } finally {
       for (const { signal, handler } of signalHandlers) {
         process.off(signal, handler);
