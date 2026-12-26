@@ -29,11 +29,14 @@
     "apps/docs/src/components/SiteTitle.astro",
     "apps/docs/src/styles/custom.css",
     "scripts/renovate-generate-changeset.ts",
+    // The test:unit tasks name this file in an argument of packageTasks().
+    "packages/*/vite.unit.config.ts",
     // Loaded by loadConfigFromFile or copied into isolated consumer installs.
     "apps/dashboard-dev/vite.plugins.config.ts",
   ],
-  // Starlight CSS strings, Vite external config, and Astro's image service.
-  "ignoreDependencies": ["@fontsource/quicksand", "satteri", "sharp"],
+  // The pack step loads attw. The others are Starlight CSS strings, Vite external config, and
+  // Astro's image service.
+  "ignoreDependencies": ["@arethetypeswrong/cli", "@fontsource/quicksand", "satteri", "sharp"],
   "framework": [
     {
       "name": "monque-packed-consumer-tests",
