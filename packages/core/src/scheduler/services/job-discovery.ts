@@ -5,12 +5,8 @@ import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
 
 import type { MonqueClock } from "../types.js";
+import { PRIMARY_READ } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
-
-const DISCOVERY_READ_OPTIONS = {
-  readPreference: "primary",
-  readConcern: { level: "local" },
-} as const;
 
 /** No claim finds a job without a date, for example one that another program stored. */
 const PENDING_WITH_DATE = { status: JobStatus.PENDING, nextRunAt: { $type: "date" } } as const;
@@ -58,7 +54,7 @@ export class JobDiscovery {
       const job = await this.ctx.collection.findOne<{ nextRunAt: Date }>(
         { ...PENDING_WITH_DATE, name },
         {
-          ...DISCOVERY_READ_OPTIONS,
+          ...PRIMARY_READ,
           projection: { _id: 0, nextRunAt: 1 },
           sort: { nextRunAt: 1 },
           signal,
@@ -113,7 +109,7 @@ export class JobDiscovery {
           { $project: { _id: 0, nextRunAt: 1, worker: workers } },
           { $unwind: "$worker" },
         ],
-        { ...DISCOVERY_READ_OPTIONS, signal },
+        { ...PRIMARY_READ, signal },
       )
       .toArray();
 

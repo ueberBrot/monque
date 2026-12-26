@@ -24,11 +24,6 @@ const report = <A>(hook: () => A): A | undefined => {
   }
 };
 
-const startObservation = (instrumentation: MonqueInstrumentation, operation: MonqueOperation) =>
-  report(() =>
-    instrumentation.start(operation, { background: BACKGROUND_OPERATIONS.has(operation) }),
-  );
-
 /** Call an observer at once, without waiting for its promise, and ignore its errors. */
 const notify = (hook: () => Promise<void>) => {
   hook().catch(() => null);
@@ -78,7 +73,9 @@ export const makeOperationObserver = (
   }
 
   return async (operation, body) => {
-    const observation = startObservation(instrumentation, operation);
+    const observation = report(() =>
+      instrumentation.start(operation, { background: BACKGROUND_OPERATIONS.has(operation) }),
+    );
 
     if (!observation) {
       return await body();

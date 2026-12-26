@@ -390,7 +390,7 @@ export interface QueueViewSummary {
   /** Whether this scheduler has a worker for the name. */
   readonly hasRegisteredWorker: boolean;
   readonly stats: Readonly<QueueStats>;
-  readonly worker: Readonly<QueueViewWorkerSummary> | null;
+  readonly worker: QueueViewWorkerSummary | null;
 }
 
 /** The number of changed jobs, and the jobs that `retryJobs()` could not retry. */

@@ -67,17 +67,15 @@ export const openTelemetry = ({
   const tracer = tracerProvider.getTracer(SCOPE);
   let instruments: ReturnType<typeof makeInstruments> | undefined;
 
-  const instrumentsOf = (provider: MeterProvider) => {
+  const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
+    // The application can register its global meter provider after the first operations.
+    const provider = meterProvider ?? metrics.getMeterProvider();
+
     if (instruments?.provider !== provider) {
       instruments = makeInstruments(provider);
     }
 
-    return instruments;
-  };
-
-  const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
-    // The application can register its global meter provider after the first operations.
-    const { operations, duration } = instrumentsOf(meterProvider ?? metrics.getMeterProvider());
+    const { operations, duration } = instruments;
     const attributes = { operation, outcome };
     operations.add(1, attributes);
     duration.record(durationMs, attributes);

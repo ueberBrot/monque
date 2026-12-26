@@ -24,7 +24,7 @@ const CURSOR_FILTER_KEYS = {
 
 /** Tell whether a value is an object literal, so that all its keys are its own. */
 const isPlainObject = (value: unknown): value is { readonly name?: unknown } => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+  if (typeof value !== "object" || value === null) {
     return false;
   }
 
@@ -83,15 +83,13 @@ const statusCondition = (status: JobStatusType | JobStatusType[]) => {
   return status;
 };
 
-type DateRange = Record<string, Date>;
-
 interface DateLimit {
   readonly operator: string;
   readonly option: string;
   readonly date: Date | undefined;
 }
 
-const dateRange = (limits: readonly DateLimit[]): DateRange => {
+const dateRange = (limits: readonly DateLimit[]): Record<string, Date> => {
   for (const { option, date } of limits) {
     if (date !== undefined && !(date instanceof Date && Number.isFinite(date.getTime()))) {
       throw new InvalidJobQueryError(`${option} must be a valid Date`);
@@ -155,7 +153,6 @@ export const buildSelectorQuery = (selector: JobSelector): Filter<Document> => {
   return Object.keys(createdAt).length > 0 ? { ...query, createdAt } : query;
 };
 
-/** Build the MongoDB filter of a listing. */
 export const buildCursorFilterQuery = (filter: JobCursorFilter): Filter<Document> => {
   const query = jobConditions(parseFilter(filter, CURSOR_FILTER_KEYS), filter.status);
 
