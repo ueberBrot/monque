@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { globSync, readFileSync } from "node:fs";
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -47,12 +48,6 @@ describe("isolated package consumption", () => {
       process.once(signal, handler);
     }
 
-    const commandErrorSchema = z
-      .unknown()
-      .transform((reason) =>
-        reason instanceof Error ? reason : new Error("Consumer command failed", { cause: reason }),
-      );
-
     const lockSchema = z.object({
       packages: z.record(z.string(), z.object({ name: z.string().optional() })),
     });
@@ -66,79 +61,41 @@ describe("isolated package consumption", () => {
       env: NodeJS.ProcessEnv = {},
     ) => {
       cancellation.signal.throwIfAborted();
-      const { promise, resolve, reject } = Promise.withResolvers<null>();
-      {
-        const useProcessGroup = process.platform !== "win32";
 
-        const child = spawn(command, commandArgs, {
-          cwd,
-          env: { ...process.env, ...env },
-          stdio: "inherit",
-          detached: useProcessGroup,
-        });
+      const child = spawn(command, commandArgs, {
+        cwd,
+        env: { ...process.env, ...env },
+        stdio: "inherit",
+        detached: true,
+      });
 
-        let failure: Error | undefined;
-        let escalation: ReturnType<typeof setTimeout> | undefined;
+      // Stop descendants before deleting their install or shutting down MongoDB.
+      const killGroup = () => {
+        if (child.pid !== undefined) {
+          process.kill(-child.pid, "SIGKILL");
+        }
+      };
 
-        const kill = (signal: NodeJS.Signals) => {
-          if (child.pid === undefined || child.pid === 0) {
-            return;
-          }
+      const line = [command, ...commandArgs].join(" ");
 
-          try {
-            if (useProcessGroup) {
-              process.kill(-child.pid, signal);
-            } else {
-              child.kill(signal);
-            }
-          } catch (error) {
-            if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) {
-              failure ??= commandErrorSchema.parse(error);
-            }
-          }
-        };
+      const timeout = setTimeout(() => {
+        cancellation.abort(new Error(`${line} exceeded three minutes`));
+      }, 180_000);
 
-        const stop = (reason: Error) => {
-          failure ??= reason;
-          kill("SIGTERM");
-          escalation ??= setTimeout(() => {
-            kill("SIGKILL");
-          }, 2000);
-        };
+      cancellation.signal.addEventListener("abort", killGroup, { once: true });
 
-        const onAbort = () => {
-          stop(commandErrorSchema.parse(cancellation.signal.reason));
-        };
-
-        const timeout = setTimeout(() => {
-          stop(new Error(`${command} exceeded ten minutes`));
-        }, 600_000);
-
-        cancellation.signal.addEventListener("abort", onAbort, { once: true });
-        child.once("error", (error) => {
-          failure ??= error;
-        });
-        child.once("close", (code, signal) => {
-          // Stop descendants before deleting their install or shutting down MongoDB.
-          if (failure !== undefined) {
-            kill("SIGKILL");
-          }
-
-          clearTimeout(timeout);
-          clearTimeout(escalation);
-          cancellation.signal.removeEventListener("abort", onAbort);
-
-          if (failure !== undefined) {
-            reject(failure);
-          } else if (code === 0) {
-            resolve(null);
-          } else {
-            reject(new Error(`${command} ${commandArgs.join(" ")} exited with ${signal ?? code}`));
-          }
-        });
+      try {
+        await once(child, "close");
+        cancellation.signal.throwIfAborted();
+        assert.strictEqual(
+          child.exitCode,
+          0,
+          `${line} exited with ${child.signalCode ?? child.exitCode}`,
+        );
+      } finally {
+        clearTimeout(timeout);
+        cancellation.signal.removeEventListener("abort", killGroup);
       }
-
-      await promise;
     };
 
     const checkTypes = async (directory: string, ...files: string[]) => {
