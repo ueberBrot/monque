@@ -1,10 +1,10 @@
+import { FIGURE } from "../../art/figure";
 import { find } from "../../art/find";
 import { calm, Loop } from "../../art/loop";
 import { CUBE, PLACES } from "../../art/monk";
 import { heightOf, separate, Solid, svg } from "../../art/solid";
 import { clamp } from "../../art/vector";
 import type { Vector } from "../../art/vector";
-import { FIGURE } from "./figure";
 import { clock, countOf, newsOf } from "./news";
 import { LEASE, Processes } from "./processes";
 import type { Job, Process } from "./processes";

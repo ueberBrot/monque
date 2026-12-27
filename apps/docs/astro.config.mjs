@@ -11,7 +11,6 @@ import { z } from "zod";
 
 import { rehypeBaseLinks } from "./src/base-links.ts";
 import { codeThemes } from "./src/code-theme.ts";
-import { remarkInstallTag } from "./src/install-tag.ts";
 import { versionOne } from "./src/versions.ts";
 
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
@@ -70,7 +69,6 @@ export default defineConfig({
   markdown: {
     processor: unified({
       rehypePlugins: [[rehypeBaseLinks, base]],
-      remarkPlugins: [[remarkInstallTag, base]],
     }),
   },
   site: "https://ueberBrot.github.io",
@@ -135,8 +133,18 @@ export default defineConfig({
       disable404Route: true,
       routeMiddleware: "./src/route-data.ts",
       customCss: ["./src/styles/tokens.css", "./src/styles/docs.css"],
+      pagefind: {
+        // The titles of the API reference repeat the words of the guides.
+        ranking: { pageLength: 0.5, termFrequency: 1, metaWeights: { title: 0.5 } },
+        index: { excludeSelectors: ['a[href*="/blob/main/packages/"]'] },
+      },
       expressiveCode: {
         themes: codeThemes,
+        defaultProps: {
+          wrap: true,
+          hangingIndent: 2,
+          overridesByLang: { "bash,sh": { frame: "none" } },
+        },
         styleOverrides: {
           borderRadius: "12px",
           borderColor: rule,
@@ -151,10 +159,8 @@ export default defineConfig({
             editorTabBarBorderBottomColor: rule,
             editorActiveTabIndicatorTopColor: "var(--orange)",
             editorActiveTabIndicatorBottomColor: "transparent",
-            terminalTitlebarBackground: "var(--code)",
-            terminalTitlebarBorderBottomColor: rule,
-            terminalTitlebarDotsForeground: "var(--orange)",
-            terminalTitlebarDotsOpacity: "1",
+            tooltipSuccessBackground: "var(--stone)",
+            tooltipSuccessForeground: "var(--on-stone)",
           },
         },
       },
@@ -171,6 +177,7 @@ export default defineConfig({
             { label: "Quick start", slug: "getting-started/quick-start" },
             { label: "Packages", slug: "getting-started/packages" },
             { label: "Upgrade to 2.0", slug: "getting-started/upgrade-to-2" },
+            { label: "Roadmap", slug: "roadmap" },
           ],
         },
         {
@@ -213,10 +220,6 @@ export default defineConfig({
           ],
         },
         {
-          label: "Roadmap",
-          slug: "roadmap",
-        },
-        {
           label: "API reference",
           items: apiReferences.map(({ output, label }) => ({
             label,
@@ -254,7 +257,11 @@ export default defineConfig({
               parametersFormat: "table",
               enumMembersFormat: "table",
               useCodeBlocks: true,
-              gitRevision: "main",
+              // Node.js documents the members that a class inherits from it.
+              excludeExternals: true,
+              basePath: "../..",
+              disableGit: true,
+              sourceLinkTemplate: "https://github.com/ueberBrot/monque/blob/main/{path}#L{line}",
             },
           }),
         ),

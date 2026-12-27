@@ -1,5 +1,4 @@
 ---
-import { monk } from "../art/monk";
 import { page } from "../links";
 import { versionOne } from "../versions";
 
@@ -40,10 +39,6 @@ const groups = [
     ],
   },
 ];
-
-const monks = (["c", "a", "b", "a"] as const).map((kind, index) =>
-  monk(kind, 245 + index * 320, 222, 0.097),
-);
 ---
 
 <section class="close" aria-label="More pages">
@@ -61,10 +56,5 @@ const monks = (["c", "a", "b", "a"] as const).map((kind, index) =>
       </div>
     ))}
   </div>
-  <svg class="row" viewBox="0 0 1440 250" aria-hidden="true">
-    <rect class="edge" x="-10" y="196" width="1460" height="26"></rect>
-    <rect class="front" x="-10" y="222" width="1460" height="40"></rect>
-    <Fragment set:html={monks.join("")} />
-  </svg>
   <small>Monque is open source. © Maurice de Bruyn</small>
 </section>

@@ -6,7 +6,7 @@ import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
 import { GROUND, HEIGHT, MONK, TOWER } from "./place";
 
-const retries = page("core-concepts/retry");
+const retries = page("core-concepts/retry", "Change the retries");
 ---
 
 <section class="room retry" aria-labelledby="retry-title">
@@ -35,7 +35,7 @@ const retries = page("core-concepts/retry");
       <p class="after">
         Each delay is up to 25% shorter or longer at random, so jobs that failed together do not all
         run again at the same time. If another attempt cannot help, throw a{" "}
-        <code>NonRetryableError</code>. <a href={retries}>Change the retries</a>
+        <code>NonRetryableError</code>. <a href={retries}>Set the number of attempts</a>
       </p>
     </div>
     <svg

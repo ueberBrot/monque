@@ -4,6 +4,7 @@ description: Read and change jobs over HTTP, and decide who can do it.
 ---
 
 import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Install from "../../../components/install.astro";
 
 The Management API lets other programs read jobs, run actions on them and pause workers. The
 [Dashboard](/monque/dashboard/setup/) uses it too. It runs inside your application, and your application
@@ -17,9 +18,7 @@ that runs the workers, because the API shows and pauses the workers of this inst
 <Tabs syncKey="host">
   <TabItem label="Express">
 
-```bash
-bun add @monque/management-express @monque/management @monque/core express@5 mongodb@7
-```
+<Install packages="@monque/management-express @monque/management @monque/core express@5 mongodb@7" />
 
 ```typescript
 import { createManagementExpressRouter } from "@monque/management-express";
@@ -32,9 +31,7 @@ app.use("/monque", requireUser, createManagementExpressRouter({ monque }));
   </TabItem>
   <TabItem label="Effect">
 
-```bash
-bun add @monque/management-effect @monque/management @monque/effect @monque/core effect@~4.2.1 mongodb@7
-```
+<Install packages="@monque/management-effect @monque/management @monque/effect @monque/core effect@~4.2.1 mongodb@7" />
 
 ```typescript
 import { createManagementEffectLayer } from "@monque/management-effect";
@@ -52,9 +49,7 @@ middleware from `HttpRouter.middleware`. Serve the Layer with `HttpRouter.serve`
   </TabItem>
   <TabItem label="Other frameworks">
 
-```bash
-bun add @monque/management @monque/core mongodb@7
-```
+<Install packages="@monque/management @monque/core mongodb@7" />
 
 ```typescript
 import { createManagementHandler } from "@monque/management";
@@ -218,8 +213,8 @@ createManagementExpressRouter({
 });
 ```
 
-Without this option, a website can point its own domain to the address of your API and read your jobs in
-the browser of a visitor. This attack is called DNS rebinding. Write the names in lower case and without a
+Without this option, a website can point its own domain to your API and read your jobs in the browser of a
+visitor. This attack is called DNS rebinding. Write the names in lower case and without a
 port.
 
 ## Errors

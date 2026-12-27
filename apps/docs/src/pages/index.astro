@@ -10,10 +10,16 @@ import Retry from "../landing/retry/retry.astro";
 import Schedule from "../landing/schedule/schedule.astro";
 import Start from "../landing/start/start.astro";
 import Unique from "../landing/unique/unique.astro";
+import { prereleaseNotice } from "../versions";
+
+const banner = prereleaseNotice(import.meta.env.BASE_URL);
 ---
 
 <StarlightPage
   frontmatter={{
+    ...(banner && { banner }),
+    // The search shows the guides, which say the same in more detail.
+    pagefind: false,
     title: "Monque",
     description: "Run background jobs in Node.js and store them in MongoDB.",
     template: "splash",
@@ -26,12 +32,12 @@ import Unique from "../landing/unique/unique.astro";
 >
   <div class="landing not-content">
     <Hero />
+    <Start />
     <Define />
     <Retry />
     <Schedule />
     <Unique />
     <Dashboard />
-    <Start />
     <Close />
   </div>
 </StarlightPage>

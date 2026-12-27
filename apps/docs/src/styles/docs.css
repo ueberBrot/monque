@@ -170,6 +170,9 @@ site-search .pagefind-ui :is(div, li) {
 site-search .pagefind-ui :is(a, p, mark) {
   overflow-wrap: anywhere;
 }
+site-search .pagefind-ui .pagefind-ui__result-excerpt {
+  font-size: 0.9375rem;
+}
 site-search .pagefind-ui .pagefind-ui__message {
   height: auto;
 }
@@ -313,7 +316,6 @@ site-search .pagefind-ui .pagefind-ui__message {
   align-items: flex-end;
   justify-content: space-between;
   gap: 1rem;
-  min-height: 9rem;
   margin-bottom: 1.2rem;
   border-radius: 12px 12px 0 0;
   background: var(--sky);
@@ -331,7 +333,7 @@ site-search .pagefind-ui .pagefind-ui__message {
   flex: 1;
   align-self: center;
   min-width: 0;
-  padding: 1.2rem 0 1.2rem 1.6rem;
+  padding: 1.1rem 1.4rem;
 }
 .mast h1,
 .plain-title {
@@ -340,14 +342,14 @@ site-search .pagefind-ui .pagefind-ui__message {
   text-wrap: balance;
 }
 .mast p {
-  max-width: 27rem;
-  margin-top: 0.55rem;
+  max-width: 34rem;
+  margin-top: 0.4rem;
   line-height: 1.45;
   text-wrap: pretty;
 }
 .mast svg {
   --line: 3.4px;
-  flex: 0 0 min(12.5rem, 34%);
+  flex: 0 0 min(10rem, 30%);
   height: auto;
 }
 .mast .icon {
@@ -366,20 +368,25 @@ site-search .pagefind-ui .pagefind-ui__message {
   container-type: inline-size;
 }
 @container (max-width: 34rem) {
-  .mast {
+  .mast:has(svg) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 30%;
     gap: 0.5rem 1rem;
   }
-  .mast > div {
+  .mast:has(svg) > div {
     display: contents;
   }
+  .mast > div {
+    padding-inline: 1rem;
+  }
   .mast h1 {
-    grid-column: 1 / -1;
-    padding: 1.1rem 1rem 0;
     font-size: min(var(--sl-text-h1), 8.6cqi);
   }
-  .mast p {
+  .mast:has(svg) h1 {
+    grid-column: 1 / -1;
+    padding: 1.1rem 1rem 0;
+  }
+  .mast:has(svg) p {
     align-self: start;
     margin-top: 0;
     padding: 0 0 1.2rem 1rem;
@@ -393,10 +400,15 @@ site-search .pagefind-ui .pagefind-ui__message {
   padding-bottom: 0.5rem;
 }
 
-.sl-markdown-content h2 {
-  font-family: var(--display);
-  font-weight: 400;
+.sl-markdown-content :is(h2, h3, h4) {
+  font-weight: 700;
   letter-spacing: -0.01em;
+}
+.sl-markdown-content h2 {
+  font-size: 1.6rem;
+}
+.sl-markdown-content h3 {
+  font-size: 1.25rem;
 }
 .sl-markdown-content :not(h1, h2, h3, h4) + h2:not(.not-content *) {
   margin-top: 2.6rem;
@@ -419,10 +431,33 @@ site-search .pagefind-ui .pagefind-ui__message {
 .sl-markdown-content :is(th, td):not(.not-content *) {
   line-height: 1.5;
 }
-@media (max-width: 22.5rem) {
-  .sl-markdown-content td code:not(.not-content *) {
-    padding-inline: 0.2rem;
-    font-size: 0.8125rem;
+/* On phones, the last cell of a small table gets its own line. */
+@media (max-width: 37.5rem) {
+  .sl-markdown-content table:not(:has(th:nth-child(4))) {
+    :is(thead, tbody) {
+      display: block;
+    }
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.25rem 0.75rem;
+      align-items: baseline;
+      padding-block: 0.6rem;
+      border-bottom: 1px solid var(--rule);
+    }
+    thead tr {
+      border-bottom: 3px solid light-dark(#125239, #2f8f65);
+    }
+    :is(th, td) {
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      overflow-wrap: anywhere;
+    }
+    :is(th, td):last-child {
+      flex: 0 0 100%;
+    }
   }
 }
 .sl-markdown-content .contains-task-list {
@@ -434,6 +469,16 @@ site-search .pagefind-ui .pagefind-ui__message {
 }
 .expressive-code {
   margin-block: 1.5rem;
+}
+/* Everybody can see that a block can be copied. The first line leaves space for the button. */
+.expressive-code .copy button {
+  opacity: 0.75;
+}
+.expressive-code .copy button:is(:hover, :focus-visible) {
+  opacity: 1;
+}
+.expressive-code .ec-line:first-child .code {
+  padding-inline-end: 3.2rem;
 }
 .starlight-aside {
   border: 2px solid var(--sl-color-asides-border);
@@ -459,10 +504,6 @@ site-search .pagefind-ui .pagefind-ui__message {
 .right-sidebar {
   border: 0;
 }
-.contents {
-  position: relative;
-  padding-inline-start: 1.1rem;
-}
 .right-sidebar-panel h2 {
   font-size: 1rem;
 }
@@ -472,31 +513,6 @@ site-search .pagefind-ui .pagefind-ui__message {
 .right-sidebar-panel a[aria-current="true"] {
   color: var(--fg);
   font-weight: 700;
-}
-.stick {
-  position: absolute;
-  inset: 2.3rem auto 0.4rem 0.3rem;
-  width: 5px;
-}
-.stick i {
-  position: absolute;
-  inset: 0;
-  border-radius: 3px;
-  background: light-dark(#c99a5e, #d9b27c);
-  transform: scaleY(var(--left, 1));
-  transform-origin: bottom;
-  transition: transform 260ms var(--ease-out);
-}
-.stick b {
-  position: absolute;
-  inset: -7px auto auto -5px;
-  width: 15px;
-  height: 15px;
-  border: 3px solid var(--outline);
-  border-radius: 50%;
-  background: #ff7a1a;
-  transform: translateY(var(--burned, 0));
-  transition: transform 260ms var(--ease-out);
 }
 mobile-starlight-toc nav {
   border: 0;

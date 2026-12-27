@@ -1,7 +1,7 @@
 .retry {
   --outline: #302f2c;
   --focus: var(--ink);
-  padding-block: clamp(4rem, 8vw, 7rem) 0;
+  padding-block: clamp(2.75rem, 6vw, 5rem) 0;
   background: var(--dusk);
   color: var(--ink);
   overflow: clip;

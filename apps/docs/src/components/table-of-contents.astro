@@ -2,45 +2,42 @@
 import Default from "@astrojs/starlight/components/TableOfContents.astro";
 ---
 
-<div class="contents">
-  <Default />
-  <div class="stick" aria-hidden="true">
-    <i></i>
-    <b></b>
-  </div>
-</div>
+<Default />
 
 <script>
-  // The list is an incense stick that burns down while you read.
-  const contents = document.querySelector<HTMLElement>(".contents");
-  const stick = contents?.querySelector<HTMLElement>(".stick");
+  interface Contents extends HTMLElement {
+    current: HTMLAnchorElement;
+  }
 
+  const contents = document.querySelector<Contents>(".right-sidebar starlight-toc");
   const panel = contents?.closest(".right-sidebar");
 
-  if (contents && stick && panel) {
-    const burn = () => {
-      const current = contents.querySelector("[aria-current]");
+  if (contents && panel) {
+    // The last sections cannot scroll to the top, so Starlight marks the section above them.
+    const markTarget = () => {
+      const { clientHeight, scrollHeight } = document.documentElement;
+      const link = [...contents.querySelectorAll("a")].find(({ hash }) => hash === location.hash);
 
-      if (current && stick.offsetHeight > 0) {
-        const link = current.getBoundingClientRect();
-        const box = stick.getBoundingClientRect();
-        const burned = Math.max(0, link.top + link.height / 2 - box.top);
-        stick.style.setProperty("--burned", `${burned}px`);
-        stick.style.setProperty("--left", String(1 - burned / box.height));
-
-        // A long list scrolls with the page, so the current link stays in the middle.
-        const view = panel.getBoundingClientRect();
-
-        if (link.top < view.top || link.bottom > view.bottom) {
-          panel.scrollTop += link.top - view.top - view.height / 2;
-        }
+      if (link && scrollY + clientHeight > scrollHeight - 2) {
+        contents.current = link;
       }
     };
 
-    new MutationObserver(burn).observe(contents, {
-      subtree: true,
-      attributeFilter: ["aria-current"],
-    });
-    new ResizeObserver(burn).observe(contents);
+    const markLater = () => {
+      requestAnimationFrame(() => setTimeout(markTarget, 60));
+    };
+
+    addEventListener("hashchange", markLater);
+    addEventListener("load", markLater);
+
+    // A long list scrolls with the page.
+    new MutationObserver(() => {
+      const link = contents.querySelector("[aria-current]")?.getBoundingClientRect();
+      const view = panel.getBoundingClientRect();
+
+      if (link && (link.top < view.top || link.bottom > view.bottom)) {
+        panel.scrollTop += link.top - view.top - view.height / 2;
+      }
+    }).observe(contents, { subtree: true, attributeFilter: ["aria-current"] });
   }
 </script>

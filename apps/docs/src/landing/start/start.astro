@@ -1,18 +1,12 @@
 ---
 import "./start.css";
-import { Code, Tabs, TabItem } from "@astrojs/starlight/components";
+import { Code } from "@astrojs/starlight/components";
 
-import { withTag } from "../../install-tag";
+import Install from "../../components/install.astro";
 import { page } from "../../links";
 
 const quickStart = page("getting-started/quick-start");
 const packages = page("getting-started/packages");
-const inspiredBy = page("getting-started/packages", "Inspired by");
-
-const installs = ["bun add", "npm install", "pnpm add", "yarn add"].map((install) => ({
-  manager: install.split(" ")[0],
-  command: withTag(`${install} @monque/core mongodb@7`, import.meta.env.BASE_URL),
-}));
 
 const example = `import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
@@ -41,29 +35,24 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
           MongoDB 6.0 or later. A standalone server works. Change Streams and transactions need a
           replica set or a sharded cluster.
         </li>
-        <li>The MongoDB driver, version 7.8 or later, or version 6 from 6.22</li>
+        <li>MongoDB driver 7.8 or a later 7.x release, or 6.22 or a later 6.x release</li>
       </ul>
       <div class="row">
         <a class="button" href={quickStart}>
           Open the quick start
         </a>
-        <a class="button plain" href={packages}>
+        <a class="button plain" href={packages} id="inspired-by">
           See all packages
         </a>
       </div>
-      <p class="after" id="inspired-by">
-        Monque learned from <a href={inspiredBy}>other job queues</a>.
-      </p>
     </div>
     <div class="snippets">
-      <Tabs syncKey="package-manager">
-        {installs.map(({ manager, command }) => (
-          <TabItem label={manager}>
-            <Code code={command} lang="sh" frame="none" />
-          </TabItem>
-        ))}
-      </Tabs>
-      <Code code={example} lang="ts" />
+      <Install packages="@monque/core mongodb@7" />
+      <Code code={example} lang="ts" title="worker.mts" />
+      <Code code="node worker.mts" lang="sh" />
+      <p>
+        It prints <code>Sending an email to ada@example.com</code> and waits for more jobs.
+      </p>
     </div>
   </div>
 </section>

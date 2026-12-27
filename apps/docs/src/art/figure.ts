@@ -1,6 +1,6 @@
-import { CUBE, monk, PLACES } from "../../art/monk";
-import type { MonkKind } from "../../art/monk";
-import { cube, SIN } from "../../art/polyhedron";
+import { CUBE, monk, PLACES } from "./monk";
+import type { MonkKind } from "./monk";
+import { cube, SIN } from "./polyhedron";
 
 /** The step that a monk sits on. All lengths are in the units of the icon. */
 const DEPTH = 900;

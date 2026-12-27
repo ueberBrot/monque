@@ -8,3 +8,12 @@ export const versionOne = (base: string) => ({
   label: "Version 1",
   href: isPrerelease(base) ? "/monque/" : "/monque/v1/",
 });
+
+/** The notice on each page with an install command. */
+export const prereleaseNotice = (base: string) =>
+  isPrerelease(base)
+    ? {
+        content:
+          "Monque 2 is a prerelease. When it is on npm, install its packages with the tag <code>next</code>.",
+      }
+    : undefined;

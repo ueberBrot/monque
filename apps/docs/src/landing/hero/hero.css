@@ -32,39 +32,12 @@
 .sky .far-side {
   fill: var(--far-side);
 }
-.sky .mid,
-.sky .monastery :is(.wall, .roof) {
+.sky .mid {
   fill: var(--mid);
-}
-.sky .monastery .roof {
-  fill: light-dark(#3f8f69, #1a6446);
-}
-.sky .monastery .wall {
-  fill: light-dark(#6bbd93, #0a3021);
-}
-.sky .lamp {
-  fill: light-dark(#fff3c9, #ffc266);
 }
 .sky .near {
   fill: var(--near);
 }
-.sky .stars {
-  fill: #cfeedd;
-  display: none;
-}
-.sky .birds {
-  fill: none;
-  stroke: #4f9474;
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-[data-theme="dark"] .sky .stars {
-  display: inline;
-}
-[data-theme="dark"] .sky .birds {
-  display: none;
-}
-
 .hero .copy {
   position: relative;
   z-index: 2;
@@ -99,6 +72,10 @@
   margin-top: 0.9rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+/* The longest label, so the pause button keeps its place. */
+.hero [data-crash] {
+  min-width: 12.6rem;
 }
 .button.pause {
   width: 2.875rem;
@@ -212,14 +189,10 @@
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
-/* The document is at the bottom of this wall. */
-.process-c .wall {
-  padding-bottom: 9.5rem;
-}
 .wall .button {
   --outline: #0a1a12;
 }
-.down .button {
+.process.down .button {
   background: var(--job);
 }
 
@@ -241,9 +214,12 @@
 .document {
   position: absolute;
   z-index: 2;
-  inset: auto 0 0 auto;
-  width: calc(100% / var(--columns));
-  padding: 0 clamp(0.75rem, 2vw, 2rem) 1rem;
+  inset: clamp(1.75rem, 4.2vw, 3rem) var(--side) auto auto;
+  width: 25rem;
+  padding: 1rem 1.25rem 1.1rem;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  background: var(--stone);
   color: var(--on-stone);
 }
 .document h2 {
@@ -294,41 +270,15 @@
   font-weight: 600;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .process .monk:not(.off) .body {
-    animation: breathe 5.2s ease-in-out infinite;
-  }
-  .process-b .monk .body {
-    animation-delay: -1.7s !important;
-  }
-  .process-c .monk .body {
-    animation-delay: -3.1s !important;
-  }
-  :is(.off-screen, .paused) .monk .body {
-    animation-play-state: paused !important;
-  }
-}
-@keyframes breathe {
-  50% {
-    transform: translateY(-14px);
-  }
-}
-
-/* These stars are behind the text on narrow screens. */
-@media (max-width: 75rem) {
-  .sky :is(.birds, .stars circle:nth-child(n + 12)) {
-    display: none;
-  }
-}
-/* Too narrow for the document on the wall of the last step. */
+/* Too narrow for the document beside the title. */
 @media (max-width: 75rem) {
   .document {
     position: relative;
     inset: auto;
     width: 100%;
     padding: 1rem var(--side);
-    border-top: 5px solid var(--outline);
-    background: var(--stone);
+    border-width: 5px 0 0;
+    border-radius: 0;
   }
   .document dl {
     grid-template-columns: repeat(4, auto);
@@ -349,16 +299,10 @@
   .wall .button {
     justify-self: start;
   }
-  .process-c .wall {
-    padding-bottom: 1rem;
-  }
 }
 @media (max-width: 44.99rem) {
   .hero .copy .news {
     min-height: 4.35em;
-  }
-  .sky .monastery {
-    display: none;
   }
   .scene {
     --columns: 2;

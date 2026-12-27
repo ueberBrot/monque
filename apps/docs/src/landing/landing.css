@@ -43,7 +43,7 @@ main:has(.landing) footer {
 
 .room {
   position: relative;
-  padding: clamp(4rem, 9vw, 8rem) var(--gutter);
+  padding: clamp(2.75rem, 6vw, 5rem) var(--gutter);
 }
 .room::before {
   content: "";
@@ -187,7 +187,7 @@ main:has(.landing) footer {
 .close {
   position: relative;
   overflow: hidden;
-  padding-top: 5rem;
+  padding-top: 4rem;
   background: var(--sky);
   color: var(--on-sky);
 }
@@ -215,25 +215,10 @@ main:has(.landing) footer {
 .close li a:not(:hover) {
   text-decoration: none;
 }
-.close .row {
-  display: block;
-  width: 100%;
-  min-width: 46rem;
-  margin: 2rem 0 0 50%;
-  translate: -50%;
-}
-.close .row .edge {
-  fill: var(--tread);
-  stroke: var(--outline);
-  stroke-width: 6;
-}
-.close .row .front {
-  fill: var(--stone);
-}
 .close small {
   display: block;
+  max-width: 93rem;
+  margin: 2.5rem auto 0;
   padding: 0 var(--gutter) 1.5rem;
-  background: var(--stone);
-  color: #cfe8db;
   font-size: 0.95rem;
 }

@@ -10,19 +10,26 @@ You configure nothing for this. With the default values, a job runs up to ten ti
 
 | Failures so far | 1   | 2   | 3   | 4    | 5    | 6    | 7     | 8     | 9     | 10     |
 | --------------- | --- | --- | --- | ---- | ---- | ---- | ----- | ----- | ----- | ------ |
-| Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
+| Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
 
 Monque makes each delay up to 25% shorter or longer at random. Jobs that failed together then do not all run
 again at the same time.
 
 ## Change the retries
 
-Set the options for all workers in the scheduler, or for one worker:
+To stop after a number of attempts, set `maxAttempts`. The first run counts as an attempt. Set the options for
+all workers in the scheduler, or for one worker:
 
 ```typescript
-const monque = new Monque(db, { maxAttempts: 5, maxBackoffDelay: 60 * 60 * 1000 });
+const monque = new Monque(db, {
+  maxAttempts: 5,
+  maxBackoffDelay: 60 * 60 * 1000,
+});
 
-monque.register(sendEmail, handleEmail, { maxAttempts: 3, baseRetryInterval: 2000 });
+monque.register(sendEmail, handleEmail, {
+  maxAttempts: 3,
+  baseRetryInterval: 2000,
+});
 ```
 
 | Option              | Default    | Meaning                                                               |
@@ -68,6 +75,6 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
 
 The job stores the number of failures in `failCount` and the last error message in `failReason`.
 
-After you fixed the cause, run the failed jobs again with
+After you fix the cause, run the failed jobs again with
 [`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the
 [Dashboard](/monque/dashboard/setup/).

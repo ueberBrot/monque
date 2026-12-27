@@ -3,7 +3,7 @@ title: Workers
 description: Register workers, check payloads, limit concurrency and pause processing.
 ---
 
-A worker is a function that runs the jobs of one name.
+A worker is a function that runs all jobs with one name.
 
 ## Register a worker
 
@@ -22,8 +22,8 @@ await monque.start();
 If the function returns, the job is completed. If it throws, the job
 [runs again after a delay](/monque/core-concepts/retry/).
 
-You can register workers before and after `start()`. Each name can have one worker in a process. To exchange
-it, set `replace: true`. Jobs that run at this moment finish with the old function.
+You can register workers before and after `start()`. Each name can have one worker in a process. To replace
+it, set `replace: true`. Jobs that already run finish with the old function.
 
 If you write the function on its own, `JobOf` is the type of its job:
 
@@ -97,7 +97,7 @@ monque.register(importFeed, async (job, { signal }) => {
 
 If the function throws because of the signal, that counts as a failed attempt.
 
-To stop only for a time, call `stop()`. It waits in the same way but aborts nothing, and you can call
+To stop only for some time, call `stop()`. It waits in the same way but aborts nothing, and you can call
 `start()` again.
 
 ## Pause

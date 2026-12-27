@@ -4,27 +4,57 @@ description: All options of the Monque constructor and their defaults.
 ---
 
 ```typescript
-const monque = new Monque(db, { instanceConcurrency: 20, leaseDuration: 600_000 });
+const monque = new Monque(db, {
+  instanceConcurrency: 20,
+  leaseDuration: 600_000,
+});
 ```
 
 Every option is optional. Times are in milliseconds. The constructor throws an error for an invalid value.
 
-| Option                     | Default         | Meaning                                                                                                             |
-| -------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `collectionName`           | `"monque_jobs"` | Collection of the jobs. Processes that share it share the jobs.                                                     |
-| `defaultWorkerConcurrency` | `5`             | [Jobs that a worker runs at once](/monque/core-concepts/workers/#limit-concurrency)                                 |
-| `instanceConcurrency`      | no limit        | [Jobs that the process runs at once](/monque/core-concepts/workers/#limit-concurrency)                              |
-| `maxAttempts`              | `10`            | [Attempts](/monque/core-concepts/retry/#change-the-retries) after which a job fails                                 |
-| `baseRetryInterval`        | `1000`          | [Delay](/monque/core-concepts/retry/#change-the-retries) that doubles with each failure                             |
-| `maxBackoffDelay`          | `86400000`      | Longest delay before a retry                                                                                        |
-| `shutdownTimeout`          | `30000`         | How long [`dispose()` and `stop()`](/monque/core-concepts/workers/#stop-work-on-shutdown) wait for jobs             |
-| `leaseDuration`            | `300000`        | How long a job is [safe from other processes](/monque/advanced/heartbeat/) without a heartbeat                      |
-| `jobRetention`             | not set         | [Deletes finished jobs](/monque/core-concepts/jobs/#delete-old-jobs) after a time                                   |
-| `maxPayloadSize`           | `16711680`      | Largest [payload](/monque/core-concepts/jobs/#keep-payloads-small) in bytes                                         |
-| `pollInterval`             | `1000`          | Time between two polls [without a Change Stream](/monque/advanced/change-streams/)                                  |
-| `safetyPollInterval`       | `30000`         | Time between two polls [with a Change Stream](/monque/advanced/change-streams/)                                     |
-| `statsCacheTtl`            | `5000`          | How long the methods that [count jobs](/monque/core-concepts/management/#count-jobs) keep a result                  |
-| `skipIndexCreation`        | `false`         | Set `true` if you [create the indexes](/monque/advanced/production-checklist/#create-the-indexes-yourself) yourself |
-| `schedulerInstanceId`      | random UUID     | [ID of the scheduler](/monque/advanced/atomic-claim/#find-the-process-of-a-job) in its running jobs                 |
-| `instrumentation`          | not set         | Traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/)                                        |
-| `clock`, `random`          | Node.js         | Control time and delays in [tests](/monque/advanced/testing/)                                                       |
+## Concurrency
+
+| Option                     | Default  | Meaning                                                                                |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `defaultWorkerConcurrency` | `5`      | [Jobs that a worker runs at once](/monque/core-concepts/workers/#limit-concurrency)    |
+| `instanceConcurrency`      | no limit | [Jobs that the process runs at once](/monque/core-concepts/workers/#limit-concurrency) |
+
+## Retries
+
+| Option              | Default    | Meaning                                                                                 |
+| ------------------- | ---------- | --------------------------------------------------------------------------------------- |
+| `maxAttempts`       | `10`       | [Attempts](/monque/core-concepts/retry/#change-the-retries) after which a job fails     |
+| `baseRetryInterval` | `1000`     | [Delay](/monque/core-concepts/retry/#change-the-retries) that doubles with each failure |
+| `maxBackoffDelay`   | `86400000` | Longest delay before a retry                                                            |
+
+## Crashes and shutdown
+
+| Option                | Default     | Meaning                                                                                                 |
+| --------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
+| `leaseDuration`       | `300000`    | How long a job is [safe from other processes](/monque/advanced/heartbeat/) without a heartbeat          |
+| `shutdownTimeout`     | `30000`     | How long [`dispose()` and `stop()`](/monque/core-concepts/workers/#stop-work-on-shutdown) wait for jobs |
+| `schedulerInstanceId` | random UUID | [ID of the scheduler](/monque/advanced/atomic-claim/#find-the-process-of-a-job) in its running jobs     |
+
+## Storage
+
+| Option              | Default         | Meaning                                                                                                             |
+| ------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `collectionName`    | `"monque_jobs"` | Collection of the jobs. Processes that share it share the jobs.                                                     |
+| `jobRetention`      | not set         | [Deletes finished jobs](/monque/core-concepts/jobs/#delete-old-jobs) after a time                                   |
+| `maxPayloadSize`    | `16711680`      | Largest [payload](/monque/core-concepts/jobs/#keep-payloads-small) in bytes                                         |
+| `skipIndexCreation` | `false`         | Set `true` if you [create the indexes](/monque/advanced/production-checklist/#create-the-indexes-yourself) yourself |
+
+## Polling and statistics
+
+| Option               | Default | Meaning                                                                                            |
+| -------------------- | ------- | -------------------------------------------------------------------------------------------------- |
+| `pollInterval`       | `1000`  | Time between two polls [without a Change Stream](/monque/advanced/change-streams/)                 |
+| `safetyPollInterval` | `30000` | Time between two polls [with a Change Stream](/monque/advanced/change-streams/)                    |
+| `statsCacheTtl`      | `5000`  | How long the methods that [count jobs](/monque/core-concepts/management/#count-jobs) keep a result |
+
+## Telemetry and tests
+
+| Option            | Default | Meaning                                                                      |
+| ----------------- | ------- | ---------------------------------------------------------------------------- |
+| `instrumentation` | not set | Traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/) |
+| `clock`, `random` | Node.js | Control time and delays in [tests](/monque/advanced/testing/)                |

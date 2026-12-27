@@ -18,11 +18,11 @@ const { jobs } = await monque.listJobs({
 });
 ```
 
-`getJob()` returns `null` if the job does not exist or the ID is not valid. If you filter by a job definition, TypeScript knows the
-payload of the jobs.
+`getJob()` returns `null` if the job does not exist or the ID is not valid. If you filter by a job definition,
+TypeScript knows the payload of the jobs.
 
-You can also filter by dates, for example with `createdAtFrom` and `createdAtTo`. `limit` is at most 1,000, and the default is 50. See
-[`CursorOptions`](/monque/api/interfaces/cursoroptions/).
+You can also filter by dates, for example with `createdAtFrom` and `createdAtTo`. The default of `limit` is
+50, and the maximum is 1,000. See [`CursorOptions`](/monque/api/interfaces/cursoroptions/).
 
 `listJobSummaries()` takes the same options and returns jobs without `data`. It is faster for long lists.
 
@@ -47,16 +47,16 @@ if (firstPage.hasNextPage) {
 
 ## Change one job
 
-| Method                                                                       | Works for           | Effect                                                 |
-| ---------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------ |
-| [`cancelJob(id)`](/monque/api/classes/monque/#canceljob)                     | pending             | The job does not run.                                  |
-| [`retryJob(id)`](/monque/api/classes/monque/#retryjob)                       | failed or cancelled | The job is due now, and its `failCount` starts at 0.   |
-| [`rescheduleJob(id, date)`](/monque/api/classes/monque/#reschedulejob)       | pending             | The job runs at the new date.                          |
-| [`setJobPriority(id, priority)`](/monque/api/classes/monque/#setjobpriority) | pending             | The job gets a new priority, also for its later runs.  |
-| [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | The job is gone. A worker that runs it is not stopped. |
+| Method                                                                       | Works for           | Effect                                                             |
+| ---------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------ |
+| [`cancelJob(id)`](/monque/api/classes/monque/#canceljob)                     | pending             | The job does not run.                                              |
+| [`retryJob(id)`](/monque/api/classes/monque/#retryjob)                       | failed or cancelled | The job is due now, and its `failCount` starts at 0.               |
+| [`rescheduleJob(id, date)`](/monque/api/classes/monque/#reschedulejob)       | pending             | The job runs at the new date.                                      |
+| [`setJobPriority(id, priority)`](/monque/api/classes/monque/#setjobpriority) | pending             | The job gets a new priority, also for its later runs.              |
+| [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | Monque deletes the job. If a worker runs it, the worker continues. |
 
 If the job does not exist, `deleteJob()` returns `false` and the other methods return `null`. If the job has
-another status, the method throws a `JobStateError`. To cancel a job twice is not an error.
+another status, the method throws a `JobStateError`. You can cancel a job twice without an error.
 
 `retryJob()` and `deleteJob()` accept the status that you expect, for example
 `deleteJob(id, { status: "failed" })`. If the status changed in the meantime, they throw a `JobStateError` too.
@@ -81,7 +81,8 @@ const { count } = await monque.deleteJobs({
 You can combine `name`, `status`, `createdBefore` and `createdAfter`. An empty object `{}` matches every job.
 
 `cancelJobs()` changes only pending jobs. `retryJobs()` changes only failed and cancelled jobs, and spreads
-them over 30 seconds. A job whose `uniqueKey` another job uses stays as it is and is in `errors`. `deleteJobs()` deletes jobs with every status, also running ones.
+them over 30 seconds. If another job already uses the `uniqueKey` of a job, that job does not change, and
+`errors` contains it. `deleteJobs()` deletes jobs with every status, also running ones.
 
 ## Count jobs
 

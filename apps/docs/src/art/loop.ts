@@ -32,7 +32,6 @@ export class Loop {
     this.#observer = new IntersectionObserver(
       ([entry]) => {
         this.#visible = entry.isIntersecting;
-        node.classList.toggle("off-screen", !entry.isIntersecting);
         this.start();
       },
       { rootMargin: "80px" },

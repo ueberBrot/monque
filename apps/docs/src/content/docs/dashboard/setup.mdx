@@ -5,17 +5,18 @@ description: Serve the Dashboard and the Management API from Express or Effect.
 
 import { Image } from "astro:assets";
 import { Tabs, TabItem } from "@astrojs/starlight/components";
-import jobs from "../../../../../../assets/dashboard/jobs-dark.png";
+import Install from "../../../components/install.astro";
+import jobsDark from "../../../../../../assets/dashboard/jobs-dark.png";
+import jobsLight from "../../../../../../assets/dashboard/jobs-light.png";
+
+export const picture = {
+  alt: "The list of jobs in the Dashboard, with filters and actions",
+  widths: [640, 1280, 1920],
+  sizes: "(max-width: 800px) 100vw, 800px",
+};
 
 The Dashboard shows jobs, counts, workers and the health of the scheduler. You can retry, cancel,
 reschedule, prioritize and delete jobs, and pause workers.
-
-<Image
-  src={jobs}
-  alt="The list of jobs in the Dashboard, with filters and actions"
-  widths={[640, 1280, 1920]}
-  sizes="(max-width: 800px) 100vw, 800px"
-/>
 
 ## Add it to your application
 
@@ -26,13 +27,25 @@ both. If your application uses another framework, serve the Dashboard with
 <Tabs syncKey="host">
   <TabItem label="Express">
 
-```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express@5 mongodb@7
-```
+<Install packages="@monque/dashboard-express @monque/management-express @monque/management @monque/core express@5 mongodb@7" />
 
 ```typescript
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
+import express from "express";
+import type { RequestHandler } from "express";
+
+const app = express();
+
+const requireOperator: RequestHandler = async (req, res, next) => {
+  const user = await findSignedInUser(req);
+
+  if (user?.role === "operator") {
+    next();
+  } else {
+    res.sendStatus(403);
+  }
+};
 
 app.use(
   "/monque",
@@ -42,17 +55,15 @@ app.use(
 );
 ```
 
-`monque` is your scheduler, see the [Quick start](/monque/getting-started/quick-start/). `requireOperator` is
-your own middleware. It must reject everybody who is not allowed to use the Dashboard.
+`monque` is your scheduler, see the [Quick start](/monque/getting-started/quick-start/). `requireOperator`
+protects the Dashboard and the Management API. Replace `findSignedInUser` with the login of your application.
 
 You need Express 5.2.1 or a later 5.x release.
 
   </TabItem>
   <TabItem label="Effect">
 
-```bash
-bun add @monque/dashboard-effect @monque/management-effect @monque/management @monque/effect @monque/core effect@~4.2.1 @effect/platform-node@~4.2.1 mongodb@7
-```
+<Install packages="@monque/dashboard-effect @monque/management-effect @monque/management @monque/effect @monque/core effect@~4.2.1 @effect/platform-node@~4.2.1 mongodb@7" />
 
 ```typescript
 import { NodeHttpServer } from "@effect/platform-node";
@@ -89,6 +100,9 @@ The Dashboard has no login page, and the packages do not authenticate requests.
 
 Open `/monque` in your browser, or `/monque/dashboard` with Effect. With `pollingIntervalMs`, the pages
 [refresh](/monque/dashboard/configuration/#automatic-refresh) by themselves.
+
+<Image class="for-light" src={jobsLight} {...picture} />
+<Image class="for-dark" src={jobsDark} {...picture} />
 
 ## Limit what users can do
 

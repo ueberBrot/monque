@@ -17,7 +17,7 @@ Call `schedule()` at every start of your application. The first call adds the jo
 name and `uniqueKey` and change it to the new values. To change a schedule, change your code and deploy it.
 
 A [worker](/monque/core-concepts/workers/) runs the job like any other job. Each run finishes before the next
-one starts. If the application was not running at one or more cron dates, the job runs once at the next start.
+one starts. If the application did not run at one or more cron dates, the job runs once at the next start.
 
 A failed run is [retried](/monque/core-concepts/retry/). If the last attempt fails, the job stops repeating
 until you [retry it](/monque/core-concepts/management/#change-one-job) or call `schedule()` again.

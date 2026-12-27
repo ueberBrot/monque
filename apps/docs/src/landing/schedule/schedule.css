@@ -51,7 +51,7 @@
   stroke: var(--outline);
   stroke-width: 7;
 }
-.schedule .check {
+.schedule .sheet .check {
   stroke: #0fae59;
   stroke-width: 15;
   stroke-linecap: round;
@@ -60,16 +60,16 @@
   stroke-dashoffset: 1;
   opacity: 0;
 }
-.schedule .ran .check {
+.schedule .sheet.ran .check {
   stroke-dashoffset: 0;
   opacity: 1;
 }
-.schedule .missed :is(.paper, .head) {
+.schedule .sheet.missed :is(.paper, .head) {
   fill: none;
   stroke: light-dark(#5a8d74, #86bfa3);
   stroke-dasharray: 14 10;
 }
-.schedule .missed text {
+.schedule .sheet.missed text {
   fill: var(--on-sky);
 }
 .schedule .mark {
@@ -78,7 +78,7 @@
   text-anchor: middle;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .schedule .ran .check {
+  .schedule .sheet.ran .check {
     transition: stroke-dashoffset 220ms var(--ease-out);
   }
 }

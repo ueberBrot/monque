@@ -1,8 +1,10 @@
 ---
 import Default from "@astrojs/starlight/components/MarkdownContent.astro";
 
-// The search shows the guides before the pages of the API reference.
-const weight = Astro.locals.starlightRoute.id.startsWith("api") ? 0.2 : 1;
+const { id } = Astro.locals.starlightRoute;
+
+// The upgrade guide and the API reference name every option, but the other guides explain them.
+const weight = id.startsWith("api") || id === "getting-started/upgrade-to-2" ? 0.2 : 1;
 ---
 
 <div data-pagefind-weight={weight}>

@@ -3,12 +3,12 @@ title: Effect
 description: Run a scheduler in an Effect scope and write workers as Effects.
 ---
 
+import Install from "../../../components/install.astro";
+
 `@monque/effect` runs a scheduler in a scope of your application. It needs Effect 4.2.1 or a later 4.2.x
 release.
 
-```sh
-bun add @monque/effect @monque/core effect@~4.2.1 mongodb@7
-```
+<Install packages="@monque/effect @monque/core effect@~4.2.1 mongodb@7" />
 
 ## Register and start Workers
 
@@ -64,8 +64,8 @@ retries and heartbeats in tests. It also uses its `Tracer` and metrics, see
 
 ## Operations and errors
 
-The service has the methods of [`Monque`](/monque/api/classes/monque/) as Effects. Those without arguments
-are not functions, for example `yield* scheduler.start`. You do not call `initialize()`, because the Layer
+The service has the methods of [`Monque`](/monque/api/classes/monque/) as Effects. A method without arguments
+is not a function, so write `yield* scheduler.start`. You do not call `initialize()`, because the Layer
 does it.
 
 Use `MonqueScheduler["Service"]` as the type of a scheduler that you pass to a function:
@@ -129,8 +129,7 @@ If the Effect fails or is interrupted, the transaction aborts. An interruption c
 started. A `withTransaction` inside another one is a transaction of its own, so it stays if the outer one
 aborts.
 
-After a temporary error, for example a write
-conflict, the MongoDB driver runs the Effect again. For this, an error of your own must have the error of the
+After a temporary error, for example a write conflict, the MongoDB driver runs the Effect again. For this, an error of your own must have the error of the
 driver as its `cause`. Do not use `session.withTransaction()` of the driver: it does not recognize the typed
 errors of the scheduler and does not repeat the transaction. The
 [other rules for transactions](/monque/core-concepts/jobs/#add-jobs-in-a-transaction) apply too.
@@ -168,8 +167,9 @@ A stream gets only the events after its start, so start it in the setup, before 
 reader does not slow down the scheduler, but unread events stay in memory.
 
 The stream ends when the scheduler is disposed. When the scope of the scheduler closes, it waits up to
-`shutdownTimeout` for readers that still handle events. If you use `MonqueScheduler.make`, fork the readers in a scope that closes
-after the one of the scheduler. Otherwise they miss the events of the shutdown.
+`shutdownTimeout` for readers that still handle events. If you use `MonqueScheduler.make`, fork the
+readers in a scope that closes after the scope of the scheduler. Otherwise they miss the events of the
+shutdown.
 
 ## Shutdown
 

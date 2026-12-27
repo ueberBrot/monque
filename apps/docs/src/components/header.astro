@@ -24,3 +24,43 @@ const { label, href } = versionOne(import.meta.env.BASE_URL);
     <ThemeSelect />
   </div>
 </div>
+
+<script>
+  const search = document.querySelector("site-search");
+
+  const isTyping = (target: EventTarget | null) =>
+    target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
+
+  addEventListener("keydown", (event) => {
+    const isSlash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey;
+
+    if (isSlash && !isTyping(event.target)) {
+      event.preventDefault();
+      search?.querySelector<HTMLButtonElement>("button[data-open-modal]")?.click();
+    }
+  });
+
+  // Enter opens the first result, and the arrow keys move through the results.
+  search?.addEventListener("keydown", (event) => {
+    if (!(event instanceof KeyboardEvent) || event.isComposing) {
+      return;
+    }
+
+    const input = search.querySelector("input");
+    const links = [...search.querySelectorAll<HTMLElement>(".pagefind-ui__result-link")];
+    const index = links.findIndex((link) => link.matches(":focus"));
+
+    const targets = new Map([
+      ["ArrowDown", links.at(Math.min(index + 1, links.length - 1))],
+      ["ArrowUp", index > 0 ? links[index - 1] : input],
+    ]);
+
+    if (event.key === "Enter" && document.activeElement === input) {
+      event.preventDefault();
+      links.at(0)?.click();
+    } else if (targets.has(event.key)) {
+      event.preventDefault();
+      targets.get(event.key)?.focus();
+    }
+  });
+</script>

@@ -1,8 +1,8 @@
 ---
 import "./hero.css";
+import { FIGURE, figure } from "../../art/figure";
 import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
-import { FIGURE, figure } from "./figure";
 import Sky from "./sky.astro";
 
 const processes = [
@@ -39,7 +39,7 @@ const leases = page("advanced/heartbeat");
         </button>
       </div>
       <p class="news" data-news>
-        These processes share the jobs of one collection.
+        Each monk is a process. One second here is one minute in production.
       </p>
     </div>
     <div class="steps">
@@ -93,9 +93,8 @@ const leases = page("advanced/heartbeat");
     </div>
   </div>
   <p class="note">
-    This scene is an example. One second here is one minute in production. The incense stick is the
-    lease of the jobs. A process renews it while it runs, so it burns down only after a crash.{" "}
-    <a href={leases}>Crashes and leases</a>
+    The incense stick is the lease of the jobs. A process renews it while it runs, so it burns down
+    only after a crash. <a href={leases}>Crashes and leases</a>
   </p>
   <p class="sr-only" role="status" data-live></p>
 </section>

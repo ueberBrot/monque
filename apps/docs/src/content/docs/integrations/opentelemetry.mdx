@@ -1,7 +1,9 @@
 ---
 title: OpenTelemetry
-description: Export Monque spans and operation metrics through the OpenTelemetry providers of your application.
+description: Export traces and metrics of Monque with OpenTelemetry.
 ---
+
+import Install from "../../../components/install.astro";
 
 `@monque/core/opentelemetry` needs `@opentelemetry/api` 1.9 or later. It works with
 OpenTelemetry SDK 2 and 3. With `@monque/effect`, follow
@@ -9,9 +11,7 @@ OpenTelemetry SDK 2 and 3. With `@monque/effect`, follow
 
 ## Setup
 
-```sh
-bun add @opentelemetry/api @opentelemetry/sdk-node
-```
+<Install packages="@opentelemetry/api @opentelemetry/sdk-node" />
 
 Start the SDK of your application, then pass `openTelemetry()` to the scheduler:
 
@@ -59,9 +59,7 @@ lose the telemetry of the shutdown.
 Effect that makes the scheduler. To export them, provide a Layer such as `NodeSdk` from
 `@effect/opentelemetry`, which needs SDK 3:
 
-```sh
-bun add @effect/opentelemetry@~4.2.1 @opentelemetry/api @opentelemetry/sdk-trace @opentelemetry/sdk-metrics @opentelemetry/sdk-logs @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-metrics-otlp-http
-```
+<Install packages="@effect/opentelemetry@~4.2.1 @opentelemetry/api @opentelemetry/sdk-trace @opentelemetry/sdk-metrics @opentelemetry/sdk-logs @opentelemetry/exporter-trace-otlp-http @opentelemetry/exporter-metrics-otlp-http" />
 
 ```ts
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk";

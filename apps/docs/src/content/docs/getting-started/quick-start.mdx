@@ -4,7 +4,7 @@ description: Install Monque and run your first job.
 prev: false
 ---
 
-import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Install from "../../../components/install.astro";
 
 You need Node.js 22.24 or later and MongoDB 6.0 or later.
 
@@ -24,38 +24,9 @@ and transactions. A standalone server works too, but jobs from other processes t
 
 ## 2. Install Monque
 
-<Tabs syncKey="package-manager">
-  <TabItem label="bun">
+<Install packages="@monque/core mongodb@7" />
 
-```bash
-bun add @monque/core mongodb@7
-```
-
-  </TabItem>
-  <TabItem label="npm">
-
-```bash
-npm install @monque/core mongodb@7
-```
-
-  </TabItem>
-  <TabItem label="pnpm">
-
-```bash
-pnpm add @monque/core mongodb@7
-```
-
-  </TabItem>
-  <TabItem label="yarn">
-
-```bash
-yarn add @monque/core mongodb@7
-```
-
-  </TabItem>
-</Tabs>
-
-Monque works with version 7 of the MongoDB driver from 7.8, and with version 6 from 6.22.
+Monque supports the MongoDB driver 7.8 and later 7.x releases, and 6.22 and later 6.x releases.
 
 ## 3. Run a job
 
@@ -123,7 +94,7 @@ process.once("SIGTERM", shutdown);
 
 ## Next steps
 
-- [Jobs](/monque/core-concepts/jobs/): add jobs later, in batches or in a transaction
+- [Jobs](/monque/core-concepts/jobs/): run a job later, or add many jobs in one call
 - [Recurring jobs](/monque/core-concepts/scheduling/): use cron expressions
 - [Dashboard](/monque/dashboard/setup/): see and change jobs in the browser
 - [Production checklist](/monque/advanced/production-checklist/): prepare your deployment
