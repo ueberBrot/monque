@@ -15,6 +15,9 @@ documentation for usage examples and detailed upgrade instructions.
 - Documentation, tests, development tooling, and behavior-preserving internal refactors
   do not need a changeset.
 
+Before a major release, combine the changesets by topic, so that each changelog stays short. Such a
+changeset can have a list. Remove changesets for bugs that no published version had.
+
 All published packages share one version, so a changeset for one package releases all of them.
 Set ranges between Monque packages to `workspace:^`.
 
