@@ -391,6 +391,9 @@ With `@monque/management-express`:
 - `openApi.serverUrl` is a string. It can no longer be a function. The default is the mount path of the
   router.
 - `openApi.path` must start with a slash.
+- The types `ManagementExpressContextInput` and `ManagementExpressOpenApiOptions` are now
+  `ManagementExpressContext` and `ManagementOpenApiOptions` of `@monque/management`.
+  `ManagementExpressContextFactory` and `ManagementExpressOpenApiServerUrl` are gone.
 
 If you pass your own scheduler object instead of a `Monque` instance:
 
@@ -431,6 +434,9 @@ With `@monque/management-effect`:
 - Install `effect` in your application. It is a peer dependency now.
 - Give a custom facade its services when you create it. Its Effects can no longer use the services of
   a request. The hooks can.
+- In a hook, fail with a `ManagementError`, for example
+  `Effect.fail(new ManagementError(401, "Sign in first"))`. An error that you throw is a defect, so the client
+  gets `500`.
 - Remove the `context` option. The hooks are Effects that run in the request, so get the user from the
   service that your middleware provides.
 - `ManagementEffectOptions`, `createManagementEffectHandler` and `createManagementEffectLayer` have one type

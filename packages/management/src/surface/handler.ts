@@ -22,24 +22,25 @@ export interface ManagementHandlerOptions<
   basePath?: string;
 }
 
-/** Data about one request. */
-export interface ManagementRequestOptions<TContext = undefined> {
-  /** Value that the hooks receive as `context`, for example the signed-in user. */
-  context: TContext;
+/**
+ * Data about one request.
+ *
+ * `context` is the value that the hooks receive, for example the signed-in user. It is optional if its
+ * type includes `undefined`.
+ */
+export type ManagementRequestOptions<TContext = undefined> = {
   /** Replaces `basePath` of the handler for this request. */
   basePath?: string;
-}
+} & (undefined extends TContext ? { context?: TContext } : { context: TContext });
 
 /**
  * Answers a request of the Management API. It resolves to `undefined` if the API has no route for the
  * request.
- *
- * `context` is optional if its type includes `undefined`.
  */
 export type ManagementHandler<TContext = undefined> = (
   request: Request,
   ...options: undefined extends TContext
-    ? [options?: Partial<ManagementRequestOptions<TContext>>]
+    ? [options?: ManagementRequestOptions<TContext>]
     : [options: ManagementRequestOptions<TContext>]
 ) => Promise<Response | undefined>;
 

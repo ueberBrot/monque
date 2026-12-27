@@ -135,7 +135,7 @@ const response = await handleManagement(request, { context: { role: session.role
 </Tabs>
 
 If `authorize` returns `false`, the client gets `403`. To choose the status and the message, throw a
-`ManagementError`. In an Effect, fail with it:
+`ManagementError`. In an Effect, use `Effect.fail()` with this error:
 
 ```typescript
 import { ManagementError } from "@monque/management";

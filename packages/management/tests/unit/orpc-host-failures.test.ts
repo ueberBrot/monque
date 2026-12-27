@@ -107,6 +107,22 @@ describe("failures of host code", () => {
     expect(response.status).toBe(500);
   });
 
+  it("recognizes a ManagementError from the other build of the package", async () => {
+    vi.resetModules();
+    const other = await import("@/errors");
+    expect(other.ManagementError).not.toBe(ManagementError);
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque(),
+      authorize: () => {
+        throw new other.ManagementError(401, "Sign in first");
+      },
+    });
+
+    const response = await handle(new Request("https://ops.example.com/api/v1/jobs"));
+    expect(response?.status).toBe(401);
+  });
+
   it.each<[string, string, RequestInit, number]>([
     ["a read", `/api/v1/jobs/${jobId}`, {}, 500],
     ["an RPC call", "/rpc/job", postJson(JSON.stringify({ json: { params: { id: jobId } } })), 500],
