@@ -1,5 +1,3 @@
-import type { StandardSchemaV1 } from "@standard-schema/spec";
-
 /** The operations that a scheduler reports. */
 export type MonqueOperation =
   | "intake.enqueue"
@@ -210,12 +208,7 @@ export type RetryOptions = Pick<
  * monque.register('send-email', emailHandler, { concurrency: 3, maxAttempts: 5 });
  * ```
  */
-export interface WorkerOptions<T = unknown> extends RetryOptions {
-  /**
-   * Checks the stored payload before each run. The handler gets the output of the schema. A payload
-   * that does not match fails the job without a retry.
-   */
-  schema?: StandardSchemaV1<unknown, T>;
+export interface WorkerOptions extends RetryOptions {
   /**
    * The most jobs that this worker runs at once.
    * @default `defaultWorkerConcurrency` of the scheduler
@@ -227,10 +220,9 @@ export interface WorkerOptions<T = unknown> extends RetryOptions {
    * @default false
    */
   replace?: boolean;
+  /** A schema belongs in `defineJob()`. */
+  schema?: never;
 }
-
-/** Options of `register()` for a job definition. Only the definition can have a schema. */
-export type DefinedWorkerOptions = Omit<WorkerOptions, "schema"> & { schema?: never };
 
 /** The ID and the pause state of a scheduler, or of one worker on it. */
 export interface ProcessingState {

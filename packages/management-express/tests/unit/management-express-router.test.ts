@@ -18,7 +18,7 @@ import type { ManagementExpressOpenApiOptions, ManagementExpressRouterOptions } 
 const createManagementMonque = (overrides: Partial<ManagementMonque> = {}) =>
   fromPartial<ManagementMonque>({
     isRunning: () => true,
-    getJobsWithCursor: async () =>
+    listJobs: async () =>
       await Promise.resolve({ jobs: [], cursor: null, hasNextPage: false, hasPreviousPage: false }),
     ...overrides,
   });

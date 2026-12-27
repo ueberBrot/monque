@@ -55,7 +55,7 @@ describe("scheduler with MongoDB", () => {
       const refused = yield* Effect.flip(scheduler.retryJob(id, { status: JobStatus.FAILED }));
       const retried = yield* scheduler.retryJob(id);
       const stored = yield* scheduler.getJob<{ subject: string }>(id);
-      const { jobs } = yield* scheduler.getJobsWithCursor();
+      const { jobs } = yield* scheduler.listJobs();
       expect([cancelled?.status, retried?.status]).toStrictEqual([
         JobStatus.CANCELLED,
         JobStatus.PENDING,
@@ -160,7 +160,7 @@ describe("scheduler with MongoDB", () => {
         ).pipe(Effect.flip);
 
         expect(failure).toBeInstanceOf(MailFailure);
-        expect((yield* scheduler.getJobsWithCursor()).jobs).toStrictEqual([]);
+        expect((yield* scheduler.listJobs()).jobs).toStrictEqual([]);
       }),
     );
 
@@ -190,7 +190,7 @@ describe("scheduler with MongoDB", () => {
         const session = yield* Deferred.await(stored);
         yield* Fiber.interrupt(transaction);
         expect([session.inTransaction(), session.hasEnded]).toStrictEqual([false, true]);
-        expect((yield* scheduler.getJobsWithCursor()).jobs).toStrictEqual([]);
+        expect((yield* scheduler.listJobs()).jobs).toStrictEqual([]);
       }),
     );
   });
@@ -204,7 +204,7 @@ describe("scheduler with MongoDB", () => {
       const scheduler = yield* MonqueScheduler.make(db, { collectionName: newCollection() });
       const widths = yield* Queue.unbounded<number>();
       yield* scheduler.register(resize, ({ data }) => Queue.offer(widths, data.width));
-      yield* scheduler.now(resize, { width: "1" });
+      yield* scheduler.enqueue(resize, { width: "1" });
       yield* scheduler.enqueue(resize, { width: "1" });
       yield* scheduler.enqueueMany([{ job: resize, data: { width: "1" } }]);
       const { _id } = yield* scheduler.schedule("@yearly", resize, { width: "1" });
@@ -213,12 +213,8 @@ describe("scheduler with MongoDB", () => {
       expect(yield* Queue.takeN(widths, 4)).toStrictEqual([1, 1, 1, 1]);
 
       // @ts-expect-error -- The schema expects a string.
-      const wrong = scheduler.now(resize, { width: 1 });
+      const wrong = scheduler.enqueue(resize, { width: 1 });
       expect(Effect.isEffect(wrong)).toBe(true);
-      const text = defineJob<string>("text");
-      // @ts-expect-error -- The definition owns the schema.
-      const twice = scheduler.register(text, () => Effect.void, { schema: z.string() });
-      expect(Effect.isEffect(twice)).toBe(true);
     }),
   );
 
@@ -243,7 +239,7 @@ describe("scheduler with MongoDB", () => {
         Effect.forkScoped({ startImmediately: true }),
       );
       yield* scheduler.register("mail", () => new MailFailure());
-      yield* scheduler.now("mail", {});
+      yield* scheduler.enqueue("mail", {});
       yield* scheduler.start;
       expect(yield* Deferred.await(failed)).toStrictEqual(new Date(start + 875));
     }).pipe(
@@ -272,7 +268,7 @@ describe("scheduler with MongoDB", () => {
             ),
           ),
         );
-        const pending = yield* scheduler.now("work", {});
+        const pending = yield* scheduler.enqueue("work", {});
         yield* scheduler.start;
         yield* Deferred.await(started);
 

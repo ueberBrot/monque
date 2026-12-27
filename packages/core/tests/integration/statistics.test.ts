@@ -2,13 +2,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { JobStatus } from "@/jobs";
-import type { JobStatusType } from "@/jobs";
+import { defineJob } from "@/scheduler";
 import { useSchedulers } from "@test-utils/test-utils";
 import { JobFactory, JobFactoryHelpers } from "@tests/factories";
 
 const { PENDING, PROCESSING, FAILED, CANCELLED } = JobStatus;
 
-const build = (name: string, statuses: readonly JobStatusType[]) =>
+const build = (name: string, statuses: readonly JobStatus[]) =>
   statuses.map((status) => JobFactory.build({ name, status }));
 
 const NO_JOBS = { pending: 0, processing: 0, completed: 0, failed: 0, cancelled: 0, total: 0 };
@@ -76,12 +76,11 @@ describe("statistics", () => {
       ...build("a job", [PENDING]),
     ]);
     monque.register("worker", () => {});
-    monque.register("both", () => {}, {
+    monque.register(defineJob("both", { schema: z.object({}) }), () => {}, {
       concurrency: 4,
       maxAttempts: 4,
       baseRetryInterval: 0,
       maxBackoffDelay: 100,
-      schema: z.object({}),
     });
     monque.pause("both");
 

@@ -12,6 +12,7 @@ import type { ClientSession, ObjectId } from "mongodb";
  * - Pending to cancelled: `cancelJob()` or `cancelJobs()`.
  * - Failed or cancelled to pending: `retryJob()` or `retryJobs()`.
  */
+// oxlint-disable-next-line eslint/no-redeclare -- The constant and the type of its values share one name.
 export const JobStatus = {
   /** Waits for its next run. */
   PENDING: "pending",
@@ -25,8 +26,8 @@ export const JobStatus = {
   CANCELLED: "cancelled",
 } as const;
 
-/** Every value of `JobStatus`. */
-export type JobStatusType = (typeof JobStatus)[keyof typeof JobStatus];
+/** Every value of the `JobStatus` constant, for example `"failed"`. */
+export type JobStatus = (typeof JobStatus)[keyof typeof JobStatus];
 
 /**
  * A job as Monque stores it.
@@ -34,14 +35,14 @@ export type JobStatusType = (typeof JobStatus)[keyof typeof JobStatus];
  * @template T - Type of the payload
  */
 export interface Job<T = unknown> {
-  _id?: ObjectId;
+  _id: ObjectId;
   /** Selects the worker that runs the job. */
   name: string;
   /** Payload for the handler. */
   data: T;
-  status: JobStatusType;
-  /** Among due jobs with the same name, higher values run first. Defaults to 0. */
-  priority?: number;
+  status: JobStatus;
+  /** Among due jobs with the same name, higher values run first. */
+  priority: number;
   /** The job is due from this date on. */
   nextRunAt: Date;
   /** When a worker claimed the job. */
@@ -73,15 +74,6 @@ export interface Job<T = unknown> {
   updatedAt: Date;
 }
 
-/**
- * A stored job, which always has an `_id`.
- *
- * @template T - Type of the payload
- */
-export type PersistedJob<T = unknown> = Job<T> & {
-  _id: ObjectId;
-};
-
 /** Options of every method that stores jobs. */
 export interface JobWriteOptions {
   /**
@@ -94,13 +86,13 @@ export interface JobWriteOptions {
 /** Options of `deleteJob()`. */
 export interface DeleteJobOptions {
   /** Delete the job only if it has this status. */
-  status?: JobStatusType;
+  status?: JobStatus;
 }
 
 /** Options of `retryJob()`. */
 export interface RetryJobOptions {
   /** Retry the job only if it has this status. */
-  status?: JobStatusType;
+  status?: JobStatus;
 }
 
 /**
@@ -123,16 +115,6 @@ export interface EnqueueOptions extends JobWriteOptions {
   runAt?: Date;
 }
 
-/** Options of `now()`. */
-export type NowOptions = Pick<EnqueueOptions, "priority" | "session">;
-
-/** One job of `enqueueMany()`. */
-export interface EnqueueJob<T = unknown> extends Omit<EnqueueOptions, "session"> {
-  name: string;
-  data: T;
-  job?: never;
-}
-
 /**
  * A job name with the types of its payload. Create one with `defineJob()`.
  *
@@ -146,6 +128,14 @@ export interface JobDefinition<Input = unknown, Output = Input> {
   /** Checks the stored payload before each run. */
   readonly schema?: StandardSchemaV1<Input, Output>;
 }
+
+/**
+ * A definition from `defineJob()`, or a job name. TypeScript only knows the payload of a definition.
+ *
+ * @template Input - The payload that you enqueue
+ * @template Output - The payload that the handler gets
+ */
+export type JobReference<Input = unknown, Output = unknown> = string | JobDefinition<Input, Output>;
 
 /**
  * The payload of a job that you add. TypeScript takes the type from the definition, or from the value
@@ -164,33 +154,36 @@ export type JobPayload<T> = NoInfer<T> | NonNullable<T>;
  * ```
  */
 export type JobOf<Definition extends JobDefinition> =
-  Definition extends JobDefinition<unknown, infer Output> ? PersistedJob<Output> : never;
+  Definition extends JobDefinition<unknown, infer Output> ? Job<Output> : never;
 
-/** One job of `enqueueMany()` with a definition instead of a name. */
-export interface EnqueueDefinedJob<Definition = JobDefinition, Input = unknown> extends Omit<
+/** The payload that you enqueue for a definition. */
+export type JobInput<Definition extends JobDefinition> =
+  Definition extends JobDefinition<infer Input, unknown> ? Input : never;
+
+/** One job of `enqueueMany()`. */
+export interface EnqueueJob<Reference = JobReference, Input = unknown> extends Omit<
   EnqueueOptions,
   "session"
 > {
-  job: Definition;
+  job: Reference;
   data: Input;
-  name?: never;
 }
 
 /** Combines each definition of a union only with its own payload. */
-type DefinedJobOf<Definition> =
-  Definition extends JobDefinition<infer Input, unknown>
-    ? EnqueueDefinedJob<Definition, Input>
-    : never;
+type EnqueueJobOf<Reference> =
+  Reference extends JobDefinition<infer Input, unknown>
+    ? EnqueueJob<Reference, Input>
+    : EnqueueJob<Reference>;
 
 /**
- * The jobs of one `enqueueMany()`, each with a name or a definition.
+ * The jobs of one `enqueueMany()`.
  *
- * @template Definitions - The definition of each job, in order
+ * @template References - The name or the definition of each job, in order
  */
-export type EnqueueBatch<Definitions extends readonly unknown[]> = {
-  readonly [Index in keyof Definitions]:
-    | EnqueueJob
-    | ({ job: Definitions[Index] } & DefinedJobOf<Definitions[Index]>);
+export type EnqueueBatch<References extends readonly JobReference[]> = {
+  readonly [Index in keyof References]: { job: References[Index] } & EnqueueJobOf<
+    References[Index]
+  >;
 };
 
 /** How many jobs `enqueueMany()` stored, and how many already existed with their unique key. */
@@ -228,7 +221,8 @@ export interface JobHandlerContext {
 }
 
 /**
- * Runs a job. The attempt fails if the handler throws or if its promise rejects.
+ * Runs a job. The attempt fails if the handler throws or if its promise rejects. Monque waits for the
+ * promise and ignores the result.
  *
  * @template T - Type of the payload
  *
@@ -244,34 +238,10 @@ export interface JobHandlerContext {
  * ```
  */
 export type JobHandler<T = unknown> = (
-  job: PersistedJob<T>,
+  job: Job<T>,
   context: JobHandlerContext,
-) => Promise<void> | void;
-
-/** Whether a page has the jobs after its cursor or the jobs before it. */
-export const CursorDirection = {
-  FORWARD: "forward",
-  BACKWARD: "backward",
-} as const;
-
-export type CursorDirectionType = (typeof CursorDirection)[keyof typeof CursorDirection];
-
-export const JobCursorSortField = {
-  IDENTIFIER: "identifier",
-  CREATED_AT: "createdAt",
-  UPDATED_AT: "updatedAt",
-  NEXT_RUN_AT: "nextRunAt",
-} as const;
-
-export type JobCursorSortFieldType = (typeof JobCursorSortField)[keyof typeof JobCursorSortField];
-
-export const JobCursorSortDirection = {
-  ASC: "asc",
-  DESC: "desc",
-} as const;
-
-export type JobCursorSortDirectionType =
-  (typeof JobCursorSortDirection)[keyof typeof JobCursorSortDirection];
+  // oxlint-disable-next-line typescript/no-invalid-void-type, anti-slop/no-unknown-returns -- The result of a handler has no use, but a lazy value such as an Effect must be an error.
+) => PromiseLike<unknown> | void;
 
 /**
  * Selects jobs for a bulk operation. A job must match every property.
@@ -285,15 +255,15 @@ export type JobCursorSortDirectionType =
  * ```
  */
 export interface JobSelector {
-  name?: string;
-  status?: JobStatusType | JobStatusType[];
+  name?: JobReference;
+  status?: JobStatus | JobStatus[];
   createdBefore?: Date;
   createdAfter?: Date;
 }
 
 export interface JobCursorFilter {
-  name?: string;
-  status?: JobStatusType | JobStatusType[];
+  name?: JobReference;
+  status?: JobStatus | JobStatus[];
   createdAtFrom?: Date;
   createdAtTo?: Date;
   updatedAtFrom?: Date;
@@ -303,20 +273,20 @@ export interface JobCursorFilter {
 }
 
 export interface JobCursorSort {
-  by: JobCursorSortFieldType;
-  direction: JobCursorSortDirectionType;
+  // oxlint-disable-next-line sonarjs/max-union-size -- An editor lists these names here.
+  by: "identifier" | "createdAt" | "updatedAt" | "nextRunAt";
+  direction: "asc" | "desc";
 }
 
 /**
- * Options of `getJobsWithCursor()`. A cursor works only with the sort that it comes from.
+ * Options of `listJobs()`. A cursor works only with the sort that it comes from.
  *
  * @example
  * ```typescript
- * const options: CursorOptions = {
+ * const options = {
  *   limit: 50,
- *   direction: CursorDirection.FORWARD,
- *   filter: { status: JobStatus.PENDING },
- * };
+ *   filter: { name: sendEmail, status: "pending" },
+ * } satisfies CursorOptions;
  * ```
  */
 export interface CursorOptions {
@@ -327,9 +297,19 @@ export interface CursorOptions {
   cursor?: string | null;
   /** Jobs per page, from 1 to 1000. Defaults to 50. */
   limit?: number;
-  direction?: CursorDirectionType;
+  /** Whether the page has the jobs after the cursor or the jobs before it. Defaults to `forward`. */
+  direction?: "forward" | "backward";
   filter?: JobCursorFilter;
   sort?: JobCursorSort;
+}
+
+/**
+ * Options of `listJobs()` with the definition of a job, from which TypeScript knows the payload.
+ *
+ * @template Definition - The definition in the filter
+ */
+export interface DefinedCursorOptions<Definition extends JobDefinition> extends CursorOptions {
+  filter: JobCursorFilter & { name: Definition };
 }
 
 /**
@@ -338,7 +318,7 @@ export interface CursorOptions {
  * @template T - Type of the payload
  */
 export interface CursorPage<T = unknown> {
-  jobs: PersistedJob<T>[];
+  jobs: Job<T>[];
   /** Continues in the direction of this page. Null if the page is empty. */
   cursor: string | null;
   hasNextPage: boolean;
@@ -346,7 +326,7 @@ export interface CursorPage<T = unknown> {
 }
 
 /** A stored job without its payload. */
-export type JobSummary = Omit<PersistedJob, "data">;
+export type JobSummary = Omit<Job, "data">;
 
 /** One page of job summaries. */
 export type JobSummaryPage = Omit<CursorPage, "jobs"> & {

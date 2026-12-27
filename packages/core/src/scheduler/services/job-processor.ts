@@ -4,7 +4,7 @@ import type { Collection } from "mongodb";
 import { reportError } from "@/events";
 import type { EmitEvent } from "@/events";
 import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 import { ConnectionError, isOutage, PayloadValidationError, toError } from "@/shared";
 
 import type { ResolvedMonqueOptions } from "../options.js";
@@ -27,14 +27,14 @@ interface Claim {
 }
 
 interface ClaimedJob {
-  readonly job: PersistedJob;
+  readonly job: Job;
   readonly slot: Slot;
   /** From when on the lease is known to run, on the monotonic clock. */
   readonly ownedAt: number;
 }
 
 interface Execution {
-  readonly job: PersistedJob;
+  readonly job: Job;
   readonly ended: PromiseWithResolvers<void>;
 }
 
@@ -57,16 +57,13 @@ interface ProcessorDependencies {
 /** The claims and jobs of the moment when a `stop()` begins. Those of a later `start()` do not count. */
 export interface ExecutionDrain {
   readonly ended: Promise<void>;
-  readonly incompleteJobs: () => PersistedJob[];
+  readonly incompleteJobs: () => Job[];
 }
 
 /** How long the scheduler waits before it tries again to store a result, in milliseconds. */
 const OUTAGE_RETRY_INTERVAL = 1000;
 
-const validatePayload = async (
-  job: PersistedJob,
-  schema: StandardSchemaV1,
-): Promise<PersistedJob> => {
+const validatePayload = async (job: Job, schema: StandardSchemaV1): Promise<Job> => {
   const result = await schema["~standard"].validate(job.data);
 
   if (result.issues) {
@@ -76,7 +73,7 @@ const validatePayload = async (
   return { ...job, data: result.value };
 };
 
-const disposedBefore = ({ name }: PersistedJob): UnstartedJobError =>
+const disposedBefore = ({ name }: Job): UnstartedJobError =>
   new UnstartedJobError(`The scheduler was disposed before a "${name}" job ran`);
 
 const claimIdsOf = (slots: readonly Slot[]): string[] => slots.map(({ claimId }) => claimId);
@@ -464,7 +461,7 @@ export class JobProcessor {
    * lease, unless the scheduler stops. An outage never makes this a failed attempt. If the result
    * cannot be stored, the job runs again after its lease.
    */
-  private async storeCompletion(job: PersistedJob): Promise<PersistedJob | null> {
+  private async storeCompletion(job: Job): Promise<Job | null> {
     const { clock, emit, options, ownership } = this.ctx;
     const finishedAt = new Date(clock.now());
     const giveUpAt = clock.monotonicNow() + options.leaseDuration;
@@ -525,11 +522,7 @@ export class JobProcessor {
     }
   }
   /** Validate the payload. After a shutdown, a validator can fail because its services are gone. */
-  private async validate(
-    job: PersistedJob,
-    schema: StandardSchemaV1,
-    signal: AbortSignal,
-  ): Promise<PersistedJob> {
+  private async validate(job: Job, schema: StandardSchemaV1, signal: AbortSignal): Promise<Job> {
     try {
       return await this.ctx.observe("validation", async () => await validatePayload(job, schema));
     } catch (error) {
@@ -564,7 +557,7 @@ export class JobProcessor {
       reportError(this.ctx.emit, cause, job);
     }
   }
-  private async fail(job: PersistedJob, worker: WorkerRegistration, error: Error): Promise<void> {
+  private async fail(job: Job, worker: WorkerRegistration, error: Error): Promise<void> {
     const failed = await this.ctx.ownership.failOwned(job, error, worker.retryOptions);
 
     if (failed) {
@@ -577,7 +570,7 @@ export class JobProcessor {
     }
   }
   /** A retry and a recurring job run again. */
-  private notifyNextRun(job: PersistedJob): void {
+  private notifyNextRun(job: Job): void {
     if (job.status === JobStatus.PENDING) {
       this.ctx.notifyPendingJob(job.name, job.nextRunAt);
     }

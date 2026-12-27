@@ -8,16 +8,13 @@ import type {
   WithId,
 } from "mongodb";
 
-import { documentToPersistedJob, JobStatus } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
 import type {
-  EnqueueDefinedJob,
   EnqueueJob,
   EnqueueManyResult,
   EnqueueOptions,
   Job,
   JobWriteOptions,
-  NowOptions,
-  PersistedJob,
   ScheduleOptions,
 } from "@/jobs";
 import {
@@ -32,6 +29,7 @@ import {
   isDriverError,
 } from "@/shared";
 
+import { toDefinition } from "../define-job.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import { boundPayloadSize, measurePayload } from "../payload-size.js";
 import type { MonqueClock } from "../types.js";
@@ -94,26 +92,19 @@ export class JobIntake {
   constructor(ctx: JobIntakeDependencies) {
     this.ctx = ctx;
   }
-  async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<PersistedJob<T>> {
+  async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<Job<T>> {
     return await this.ctx.observe("intake.enqueue", async () => {
       const job = this.createJob(name, data, options);
 
       return await this.persist("enqueue", job, options.session);
     });
   }
-  async now<T>(
-    name: string,
-    data: T,
-    { priority = 0, session }: NowOptions = {},
-  ): Promise<PersistedJob<T>> {
-    return await this.enqueue(name, data, { priority, ...(session && { session }) });
-  }
   async schedule<T>(
     cron: string,
     name: string,
     data: T,
     options: ScheduleOptions = {},
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     return await this.ctx.observe("intake.schedule", async () => {
       this.validate(name, data, options);
       const now = this.currentDate();
@@ -132,12 +123,12 @@ export class JobIntake {
     });
   }
   async enqueueMany(
-    inputs: readonly (EnqueueJob | EnqueueDefinedJob)[],
+    inputs: readonly EnqueueJob[],
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.ctx.observe("intake.batch", async () => {
       const jobs = inputs.map((input) =>
-        this.createJob(input.name ?? input.job.name, input.data, input),
+        this.createJob(toDefinition(input.job).name, input.data, input),
       );
 
       return jobs.length === 0
@@ -202,7 +193,7 @@ export class JobIntake {
     operation: "enqueue" | "schedule",
     job: NewJob<T>,
     session: ClientSession | undefined,
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     try {
       const persisted =
         job.uniqueKey === undefined
@@ -223,10 +214,7 @@ export class JobIntake {
       throw toConnectionError(`${operation} job`, error);
     }
   }
-  private async insert<T>(
-    job: NewJob<T>,
-    session: ClientSession | undefined,
-  ): Promise<PersistedJob<T>> {
+  private async insert<T>(job: NewJob<T>, session: ClientSession | undefined): Promise<Job<T>> {
     const { insertedId } = await this.ctx.collection.insertOne(
       job,
       session ? { session } : undefined,
@@ -239,7 +227,7 @@ export class JobIntake {
     job: NewJob<T>,
     uniqueKey: string,
     session: ClientSession | undefined,
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     const filter = { uniqueKey, name: job.name, status: ACTIVE_STATUSES };
     let result: WithId<Document> | null;
 
@@ -269,7 +257,7 @@ export class JobIntake {
       throw new Error("findOneAndUpdate returned no document");
     }
 
-    return documentToPersistedJob<T>(result);
+    return documentToJob<T>(result);
   }
   private async persistMany(
     jobs: NewJob[],

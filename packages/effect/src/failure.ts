@@ -65,7 +65,6 @@ export const failure = {
   base,
   name,
   registration,
-  intake,
   enqueue,
   schedule,
   state,

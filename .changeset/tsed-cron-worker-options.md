@@ -2,4 +2,4 @@
 "@monque/tsed": minor
 ---
 
-`@Cron` accepts worker options such as `concurrency`, `maxAttempts` and `schema`, next to the schedule options.
+`@Cron` accepts worker options such as `concurrency` and `maxAttempts`, next to the schedule options, and a definition as `name`.

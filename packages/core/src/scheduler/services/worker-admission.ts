@@ -59,10 +59,19 @@ export class WorkerAdmission {
   register<T>(
     name: string,
     handler: JobHandler<T>,
-    options: WorkerOptions<T> = {},
-    schema = options.schema,
+    options: WorkerOptions = {},
+    schema?: StandardSchemaV1<unknown, T>,
   ): void {
     validateJobName(name);
+
+    // Without this, a caller without types would lose the validation.
+    if ("schema" in options) {
+      throw new WorkerRegistrationError(
+        `register() has no schema option. Use defineJob("${name}", { schema }) instead.`,
+        name,
+      );
+    }
+
     const concurrency = options.concurrency ?? this.options.defaultWorkerConcurrency;
     validateIntegerOption("concurrency", concurrency);
 

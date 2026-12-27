@@ -64,8 +64,8 @@ describe("transactional intake", () => {
         await expect(
           monque.enqueueMany(
             [
-              { name: "work", data: { id: 99 }, uniqueKey: "order-1", priority: 99 },
-              { name: "work", data: { id: 2 }, priority: -3 },
+              { job: "work", data: { id: 99 }, uniqueKey: "order-1", priority: 99 },
+              { job: "work", data: { id: 2 }, priority: -3 },
             ],
             { session },
           ),
@@ -121,8 +121,8 @@ describe("transactional intake", () => {
         session.withTransaction(async () => {
           await db.collection("orders").insertOne({ reference: "caller-abort" }, { session });
           await monque.enqueue("work", {}, { session });
-          await monque.now("work", {}, { session });
-          await monque.enqueueMany([{ name: "work", data: {} }], { session });
+          await monque.enqueue("work", {}, { session });
+          await monque.enqueueMany([{ job: "work", data: {} }], { session });
           await monque.schedule("@daily", "work", {}, { session, timezone: "UTC" });
           trace.step("write", await visible());
           throw failure;
@@ -149,8 +149,8 @@ describe("transactional intake", () => {
           );
           await monque.enqueueMany(
             [
-              { name: "work", data: { id: 2 }, priority: -3 },
-              { name: "work", data: { reject: true } },
+              { job: "work", data: { id: 2 }, priority: -3 },
+              { job: "work", data: { reject: true } },
             ],
             { session },
           );
@@ -173,7 +173,7 @@ describe("transactional intake", () => {
       await session.withTransaction(async () => {
         attempts += 1;
         await monque.enqueue("single", {}, { session });
-        await monque.enqueueMany([{ name: "batch", data: {} }], { session });
+        await monque.enqueueMany([{ job: "batch", data: {} }], { session });
         await monque.schedule("@daily", "recurring", {}, { session, uniqueKey: "key" });
       });
     });

@@ -13,10 +13,11 @@ describe("job priority", () => {
     // Schedulers before 1.18 stored no priority. The IDs and the insertions have the opposite order.
     const groups = [undefined, -3, 0, 7].flatMap((priority) =>
       [-1, -2].map((minutes) =>
-        JobFactory.buildList(2, { name: "work", nextRunAt: minutesFromNow(minutes) }).map(
-          ({ priority: _priority, ...job }) =>
-            priority === undefined ? job : { ...job, priority },
-        ),
+        JobFactory.buildList(2, {
+          name: "work",
+          nextRunAt: minutesFromNow(minutes),
+          priority: priority ?? 0,
+        }),
       ),
     );
 
@@ -24,6 +25,8 @@ describe("job priority", () => {
       ...groups.flat(),
       JobFactory.build({ name: "work", nextRunAt: minutesFromNow(60), priority: 100 }),
     ]);
+    const oldIds = groups.slice(0, 2).flatMap((jobs) => jobs.map(({ _id }) => _id));
+    await collection.updateMany({ _id: { $in: oldIds } }, { $unset: { priority: "" } });
     const received: Job[] = [];
     monque.register("work", (job) => {
       received.push(job);
@@ -35,7 +38,7 @@ describe("job priority", () => {
       groups
         .toReversed()
         .flat()
-        .map((job) => ({ _id: job._id, priority: "priority" in job ? job.priority : 0 })),
+        .map((job) => ({ _id: job._id, priority: job.priority })),
     );
   });
 });

@@ -33,6 +33,10 @@ const handled: { method: string; data: unknown; controller: object }[] = [];
 
 const importUsers = defineJob("users.import", { schema: z.string().transform(Number) });
 
+const count = defineJob("count", { schema: z.string().transform(Number) });
+
+const yearlyReport = defineJob("mail.report");
+
 const archive = Symbol("archive");
 
 /** The hook that Ts.ED calls when it destroys a provider. */
@@ -59,7 +63,7 @@ class MailJobs {
     handled.push({ method: "archive", data: job.data, controller: this });
   }
 
-  @Cron("0 0 1 1 *", { name: "report" })
+  @Cron("0 0 1 1 *", { name: yearlyReport })
   report(job: Job) {
     handled.push({ method: "report", data: job.data, controller: this });
   }
@@ -72,7 +76,7 @@ class PlainJobs {
     handled.push({ method: "cleanup", data: job.data, controller: this });
   }
 
-  @MonqueJob("count", { schema: z.string().transform(Number) })
+  @MonqueJob(count)
   count(job: Job<number>) {
     handled.push({ method: "count", data: job.data, controller: this });
   }
@@ -145,12 +149,12 @@ describe("MonqueModule", () => {
     await bootstrapMonque({ connectionStrategy: "mongoose", imports: [MailJobs, PlainJobs] });
     const service = getService();
 
-    await service.now("mail.send", 1);
-    await service.now("mail.report", 2);
-    await service.now("cleanup", 3);
-    await service.now(importUsers, "4");
-    await service.now("mail.archive", 5);
-    await service.now("count", "6");
+    await service.enqueue("mail.send", 1);
+    await service.enqueue("mail.report", 2);
+    await service.enqueue("cleanup", 3);
+    await service.enqueue(importUsers, "4");
+    await service.enqueue("mail.archive", 5);
+    await service.enqueue("count", "6");
     await vi.waitUntil(() => handled.length === 6, 5000);
 
     const mailJobs: unknown = expect.any(MailJobs);
@@ -279,7 +283,7 @@ describe("MonqueModule", () => {
       await bootstrapMonque({ connectionStrategy: "dbFactory", imports: [DailyReport] });
 
       await expect(
-        getService().getJobsWithCursor({ filter: { name: "reports.daily" } }),
+        getService().listJobs({ filter: { name: "reports.daily" } }),
       ).resolves.toMatchObject({
         jobs: [
           {
@@ -321,12 +325,12 @@ describe("MonqueModule", () => {
     const filter = { status: JobStatus.FAILED };
 
     await vi.waitUntil(async () => {
-      const { jobs } = await service.getJobsWithCursor({ filter });
+      const { jobs } = await service.listJobs({ filter });
 
       return jobs.length === 2;
     }, 5000);
 
-    const { jobs } = await service.getJobsWithCursor({ filter });
+    const { jobs } = await service.listJobs({ filter });
     const failCounts = new Map(jobs.map(({ name, failCount }) => [name, failCount]));
     expect(failCounts).toStrictEqual(
       new Map([

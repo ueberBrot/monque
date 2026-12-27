@@ -64,7 +64,7 @@ describe("enqueue", () => {
       nested: { optional: null, items: [1.5, "a", false] },
     };
 
-    const immediate = await intake.now("immediate", data, { priority: 8 });
+    const immediate = await intake.enqueue("immediate", data, { priority: 8 });
     advance(1000);
     const delayed = await intake.enqueue("delayed", data, { runAt: LATER, priority: -3 });
 
@@ -74,7 +74,7 @@ describe("enqueue", () => {
       priority: 5,
     });
 
-    await intake.enqueueMany([{ data, name: "batch", runAt: LATER, priority: 2 }]);
+    await intake.enqueueMany([{ data, job: "batch", runAt: LATER, priority: 2 }]);
     const common = { data, status: JobStatus.PENDING, failCount: 0 };
     const second = new Date("2026-03-28T12:00:01.000Z");
     // Berlin changes to summer time in that night.
@@ -146,11 +146,11 @@ describe("enqueue", () => {
       const recurring = await monque.schedule("@daily", "recurring", "second", options);
 
       const batch = await monque.enqueueMany([
-        { ...options, name: "batch", data: "second" },
-        { ...options, name: "batch", data: "third" },
-        { ...options, name: "batch", data: "other key", uniqueKey: "other" },
-        { name: "batch", data: "no key" },
-        { name: "batch", data: "no key" },
+        { ...options, job: "batch", data: "second" },
+        { ...options, job: "batch", data: "third" },
+        { ...options, job: "batch", data: "other key", uniqueKey: "other" },
+        { job: "batch", data: "no key" },
+        { job: "batch", data: "no key" },
       ]);
 
       const added = isActive ? 0 : 1;
@@ -172,9 +172,9 @@ describe("enqueue", () => {
     session.startTransaction();
     await intake.enqueue("inside", {}, { session, uniqueKey: "key" });
     await intake.schedule("@daily", "inside", {}, { session });
-    await intake.enqueueMany([{ name: "inside", data: {} }], { session });
+    await intake.enqueueMany([{ job: "inside", data: {} }], { session });
     await session.commitTransaction();
-    await intake.now("outside", {}, { session });
+    await intake.enqueue("outside", {}, { session });
 
     expect(notifications).toStrictEqual([["outside", START]]);
   });
@@ -196,9 +196,9 @@ describe("enqueue", () => {
       await expect(
         bulkFailure(
           intake.enqueueMany([
-            { name: "first", data: {}, priority: 7 },
-            { name: "rejected", data: { email: "taken" }, uniqueKey: "unrelated-index" },
-            { name: "last", data: {}, runAt: LATER, priority: -2 },
+            { job: "first", data: {}, priority: 7 },
+            { job: "rejected", data: { email: "taken" }, uniqueKey: "unrelated-index" },
+            { job: "last", data: {}, runAt: LATER, priority: -2 },
           ]),
         ),
       ).resolves.toStrictEqual({ failed: [1], upserted: ["0", "2"] });
@@ -214,8 +214,8 @@ describe("enqueue", () => {
       await expect(
         bulkFailure(
           intake.enqueueMany([
-            { name: "work", uniqueKey: "shared", data: { email: "taken" } },
-            { name: "work", uniqueKey: "shared", data: { email: "free" }, runAt: LATER },
+            { job: "work", uniqueKey: "shared", data: { email: "taken" } },
+            { job: "work", uniqueKey: "shared", data: { email: "free" }, runAt: LATER },
           ]),
         ),
       ).resolves.toStrictEqual({ failed: [0], upserted: ["1"] });

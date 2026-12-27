@@ -1,13 +1,23 @@
+import { fromAny } from "@total-typescript/shoehorn";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import type { MonqueEventMap } from "@/events";
-import { defineJob, InvalidJobIdentifierError, PayloadValidationError } from "@/index";
-import type { JobOf } from "@/index";
+import {
+  defineJob,
+  InvalidJobIdentifierError,
+  InvalidJobQueryError,
+  isJobOf,
+  PayloadValidationError,
+  WorkerRegistrationError,
+} from "@/index";
+import type { Job, JobOf } from "@/index";
 import { JobStatus } from "@/jobs";
 import { useSchedulers, waitFor } from "@test-utils/test-utils";
 
 const handleEmail = () => {};
+
+const cleanUp = defineJob("clean-up");
 
 describe(defineJob, () => {
   const suite = useSchedulers("define-job");
@@ -31,11 +41,11 @@ describe(defineJob, () => {
       receivers.push(data.to);
     });
     await monque.enqueue(resize, { width: "1" });
-    await monque.now(resize, { width: "2" });
+    await monque.enqueue(resize, { width: "2" });
     await monque.enqueueMany([
       { job: resize, data: { width: "3" } },
       { job: sendEmail, data: { to: "a" } },
-      { name: sendEmail.name, data: { to: "b" } },
+      { job: sendEmail.name, data: { to: "b" } },
     ]);
     const recurring = await monque.schedule("@yearly", resize, { width: "4" });
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
@@ -83,7 +93,7 @@ describe(defineJob, () => {
       throw error;
     });
 
-    monque.register("work", () => {}, { schema });
+    monque.register(defineJob("work", { schema }), () => {});
     await monque.enqueue("work", "data");
     monque.start();
 
@@ -100,6 +110,8 @@ describe(defineJob, () => {
     const { monque } = await suite.create();
     const addresses = ["a", "b"];
 
+    const either = fromAny<string | typeof sendEmail, string>("send-email");
+
     const batch = [
       { job: resize, data: { width: "1" } },
       { job: sendEmail, data: { to: "a" } },
@@ -110,13 +122,26 @@ describe(defineJob, () => {
       { job: sendEmail, data: { width: "1" } },
     ];
 
+    const mixed = [
+      { job: "other", data: 1 },
+      { job: sendEmail, data: { to: 1 } },
+    ];
+
     const calls = [
       // @ts-expect-error -- `to` is missing.
       async () => await monque.enqueue(sendEmail, {}),
       // @ts-expect-error -- There is no `cc`.
-      async () => await monque.now(sendEmail, { to: "a", cc: "b" }),
+      async () => await monque.enqueue(sendEmail, { to: "a", cc: "b" }),
       // @ts-expect-error -- The schema expects a string.
       async () => await monque.schedule("@daily", resize, { width: 1 }),
+      // @ts-expect-error -- The job has no payload.
+      async () => await monque.enqueue(defineJob("clean-up"), { to: "a" }),
+      async () => {
+        const { jobs } = await monque.listJobs({ filter: { name: either } });
+
+        // @ts-expect-error -- A name does not tell the payload.
+        return jobs.map(({ data }) => String(data.to));
+      },
       // @ts-expect-error -- A function has a name too, but is no definition.
       async () => await monque.enqueue(handleEmail, { to: "a" }),
       async () =>
@@ -124,22 +149,96 @@ describe(defineJob, () => {
           { job: resize, data: { width: "1" } },
           // @ts-expect-error -- `to` is a string.
           { job: sendEmail, data: { to: 1 } },
-          // @ts-expect-error -- A job has a name or a definition.
-          { name: "send-email", job: sendEmail, data: { to: "a" } },
         ]),
       async () => await monque.enqueueMany(batch),
       // @ts-expect-error -- Each job has the payload of the other one.
       async () => await monque.enqueueMany(swapped),
+      // @ts-expect-error -- The other job has a name, but `to` is still a string.
+      async () => await monque.enqueueMany(mixed),
       async () =>
         await monque.enqueueMany(addresses.map((to) => ({ job: sendEmail, data: { to } }))),
     ];
 
-    expect(calls).toHaveLength(8);
+    expect(calls).toHaveLength(11);
     monque.register(sendEmail, ({ data }) => {
       // @ts-expect-error -- There is no `cc`.
       expect(data.cc).toBeUndefined();
     });
-    // @ts-expect-error -- The definition owns the schema.
-    monque.register(defineJob<string>("count"), () => {}, { schema: z.string() });
+  });
+
+  it("stands for its name wherever a method takes one", async () => {
+    const { monque } = await suite.create();
+    monque.register(sendEmail, () => {});
+    monque.pause(sendEmail);
+    expect([monque.isPaused("send-email"), monque.isPaused("clean-up")]).toStrictEqual([
+      true,
+      false,
+    ]);
+
+    await monque.enqueue(sendEmail, { to: "a" });
+    await monque.enqueue(cleanUp, null);
+    await monque.enqueue(sendEmail, { to: "b" });
+    const query = { filter: { name: sendEmail }, limit: 1 };
+    let page = await monque.listJobs(query);
+    const receivers = page.jobs.map(({ data }) => data.to);
+
+    while (page.hasNextPage) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Each page needs the cursor of the page before it.
+      page = await monque.listJobs({ ...query, cursor: page.cursor });
+      receivers.push(...page.jobs.map(({ data }) => data.to));
+    }
+
+    expect(receivers).toStrictEqual(["a", "b"]);
+    await expect(monque.getQueueStats({ name: sendEmail })).resolves.toMatchObject({ total: 2 });
+    await expect(monque.cancelJobs({ name: sendEmail })).resolves.toMatchObject({ count: 2 });
+  });
+
+  it("knows the payload of one definition of several", async () => {
+    const { monque } = await suite.create();
+    const count = defineJob<number>("count");
+    const either = fromAny<typeof count | typeof sendEmail, typeof count>(count);
+    await monque.enqueue(count, 1);
+    const { jobs } = await monque.listJobs({ filter: { name: either } });
+    const [job] = jobs;
+
+    if (!job || !isJobOf(job, either)) {
+      throw new Error("The job is missing");
+    }
+
+    const payload: number | { to: string } = job.data;
+    expect(payload).toBe(1);
+
+    const known = fromAny<Job<number> | JobOf<typeof sendEmail>, unknown>(job);
+
+    // @ts-expect-error -- Another definition can have the payload of `sendEmail`.
+    const counts: number[] = isJobOf(known, sendEmail) ? [] : [known.data];
+    expect(counts).toStrictEqual([1]);
+  });
+
+  it.each([{ name: "send-email" }, { kind: "job" }, { kind: "job", name: "" }])(
+    "rejects %j, which is neither a name nor a definition",
+    async (value) => {
+      const { monque } = await suite.create();
+      const reference = fromAny<string, unknown>(value);
+
+      expect(() => {
+        monque.pause(reference);
+      }).toThrow(InvalidJobIdentifierError);
+      expect(monque.isPaused()).toBe(false);
+      await expect(monque.enqueue(reference, {})).rejects.toBeInstanceOf(InvalidJobIdentifierError);
+      await expect(monque.listJobs({ filter: { name: reference } })).rejects.toBeInstanceOf(
+        InvalidJobQueryError,
+      );
+    },
+  );
+
+  it("refuses the schema option of 1.x, which would no longer check a payload", async () => {
+    const { monque } = await suite.create();
+    const options = { concurrency: 2, schema: z.string() };
+
+    expect(() => {
+      // @ts-expect-error -- A schema belongs in the definition.
+      monque.register("work", () => {}, options);
+    }).toThrow(WorkerRegistrationError);
   });
 });

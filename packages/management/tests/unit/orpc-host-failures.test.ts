@@ -107,7 +107,7 @@ describe("failures of host code", () => {
   it("does not blame the client for an error of a serializer", async () => {
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: async () => await Promise.resolve(createPage([createManagementJob()])),
+        listJobs: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: () => {
         throw new InvalidJobQueryError("Serializer failed");
@@ -130,7 +130,7 @@ describe("failures of host code", () => {
     const client = createRouterClient(
       createManagementRouter({
         monque: createManagementMonque({
-          getJobsWithCursor: async () => await Promise.resolve(createPage(jobs)),
+          listJobs: async () => await Promise.resolve(createPage(jobs)),
         }),
         serializePayload: async ({ job, payload }) => {
           serialized.push(job.name);

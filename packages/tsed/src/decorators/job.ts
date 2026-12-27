@@ -1,25 +1,7 @@
-import type { DefinedWorkerOptions, JobDefinition, JobHandler } from "@monque/core";
+import type { JobReference, WorkerOptions } from "@monque/core";
 
-import { appendJobMetadata } from "./append-job-metadata.js";
-import type { JobDecoratorOptions, JobDecoratorTarget, JobMetadata } from "./types.js";
-
-const nameOf = (job: string | JobDefinition): Pick<JobMetadata, "name" | "definition"> =>
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- A job is a name or a definition, and only this tells them apart.
-  typeof job === "string" ? { name: job } : { name: job.name, definition: job };
-
-type MethodOf<Definition> =
-  Definition extends JobDefinition<unknown, infer Output>
-    ? <Method extends JobHandler<Output>>(
-        target: JobDecoratorTarget,
-        propertyKey: string | symbol,
-        descriptor: TypedPropertyDescriptor<Method>,
-      ) => void
-    : MethodDecorator;
-
-/** The brackets keep a union of a name and a definition in one piece, which allows no schema. */
-type OptionsOf<Definition> = [Definition] extends [string]
-  ? JobDecoratorOptions
-  : DefinedWorkerOptions;
+import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
+import type { JobDecoratorTarget, MethodOf } from "./types.js";
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.
@@ -27,8 +9,7 @@ type OptionsOf<Definition> = [Definition] extends [string]
  * @param job - A job name, or a definition from `defineJob()`. The full name is
  * `<namespace>.<name>` if the controller has a namespace. A definition already has the full name, and
  * TypeScript checks the payload type of the method
- * @param options - Worker options, for example `concurrency`. With a definition, only the definition
- * can have a schema
+ * @param options - Worker options, for example `concurrency`
  *
  * @example
  * ```typescript
@@ -55,11 +36,11 @@ type OptionsOf<Definition> = [Definition] extends [string]
  * }
  * ```
  */
-export function Job<Definition extends string | JobDefinition>(
+export function Job<Definition extends JobReference>(
   job: Definition,
-  options?: OptionsOf<Definition>,
+  options?: WorkerOptions,
 ): MethodOf<Definition>;
-export function Job(job: string | JobDefinition, options: JobDecoratorOptions = {}) {
+export function Job(job: JobReference, options: WorkerOptions = {}) {
   return (target: JobDecoratorTarget, method: string | symbol): void => {
     appendJobMetadata(target, { ...nameOf(job), method, opts: options });
   };

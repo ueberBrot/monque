@@ -32,7 +32,7 @@ monque.on("scheduler:error", ({ error }) => {
 await monque.initialize();
 monque.start();
 
-await monque.now(printMessage, { message: "Hello from Monque" });
+await monque.enqueue(printMessage, { message: "Hello from Monque" });
 
 async function shutdown() {
   await monque.dispose();
@@ -83,7 +83,7 @@ expressions and timezones.
 ## Read jobs
 
 ```typescript
-const page = await monque.getJobSummariesWithCursor({
+const page = await monque.listJobSummaries({
   filter: { name: "print-message" },
   limit: 20,
 });

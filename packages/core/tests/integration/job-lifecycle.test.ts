@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
-import type { Job, PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 import type { MonqueOptions } from "@/scheduler";
 import { NonRetryableError, PayloadTooLargeError } from "@/shared";
 import { minutesFromNow, useSchedulers, waitFor } from "@test-utils/test-utils.js";
@@ -13,10 +13,10 @@ import { rejectionOf } from "@tests/setup/rejection.js";
 interface Run {
   outcome: string;
   options?: MonqueOptions;
-  job: Partial<PersistedJob>;
+  job: Partial<Job>;
   failure?: Error;
   event?: Pick<MonqueEventMap["job:fail"], "willRetry">;
-  stored: Partial<PersistedJob>;
+  stored: Partial<Job>;
 }
 
 describe("job lifecycle", () => {

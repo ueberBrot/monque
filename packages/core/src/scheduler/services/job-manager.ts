@@ -2,13 +2,12 @@ import { ObjectId } from "mongodb";
 import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import type { EmitEvent } from "@/events";
-import { documentToPersistedJob, JobStatus } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
 import type {
   BulkOperationResult,
   DeleteJobOptions,
   JobSelector,
-  JobStatusType,
-  PersistedJob,
+  Job,
   RetryJobOptions,
 } from "@/jobs";
 import {
@@ -20,6 +19,7 @@ import {
   validateJobRunAt,
 } from "@/shared";
 
+import { nameOf } from "../define-job.js";
 import { buildSelectorQuery, EXACT_NAMES } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import { BulkRetry, UNIQUE_KEY_IN_USE } from "./bulk-retry.js";
@@ -63,7 +63,7 @@ export interface JobManagerDependencies {
 /** The jobs that match a filter and have one of the allowed statuses, or null if none can. */
 const restrictStatus = (
   filter: JobSelector,
-  allowed: readonly JobStatusType[],
+  allowed: readonly JobStatus[],
 ): Filter<Document> | null => {
   const query = buildSelectorQuery(filter);
   const requested = filter.status === undefined ? allowed : [filter.status].flat();
@@ -87,7 +87,7 @@ export class JobManager {
   constructor(ctx: JobManagerDependencies) {
     this.ctx = ctx;
   }
-  async cancelJob(jobId: string): Promise<PersistedJob | null> {
+  async cancelJob(jobId: ObjectId | string): Promise<Job | null> {
     return await this.changeJob("cancel job", jobId, async (_id) => {
       const job = await this.updatePendingJob(_id, { status: JobStatus.CANCELLED });
 
@@ -100,13 +100,13 @@ export class JobManager {
       const current = await this.findCurrent(_id);
 
       if (current?.status === JobStatus.CANCELLED) {
-        return documentToPersistedJob(current);
+        return documentToJob(current);
       }
 
       return refuse("cancel", current);
     });
   }
-  async retryJob(jobId: string, { status }: RetryJobOptions = {}): Promise<PersistedJob | null> {
+  async retryJob(jobId: ObjectId | string, { status }: RetryJobOptions = {}): Promise<Job | null> {
     const allowed = RETRYABLE_STATUSES.filter((from) => status === undefined || from === status);
 
     return await this.changeJob("retry job", jobId, async (_id) => {
@@ -138,7 +138,7 @@ export class JobManager {
         );
       }
 
-      const job = documentToPersistedJob({
+      const job = documentToJob({
         ...previous,
         ...Object.fromEntries(Object.keys(removed).map((field) => [field, undefined])),
         ...reset,
@@ -154,14 +154,14 @@ export class JobManager {
       return job;
     });
   }
-  async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
+  async rescheduleJob(jobId: ObjectId | string, runAt: Date): Promise<Job | null> {
     return await this.changeJob("reschedule job", jobId, async (_id) => {
       validateJobRunAt(runAt);
 
       return await this.editPendingJob("reschedule", _id, { nextRunAt: runAt });
     });
   }
-  async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
+  async setJobPriority(jobId: ObjectId | string, priority: number): Promise<Job | null> {
     if (priority === undefined) {
       throw new InvalidJobPriorityError();
     }
@@ -174,14 +174,14 @@ export class JobManager {
       async (_id) => await this.editPendingJob("setJobPriority", _id, { priority }),
     );
   }
-  async deleteJob(jobId: string, { status }: DeleteJobOptions = {}): Promise<boolean> {
+  async deleteJob(jobId: ObjectId | string, { status }: DeleteJobOptions = {}): Promise<boolean> {
     const deleted = await this.changeJob("delete job", jobId, async (_id) => {
       const { deletedCount } = await this.ctx.collection.deleteOne(
         status === undefined ? { _id } : { _id, status },
       );
 
       if (deletedCount > 0) {
-        this.ctx.emit("job:deleted", { jobId });
+        this.ctx.emit("job:deleted", { jobId: _id.toHexString() });
 
         return true;
       }
@@ -214,7 +214,7 @@ export class JobManager {
   }
   async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
     const query = restrictStatus(filter, RETRYABLE_STATUSES);
-    const { name } = filter;
+    const name = nameOf(filter.name);
 
     return await this.write("retry jobs", async () =>
       query
@@ -241,7 +241,7 @@ export class JobManager {
   /** Returns null for an invalid ID, because no job can have it. */
   private async changeJob<T>(
     action: string,
-    jobId: string,
+    jobId: ObjectId | string,
     change: (_id: ObjectId) => Promise<T>,
   ): Promise<T | null> {
     return ObjectId.isValid(jobId)
@@ -267,21 +267,21 @@ export class JobManager {
   /** Returns null if no pending job has this ID. */
   private async updatePendingJob(
     _id: ObjectId,
-    fields: Partial<Pick<PersistedJob, "status" | "nextRunAt" | "priority">>,
-  ): Promise<PersistedJob | null> {
+    fields: Partial<Pick<Job, "status" | "nextRunAt" | "priority">>,
+  ): Promise<Job | null> {
     const document = await this.ctx.collection.findOneAndUpdate(
       { _id, status: JobStatus.PENDING },
       { $set: { ...fields, updatedAt: this.now() } },
       { returnDocument: "after" },
     );
 
-    return document && documentToPersistedJob(document);
+    return document && documentToJob(document);
   }
   private async editPendingJob(
     action: JobAction,
     _id: ObjectId,
-    fields: Partial<Pick<PersistedJob, "nextRunAt" | "priority">>,
-  ): Promise<PersistedJob | null> {
+    fields: Partial<Pick<Job, "nextRunAt" | "priority">>,
+  ): Promise<Job | null> {
     const job = await this.updatePendingJob(_id, fields);
 
     if (job) {

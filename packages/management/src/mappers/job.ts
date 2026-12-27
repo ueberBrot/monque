@@ -22,7 +22,7 @@ export const toJobSummaryDto = (job: JobSummary): JobDto => ({
   id: job._id.toHexString(),
   name: job.name,
   status: job.status,
-  priority: job.priority ?? 0,
+  priority: job.priority,
   payload: null,
   nextRunAt: toDateString(job.nextRunAt),
   lockedAt: job.lockedAt ? toDateString(job.lockedAt) : null,

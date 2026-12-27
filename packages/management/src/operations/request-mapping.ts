@@ -1,10 +1,9 @@
-import { JobCursorSortDirection, JobCursorSortField } from "@monque/core";
-import type { CursorOptions, JobSelector } from "@monque/core";
 import { ORPCError } from "@orpc/server";
 import { ObjectId } from "mongodb";
 
 import { presentValues } from "../present-values.js";
 import type { JobListQueryDto, JobSelectorDto } from "../schemas/index.js";
+import type { ManagementCursorOptions, ManagementJobSelector } from "./types.js";
 
 const badRequest = (message: string) => new ORPCError("BAD_REQUEST", { message });
 
@@ -19,7 +18,7 @@ export const parseJobId = function parseJobId(value: string): string {
 
 const toDate = (value: string | undefined) => (value === undefined ? undefined : new Date(value));
 
-export const toJobCursorOptions = (query: JobListQueryDto): CursorOptions => {
+export const toJobCursorOptions = (query: JobListQueryDto): ManagementCursorOptions => {
   const limit = Number(query.limit ?? 50);
 
   if (!Number.isInteger(limit) || limit < 1) {
@@ -30,8 +29,8 @@ export const toJobCursorOptions = (query: JobListQueryDto): CursorOptions => {
     ...presentValues({ cursor: query.cursor }),
     limit: Math.min(limit, 100),
     sort: {
-      by: query.sortBy ?? JobCursorSortField.CREATED_AT,
-      direction: query.sortDirection ?? JobCursorSortDirection.DESC,
+      by: query.sortBy ?? "createdAt",
+      direction: query.sortDirection ?? "desc",
     },
     filter: presentValues({
       name: query.name,
@@ -46,7 +45,7 @@ export const toJobCursorOptions = (query: JobListQueryDto): CursorOptions => {
   };
 };
 
-export const toJobSelector = (input: JobSelectorDto): JobSelector =>
+export const toJobSelector = (input: JobSelectorDto): ManagementJobSelector =>
   presentValues({
     name: input.name,
     status: input.status,

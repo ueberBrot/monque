@@ -1,11 +1,10 @@
 import { ObjectId } from "mongodb";
 import type { Collection } from "mongodb";
 
-import { documentToPersistedJob, JobStatus } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
 import type {
   JobSelector,
-  JobStatusType,
-  PersistedJob,
+  Job,
   QueueStats,
   QueueViewSummary,
   QueueViewWorkerSummary,
@@ -27,7 +26,7 @@ export interface JobQueryDependencies {
 
 type StatsByGroup = ReadonlyMap<string, QueueStats>;
 
-type StatsDocument = Record<JobStatusType | "total", number> & {
+type StatsDocument = Record<JobStatus | "total", number> & {
   readonly _id: string;
   readonly avgMs: number | null;
 };
@@ -44,9 +43,9 @@ const EMPTY_STATS: Readonly<QueueStats> = {
   total: 0,
 };
 
-const hasStatus = (status: JobStatusType) => ({ $eq: ["$status", status] });
+const hasStatus = (status: JobStatus) => ({ $eq: ["$status", status] });
 
-const countStatus = (status: JobStatusType) => ({ $sum: { $cond: [hasStatus(status), 1, 0] } });
+const countStatus = (status: JobStatus) => ({ $sum: { $cond: [hasStatus(status), 1, 0] } });
 
 const MAX_TIME_MS_EXPIRED = 50;
 
@@ -63,7 +62,7 @@ export class JobQueryService {
     this.queueViews = new QueryCache(ctx.clock, ctx.options.statsCacheTtl);
     this.ctx = ctx;
   }
-  async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
+  async getJob<T = unknown>(id: ObjectId | string): Promise<Job<T> | null> {
     if (!ObjectId.isValid(id)) {
       return null;
     }
@@ -71,7 +70,7 @@ export class JobQueryService {
     try {
       const doc = await this.ctx.collection.findOne({ _id: new ObjectId(id) });
 
-      return doc ? documentToPersistedJob<T>(doc) : null;
+      return doc ? documentToJob<T>(doc) : null;
     } catch (error) {
       throw toConnectionError("get job", error);
     }

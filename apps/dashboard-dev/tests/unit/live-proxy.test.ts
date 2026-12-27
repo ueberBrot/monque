@@ -23,8 +23,8 @@ describe("live development proxy", () => {
         monque: {
           isRunning: () => true,
           getQueueViewSummaries: unsupported,
-          getJobsWithCursor: unsupported,
-          getJobSummariesWithCursor: unsupported,
+          listJobs: unsupported,
+          listJobSummaries: unsupported,
           getJob: unsupported,
           getQueueStats: unsupported,
         },

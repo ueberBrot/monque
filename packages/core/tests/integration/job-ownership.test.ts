@@ -4,8 +4,8 @@ import type { Collection } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
+import type { Job } from "@/jobs";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import type { MonqueClock } from "@/scheduler/types.js";
 import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
@@ -46,13 +46,13 @@ const claimJob = async (ownership: JobOwnership, claimId: string) => {
 describe(JobOwnership, () => {
   const suite = useSchedulers("ownership-clock");
 
-  const insertDueJob = async (overrides: Partial<PersistedJob> = {}) => {
+  const insertDueJob = async (overrides: Partial<Job> = {}) => {
     const collection = suite.db.collection(uniqueCollectionName("ownership"));
     const job = JobFactoryHelpers.pending({ name: "work", nextRunAt: new Date(0), ...overrides });
     await collection.insertOne(job);
 
     const read = async () =>
-      documentToPersistedJob(requireValue(await collection.findOne({ _id: job._id })));
+      documentToJob(requireValue(await collection.findOne({ _id: job._id })));
 
     return { collection, read };
   };

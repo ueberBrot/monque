@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { JobStateError } from "@monque/core";
-import type { BulkOperationResult, JobSelector, PersistedJob } from "@monque/core";
+import type { BulkOperationResult, JobSelector, Job } from "@monque/core";
 import { ORPCError } from "@orpc/server";
 import { vi, describe, expect, it } from "vite-plus/test";
 
@@ -33,9 +33,7 @@ describe("bulk job actions", () => {
     async ({ action, argument, method }) => {
       const { job, id } = createSelected();
 
-      const mutate = vi
-        .fn<(...args: readonly unknown[]) => Promise<PersistedJob>>()
-        .mockResolvedValue(job);
+      const mutate = vi.fn<(...args: readonly unknown[]) => Promise<Job>>().mockResolvedValue(job);
 
       const surface = createManagementSurface({
         monque: createManagementMonque({ getJob: getManagementJobById(job), [method]: mutate }),

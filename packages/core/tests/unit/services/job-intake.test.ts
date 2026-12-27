@@ -12,13 +12,12 @@ import type {
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
 import { fromOtherDriver } from "@tests/setup/foreign-driver.js";
-import { inherited } from "@tests/setup/inherited.js";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
 interface BulkResultFixture {
@@ -53,7 +52,7 @@ const uniqueConflict = () =>
     }),
   );
 
-const conflictingJobs = [{ name: "work", uniqueKey: "shared", data: {} }];
+const conflictingJobs = [{ job: "work", uniqueKey: "shared", data: {} }];
 
 /** The driver's error for a batch in which the first job lost a race for its unique key. */
 const bulkFailure = (writeConcernFailed = false) =>
@@ -109,20 +108,6 @@ describe(JobIntake, () => {
     ctx = createMockContext();
     intake = new JobIntake(ctx);
   });
-  it("reads only the options of now() from a class instance", async () => {
-    const session = fromPartial<ClientSession>({ inTransaction: () => false });
-
-    ctx.mockCollection.insertOne.mockResolvedValueOnce({
-      acknowledged: true,
-      insertedId: new ObjectId(),
-    });
-    await intake.now("work", {}, inherited({ session, priority: 5, uniqueKey: "shared" }));
-    const [job, options] = ctx.mockCollection.insertOne.mock.lastCall ?? [];
-    expect(job).toMatchObject({ priority: 5 });
-    expect(job).not.toHaveProperty("uniqueKey");
-    expect(options?.session).toBe(session);
-  });
-
   it("wakes up once for each name of a batch, for its earliest job", async () => {
     const [early, late] = [new Date(1000), new Date(2000)];
     ctx.mockCollection.bulkWrite.mockResolvedValue(
@@ -130,9 +115,9 @@ describe(JobIntake, () => {
     );
 
     const jobs = [
-      { name: "work", data: {}, runAt: late },
-      { name: "work", data: {}, runAt: early },
-      { name: "email", data: {}, runAt: late },
+      { job: "work", data: {}, runAt: late },
+      { job: "work", data: {}, runAt: early },
+      { job: "email", data: {}, runAt: late },
     ];
 
     await intake.enqueueMany(jobs);
@@ -165,8 +150,8 @@ describe(JobIntake, () => {
 
       const failure = await rejectionOf(
         intake.enqueueMany([
-          { name: "work", uniqueKey: "shared", data: { email: "taken" } },
-          { name: "work", uniqueKey: "shared", data: { email: "free" }, runAt: new Date(1000) },
+          { job: "work", uniqueKey: "shared", data: { email: "taken" } },
+          { job: "work", uniqueKey: "shared", data: { email: "free" }, runAt: new Date(1000) },
         ]),
       );
 
@@ -195,8 +180,8 @@ describe(JobIntake, () => {
       ctx.mockCollection.find.mockReturnValue(fakeCursor([{ name: "work", uniqueKey: "shared" }]));
       await expect(
         intake.enqueueMany([
-          { name: "work", uniqueKey: "shared", data: {} },
-          { name: "work", uniqueKey: "shared", data: {}, runAt: new Date(1000) },
+          { job: "work", uniqueKey: "shared", data: {} },
+          { job: "work", uniqueKey: "shared", data: {}, runAt: new Date(1000) },
         ]),
       ).resolves.toStrictEqual({ insertedCount: 1, deduplicatedCount: 1 });
       expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("work", new Date(1000));
@@ -233,7 +218,7 @@ describe(JobIntake, () => {
       const failure = bulkFailure(writeConcernFailed);
       ctx.mockCollection.bulkWrite.mockRejectedValueOnce(failure);
       ctx.mockCollection.find.mockReturnValue(fromPartial({ toArray: readActive }));
-      const jobs = [...conflictingJobs, { name: "work", data: {} }].slice(0, jobCount);
+      const jobs = [...conflictingJobs, { job: "work", data: {} }].slice(0, jobCount);
       await expect(intake.enqueueMany(jobs)).rejects.toMatchObject({ cause: failure });
     },
   );
@@ -291,8 +276,8 @@ describe(JobIntake, () => {
 
     it.each<{
       operation: string;
-      store: () => Promise<PersistedJob>;
-      stored: Pick<PersistedJob, "nextRunAt" | "repeatInterval">;
+      store: () => Promise<Job>;
+      stored: Pick<Job, "nextRunAt" | "repeatInterval">;
     }>([
       {
         operation: "enqueue",
@@ -361,9 +346,8 @@ interface Payload {
 
 const operations = [
   async (intake: JobIntake, data: Payload) => await intake.enqueue("work", data),
-  async (intake: JobIntake, data: Payload) => await intake.now("work", data),
   async (intake: JobIntake, data: Payload) => await intake.schedule("0 * * * *", "work", data),
-  async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ name: "work", data }]),
+  async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ job: "work", data }]),
 ];
 
 const intakeWithLimit = (maxPayloadSize: number, ignoreUndefined = false) => {

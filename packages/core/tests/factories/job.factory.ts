@@ -1,11 +1,11 @@
 import { ObjectId } from "mongodb";
 
 import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 
 let sequence = 0;
 
-const build = (overrides: Partial<PersistedJob> = {}): PersistedJob => {
+const build = (overrides: Partial<Job> = {}): Job => {
   sequence += 1;
 
   return {
@@ -24,13 +24,13 @@ const build = (overrides: Partial<PersistedJob> = {}): PersistedJob => {
 
 export const JobFactory = {
   build,
-  buildList: (count: number, overrides?: Partial<PersistedJob>) =>
+  buildList: (count: number, overrides?: Partial<Job>) =>
     Array.from({ length: count }, () => build(overrides)),
 };
 
 export const JobFactoryHelpers = {
   pending: build,
-  processing: (overrides?: Partial<PersistedJob>) =>
+  processing: (overrides?: Partial<Job>) =>
     build({
       status: JobStatus.PROCESSING,
       lockedAt: new Date(),
@@ -38,15 +38,13 @@ export const JobFactoryHelpers = {
       lastHeartbeat: new Date(),
       ...overrides,
     }),
-  completed: (overrides?: Partial<PersistedJob>) =>
-    build({ status: JobStatus.COMPLETED, ...overrides }),
-  failed: (overrides?: Partial<PersistedJob>) =>
+  completed: (overrides?: Partial<Job>) => build({ status: JobStatus.COMPLETED, ...overrides }),
+  failed: (overrides?: Partial<Job>) =>
     build({
       status: JobStatus.FAILED,
       failCount: 10,
       failReason: "Max retries exceeded",
       ...overrides,
     }),
-  cancelled: (overrides?: Partial<PersistedJob>) =>
-    build({ status: JobStatus.CANCELLED, ...overrides }),
+  cancelled: (overrides?: Partial<Job>) => build({ status: JobStatus.CANCELLED, ...overrides }),
 };

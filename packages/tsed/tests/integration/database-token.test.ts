@@ -47,7 +47,7 @@ describe("database token", () => {
     });
 
     await bootstrap();
-    await PlatformTest.get<MonqueService>(MonqueService).now("receipt", {});
+    await PlatformTest.get<MonqueService>(MonqueService).enqueue("receipt", {});
 
     await expect(db.collection("monque_jobs").countDocuments()).resolves.toBe(1);
   });

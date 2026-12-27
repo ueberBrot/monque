@@ -2,13 +2,7 @@ export type { MonqueTsedConfig } from "./config";
 
 export { MONQUE, ProviderTypes } from "./constants";
 
-export type {
-  CronDecoratorOptions,
-  CronMetadata,
-  JobDecoratorOptions,
-  JobMetadata,
-  JobStore,
-} from "./decorators";
+export type { CronDecoratorOptions, CronMetadata, JobMetadata, JobStore } from "./decorators";
 
 export { Cron, Job, JobController } from "./decorators";
 

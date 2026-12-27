@@ -7,18 +7,20 @@ import type {
   BulkOperationResult,
   CursorOptions,
   CursorPage,
+  DefinedCursorOptions,
   EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
   JobDefinition,
   JobHandler,
+  JobInput,
   JobPayload,
+  JobReference,
   JobSelector,
   JobSummaryPage,
   DeleteJobOptions,
   JobWriteOptions,
-  NowOptions,
-  PersistedJob,
+  Job,
   RetryJobOptions,
   QueueStats,
   QueueViewSummary,
@@ -26,7 +28,7 @@ import type {
 } from "@/jobs";
 import { MonqueError, SchedulerStateError, toConnectionError } from "@/shared";
 
-import { toDefinition } from "./define-job.js";
+import { nameOf, toDefinition } from "./define-job.js";
 import type { ResolvedMonqueOptions } from "./options.js";
 import { resolveOptions } from "./options.js";
 import { CursorListing } from "./services/cursor-listing.js";
@@ -41,13 +43,7 @@ import type { NotifyPendingJob } from "./services/pending-notification-router.js
 import { Processing } from "./services/processing.js";
 import { WorkerAdmission } from "./services/worker-admission.js";
 import { systemClock, systemRandom } from "./system-clock.js";
-import type {
-  DefinedWorkerOptions,
-  MonqueClock,
-  MonqueOptions,
-  ProcessingState,
-  WorkerOptions,
-} from "./types.js";
+import type { MonqueClock, MonqueOptions, ProcessingState, WorkerOptions } from "./types.js";
 
 /** Published together after initialization succeeds. */
 interface Initialized {
@@ -272,10 +268,10 @@ export class Monque extends EventEmitter {
    * ```
    */
   async enqueue<T>(
-    job: string | JobDefinition<T, unknown>,
+    job: JobReference<T>,
     data: JobPayload<T>,
     options: EnqueueOptions = {},
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     return await this.#run(
       async ({ intake }) => await intake.enqueue(toDefinition(job).name, data, options),
     );
@@ -292,41 +288,15 @@ export class Monque extends EventEmitter {
    * ```typescript
    * await monque.enqueueMany([
    *   { job: sendEmail, data: { to: 'user@example.com' } },
-   *   { name: 'sync-user', data: { userId: '123' }, priority: 5 },
+   *   { job: syncUser, data: { userId: '123' }, priority: 5 },
    * ]);
    * ```
    */
-  async enqueueMany<Definitions extends readonly unknown[]>(
-    jobs: EnqueueBatch<Definitions>,
+  async enqueueMany<References extends readonly JobReference[]>(
+    jobs: EnqueueBatch<References>,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
     return await this.#run(async ({ intake }) => await intake.enqueueMany(jobs, options));
-  }
-  /**
-   * Store a job that runs now. This is `enqueue()` without `runAt` and `uniqueKey`.
-   *
-   * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param job - A definition or a name. It selects the worker that runs the job
-   * @returns The stored job
-   * @throws {InvalidJobIdentifierError} If the name is not valid
-   * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
-   * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
-   * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
-   * @throws {ConnectionError} If the write fails
-   *
-   * @example
-   * ```typescript
-   * await monque.now('send-email', { to: 'admin@example.com' }, { priority: 10 });
-   * ```
-   */
-  async now<T>(
-    job: string | JobDefinition<T, unknown>,
-    data: JobPayload<T>,
-    options: NowOptions = {},
-  ): Promise<PersistedJob<T>> {
-    return await this.#run(
-      async ({ intake }) => await intake.now(toDefinition(job).name, data, options),
-    );
   }
   /**
    * Store a recurring job. After each successful run it becomes pending again, with the next date
@@ -357,10 +327,10 @@ export class Monque extends EventEmitter {
    */
   async schedule<T>(
     cron: string,
-    job: string | JobDefinition<T, unknown>,
+    job: JobReference<T>,
     data: JobPayload<T>,
     options: ScheduleOptions = {},
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     return await this.#run(
       async ({ intake }) => await intake.schedule(cron, toDefinition(job).name, data, options),
     );
@@ -373,7 +343,7 @@ export class Monque extends EventEmitter {
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async cancelJob(jobId: string): Promise<PersistedJob | null> {
+  async cancelJob(jobId: ObjectId | string): Promise<Job | null> {
     return await this.#run(async ({ manager }) => await manager.cancelJob(jobId));
   }
   /**
@@ -385,7 +355,7 @@ export class Monque extends EventEmitter {
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async retryJob(jobId: string, options?: RetryJobOptions): Promise<PersistedJob | null> {
+  async retryJob(jobId: ObjectId | string, options?: RetryJobOptions): Promise<Job | null> {
     return await this.#run(async ({ manager }) => await manager.retryJob(jobId, options));
   }
   /**
@@ -402,7 +372,7 @@ export class Monque extends EventEmitter {
    * await monque.rescheduleJob(jobId, new Date(Date.now() + 60 * 60 * 1000));
    * ```
    */
-  async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
+  async rescheduleJob(jobId: ObjectId | string, runAt: Date): Promise<Job | null> {
     return await this.#run(async ({ manager }) => await manager.rescheduleJob(jobId, runAt));
   }
   /**
@@ -419,7 +389,7 @@ export class Monque extends EventEmitter {
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
+  async setJobPriority(jobId: ObjectId | string, priority: number): Promise<Job | null> {
     return await this.#run(async ({ manager }) => await manager.setJobPriority(jobId, priority));
   }
   /**
@@ -430,7 +400,7 @@ export class Monque extends EventEmitter {
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the write fails
    */
-  async deleteJob(jobId: string, options?: DeleteJobOptions): Promise<boolean> {
+  async deleteJob(jobId: ObjectId | string, options?: DeleteJobOptions): Promise<boolean> {
     return await this.#run(async ({ manager }) => await manager.deleteJob(jobId, options));
   }
   /**
@@ -500,12 +470,12 @@ export class Monque extends EventEmitter {
    * @throws {SchedulerStateError} If the scheduler is not initialized or is disposed
    * @throws {ConnectionError} If the read fails
    */
-  async getJob<T = unknown>(id: ObjectId | string): Promise<PersistedJob<T> | null> {
+  async getJob<T = unknown>(id: ObjectId | string): Promise<Job<T> | null> {
     return await this.#run(async ({ queries }) => await queries.getJob<T>(id));
   }
   /**
-   * Read one page of jobs. Pass the `cursor` of a page, with the same filter and sort, to get the
-   * next one.
+   * Read one page of jobs. If you filter by a definition, TypeScript knows their payload. Pass the
+   * `cursor` of a page, with the same filter and sort, to get the next one.
    *
    * @template T - Expected type of the payload. Monque does not check it
    * @throws {InvalidCursorError} If the cursor is malformed or belongs to another sort
@@ -515,22 +485,26 @@ export class Monque extends EventEmitter {
    *
    * @example Read all pending jobs
    * ```typescript
-   * const options: CursorOptions = { limit: 100, filter: { status: 'pending' } };
-   * let page = await monque.getJobsWithCursor(options);
-   * const pending = [...page.jobs];
+   * const query = { filter: { name: sendEmail, status: 'pending' as const }, limit: 100 };
+   * let page = await monque.listJobs(query);
+   * const receivers = page.jobs.map((job) => job.data.to);
    *
-   * while (page.hasNextPage && page.cursor) {
-   *   page = await monque.getJobsWithCursor({ ...options, cursor: page.cursor });
-   *   pending.push(...page.jobs);
+   * while (page.hasNextPage) {
+   *   page = await monque.listJobs({ ...query, cursor: page.cursor });
+   *   receivers.push(...page.jobs.map((job) => job.data.to));
    * }
    * ```
    */
-  async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
-    return await this.#run(async ({ listing }) => await listing.getJobsWithCursor<T>(options));
+  async listJobs<Definition extends JobDefinition>(
+    options: DefinedCursorOptions<Definition>,
+  ): Promise<CursorPage<JobInput<Definition>>>;
+  async listJobs<T = unknown>(options?: CursorOptions): Promise<CursorPage<T>>;
+  async listJobs<T>(options: CursorOptions = {}): Promise<CursorPage<T>> {
+    return await this.#run(async ({ listing }) => await listing.listJobs<T>(options));
   }
-  /** Like `getJobsWithCursor()`, but without reading the payloads. Both accept the same cursors. */
-  async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
-    return await this.#run(async ({ listing }) => await listing.getJobSummariesWithCursor(options));
+  /** Like `listJobs()`, but without reading the payloads. Both accept the same cursors. */
+  async listJobSummaries(options: CursorOptions = {}): Promise<JobSummaryPage> {
+    return await this.#run(async ({ listing }) => await listing.listJobSummaries(options));
   }
   /**
    * Count the jobs per status, of all names or of one.
@@ -574,25 +548,28 @@ export class Monque extends EventEmitter {
     return await this.#run(async ({ queries }) => await queries.getQueueViewSummaries(filter));
   }
   /**
-   * Register the worker that runs the jobs with this name, before or after `start()`. With a job
-   * definition, only the definition can have a schema.
+   * Register the worker that runs the jobs with this name, before or after `start()`. The definition
+   * gives the handler the type of the payload, and its schema checks each payload before a run.
    *
    * If the handler throws, the job runs again after an exponential delay, until it reaches
    * `maxAttempts`. Throw a `NonRetryableError` to fail the job at once.
    *
-   * @template T - Type of `job.data`. Pass a `schema` to check it before the handler runs
+   * @template T - Type of `job.data`
+   * @param job - A definition or a name
    * @param handler - Gets the job and a context with a `signal`. `dispose()` aborts the signal if
    * the handler still runs after `shutdownTimeout`
-   * @param options - Concurrency, retry options and schema of this worker. Omitted values come from
-   * the scheduler options
+   * @param options - Concurrency and retry options of this worker. Omitted values come from the
+   * scheduler options
    * @throws {SchedulerStateError} If the scheduler is disposed
    * @throws {InvalidJobIdentifierError} If the name is not valid
    * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
    *
    * @example
    * ```typescript
-   * monque.register<{ videoId: string }>(
-   *   'process-video',
+   * const processVideo = defineJob<{ videoId: string }>('process-video');
+   *
+   * monque.register(
+   *   processVideo,
    *   async (job, { signal }) => {
    *     await videoProcessor.transcode(job.data.videoId, { signal });
    *   },
@@ -600,16 +577,10 @@ export class Monque extends EventEmitter {
    * );
    * ```
    */
-  register<T>(name: string, handler: JobHandler<T>, options?: WorkerOptions<T>): void;
   register<T>(
-    job: string | JobDefinition<unknown, T>,
+    job: JobReference<unknown, T>,
     handler: JobHandler<T>,
-    options?: DefinedWorkerOptions,
-  ): void;
-  register<T>(
-    job: string | JobDefinition<unknown, T>,
-    handler: JobHandler<T>,
-    options: WorkerOptions<T> = {},
+    options: WorkerOptions = {},
   ): void {
     this.#assertLive();
     const { name, schema } = toDefinition(job);
@@ -621,27 +592,28 @@ export class Monque extends EventEmitter {
    *
    * @throws {SchedulerStateError} If the scheduler is disposed
    */
-  pause(name?: string): void {
+  pause(job?: JobReference): void {
     this.#assertLive();
-    this.#admission.pause(name);
+    this.#admission.pause(nameOf(job));
   }
   /**
    * Claim jobs again. Without a name, workers that were paused by name stay paused.
    *
    * @throws {SchedulerStateError} If the scheduler is disposed
    */
-  resume(name?: string): void {
+  resume(job?: JobReference): void {
     this.#assertLive();
+    const name = nameOf(job);
     this.#admission.resume(name);
     this.#initialized?.processing.notifyPendingJob(name);
   }
   /** Whether this scheduler, or the named worker on it, is paused. */
-  isPaused(name?: string): boolean {
-    return this.#admission.isPaused(name);
+  isPaused(job?: JobReference): boolean {
+    return this.#admission.isPaused(nameOf(job));
   }
   /** Read the ID and the pause state of this scheduler, or of the named worker on it. */
-  getProcessingState(name?: string): ProcessingState {
-    return this.#admission.processingState(name);
+  getProcessingState(job?: JobReference): ProcessingState {
+    return this.#admission.processingState(nameOf(job));
   }
   /**
    * Claim jobs and run them until `stop()` or `dispose()`. A second call does nothing.

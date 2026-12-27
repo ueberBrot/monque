@@ -4,7 +4,7 @@ import type { Document, Filter } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 import { JobProcessor } from "@/scheduler/services/job-processor.js";
 import type { WorkerRegistration } from "@/scheduler/services/worker-admission.js";
 import { createMockContext, fakeCursor, JobFactoryHelpers, updateResult } from "@tests/factories";
@@ -70,7 +70,7 @@ describe(JobProcessor, () => {
       .map(({ name }) => String(name));
 
   /** Answer the next claims for one job. After two in a row, a claim takes all free slots. */
-  const claimsOne = (...jobs: PersistedJob[]) => {
+  const claimsOne = (...jobs: Job[]) => {
     ctx.mockCollection.findOneAndUpdate.mockImplementation(
       async ({ status }: Filter<Document>) =>
         await Promise.resolve(status === JobStatus.PENDING ? (jobs.shift() ?? null) : null),
@@ -78,7 +78,7 @@ describe(JobProcessor, () => {
   };
 
   /** Answer the next claim for more than one job. */
-  const claimsMany = (jobs: PersistedJob[]) => {
+  const claimsMany = (jobs: Job[]) => {
     ctx.mockCollection.find
       .mockReturnValueOnce(fakeCursor(jobs.map(({ _id }) => ({ _id, size: 100 }))))
       .mockReturnValueOnce(fakeCursor(jobs));
@@ -410,7 +410,7 @@ describe(JobProcessor, () => {
       const handler = vi.fn<Handler>();
       const replacement = vi.fn<Handler>();
       register(["work"], handler);
-      const claim = createReply<PersistedJob>();
+      const claim = createReply<Job>();
       ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
       await poll("work");
       await claim.requested;
@@ -426,7 +426,7 @@ describe(JobProcessor, () => {
       async (restarted) => {
         const handler = vi.fn<Handler>();
         register(["email"], handler);
-        const claim = createReply<PersistedJob>();
+        const claim = createReply<Job>();
         const job = JobFactoryHelpers.processing({ name: "email" });
         ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
         await poll("email");
@@ -473,7 +473,7 @@ describe(JobProcessor, () => {
     ])("repeats a failed release once: %o", async ({ failures, running, reported }) => {
       ctx.isRunning.mockReturnValue(running);
       register(["email"]);
-      const claim = createReply<PersistedJob>();
+      const claim = createReply<Job>();
       const job = JobFactoryHelpers.processing({ name: "email" });
       const error = new Error("Database closed");
       ctx.mockCollection.findOneAndUpdate.mockImplementationOnce(claim.read);
@@ -583,11 +583,13 @@ describe(JobProcessor, () => {
       const completed = JobFactoryHelpers.completed({ _id: job._id, data: job.data });
       const validation = createReply<{ value: unknown }>();
       const handler = createReply();
-      const write = createReply<PersistedJob>();
-      ctx.admission.register(job.name, handler.read, {
-        concurrency: 1,
-        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
-      });
+      const write = createReply<Job>();
+
+      const schema = {
+        "~standard": { version: 1, vendor: "test", validate: validation.read },
+      } as const;
+
+      ctx.admission.register(job.name, handler.read, { concurrency: 1 }, schema);
       ctx.mockCollection.findOneAndUpdate
         .mockResolvedValueOnce(job)
         .mockImplementationOnce(write.read);
@@ -617,9 +619,12 @@ describe(JobProcessor, () => {
       const failure = new Error("Connection closed");
       const job = createJob("late");
       const interrupted: string[] = [];
-      ctx.admission.register(job.name, handler, {
-        schema: { "~standard": { version: 1, vendor: "test", validate: validation.read } },
-      });
+
+      const schema = {
+        "~standard": { version: 1, vendor: "test", validate: validation.read },
+      } as const;
+
+      ctx.admission.register(job.name, handler, {}, schema);
       claimsOne(job);
       ctx.mockCollection.updateMany.mockRejectedValueOnce(failure);
       processor = new JobProcessor({
@@ -754,7 +759,7 @@ describe(JobProcessor, () => {
     describe("during an outage of the database", () => {
       const outage = fromOtherDriver(new MongoNetworkError("Connection closed"));
 
-      const startJob = async (job: PersistedJob) => {
+      const startJob = async (job: Job) => {
         const handler = vi.fn<Handler>();
         register([job.name], handler);
         ctx.mockCollection.findOneAndUpdate.mockResolvedValueOnce(job).mockRejectedValue(outage);

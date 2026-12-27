@@ -5,6 +5,7 @@ import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { defineJob } from "@/scheduler/define-job.js";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueOptions } from "@/scheduler/types.js";
 import {
@@ -59,11 +60,6 @@ describe(Monque, () => {
       operation: async () => await monque.enqueue("bad name", {}),
     },
     {
-      label: "the name of an immediate job",
-      error: InvalidJobIdentifierError,
-      operation: async () => await monque.now("bad name", {}),
-    },
-    {
       label: "the name of a scheduled job",
       error: InvalidJobIdentifierError,
       operation: async () => await monque.schedule("* * * * *", "bad name", {}),
@@ -81,7 +77,7 @@ describe(Monque, () => {
     {
       label: "a priority",
       error: InvalidJobPriorityError,
-      operation: async () => await monque.now("work", {}, { priority: 1.5 }),
+      operation: async () => await monque.enqueue("work", {}, { priority: 1.5 }),
     },
     {
       label: "the runAt of a job",
@@ -93,8 +89,8 @@ describe(Monque, () => {
       error: MonqueError,
       operation: async () =>
         await monque.enqueueMany([
-          { name: "work", data: {} },
-          { name: "work", data: {}, runAt: invalidDate },
+          { job: "work", data: {} },
+          { job: "work", data: {}, runAt: invalidDate },
         ]),
     },
     {
@@ -111,7 +107,7 @@ describe(Monque, () => {
   });
 
   it("registers, pauses and resumes workers before it is initialized", async () => {
-    monque.register("resumed", () => {}, { schema: z.string() });
+    monque.register(defineJob("resumed", { schema: z.string() }), () => {});
     monque.register("work", () => {}, { concurrency: 3 });
     monque.pause("resumed");
     monque.pause("work");
@@ -136,9 +132,9 @@ describe(Monque, () => {
     };
 
     monque.register("work", () => {});
-    monque.register("work", () => {}, inherited({ ...options, schema: z.string(), replace: true }));
+    monque.register("work", () => {}, inherited({ ...options, replace: true }));
     const [summary] = await monque.getQueueViewSummaries();
-    expect(summary?.worker).toMatchObject({ ...options, hasSchema: true });
+    expect(summary?.worker).toMatchObject(options);
   });
 
   describe("initialize", () => {
@@ -233,8 +229,8 @@ describe(Monque, () => {
 
     it.each([
       "getJob",
-      "getJobsWithCursor",
-      "getJobSummariesWithCursor",
+      "listJobs",
+      "listJobSummaries",
       "getQueueStats",
       "getQueueViewSummaries",
     ] as const)("%s rejects with the error of the driver as the cause", async (operation) => {
@@ -286,7 +282,7 @@ describe(Monque, () => {
       expect(monque.dispose()).toBe(disposing);
       await disposing;
       await expect(monque.initialize()).rejects.toThrow("disposed");
-      await expect(monque.getJobsWithCursor()).rejects.toThrow("disposed");
+      await expect(monque.listJobs()).rejects.toThrow("disposed");
       expect(openCollection).not.toHaveBeenCalled();
     });
 

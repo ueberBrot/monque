@@ -65,8 +65,8 @@ const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): M
   return {
     isRunning: async () => await run(() => monque.isRunning),
     getQueueViewSummaries: adapt(() => monque.getQueueViewSummaries),
-    getJobsWithCursor: adapt(() => monque.getJobsWithCursor),
-    getJobSummariesWithCursor: adapt(() => monque.getJobSummariesWithCursor),
+    listJobs: adapt(() => monque.listJobs),
+    listJobSummaries: adapt(() => monque.listJobSummaries),
     getJob: adapt(() => monque.getJob),
     getQueueStats: adapt(() => monque.getQueueStats),
     get getProcessingState() {

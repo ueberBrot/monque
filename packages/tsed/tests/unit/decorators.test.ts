@@ -83,6 +83,13 @@ describe("job decorators", () => {
       // @ts-expect-error -- The definition owns the schema.
       @Job(defineJob<string>("text"), { schema: z.string() })
       text(_job: { data: string }) {}
+
+      @Cron("@daily", { name: defineJob("clean-up") })
+      cleanUp(_job: { data: null }) {}
+
+      // @ts-expect-error -- The job has no payload.
+      @Cron("@daily", { name: defineJob("report") })
+      report(_job: { data: { id: number } }) {}
     }
 
     expect(collectJobMetadata(ImageJobs)[0]).toStrictEqual({

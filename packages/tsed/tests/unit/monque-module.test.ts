@@ -1,4 +1,4 @@
-import type { Monque, PersistedJob } from "@monque/core";
+import type { Monque, Job as MonqueJob } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ProviderScope } from "@tsed/di";
 import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
@@ -53,7 +53,7 @@ describe(MonqueModule, () => {
     const handler = register.mock.calls[0]?.[1];
 
     await expect(
-      handler?.(fromPartial<PersistedJob>({ _id: new ObjectId() }), shutdown),
+      handler?.(fromPartial<MonqueJob>({ _id: new ObjectId() }), shutdown),
     ).rejects.toThrow("aborted");
     expect(run).not.toHaveBeenCalled();
   });

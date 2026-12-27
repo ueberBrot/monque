@@ -35,7 +35,7 @@ monque.register(printMessage, async (job) => {
 
 await monque.initialize();
 monque.start();
-await monque.now(printMessage, { message: "Hello from Monque" });
+await monque.enqueue(printMessage, { message: "Hello from Monque" });
 ```
 
 The [Quick start](/monque/getting-started/quick-start/) adds events, recurring jobs and shutdown.

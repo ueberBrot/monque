@@ -74,17 +74,28 @@ default. A lease no longer limits how long a job can run.
 
 ## Renamed members of core
 
-| 1.x                                                                             | 2.0                                |
-| ------------------------------------------------------------------------------- | ---------------------------------- |
-| `monque.isHealthy()`                                                            | `monque.isRunning()`               |
-| Event `job:error`                                                               | `scheduler:error`                  |
-| `olderThan` and `newerThan` in `cancelJobs()`, `retryJobs()` and `deleteJobs()` | `createdBefore` and `createdAfter` |
-| `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`            |
-| `worker.maxRetries` from `getQueueViewSummaries()`                              | `worker.maxAttempts`               |
+| 1.x                                                                             | 2.0                                   |
+| ------------------------------------------------------------------------------- | ------------------------------------- |
+| `monque.isHealthy()`                                                            | `monque.isRunning()`                  |
+| Event `job:error`                                                               | `scheduler:error`                     |
+| `olderThan` and `newerThan` in `cancelJobs()`, `retryJobs()` and `deleteJobs()` | `createdBefore` and `createdAfter`    |
+| `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`               |
+| `worker.maxRetries` from `getQueueViewSummaries()`                              | `worker.maxAttempts`                  |
+| `monque.now(name, data, options)`                                               | `monque.enqueue(name, data, options)` |
+| `monque.getJobsWithCursor()`                                                    | `monque.listJobs()`                   |
+| `monque.getJobSummariesWithCursor()`                                            | `monque.listJobSummaries()`           |
+| `name` of a job in `enqueueMany()`                                              | `job`                                 |
+| Type `EnqueueJob<Payload>`                                                      | `EnqueueJob<string, Payload>`         |
+| Types `PersistedJob` and `JobStatusType`                                        | `Job` and `JobStatus`                 |
+| `CursorDirection.BACKWARD`                                                      | `"backward"`                          |
+| `JobCursorSortField.CREATED_AT`                                                 | `"createdAt"`                         |
+| `JobCursorSortDirection.DESC`                                                   | `"desc"`                              |
 
 All methods with a filter throw an `InvalidJobQueryError` for an unknown key, so an old name cannot select
 every job. `cancelJobs()`, `retryJobs()` and `deleteJobs()` also throw it for a key without a value, such as
 `{ name: undefined }`. TypeScript reports the other old names.
+
+`now()` ignored `runAt`. `enqueue()` uses it, so do not pass it for a job that runs at once.
 
 A scheduler that is not initialized or is disposed now throws a `SchedulerStateError`. It was a
 `ConnectionError`. The same applies to `initialize()`, if an
@@ -136,15 +147,33 @@ monque.register<{ url: string }>("import", async (job, { signal }) => {
 });
 ```
 
-If your code calls a `JobHandler` itself, for example in a test, pass the second argument. The type
-of the first argument is now `PersistedJob`, so the job needs an `_id`:
+`register()` no longer has the `schema` option. Move the schema to a definition, and pass the definition
+to `register()`:
+
+```ts
+// 1.x
+monque.register("welcome", sendWelcome, { schema });
+
+// 2.0
+const welcome = defineJob("welcome", { schema });
+monque.register(welcome, sendWelcome);
+```
+
+A `schema` in the options now throws a `WorkerRegistrationError`. See
+[Define a job](/monque/core-concepts/workers/).
+
+If your code calls a `JobHandler` itself, for example in a test, pass the second argument. `Job` now
+always has an `_id` and a `priority`:
 
 ```ts
 // 1.x
 await handler(job);
 
 // 2.0
-await handler({ ...job, _id: new ObjectId() }, { signal: new AbortController().signal });
+await handler(
+  { ...job, _id: new ObjectId(), priority: 0 },
+  { signal: new AbortController().signal },
+);
 ```
 
 ## Cron expressions
@@ -163,17 +192,17 @@ exception, so add one.
 
 ## Read jobs
 
-`getJobs()` and `GetJobsFilter` are gone. Use `getJobsWithCursor()`:
+`getJobs()` and `GetJobsFilter` are gone. Use `listJobs()`, which returns one page of jobs:
 
 ```ts
 // 1.x
 const jobs = await monque.getJobs({ status: "failed", limit: 100, skip: 100 });
 
 // 2.0
-const first = await monque.getJobsWithCursor({ filter: { status: "failed" }, limit: 100 });
+const first = await monque.listJobs({ filter: { status: "failed" }, limit: 100 });
 
 if (first.cursor) {
-  const second = await monque.getJobsWithCursor({
+  const second = await monque.listJobs({
     filter: { status: "failed" },
     limit: 100,
     cursor: first.cursor,
@@ -181,7 +210,7 @@ if (first.cursor) {
 }
 ```
 
-`getJobs()` sorted by `nextRunAt` and returned 100 jobs by default. `getJobsWithCursor()` sorts by
+`getJobs()` sorted by `nextRunAt` and returned 100 jobs by default. `listJobs()` sorts by
 ID and returns 50. To keep the old order, pass
 `sort: { by: "nextRunAt", direction: "asc" }`.
 
@@ -191,6 +220,7 @@ ID and returns 50. To keep the old order, pass
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
 | `calculateBackoff`, `calculateBackoffDelay`, `applyJitter`, `DEFAULT_*`              | Set the [retry options](/monque/core-concepts/retry/).             |
 | `validateJobName`, `validateUniqueKey`                                               | `enqueue()` rejects invalid names and keys.                        |
+| `isPersistedJob`                                                                     | Every `Job` has an `_id`.                                          |
 | `isPendingJob`, `isProcessingJob`, `isCompletedJob`, `isFailedJob`, `isCancelledJob` | Compare the status, for example `job.status === JobStatus.FAILED`. |
 | `@monque/core/effect`, `MonqueEffect`                                                | [`@monque/effect`](#effect-applications)                           |
 
@@ -240,7 +270,7 @@ MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sen
 - Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`. The type of the options
   is now `MonqueSchedulerOptions` instead of `MonqueEffectOptions`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
-- Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `now()`.
+- Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `enqueue()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
   `dispose` and `isRunning` also lose their parentheses: `yield* scheduler.start`.
 - Return an Effect from each Worker instead of a Promise. Use `Effect.promise`, not
@@ -281,10 +311,11 @@ import { managementContract } from "@monque/management/contract";
 
 If you pass your own scheduler object instead of a `Monque` instance:
 
-- Implement `getJobSummariesWithCursor()`. The jobs list uses it.
+- Rename `getJobsWithCursor()` to `listJobs()`, and implement `listJobSummaries()`. The jobs list uses it.
 - Rename `isHealthy()` to `isRunning()`.
 - Pass the second argument of `retryJob()` and `deleteJob()` on. It contains the status that the job must
   still have.
+- Return `priority` in each job.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
 - Return `avgTimeToCompletionMs` in the counts.
 - Return `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` in each `worker` of
@@ -347,7 +378,9 @@ With `@monque/management-effect`:
   [renamed members](#renamed-members-of-core) to `MonqueService`.
 - If the database of your configuration cannot be resolved, `MonqueModule` throws a `MonqueError`. It was a
   `ConnectionError`.
-- Replace `MonqueService.getJobs()` with `getJobsWithCursor()`. See [Read jobs](#read-jobs).
+- Replace `MonqueService.getJobs()` with `listJobs()`. See [Read jobs](#read-jobs).
+- `@Job` no longer has the `schema` option. Pass a definition: `@Job(defineJob("mail.send", { schema }))`.
+  The name of a definition is the full name, so it includes the namespace of the controller.
 - `MonqueService.getJob()` returns `null` for an invalid ID. It threw an error in 1.x.
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
@@ -360,7 +393,8 @@ With `@monque/management-effect`:
   [Start and stop](/monque/integrations/tsed/#start-and-stop).
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
-- You can no longer add properties to `JobDecoratorOptions` with declaration merging.
+- The payload of a `@Cron` job is `null`. It was `{}`.
+- The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.
 - `JobStore` no longer has the field `type`. It was always `"controller"`, so remove the code that reads it.

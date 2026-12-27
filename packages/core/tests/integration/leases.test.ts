@@ -6,7 +6,7 @@ import { z } from "zod";
 import type { MonqueEventMap } from "@/events";
 import { JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
-import { Monque } from "@/scheduler";
+import { defineJob, Monque } from "@/scheduler";
 import { SchedulerStateError } from "@/shared";
 import {
   minutesFromNow,
@@ -110,11 +110,11 @@ describe("leases", () => {
 
       // The jobs run in the order of their payloads. After the first two, a claim takes many.
       const payloads = Array.from({ length: 20 }, (_, index) => index + 1);
-      await monque.enqueueMany(payloads.map((data) => ({ data, name: "work", priority: -data })));
+      await monque.enqueueMany(payloads.map((data) => ({ data, job: "work", priority: -data })));
       const state = new Int32Array(new SharedArrayBuffer(4));
       const runs: number[] = [];
-      monque.register<number>(
-        "work",
+      monque.register(
+        hasSchema ? defineJob("work", { schema: z.number() }) : defineJob<number>("work"),
         ({ data }) => {
           runs.push(data);
 
@@ -123,7 +123,6 @@ describe("leases", () => {
             Atomics.wait(state, 0, data, 10_000);
           }
         },
-        hasSchema ? { schema: z.number() } : {},
       );
 
       const thread = new Worker(new URL("../setup/recovery-thread.ts", import.meta.url), {

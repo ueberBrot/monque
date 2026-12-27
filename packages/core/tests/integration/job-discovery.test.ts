@@ -92,8 +92,8 @@ describe("job discovery", () => {
       received.push(data);
     });
     await monque.enqueueMany([
-      { name: "work", data: "first" },
-      { name: "work", data: "second", runAt: new Date(clock.now() + 1000) },
+      { job: "work", data: "first" },
+      { job: "work", data: "second", runAt: new Date(clock.now() + 1000) },
     ]);
     const claim = collection.findOneAndUpdate.bind(collection);
     const claims = vi.spyOn(collection, "findOneAndUpdate");
@@ -142,9 +142,9 @@ describe("job discovery", () => {
       await start(monque);
       const runAt = soon();
       await monque.enqueueMany([
-        { name: "work", data: "delayed", runAt },
-        { name: "work", data: "failing" },
-        { name: "work", data: "next" },
+        { job: "work", data: "delayed", runAt },
+        { job: "work", data: "failing" },
+        { job: "work", data: "next" },
       ]);
       await waitFor(() => received.length === 4);
 
@@ -241,7 +241,7 @@ describe("job discovery", () => {
         });
       }
 
-      await monque.enqueueMany(Array.from({ length: 4 }, () => ({ name: "EMAIL", data: {} })));
+      await monque.enqueueMany(Array.from({ length: 4 }, () => ({ job: "EMAIL", data: {} })));
       monque.start();
       await waitFor(() => handledBy.length === 4);
 

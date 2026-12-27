@@ -1,5 +1,6 @@
 import { fromAny } from "@total-typescript/shoehorn";
 import { Collection } from "mongodb";
+import type { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { MonqueEventMap } from "@/events";
@@ -10,15 +11,17 @@ import { minutesFromNow, useSchedulers } from "@test-utils/test-utils";
 import { JobFactory, JobFactoryHelpers } from "@tests/factories";
 import { anyMatcher } from "@tests/setup/matchers.js";
 
-const cancel = async (monque: Monque, id: string) => await monque.cancelJob(id);
+const cancel = async (monque: Monque, id: ObjectId | string) => await monque.cancelJob(id);
 
-const retry = async (monque: Monque, id: string) => await monque.retryJob(id);
+const retry = async (monque: Monque, id: ObjectId | string) => await monque.retryJob(id);
 
 const RUN_AT = minutesFromNow(60);
 
-const reschedule = async (monque: Monque, id: string) => await monque.rescheduleJob(id, RUN_AT);
+const reschedule = async (monque: Monque, id: ObjectId | string) =>
+  await monque.rescheduleJob(id, RUN_AT);
 
-const setPriority = async (monque: Monque, id: string) => await monque.setJobPriority(id, -7);
+const setPriority = async (monque: Monque, id: ObjectId | string) =>
+  await monque.setJobPriority(id, -7);
 
 const { PENDING, PROCESSING, COMPLETED, FAILED, CANCELLED } = JobStatus;
 
@@ -100,7 +103,7 @@ describe("management of one job", () => {
 
     const other = JobFactory.build();
     await collection.insertMany([other, job]);
-    const changed = await run(monque, job._id.toHexString());
+    const changed = await run(monque, job._id);
 
     expect(changed).toStrictEqual({ ...job, ...change, updatedAt: anyMatcher(Date) });
     expect(changed?.updatedAt.getTime()).toBeGreaterThan(job.updatedAt.getTime());
@@ -195,7 +198,7 @@ describe("management of one job", () => {
       message: "Cannot delete job in status 'processing'",
       attemptedAction: "delete",
     });
-    await expect(monque.deleteJob(jobId, { status: PROCESSING })).resolves.toBe(true);
+    await expect(monque.deleteJob(job._id, { status: PROCESSING })).resolves.toBe(true);
     await expect(monque.deleteJob(jobId, { status: PROCESSING })).resolves.toBe(false);
   });
 

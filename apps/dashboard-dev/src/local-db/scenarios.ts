@@ -12,6 +12,7 @@ const createJob = (overrides: Partial<Job> = {}): WithId<Job> => ({
   updatedAt: new Date("2026-06-01T10:00:00Z"),
   nextRunAt: new Date("2035-06-01T10:00:00Z"),
   failCount: 0,
+  priority: 0,
   ...overrides,
   _id: new ObjectId(),
 });

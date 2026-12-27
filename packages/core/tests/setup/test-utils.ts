@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Db, ObjectId } from "mongodb";
 import { afterAll, afterEach, beforeAll, vi } from "vite-plus/test";
 
-import type { Job, JobCursorFilter, JobStatusType, PersistedJob } from "@/jobs";
+import type { Job, JobCursorFilter, JobStatus } from "@/jobs";
 import { Monque } from "@/scheduler";
 import type { MonqueOptions } from "@/scheduler";
 import { getMongoClient } from "@tests/setup/mongodb.js";
@@ -83,8 +83,8 @@ export const useSchedulers = (suite: string) => {
 export const listJobs = async <T = unknown>(
   monque: Monque,
   filter: JobCursorFilter = {},
-): Promise<PersistedJob<T>[]> => {
-  const { jobs } = await monque.getJobsWithCursor<T>({ filter, limit: 1000 });
+): Promise<Job<T>[]> => {
+  const { jobs } = await monque.listJobs<T>({ filter, limit: 1000 });
 
   return jobs;
 };
@@ -96,7 +96,7 @@ export const minutesFromNow = (minutes: number): Date => new Date(Date.now() + m
 export const waitForStatus = async (
   monque: Monque,
   id: ObjectId,
-  status: JobStatusType,
+  status: JobStatus,
 ): Promise<void> => {
   await waitFor(async () => {
     const job = await monque.getJob(id);

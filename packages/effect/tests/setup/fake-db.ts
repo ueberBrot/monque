@@ -1,5 +1,5 @@
 import { JobStatus } from "@monque/core";
-import type { PersistedJob } from "@monque/core";
+import type { Job } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
@@ -36,7 +36,7 @@ const claimUpdate = Schema.Tuple([
 const readClaimUpdate = Schema.decodeUnknownSync(claimUpdate);
 
 /** Hand out one claimed job, then none. */
-export const claimOnce = (job: PersistedJob) =>
+export const claimOnce = (job: Job) =>
   vi
     .fn<Collection["findOneAndUpdate"]>()
     .mockImplementationOnce(async (_filter, update) => {
@@ -47,7 +47,7 @@ export const claimOnce = (job: PersistedJob) =>
     .mockResolvedValueOnce({ ...job, status: JobStatus.COMPLETED })
     .mockResolvedValue(null);
 
-export const processingJob = (name: string): PersistedJob => ({
+export const processingJob = (name: string): Job => ({
   name,
   _id: new ObjectId(),
   data: {},

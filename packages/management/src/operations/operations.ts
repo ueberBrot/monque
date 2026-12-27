@@ -4,7 +4,7 @@ import {
   InvalidJobQueryError,
   JobStateError,
 } from "@monque/core";
-import type { CursorOptions, CursorPage, JobSummary, PersistedJob } from "@monque/core";
+import type { CursorPage, JobSummary, Job } from "@monque/core";
 import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
 import { ORPCError } from "@orpc/server";
 
@@ -38,6 +38,7 @@ import { parseJobId, toJobCursorOptions, toJobSelector } from "./request-mapping
 import type {
   ManagementAction,
   ManagementAuthorizationInput,
+  ManagementCursorOptions,
   ManagementOptions,
   ManagementTextSerializationInput,
 } from "./types.js";
@@ -79,9 +80,14 @@ const toProcessingTarget = ({
   "name" | "instanceId"
 > => (name === undefined ? { instanceId } : { name, instanceId });
 
-const serializePage = async <Job>(
-  { jobs: found, cursor, hasNextPage, hasPreviousPage }: Omit<CursorPage, "jobs"> & { jobs: Job[] },
-  serialize: (job: Job) => Promise<JobDto>,
+const serializePage = async <Listed>(
+  {
+    jobs: found,
+    cursor,
+    hasNextPage,
+    hasPreviousPage,
+  }: Omit<CursorPage, "jobs"> & { jobs: Listed[] },
+  serialize: (job: Listed) => Promise<JobDto>,
 ): Promise<JobCursorPageDto> => ({
   jobs: await Promise.all(found.map(serialize)),
   cursor,
@@ -190,7 +196,7 @@ export const createManagementOperations = function createManagementOperations<TC
     };
   };
 
-  const serializeJob = async (job: PersistedJob, context: TContext): Promise<JobDto> => {
+  const serializeJob = async (job: Job, context: TContext): Promise<JobDto> => {
     const dto = await serializeSummary(job, context);
     const serializers = options.serializePayloadByJobName;
 
@@ -210,21 +216,19 @@ export const createManagementOperations = function createManagementOperations<TC
   };
 
   const readJobsPage = async (
-    cursorOptions: CursorOptions,
+    cursorOptions: ManagementCursorOptions,
     summary: boolean,
     context: TContext,
   ): Promise<JobCursorPageDto> => {
     if (summary) {
       return await serializePage(
-        await exposeError(
-          async () => await options.monque.getJobSummariesWithCursor(cursorOptions),
-        ),
+        await exposeError(async () => await options.monque.listJobSummaries(cursorOptions)),
         async (job) => await serializeSummary(job, context),
       );
     }
 
     return await serializePage(
-      await exposeError(async () => await options.monque.getJobsWithCursor(cursorOptions)),
+      await exposeError(async () => await options.monque.listJobs(cursorOptions)),
       async (job) => await serializeJob(job, context),
     );
   };
@@ -248,7 +252,7 @@ export const createManagementOperations = function createManagementOperations<TC
   /** The returned ID is normalized. */
   const findJob = async (
     idInput: string,
-  ): Promise<{ readonly id: string; readonly job: PersistedJob | null }> => {
+  ): Promise<{ readonly id: string; readonly job: Job | null }> => {
     const id = parseJobId(idInput);
 
     return { id, job: await exposeError(async () => await options.monque.getJob(idInput)) };
@@ -270,7 +274,7 @@ export const createManagementOperations = function createManagementOperations<TC
     action: Exclude<ManagementAction, "read">,
     idInput: string,
     context: TContext,
-  ): Promise<{ readonly id: string; readonly status: PersistedJob["status"] }> => {
+  ): Promise<{ readonly id: string; readonly status: Job["status"] }> => {
     const { id, job } = await findJob(idInput);
     // A facade can return an object that changes later.
     const status = job?.status;
@@ -286,7 +290,7 @@ export const createManagementOperations = function createManagementOperations<TC
 
   const findJobMutator = (
     input: SingleJobMutationInput,
-  ): ((id: string, status: PersistedJob["status"]) => Promise<PersistedJob | null>) | undefined => {
+  ): ((id: string, status: Job["status"]) => Promise<Job | null>) | undefined => {
     const { monque } = options;
 
     if (input.action === "reschedule") {
@@ -320,7 +324,7 @@ export const createManagementOperations = function createManagementOperations<TC
     input: SingleJobMutationInput,
     idInput: string,
     context: TContext,
-  ): Promise<() => Promise<PersistedJob>> => {
+  ): Promise<() => Promise<Job>> => {
     const mutate = policy.requireMutation(input.action, findJobMutator(input));
     const { id, status } = await authorizeJobMutation(input.action, idInput, context);
 

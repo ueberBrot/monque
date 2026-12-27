@@ -78,17 +78,16 @@ disposal finishes.
 
 ## Scheduling and execution
 
-| Need                              | Use                                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Immediate or delayed work         | `enqueue(name, data, { runAt?, uniqueKey?, priority? })`                                                     |
-| Immediate prioritized work        | `now(name, data, { priority?, session? })`                                                                   |
-| Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                           |
-| Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                                       |
-| Jobs committed with business data | Pass `{ session }` to `enqueue()`, `now()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction |
-| Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()` or `register()`                                  |
-| Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                         |
-| Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                           |
-| Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                             |
+| Need                              | Use                                                                                                 |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Immediate or delayed work         | `enqueue(name, data, { runAt?, uniqueKey?, priority? })`                                            |
+| Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                  |
+| Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                              |
+| Jobs committed with business data | Pass `{ session }` to `enqueue()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction |
+| Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()`                                         |
+| Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                |
+| Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                  |
+| Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                    |
 
 A unique key prevents duplicate pending or processing jobs with the same name. Once a
 job is terminal, that key can be used again. Batch submission returns inserted and
@@ -102,7 +101,7 @@ A pause prevents new local executions; running handlers and other scheduler inst
 
 ### Job priority
 
-Set `priority` with `enqueue()`, `now()`, or `schedule()`, or on each `enqueueMany()` item.
+Set `priority` with `enqueue()` or `schedule()`, or on each `enqueueMany()` item.
 Values must be signed JavaScript safe integers. The default is `0`; negative values put
 work below the default priority.
 
@@ -114,7 +113,7 @@ A steady supply of higher-priority work can leave lower-priority Jobs waiting in
 
 ```typescript
 await monque.enqueue("send-email", { kind: "digest" }, { priority: -10 });
-await monque.now("send-email", { kind: "password-reset" }, { priority: 10 });
+await monque.enqueue("send-email", { kind: "password-reset" }, { priority: 10 });
 ```
 
 Duplicate submissions with an active unique key keep the existing Job's priority, payload,
@@ -140,7 +139,7 @@ from 1.x.
 
 ## Queries, actions, and events
 
-Use `getJob()`, `getJobsWithCursor()`, `getQueueStats()`, and `getQueueViewSummaries()`
+Use `getJob()`, `listJobs()`, `getQueueStats()`, and `getQueueViewSummaries()`
 to inspect jobs and local worker activity. Job actions include retry, cancellation,
 rescheduling, and deletion, with bulk methods for matching jobs.
 

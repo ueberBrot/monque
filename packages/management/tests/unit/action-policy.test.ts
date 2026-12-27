@@ -239,8 +239,8 @@ describe("action policy", () => {
       const surface = createManagementSurface({
         monque: {
           isRunning: () => true,
-          getJobsWithCursor: read,
-          getJobSummariesWithCursor: read,
+          listJobs: read,
+          listJobSummaries: read,
           getJob: read,
           getQueueViewSummaries: read,
           getQueueStats: read,

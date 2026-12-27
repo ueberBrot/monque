@@ -38,10 +38,10 @@ export const verifyMongoDB = async (
   assert.strictEqual(new Set(duplicates.map((job) => job._id.toHexString())).size, 1);
   assert.deepEqual(
     await monque.enqueueMany([
-      { name: uniqueJob, data: {}, uniqueKey: "shared" },
-      { name: uniqueJob, data: {}, uniqueKey: "batch" },
-      { name: uniqueJob, data: {}, uniqueKey: "batch" },
-      { name: "compat.plain", data: {} },
+      { job: uniqueJob, data: {}, uniqueKey: "shared" },
+      { job: uniqueJob, data: {}, uniqueKey: "batch" },
+      { job: uniqueJob, data: {}, uniqueKey: "batch" },
+      { job: "compat.plain", data: {} },
     ]),
     { insertedCount: 2, deduplicatedCount: 2 },
   );
@@ -50,8 +50,8 @@ export const verifyMongoDB = async (
   await monque.enqueue("compat.email", { email: "taken@example.test" });
   await expect(
     monque.enqueueMany([
-      { name: partialJob, data: { email: "taken@example.test" }, uniqueKey: "partial" },
-      { name: partialJob, data: { email: "free@example.test" }, uniqueKey: "partial" },
+      { job: partialJob, data: { email: "taken@example.test" }, uniqueKey: "partial" },
+      { job: partialJob, data: { email: "free@example.test" }, uniqueKey: "partial" },
     ]),
   ).rejects.toSatisfy(
     // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Validate the error returned by the installed MongoDB driver.
@@ -65,7 +65,7 @@ export const verifyMongoDB = async (
   await client.withSession(async (session) => {
     await session.withTransaction(async () => {
       await monque.enqueue(committedJob, {}, { session, priority: 8 });
-      await monque.enqueueMany([{ name: committedJob, data: {}, priority: -2 }], { session });
+      await monque.enqueueMany([{ job: committedJob, data: {}, priority: -2 }], { session });
       assert.strictEqual(await collection.countDocuments({ name: committedJob }), 0);
       assert.strictEqual(await collection.countDocuments({ name: committedJob }, { session }), 2);
     });
@@ -78,10 +78,10 @@ export const verifyMongoDB = async (
   assert.strictEqual(await collection.countDocuments({ name: committedJob }), 2);
   assert.strictEqual(await collection.countDocuments({ name: "compat.abort" }), 0);
 
-  const page = await monque.getJobsWithCursor({ limit: 2 });
+  const page = await monque.listJobs({ limit: 2 });
   assert.strictEqual(page.jobs.length, 2);
   assert.ok(page.cursor !== null && page.cursor.length > 0);
-  const next = await monque.getJobsWithCursor({ limit: 2, cursor: page.cursor });
+  const next = await monque.listJobs({ limit: 2, cursor: page.cursor });
   assert.strictEqual(next.jobs.length, 2);
   const ids = new Set(page.jobs.map((job) => job._id.toHexString()));
   assert.ok(next.jobs.every((job) => !ids.has(job._id.toHexString())));

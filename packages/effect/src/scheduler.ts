@@ -1,16 +1,18 @@
 import type {
   CursorOptions,
-  DefinedWorkerOptions,
+  CursorPage,
+  DefinedCursorOptions,
   EnqueueBatch,
   EnqueueOptions,
   JobDefinition,
+  JobInput,
   JobPayload,
+  JobReference,
   JobSelector,
   DeleteJobOptions,
   JobWriteOptions,
   Monque,
   MonqueError,
-  NowOptions,
   RetryJobOptions,
   ScheduleOptions,
   WorkerOptions,
@@ -30,8 +32,6 @@ const control = <A, F extends MonqueError>(
   classify: (error: Error) => F,
 ): Effect.Effect<A, F> => Effect.try(operation).pipe(classifyWith(classify));
 
-type Registration<R> = Effect.Effect<void, ReturnType<typeof failure.registration>, R>;
-
 /** Wrap a scheduler. Every operation is lazy and lists the errors that it can return. */
 export const makeScheduler = (
   monque: Monque,
@@ -47,63 +47,56 @@ export const makeScheduler = (
       Effect.tryPromise(async () => await telemetry.runCall(caller, operation)),
     ).pipe(classifyWith(classify), Effect.uninterruptible);
 
-  /**
-   * Register an Effect worker. It uses the services of the fiber that registers it, and each attempt
-   * has its own scope. Disposal interrupts it after `shutdownTimeout`. With a job definition, only the
-   * definition can have a schema.
-   */
-  function register<T, E, R>(
-    name: string,
-    worker: Worker<T, E, R>,
-    options?: WorkerOptions<T>,
-  ): Registration<R>;
-  function register<T, E, R>(
-    job: string | JobDefinition<unknown, T>,
-    worker: Worker<T, E, R>,
-    options?: DefinedWorkerOptions,
-  ): Registration<R>;
-  function register<T, E, R>(
-    job: string | JobDefinition<unknown, T>,
-    worker: Worker<T, E, R>,
-    options?: WorkerOptions<T>,
-  ): Registration<R> {
-    return Effect.contextWith((services: Context.Context<R>) =>
-      control(() => {
-        const handler = toJobHandler(worker, services, telemetry.currentSpan);
-        // SAFETY: The overloads allow a schema only together with a name, as those of core do.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- TypeScript cannot match a union with the overloads.
-        monque.register(job, handler, options as DefinedWorkerOptions | undefined);
-      }, failure.registration),
-    );
+  type ListFailure = ReturnType<typeof failure.cursor>;
+
+  /** Read one page of jobs. If you filter by a definition, TypeScript knows their payload. */
+  function listJobs<Definition extends JobDefinition>(
+    options: DefinedCursorOptions<Definition>,
+  ): Effect.Effect<CursorPage<JobInput<Definition>>, ListFailure>;
+  function listJobs<T = unknown>(
+    options?: CursorOptions,
+  ): Effect.Effect<CursorPage<T>, ListFailure>;
+  function listJobs<T>(options?: CursorOptions): Effect.Effect<CursorPage<T>, ListFailure> {
+    return call(async () => await monque.listJobs<T>(options), failure.cursor);
   }
 
   return {
-    register,
-    enqueue: <T>(
-      job: string | JobDefinition<T, unknown>,
-      data: JobPayload<T>,
-      options?: EnqueueOptions,
-    ) => call(async () => await monque.enqueue(job, data, options), failure.enqueue),
-    now: <T>(job: string | JobDefinition<T, unknown>, data: JobPayload<T>, options?: NowOptions) =>
-      call(async () => await monque.now(job, data, options), failure.intake),
+    listJobs,
+    /**
+     * Register an Effect worker. It uses the services of the fiber that registers it, and each attempt
+     * has its own scope. Disposal interrupts it after `shutdownTimeout`.
+     */
+    register: <T, E, R>(
+      job: JobReference<unknown, T>,
+      worker: Worker<T, E, R>,
+      options?: WorkerOptions,
+    ): Effect.Effect<void, ReturnType<typeof failure.registration>, R> =>
+      Effect.contextWith((services: Context.Context<R>) =>
+        control(() => {
+          monque.register(job, toJobHandler(worker, services, telemetry.currentSpan), options);
+        }, failure.registration),
+      ),
+    enqueue: <T>(job: JobReference<T>, data: JobPayload<T>, options?: EnqueueOptions) =>
+      call(async () => await monque.enqueue(job, data, options), failure.enqueue),
     schedule: <T>(
       cron: string,
-      job: string | JobDefinition<T, unknown>,
+      job: JobReference<T>,
       data: JobPayload<T>,
       options?: ScheduleOptions,
     ) => call(async () => await monque.schedule(cron, job, data, options), failure.schedule),
-    enqueueMany: <Definitions extends readonly unknown[]>(
-      jobs: EnqueueBatch<Definitions>,
+    enqueueMany: <References extends readonly JobReference[]>(
+      jobs: EnqueueBatch<References>,
       options?: JobWriteOptions,
     ) => call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),
-    cancelJob: (jobId: string) => call(async () => await monque.cancelJob(jobId), failure.state),
-    retryJob: (jobId: string, options?: RetryJobOptions) =>
+    cancelJob: (jobId: ObjectId | string) =>
+      call(async () => await monque.cancelJob(jobId), failure.state),
+    retryJob: (jobId: ObjectId | string, options?: RetryJobOptions) =>
       call(async () => await monque.retryJob(jobId, options), failure.state),
-    rescheduleJob: (jobId: string, runAt: Date) =>
+    rescheduleJob: (jobId: ObjectId | string, runAt: Date) =>
       call(async () => await monque.rescheduleJob(jobId, runAt), failure.reschedule),
-    setJobPriority: (jobId: string, priority: number) =>
+    setJobPriority: (jobId: ObjectId | string, priority: number) =>
       call(async () => await monque.setJobPriority(jobId, priority), failure.priority),
-    deleteJob: (jobId: string, options?: DeleteJobOptions) =>
+    deleteJob: (jobId: ObjectId | string, options?: DeleteJobOptions) =>
       call(async () => await monque.deleteJob(jobId, options), failure.state),
     cancelJobs: (filter: JobSelector) =>
       call(async () => await monque.cancelJobs(filter), failure.query),
@@ -113,10 +106,8 @@ export const makeScheduler = (
       call(async () => await monque.deleteJobs(filter), failure.query),
     getJob: <T = unknown>(id: ObjectId | string) =>
       call(async () => await monque.getJob<T>(id), failure.common),
-    getJobsWithCursor: <T = unknown>(options?: CursorOptions) =>
-      call(async () => await monque.getJobsWithCursor<T>(options), failure.cursor),
-    getJobSummariesWithCursor: (options?: CursorOptions) =>
-      call(async () => await monque.getJobSummariesWithCursor(options), failure.cursor),
+    listJobSummaries: (options?: CursorOptions) =>
+      call(async () => await monque.listJobSummaries(options), failure.cursor),
     getQueueStats: (filter?: Pick<JobSelector, "name">) =>
       call(async () => await monque.getQueueStats(filter), failure.stats),
     getQueueViewSummaries: (filter?: Pick<JobSelector, "name">) =>
@@ -132,18 +123,18 @@ export const makeScheduler = (
     dispose: call(async () => {
       await monque.dispose();
     }, failure.common).pipe(Effect.ensuring(events.close), Effect.uninterruptible),
-    pause: (name?: string) =>
+    pause: (job?: JobReference) =>
       control(() => {
-        monque.pause(name);
+        monque.pause(job);
       }, failure.name),
-    resume: (name?: string) =>
+    resume: (job?: JobReference) =>
       control(() => {
-        monque.resume(name);
+        monque.resume(job);
       }, failure.name),
-    isPaused: (name?: string) => control(() => monque.isPaused(name), failure.name),
+    isPaused: (job?: JobReference) => control(() => monque.isPaused(job), failure.name),
     isRunning: Effect.sync(() => monque.isRunning()),
-    getProcessingState: (name?: string) =>
-      control(() => monque.getProcessingState(name), failure.name),
+    getProcessingState: (job?: JobReference) =>
+      control(() => monque.getProcessingState(job), failure.name),
     /** Events from the moment that the stream runs. The stream ends after disposal. */
     events: events.stream,
   };

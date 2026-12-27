@@ -12,7 +12,7 @@ decides which one runs first.
 
 ```typescript
 await monque.enqueue("send-email", { kind: "digest" }, { priority: -10 });
-await monque.now("send-email", { kind: "password-reset" }, { priority: 10 });
+await monque.enqueue("send-email", { kind: "password-reset" }, { priority: 10 });
 ```
 
 Higher numbers run first. The default is `0`, and negative numbers are allowed. Use an integer, otherwise
@@ -138,7 +138,7 @@ Only a job that runs in all 24 hours, such as `*/30 * * * *`, also runs in the s
 ```typescript
 import { isRecurringJob, JobStatus } from "@monque/core";
 
-const { jobs } = await monque.getJobsWithCursor({
+const { jobs } = await monque.listJobs({
   filter: { status: [JobStatus.PENDING, JobStatus.PROCESSING] },
   limit: 1000,
 });

@@ -15,8 +15,7 @@ const filter = { name: "mail", status: "failed" } as const;
 
 const calls: SchedulerCall = {
   enqueue: ["enqueue", "mail", { to: "a" }, { runAt: new Date(0), uniqueKey: "a" }],
-  enqueueMany: ["enqueueMany", [{ name: "mail", data: 1, priority: 5 }], {}],
-  now: ["now", "mail", { to: "a" }, { priority: 5 }],
+  enqueueMany: ["enqueueMany", [{ job: "mail", data: 1, priority: 5 }], {}],
   schedule: ["schedule", "0 9 * * *", "mail", { to: "a" }, { timezone: "Europe/Berlin" }],
   cancelJob: ["cancelJob", id.toHexString()],
   retryJob: ["retryJob", id.toHexString(), { status: "failed" }],
@@ -27,8 +26,8 @@ const calls: SchedulerCall = {
   retryJobs: ["retryJobs", filter],
   deleteJobs: ["deleteJobs", filter],
   getJob: ["getJob", "not-an-id"],
-  getJobsWithCursor: ["getJobsWithCursor", page],
-  getJobSummariesWithCursor: ["getJobSummariesWithCursor", page],
+  listJobs: ["listJobs", page],
+  listJobSummaries: ["listJobSummaries", page],
   getQueueStats: ["getQueueStats", { name: "mail" }],
   getQueueViewSummaries: ["getQueueViewSummaries", { name: "mail" }],
   isPaused: ["isPaused", "mail"],
