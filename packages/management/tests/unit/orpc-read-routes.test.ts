@@ -3,7 +3,7 @@ import type { CursorPage, QueueStats, QueueViewSummary } from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, describe, expect, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
@@ -44,7 +44,7 @@ describe("read routes", () => {
       const position = { cursor: "next-cursor", hasNextPage: true, hasPreviousPage: false };
       const page: CursorPage = { jobs: [], ...position };
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({
           listJobs: async () => await Promise.resolve(page),
           listJobSummaries: async () => await Promise.resolve(page),
@@ -52,7 +52,7 @@ describe("read routes", () => {
       });
 
       await expectJsonResponse(
-        await handleManagementGet(surface, `/api/v1/jobs?view=${view}`),
+        await handleManagementGet(handle, `/api/v1/jobs?view=${view}`),
         200,
         {
           jobs: [],
@@ -63,7 +63,7 @@ describe("read routes", () => {
   );
 
   it("does not run a payload serializer for a summary", async () => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         listJobSummaries: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
@@ -72,7 +72,7 @@ describe("read routes", () => {
       },
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/jobs?view=summary");
+    const response = await handleManagementGet(handle, "/api/v1/jobs?view=summary");
     expect(response.status).toBe(200);
   });
 
@@ -80,8 +80,8 @@ describe("read routes", () => {
     [new ObjectId().toHexString(), 404, "Job not found"],
     ["not-an-object-id", 400, "Invalid job id"],
   ])("answers a read of the unknown job ID %s with %i", async (id, status, error) => {
-    const surface = createManagementSurface({ monque: createManagementMonque() });
-    await expectJsonResponse(await handleManagementGet(surface, `/api/v1/jobs/${id}`), status, {
+    const handle = createManagementHandler({ monque: createManagementMonque() });
+    await expectJsonResponse(await handleManagementGet(handle, `/api/v1/jobs/${id}`), status, {
       error,
     });
   });
@@ -97,7 +97,7 @@ describe("read routes", () => {
   ])("rejects %s before it calls the scheduler", async (path, error) => {
     const read = vi.fn<() => Promise<never>>();
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         getJob: read,
         listJobs: read,
@@ -105,7 +105,7 @@ describe("read routes", () => {
       }),
     });
 
-    await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`), 400, { error });
+    await expectJsonResponse(await handleManagementGet(handle, `/api/v1${path}`), 400, { error });
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -116,7 +116,7 @@ describe("read routes", () => {
         .fn<() => Promise<never>>()
         .mockRejectedValue(new InvalidJobQueryError("Rejected"));
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({
           listJobs: reject,
           listJobSummaries: reject,
@@ -125,7 +125,7 @@ describe("read routes", () => {
         }),
       });
 
-      await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`), 400, {
+      await expectJsonResponse(await handleManagementGet(handle, `/api/v1${path}`), 400, {
         error: "Rejected",
       });
     },
@@ -141,11 +141,11 @@ describe("read routes", () => {
       .fn<ManagementMonque["getQueueViewSummaries"]>()
       .mockResolvedValue(queueViews);
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ getQueueViewSummaries }),
     });
 
-    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/queue-views"), 200, {
+    await expectJsonResponse(await handleManagementGet(handle, "/api/v1/queue-views"), 200, {
       queueViews,
     });
     expect(getQueueViewSummaries).toHaveBeenCalledExactlyOnceWith(undefined);
@@ -156,12 +156,12 @@ describe("read routes", () => {
       .fn<ManagementMonque["getQueueViewSummaries"]>()
       .mockResolvedValue([queueView("Beta"), queueView("beta")]);
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ getQueueViewSummaries }),
     });
 
     await expectJsonResponse(
-      await handleManagementGet(surface, "/api/v1/queue-views?name=beta"),
+      await handleManagementGet(handle, "/api/v1/queue-views?name=beta"),
       200,
       { queueViews: [queueView("beta")] },
     );
@@ -183,9 +183,9 @@ describe("read routes", () => {
     } satisfies QueueStats;
 
     const getQueueStats = vi.fn<ManagementMonque["getQueueStats"]>().mockResolvedValue(stats);
-    const surface = createManagementSurface({ monque: createManagementMonque({ getQueueStats }) });
+    const handle = createManagementHandler({ monque: createManagementMonque({ getQueueStats }) });
 
-    await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`), 200, stats);
+    await expectJsonResponse(await handleManagementGet(handle, `/api/v1${path}`), 200, stats);
     expect(getQueueStats).toHaveBeenCalledExactlyOnceWith(filter);
   });
 });

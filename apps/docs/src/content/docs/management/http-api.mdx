@@ -1,0 +1,177 @@
+---
+title: HTTP API
+description: Endpoints, parameters and errors of the Management API.
+---
+
+This page is for programs that call the [Management API](/monque/management/surface/). All paths are below
+the path at which your application serves the API, for example `/monque/api/v1/jobs`.
+
+```bash
+curl "http://localhost:3000/monque/api/v1/jobs?name=send-email&status=failed"
+```
+
+Send a body as JSON, with the header `Content-Type: application/json`.
+
+`/openapi.json` describes every request and response. Use it to generate a client.
+
+## Endpoints
+
+| Method   | Path                                   | Purpose                                                    |
+| -------- | -------------------------------------- | ---------------------------------------------------------- |
+| `GET`    | `/api/v1/health`                       | Tells if the scheduler runs                                |
+| `GET`    | `/api/v1/capabilities`                 | Actions that this user can run                             |
+| `GET`    | `/api/v1/processing`                   | Pause state and ID of the scheduler                        |
+| `POST`   | `/api/v1/processing/actions/pause`     | [Pause](#pause-and-resume) all workers or one              |
+| `POST`   | `/api/v1/processing/actions/resume`    | Resume all workers or one                                  |
+| `GET`    | `/api/v1/queue-views`                  | Counts for each job name, and the workers of the scheduler |
+| `GET`    | `/api/v1/jobs`                         | [List of jobs](#list-jobs)                                 |
+| `GET`    | `/api/v1/jobs/stats`                   | Counts for each status                                     |
+| `GET`    | `/api/v1/jobs/{id}`                    | One job                                                    |
+| `POST`   | `/api/v1/jobs/{id}/actions/cancel`     | Cancel a pending job                                       |
+| `POST`   | `/api/v1/jobs/{id}/actions/retry`      | Retry a failed or cancelled job                            |
+| `POST`   | `/api/v1/jobs/{id}/actions/reschedule` | Change the date of a pending job                           |
+| `POST`   | `/api/v1/jobs/{id}/actions/priority`   | Change the priority of a pending job                       |
+| `DELETE` | `/api/v1/jobs/{id}`                    | Delete a job                                               |
+| `POST`   | `/api/v1/jobs/actions/selected`        | [Run one action on many job IDs](#change-selected-jobs)    |
+| `POST`   | `/api/v1/jobs/actions/cancel`          | [Cancel all jobs that match](#change-all-matching-jobs)    |
+| `POST`   | `/api/v1/jobs/actions/retry`           | Retry all jobs that match                                  |
+| `POST`   | `/api/v1/jobs/actions/delete`          | Delete all jobs that match                                 |
+
+`/capabilities`, `/processing`, `/queue-views` and `/jobs/stats` accept a job name as `?name=`.
+
+Dates are ISO 8601 strings in UTC. In a job, `payload` contains `data`, and `failureReason` contains
+`failReason`.
+
+## Errors
+
+An error has the body `{ "error": "Message" }`.
+
+| Status | Meaning                                                                                |
+| ------ | -------------------------------------------------------------------------------------- |
+| `400`  | The input or the `Host` header is not valid.                                           |
+| `403`  | The application does not allow the request, or the request comes from another website. |
+| `404`  | The job does not exist.                                                                |
+| `409`  | The job has a status that does not allow the action, or the scheduler is another one.  |
+| `413`  | The body is too large.                                                                 |
+| `500`  | The application failed. Its log contains the cause.                                    |
+
+## List jobs
+
+| Parameter                      | Meaning                                                                    |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| `name`                         | Exact job name                                                             |
+| `status`                       | `pending`, `processing`, `completed`, `failed` or `cancelled`. Repeatable. |
+| `limit`                        | Jobs for each page, up to 100. The default is 50.                          |
+| `cursor`                       | `cursor` of the last response                                              |
+| `sortBy`                       | `createdAt` (default), `updatedAt`, `nextRunAt` or `identifier`            |
+| `sortDirection`                | `desc` (default) or `asc`                                                  |
+| `createdAtFrom`, `createdAtTo` | Range of dates, both included                                              |
+| `updatedAtFrom`, `updatedAtTo` | Range of dates, both included                                              |
+| `nextRunAtFrom`, `nextRunAtTo` | Range of dates, both included                                              |
+| `view`                         | `full` (default), or `summary` for jobs without payloads, which is faster  |
+
+The response contains `jobs`, `cursor`, `hasNextPage` and `hasPreviousPage`. To get the next page, send the
+`cursor` with the same filters and the same sort.
+
+## Change one job
+
+Cancel, retry and delete need no body. The other two actions need one:
+
+```http
+POST /monque/api/v1/jobs/507f1f77bcf86cd799439011/actions/reschedule
+
+{ "nextRunAt": "2030-01-01T08:00:00.000Z" }
+```
+
+```http
+POST /monque/api/v1/jobs/507f1f77bcf86cd799439011/actions/priority
+
+{ "priority": -3 }
+```
+
+The response is the changed job. For a delete, it is `{ "deleted": true }`.
+
+## Change selected jobs
+
+Send one action and up to 100 job IDs:
+
+```http
+POST /monque/api/v1/jobs/actions/selected
+
+{
+  "action": "retry",
+  "ids": ["507f1f77bcf86cd799439011", "507f1f77bcf86cd799439012"]
+}
+```
+
+`action` is `cancel`, `retry`, `delete`, `reschedule` or `priority`. Add `nextRunAt` for `reschedule`, and
+`priority` for `priority`.
+
+The status is `200` even if some jobs fail, so read `errors`:
+
+```json
+{
+  "count": 1,
+  "errors": [
+    {
+      "jobId": "507f1f77bcf86cd799439012",
+      "status": 409,
+      "error": "Cannot retry job in status 'processing'"
+    }
+  ]
+}
+```
+
+## Change all matching jobs
+
+`/jobs/actions/cancel`, `/jobs/actions/retry` and `/jobs/actions/delete` change every job that matches:
+
+```http
+POST /monque/api/v1/jobs/actions/delete
+
+{
+  "name": "send-email",
+  "status": ["completed", "cancelled"],
+  "createdBefore": "2026-09-01T00:00:00.000Z"
+}
+```
+
+You can send `name`, `status`, `createdBefore` and `createdAfter`. An empty body `{}` gets `400`, so that a
+forgotten filter does not change every job. To change the jobs of every name, send a `status` or a date.
+
+## Pause and resume
+
+Read `/api/v1/processing` first. Then send its `instanceId`:
+
+```http
+POST /monque/api/v1/processing/actions/pause
+
+{ "instanceId": "the-id-from-the-response", "name": "send-email" }
+```
+
+Without `name`, the action pauses all workers. It changes only the scheduler behind this API, and running
+jobs continue. A pause ends when the process exits.
+
+If you run several processes behind a load balancer, the second request can reach another scheduler. The API
+then answers `409` and changes nothing. Route the API to one process.
+
+## TypeScript client
+
+`@monque/management/contract` contains the route contract, the Zod schemas and their types, but no server
+code. With [oRPC](https://orpc.dev), the contract gives you a typed client:
+
+```typescript
+import type { ManagementContract } from "@monque/management/contract";
+import { createORPCClient } from "@orpc/client";
+import { RPCLink } from "@orpc/client/fetch";
+import type { RouterContractClient } from "@orpc/contract";
+
+const client = createORPCClient<RouterContractClient<ManagementContract>>(
+  new RPCLink({ origin: "http://localhost:3000", url: "/monque/rpc" }),
+);
+
+const { jobs } = await client.jobs({ status: ["failed"] });
+```
+
+Install the oRPC version that `@monque/management` depends on. oRPC 2 is a beta version, so the contract
+can change in a minor release of Monque.

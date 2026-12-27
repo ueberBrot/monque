@@ -2,12 +2,13 @@
 import { describe, expect, it } from "@effect/vitest";
 import { ConnectionError, JobStateError } from "@monque/core";
 import type { Job } from "@monque/core";
-import { ORPCError } from "@orpc/client";
+import { ManagementError } from "@monque/management";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 
@@ -69,7 +70,6 @@ const startSlowRequest = (init: RequestInit = {}) =>
     const finishHook = Effect.sleep("20 millis").pipe(Effect.andThen(record("hook finished")));
 
     const options = yield* makeOptions({
-      context: () => Effect.succeed("operator"),
       authorize: () =>
         Deferred.succeed(started, "started").pipe(
           Effect.andThen(Effect.never),
@@ -127,7 +127,6 @@ describe("options that change while the handler runs", () => {
         const options = yield* makeOptions({
           serializePayload: () => Effect.succeed("default"),
           serializePayloadByJobName: fromAny({ mail: undefined }),
-          context: () => Effect.succeed("operator"),
         });
 
         options.monque = { ...options.monque, getJob: () => Effect.succeed({ ...job, name }) };
@@ -166,7 +165,6 @@ describe("options", () => {
 
       const options = yield* makeOptions({
         serializePayloadByJobName: serializers,
-        context: () => Effect.succeed("operator"),
       });
 
       expect(yield* readPayload(makeClient(options))).toBe("redacted");
@@ -212,9 +210,25 @@ describe("options", () => {
   );
 });
 
-const defect = new ORPCError("FORBIDDEN", { message: "secret policy" });
+const defect = new ManagementError(403, "secret policy");
 
 describe("defects", () => {
+  it.effect("log the cause of a 500 with the logger of the request", () => {
+    const messages: unknown[] = [];
+
+    const logger = Logger.make(({ message }) => {
+      messages.push(message);
+    });
+
+    return Effect.gen(function* logFailure() {
+      const failure = new Error("Policy failed");
+      const send = makeClient(yield* makeOptions({ authorize: () => Effect.fail(failure) }));
+      const response = yield* send(jobPath);
+      expect(response.status).toBe(500);
+      expect(messages).toStrictEqual([["The Management API failed", failure]]);
+    }).pipe(Effect.provide(Logger.layer([logger])));
+  });
+
   it.effect.each<[string, Partial<ManagementEffectOptions>]>([
     ["authorize returns a defect", { authorize: () => Effect.die(defect) }],
     [
@@ -247,7 +261,6 @@ describe("defects", () => {
     Effect.gen(function* hostDefect() {
       const options = yield* makeOptions({
         ...overrides,
-        context: () => Effect.succeed("operator"),
       });
 
       const response = yield* makeClient(options)(jobPath);
@@ -278,8 +291,11 @@ describe("defects", () => {
     "stay internal when the getter of %s throws",
     (name) =>
       Effect.gen(function* getterDefect() {
-        const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
-        options.monque = { ...options.monque, retryJob: () => Effect.succeed(job) };
+        const options = yield* makeOptions();
+        options.monque = {
+          ...options.monque,
+          retryJob: () => Effect.succeed({ ...job, uniqueKey: "key" }),
+        };
         const send = makeClient(options);
         Object.defineProperty(options, name, {
           get: () => {
@@ -325,7 +341,6 @@ describe("parallel hooks", () => {
 
         const options = yield* makeOptions({
           parallelCapabilityChecks: true,
-          context: () => Effect.succeed("operator"),
           authorize: ({ action }) =>
             Effect.gen(function* authorizeAction() {
               checks += 1;
@@ -417,7 +432,7 @@ describe("scheduler facade", () => {
 
   it.effect("keeps the object that owns a method", () =>
     Effect.gen(function* facadeOwner() {
-      const options = yield* makeOptions({ context: () => Effect.succeed("operator") });
+      const options = yield* makeOptions();
       const owner = { allowed: true, found: job, payload: "redacted" };
 
       const host: ManagementEffectOptions & typeof owner = {

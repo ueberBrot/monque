@@ -7,89 +7,59 @@ The Dashboard shows jobs, counts, workers and the health of the scheduler. You c
 reschedule, prioritize and delete jobs, and pause workers. See the
 [screenshots](/monque/dashboard/screenshots/).
 
-The package contains the built files. You do not need React or a frontend build.
-
 ## Install
 
 ```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb@7
+bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express@5 mongodb@7
 ```
 
-You need Node.js 22.24 or later and Express in the `^5.2.1` range.
+You need Node.js 22.24 or later, and Express 5.2.1 or a later 5.x release. The package contains the built
+files, so you need no frontend build.
 
-## Mount the Dashboard
+## Add it to your application
 
-The Dashboard needs the Management API, so mount both routers:
+The Dashboard gets its data from the [Management API](/monque/management/surface/). Mount both routers at
+the same path. `monque` is your scheduler, see the [Quick start](/monque/getting-started/quick-start/):
 
 ```typescript
-import { defineJob, Monque } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
-import express from "express";
-import { MongoClient } from "mongodb";
 
-const client = await MongoClient.connect("mongodb://localhost:27017");
-const monque = new Monque(client.db("my-app"));
-
-const printMessage = defineJob<{ message: string }>("print-message");
-
-monque.register(printMessage, async (job) => {
-  console.log(job.data.message);
-});
-
-await monque.start();
-await monque.enqueue(printMessage, { message: "Hello from Monque" });
-
-const app = express();
-app.use("/ops", createManagementExpressRouter({ monque }));
 app.use(
-  "/ops/dashboard",
-  createDashboardExpressRouter({ apiBaseUrl: "/ops", pollingIntervalMs: 15_000 }),
+  "/monque",
+  requireOperator,
+  createManagementExpressRouter({ monque }),
+  createDashboardExpressRouter({ pollingIntervalMs: 15_000 }),
 );
-
-const server = app.listen(3000);
-
-async function shutdown() {
-  server.close();
-  await monque.dispose();
-  await client.close();
-}
-
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
 ```
 
-Open `http://localhost:3000/ops/dashboard`.
+`requireOperator` is your own middleware. It must reject everybody who is not allowed to use the Dashboard,
+because the routers do not authenticate requests and the Dashboard has no login page.
 
-`apiBaseUrl` is the mount path of the Management router. See
-[Dashboard configuration](/monque/dashboard/configuration/) for the options and for problems.
-
-## Authentication
-
-The example lets everybody in. Mount your authentication middleware before both routers:
-
-```typescript
-app.use("/ops", requireOperator);
-```
-
-`requireOperator` is your own middleware. Here it protects the Dashboard, the API and the OpenAPI document,
-because all of them are below `/ops`. If you use two separate paths, protect both. The Dashboard has no
-login page.
-
-The browser sends the session cookie with each request. If the API has another origin than the Dashboard,
-see [Browser mutation protection](/monque/management/surface/#browser-mutation-protection).
-
-Other websites cannot [show the Dashboard in a frame](/monque/dashboard/configuration/#show-the-dashboard-in-a-frame)
-unless you allow it.
+Open `/monque` in your browser. With `pollingIntervalMs`, the pages refresh every 15 seconds.
 
 ## Permissions
 
-For a Dashboard without actions, make the API read-only:
+If nobody can change jobs, make the API read-only:
 
 ```typescript
-app.use("/ops", createManagementExpressRouter({ monque, readOnly: true }));
+createManagementExpressRouter({ monque, readOnly: true });
 ```
 
-To allow actions for some users only, use `context` and `authorize` of the
-[Management router](/monque/management/express/#authentication-and-request-context). The API checks the
-permissions, and the Dashboard turns off the buttons that a user cannot use.
+To allow actions for some users only, use [`authorize`](/monque/management/surface/#authorization). The
+Dashboard turns off the buttons that a user cannot use.
+
+## Two paths
+
+You can also mount the routers at different paths. Then tell the Dashboard where the API is, and protect
+both paths:
+
+```typescript
+app.use("/ops/api", requireOperator, createManagementExpressRouter({ monque }));
+app.use("/ops/jobs", requireOperator, createDashboardExpressRouter({ apiBaseUrl: "/ops/api" }));
+```
+
+If the API has another origin than the Dashboard, trust the
+[origin of the Dashboard](/monque/management/surface/#requests-from-other-websites).
+
+See [Dashboard configuration](/monque/dashboard/configuration/) for all options and for problems.

@@ -2,7 +2,7 @@ import type { CursorOptions, JobSelector } from "@monque/core";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import { JobStatusDtoSchema } from "@/schemas";
 import {
   createManagementMonque,
@@ -48,7 +48,7 @@ describe("request mapping", () => {
   it("maps every job list query to the cursor options of the scheduler", async () => {
     let received: CursorOptions | undefined;
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         listJobs: async (options) => {
           received = options;
@@ -68,7 +68,7 @@ describe("request mapping", () => {
           }
         }
 
-        const response = await handleManagementGet(surface, `/api/v1/jobs?${query.toString()}`);
+        const response = await handleManagementGet(handle, `/api/v1/jobs?${query.toString()}`);
         const { cursor, limit = 50, sortBy = "createdAt", sortDirection = "desc" } = options;
         const [status, ...others] = filter.status ?? [];
 
@@ -92,7 +92,7 @@ describe("request mapping", () => {
   it("passes every bulk selector to authorization and to the scheduler", async () => {
     const received: (JobSelector | undefined)[] = [];
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         cancelJobs: async (selector) => {
           received.push(selector);
@@ -124,7 +124,7 @@ describe("request mapping", () => {
           received.length = 0;
 
           const response = await handleManagementPost(
-            surface,
+            handle,
             "/api/v1/jobs/actions/cancel",
             selector,
           );

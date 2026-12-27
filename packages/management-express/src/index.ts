@@ -1,9 +1,3 @@
 export { createManagementExpressRouter } from "./router.js";
 
-export type {
-  ManagementExpressContextFactory,
-  ManagementExpressContextInput,
-  ManagementExpressOpenApiOptions,
-  ManagementExpressOpenApiServerUrl,
-  ManagementExpressRouterOptions,
-} from "./types.js";
+export type { ManagementExpressContext, ManagementExpressRouterOptions } from "./types.js";

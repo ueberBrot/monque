@@ -70,7 +70,7 @@ export interface ManagementMonque {
  * An action on one job has `job`, if the job exists. A bulk action has `selector`, or `ids` for
  * selected jobs. A read has none of them.
  *
- * @template TContext - Type of `managementContext`.
+ * @template TContext - Type of the `context` that the hooks receive.
  */
 export interface ManagementAuthorizationInput<TContext = unknown> {
   action: ManagementAction;
@@ -87,8 +87,8 @@ export interface ManagementAuthorizationInput<TContext = unknown> {
 /**
  * Decides if a request can run an action.
  *
- * Return `false` to reject the request with `403`. If the hook throws an error, the client gets `500`.
- * The code of an `ORPCError` sets another status, for example `UNAUTHORIZED` for `401`.
+ * Return `false` to reject the request with `403`. Throw a `ManagementError` to choose another status,
+ * for example `401`. If the hook throws any other error, the client gets `500`.
  */
 export type ManagementAuthorize<TContext = unknown> = (
   input: ManagementAuthorizationInput<TContext>,
@@ -97,7 +97,7 @@ export type ManagementAuthorize<TContext = unknown> = (
 /**
  * Input of a payload serializer.
  *
- * @template TContext - Type of `managementContext`.
+ * @template TContext - Type of the `context` that the hooks receive.
  */
 export interface ManagementPayloadSerializationInput<TContext = unknown> {
   job: Job;
@@ -108,18 +108,18 @@ export interface ManagementPayloadSerializationInput<TContext = unknown> {
 /**
  * Converts the payload of a job before the API returns it, for example to remove secrets.
  *
- * Return a value that JSON can represent.
+ * Return a value that JSON can represent, or a promise for it.
  */
 /* oxlint-disable anti-slop/no-unknown-returns -- The public serializer intentionally accepts arbitrary application payload output. */
 export type ManagementPayloadSerializer<TContext = unknown> = (
   input: ManagementPayloadSerializationInput<TContext>,
-) => Promise<unknown>;
+) => unknown;
 /* oxlint-enable anti-slop/no-unknown-returns */
 
 /**
  * Input of the text serializer.
  *
- * @template TContext - Type of `managementContext`.
+ * @template TContext - Type of the `context` that the hooks receive.
  */
 export interface ManagementTextSerializationInput<TContext = unknown> {
   field: "failureReason" | "uniqueKey";
@@ -132,12 +132,24 @@ export interface ManagementTextSerializationInput<TContext = unknown> {
 /** Converts a text of a job before the API returns it. Return `null` to leave the text out. */
 export type ManagementTextSerializer<TContext = unknown> = (
   input: ManagementTextSerializationInput<TContext>,
-) => Promise<string | null>;
+) => string | null | Promise<string | null>;
+
+/** Receives an error that the client does not see. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- A hook or a scheduler can throw any value.
+export type ManagementErrorHandler = (error: unknown) => void | Promise<void>;
+
+/** Where the API serves its OpenAPI document, and which server URL the document names. */
+export interface ManagementOpenApiOptions {
+  /** Path below the base path. Defaults to `/openapi.json`. */
+  path?: `/${string}`;
+  /** URL at which clients reach the API. It does not change the routes. Defaults to the base path. */
+  serverUrl?: string;
+}
 
 /**
- * Options of `createManagementSurface()`.
+ * Options of the Management API that every adapter has.
  *
- * @template TContext - Type of `managementContext`.
+ * @template TContext - Type of the `context` that the hooks receive.
  */
 export interface ManagementOptions<TContext = unknown> {
   /** Scheduler or facade behind the endpoints. */
@@ -173,4 +185,11 @@ export interface ManagementOptions<TContext = unknown> {
    * of the payload, and the payload serializers do not change them.
    */
   serializeText?: ManagementTextSerializer<TContext> | undefined;
+  /**
+   * Called with every error that the client receives as `500`, for example an error of `authorize` or
+   * of the database. Without it, the API writes the error with `console.error`.
+   */
+  onError?: ManagementErrorHandler | undefined;
+  /** Path and server URL of the OpenAPI document. `false` turns the document off. */
+  openApi?: false | ManagementOpenApiOptions;
 }

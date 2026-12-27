@@ -1,10 +1,16 @@
+export { ManagementError } from "./errors.js";
+
+export type { ManagementErrorStatus } from "./errors.js";
+
 export type {
   ManagementAction,
   ManagementAuthorizationInput,
   ManagementAuthorize,
   ManagementCursorOptions,
+  ManagementErrorHandler,
   ManagementJobSelector,
   ManagementMonque,
+  ManagementOpenApiOptions,
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,
@@ -12,10 +18,10 @@ export type {
   ManagementTextSerializer,
 } from "./operations/index.js";
 
-export { createManagementRouter, generateManagementOpenApiDocument } from "./orpc/index.js";
+export { createManagementHandler } from "./surface/handler.js";
 
-export type { ManagementOpenApiContext, ManagementRouter } from "./orpc/index.js";
-
-export { createManagementSurface } from "./surface/surface.js";
-
-export type { ManagementSurface } from "./surface/surface.js";
+export type {
+  ManagementHandler,
+  ManagementHandlerOptions,
+  ManagementRequestOptions,
+} from "./surface/handler.js";

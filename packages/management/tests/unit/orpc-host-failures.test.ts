@@ -2,16 +2,24 @@ import { InvalidJobQueryError } from "@monque/core";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createManagementRouter, createManagementSurface } from "@/index";
-import type { ManagementOptions, ManagementPayloadSerializer } from "@/index";
+import { createManagementHandler, ManagementError } from "@/index";
+import type { ManagementOptions } from "@/index";
+import { createManagementRouter } from "@/orpc";
 import {
   createManagementJob,
   createManagementMonque,
   createPage,
-  expectJsonResponse,
-  getManagementJobById,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
+
+const jobId = "507f1f77bcf86cd799439011";
+const otherJobId = "507f1f77bcf86cd799439012";
+
+const postJson = (body: string): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body,
+});
 
 const seams = ["authorize", "getJob", "serializePayload"] as const;
 
@@ -34,7 +42,7 @@ const readJobWithFailure = async (seam: (typeof seams)[number], failure: unknown
       authorize: async () => await failAt("authorize", true),
       serializePayload: async ({ payload }) => await failAt("serializePayload", payload),
     }),
-    { context: { managementContext: {} } },
+    { context: { hookContext: {} } },
   );
 
   return await client.job({ params: { id: job._id.toHexString() } });
@@ -49,20 +57,23 @@ describe("failures of host code", () => {
       },
     );
 
-    it("passes on an ORPCError as a defined error", async () => {
-      const details = {
-        message: "Access revoked",
-        data: { team: "billing" },
-        cause: new Error("Session expired"),
-      };
-
-      const failure = new ORPCError("FORBIDDEN", details);
+    it("passes on a ManagementError as a defined error", async () => {
+      const failure = new ManagementError(403, "Access revoked");
 
       await expect(readJobWithFailure(seam, failure)).rejects.toMatchObject({
         code: "FORBIDDEN",
         defined: true,
-        ...details,
+        message: "Access revoked",
+        cause: failure,
       });
+    });
+
+    it("hides the error of another oRPC API", async () => {
+      const failure = new ORPCError("FORBIDDEN", { message: "secret policy" });
+
+      await expect(readJobWithFailure(seam, failure)).rejects.toStrictEqual(
+        new Error("A hook or the scheduler failed", { cause: failure }),
+      );
     });
   });
 
@@ -77,35 +88,13 @@ describe("failures of host code", () => {
     const options: ManagementOptions = { monque: createManagementMonque() };
     Object.defineProperty(options, name, { value: null });
 
-    expect(() => createManagementSurface(options)).toThrow(
+    expect(() => createManagementHandler(options)).toThrow(
       new TypeError(`${name} must not be null`),
     );
   });
 
-  it("answers 500 without a managementContext for a job name serializer that is not enumerable", async () => {
-    const job = createManagementJob();
-    const serializer = vi.fn<ManagementPayloadSerializer>();
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-      serializePayloadByJobName: Object.defineProperty({}, job.name, { value: serializer }),
-    });
-
-    const response = await handleManagementGet(
-      surface,
-      `/api/v1/jobs/${job._id.toHexString()}`,
-      {},
-    );
-
-    await expectJsonResponse(response, 500, {
-      error:
-        "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
-    });
-    expect(serializer).not.toHaveBeenCalled();
-  });
-
   it("does not blame the client for an error of a serializer", async () => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         listJobs: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
@@ -114,8 +103,95 @@ describe("failures of host code", () => {
       },
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/jobs");
+    const response = await handleManagementGet(handle, "/api/v1/jobs");
     expect(response.status).toBe(500);
+  });
+
+  it.each<[string, string, RequestInit, number]>([
+    ["a read", `/api/v1/jobs/${jobId}`, {}, 500],
+    ["an RPC call", "/rpc/job", postJson(JSON.stringify({ json: { params: { id: jobId } } })), 500],
+    [
+      "a selected job",
+      "/api/v1/jobs/actions/selected",
+      postJson(JSON.stringify({ action: "retry", ids: [jobId] })),
+      200,
+    ],
+  ])("reports the failure of %s to onError", async (_request, path, init, status) => {
+    const failure = new Error("Connection lost");
+    const reported: unknown[] = [];
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque({
+        getJob: async () => await Promise.reject(failure),
+        retryJob: async () => await Promise.resolve(null),
+        retryJobs: async () => await Promise.resolve({ count: 0, errors: [] }),
+      }),
+      onError: (error) => {
+        reported.push(error);
+      },
+    });
+
+    const response = await handle(new Request(`https://ops.example.com${path}`, init));
+    expect(response?.status).toBe(status);
+    await expect(response?.text()).resolves.not.toContain("Connection lost");
+    expect(reported).toStrictEqual([failure]);
+  });
+
+  it("keeps the result of the other jobs if onError fails", async () => {
+    const failure = new Error("Connection lost");
+    const reportingFailure = new Error("Log service is down");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque({
+        getJob: async (id) =>
+          await (id === jobId ? Promise.reject(failure) : Promise.resolve(createManagementJob())),
+        retryJob: async () => await Promise.resolve(createManagementJob()),
+        retryJobs: async () => await Promise.resolve({ count: 0, errors: [] }),
+      }),
+      onError: async () => {
+        await Promise.reject(reportingFailure);
+      },
+    });
+
+    const response = await handle(
+      new Request(
+        "https://ops.example.com/api/v1/jobs/actions/selected",
+        postJson(JSON.stringify({ action: "retry", ids: [jobId, otherJobId] })),
+      ),
+    );
+
+    await expect(response?.json()).resolves.toStrictEqual({
+      count: 1,
+      errors: [{ jobId, status: 500, error: "Job action failed" }],
+    });
+    expect(log).toHaveBeenCalledExactlyOnceWith(failure, reportingFailure);
+    log.mockRestore();
+  });
+
+  it("does not report an error for the client or of a client that is gone", async () => {
+    const client = new AbortController();
+    const reported: unknown[] = [];
+
+    const handle = createManagementHandler<string>({
+      monque: createManagementMonque({
+        getJob: async () => {
+          client.abort();
+
+          return await Promise.reject(new Error("Aborted"));
+        },
+      }),
+      authorize: ({ context }) => context === "operator",
+      onError: (error) => {
+        reported.push(error);
+      },
+    });
+
+    const url = `https://ops.example.com/api/v1/jobs/${jobId}`;
+    const denied = await handle(new Request(url), { context: "viewer" });
+    expect(denied?.status).toBe(403);
+    await handle(new Request(url, { signal: client.signal }), { context: "operator" });
+    expect(reported).toStrictEqual([]);
   });
 
   it("starts every payload serializer of a page and fails without waiting for the others", async () => {
@@ -144,7 +220,7 @@ describe("failures of host code", () => {
           return payload;
         },
       }),
-      { context: { managementContext: {} } },
+      { context: { hookContext: {} } },
     );
 
     try {

@@ -70,6 +70,8 @@ describe("Dashboard HTML", () => {
     ["/queue-views/email.send", true],
     ["/api", false],
     ["/api/v1/jobs", false],
+    ["/rpc/jobs", false],
+    ["/rpcs", true],
     ["/assets", false],
     ["/assets/index.js", false],
     ["/favicon.ico", false],

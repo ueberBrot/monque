@@ -8,14 +8,14 @@ import type { ManagementEffectOptions } from "./options.js";
  * Creates a Layer that adds the Management API to the `HttpRouter` of your application.
  *
  * The routes do not authenticate requests. Add your authentication middleware to them.
+ *
+ * @template R - Services that the hooks use.
  */
-export const createManagementEffectLayer = function createManagementEffectLayer<
-  TContext = unknown,
-  R = never,
-  E = never,
->(options: ManagementEffectOptions<TContext, R, E>) {
-  const basePath = normalizeBasePath(options.basePath);
+export const createManagementEffectLayer = function createManagementEffectLayer<R = never>(
+  options: ManagementEffectOptions<R>,
+) {
+  const path = `${normalizeBasePath(options.basePath)}/*` as const;
   const handler = createManagementEffectHandler(options);
 
-  return HttpRouter.use((router) => router.add("*", `${basePath ?? ""}/*` as const, handler));
+  return HttpRouter.use((router) => router.add("*", path, handler));
 };

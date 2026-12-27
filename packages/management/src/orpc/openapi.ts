@@ -36,9 +36,6 @@ const generateDocument = async (): Promise<OpenAPI.OpenAPIObject> => {
  * Generates the OpenAPI 3.1 document of the Management API.
  *
  * It has every route, also for actions that the scheduler behind the API does not support.
- *
- * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
- * change it.
  */
 export const generateManagementOpenApiDocument =
   async function generateManagementOpenApiDocument(): Promise<OpenAPI.OpenAPIObject> {

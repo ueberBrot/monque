@@ -1,11 +1,11 @@
-import { ORPCError } from "@orpc/server";
 import { ObjectId } from "mongodb";
 
+import { ManagementError } from "../errors.js";
 import { presentValues } from "../present-values.js";
 import type { JobListQueryDto, JobSelectorDto } from "../schemas/index.js";
 import type { ManagementCursorOptions, ManagementJobSelector } from "./types.js";
 
-const badRequest = (message: string) => new ORPCError("BAD_REQUEST", { message });
+const badRequest = (message: string) => new ManagementError(400, message);
 
 /** Returns the 24 lowercase hexadecimal digits of a job ID. */
 export const parseJobId = function parseJobId(value: string): string {

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { Monque } from "@monque/core";
-import { createManagementSurface } from "@monque/management";
+import { createManagementHandler } from "@monque/management";
 import type { CommandStartedEvent, Db, MongoClient } from "mongodb";
 import { z } from "zod";
 
@@ -134,7 +134,7 @@ const pollingPaths = (round: number) => {
 };
 
 const measurePolling = async (producer: Monque, options: Options, meter: Meter) => {
-  const { openApiHandler } = createManagementSurface({ monque: producer, readOnly: true });
+  const handle = createManagementHandler({ monque: producer, readOnly: true });
   const polling = [];
 
   for (let repetition = -options.warmup; repetition < options.repetitions; repetition += 1) {
@@ -148,11 +148,11 @@ const measurePolling = async (producer: Monque, options: Options, meter: Meter) 
         const started = performance.now();
         const before = meter.snapshot().total;
 
-        const result = await openApiHandler.handle(new Request(`http://benchmark/api/v1/${path}`));
+        const response = await handle(new Request(`http://benchmark/api/v1/${path}`));
 
-        assert.ok(result.matched);
-        assert.equal(result.response.status, 200, path);
-        const body = await result.response.text();
+        assert.ok(response);
+        assert.equal(response.status, 200, path);
+        const body = await response.text();
         requests.push({
           path,
           latencyMs: performance.now() - started,

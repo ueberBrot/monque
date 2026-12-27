@@ -1,10 +1,8 @@
-import { generateManagementOpenApiDocument } from "@monque/management";
 import * as Effect from "effect/Effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Option from "effect/Option";
 
 import { ManagementTransportError } from "./errors.js";
-import { normalizeBasePath } from "./options.js";
 import type { ManagementEffectOptions } from "./options.js";
 import { createEffectSurface } from "./surface.js";
 
@@ -39,25 +37,18 @@ const readUrl = (request: HttpServerRequest.HttpServerRequest): Option.Option<UR
   );
 };
 
-const isBelow = (basePath: string | undefined, pathname: string): boolean =>
-  basePath === undefined || pathname === basePath || pathname.startsWith(`${basePath}/`);
-
 /**
  * Creates an Effect that answers one request of the Management API.
  *
  * Provide `HttpServerRequest`, a `Scope` and the services of your hooks for each request. The Effect
  * does not authenticate requests.
+ *
+ * @template R - Services that the hooks use.
  */
-export const createManagementEffectHandler = function createManagementEffectHandler<
-  TContext = unknown,
-  R = never,
-  E = never,
->(options: ManagementEffectOptions<TContext, R, E>) {
-  const basePath = normalizeBasePath(options.basePath);
-  const surface = createEffectSurface(options);
-
-  const discovery =
-    options.openApi === false ? undefined : (options.openApi?.path ?? "/openapi.json");
+export const createManagementEffectHandler = function createManagementEffectHandler<R = never>(
+  options: ManagementEffectOptions<R>,
+) {
+  const handle = createEffectSurface(options);
 
   return Effect.gen(function* managementRequest() {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -67,49 +58,21 @@ export const createManagementEffectHandler = function createManagementEffectHand
       return HttpServerResponse.jsonUnsafe({ error: "Invalid request URL" }, { status: 400 });
     }
 
-    const effectiveUrl = url.value;
-    const { pathname } = effectiveUrl;
+    const { href, pathname } = url.value;
 
-    if (!isOriginalPath(request.url, pathname) || !isBelow(basePath, pathname)) {
+    if (!isOriginalPath(request.url, pathname)) {
       return HttpServerResponse.empty({ status: 404 });
-    }
-
-    if (discovery !== undefined && pathname === `${basePath ?? ""}${discovery}`) {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        return HttpServerResponse.empty({ status: 405, headers: { allow: "GET, HEAD" } });
-      }
-
-      const document = yield* Effect.tryPromise({
-        try: generateManagementOpenApiDocument,
-        catch: (cause) => new ManagementTransportError({ cause }),
-      });
-
-      const serverUrl = options.openApi === false ? undefined : options.openApi?.serverUrl;
-
-      return HttpServerResponse.jsonUnsafe({
-        ...document,
-        servers: [{ url: serverUrl ?? basePath ?? "/" }],
-      });
     }
 
     const original = yield* HttpServerRequest.toWeb(request);
 
-    const context =
-      options.context === undefined ? {} : { managementContext: yield* options.context(request) };
-
-    const rpcPrefix = `${basePath ?? ""}/rpc` as const;
-    const rpc = pathname === rpcPrefix || pathname.startsWith(`${rpcPrefix}/`);
-
     // `toWeb` can return the original request, without the changes of the host middleware.
     const web = yield* Effect.try({
-      try: () =>
-        new Request(new Request(effectiveUrl.href, original), { headers: request.headers }),
+      try: () => new Request(new Request(href, original), { headers: request.headers }),
       catch: (cause) => new ManagementTransportError({ cause }),
     });
 
-    const response = yield* rpc
-      ? surface.handle("rpcHandler", web, { prefix: rpcPrefix, context })
-      : surface.handle("openApiHandler", web, { prefix: basePath, context });
+    const response = yield* handle(web);
 
     return response
       ? HttpServerResponse.fromWeb(response)

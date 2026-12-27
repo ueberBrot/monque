@@ -4,7 +4,7 @@ import type { RouterContractClient } from "@orpc/contract";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { ManagementContract } from "@/contract";
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementOptions, ManagementMonque } from "@/index";
 
 import {
@@ -17,9 +17,9 @@ const connect = (
   options: ManagementOptions<{ role: string }>,
   headers: ConstructorParameters<typeof Headers>[0] = {},
 ) => {
-  const surface = createManagementSurface(options);
+  const handle = createManagementHandler(options);
 
-  const client = createORPCClient<RouterContractClient<ManagementContract>>(
+  return createORPCClient<RouterContractClient<ManagementContract>>(
     new RPCLink({
       origin: "https://management.test",
       url: "/custom/rpc",
@@ -30,26 +30,24 @@ const connect = (
           request.headers.set(name, value);
         }
 
-        const result = await surface.rpcHandler.handle(request, {
-          prefix: "/custom/rpc",
-          context: { managementContext: { role: "operator" } },
+        const response = await handle(request, {
+          basePath: "/custom",
+          context: { role: "operator" },
         });
 
-        if (!result.matched) {
+        if (!response) {
           throw new Error("Unmatched RPC request");
         }
 
-        return result.response;
+        return response;
       },
     }),
   );
-
-  return { surface, client };
 };
 
 describe("Management RPC transport", () => {
   it.each(["deny", "throw"])("preserves native RPC errors for %s authorization", async (mode) => {
-    const { client } = connect({
+    const client = connect({
       monque: createManagementMonque(),
       authorize: ({ context }) => {
         expect(context.role).toBe("operator");
@@ -70,14 +68,14 @@ describe("Management RPC transport", () => {
   it.each([
     [{}, 1, "NOT_FOUND", "Job not found"],
     [{}, 0.5, "BAD_REQUEST", "Input validation failed"],
-    [{ readOnly: true }, 1, "FORBIDDEN", "Management surface is read-only"],
+    [{ readOnly: true }, 1, "FORBIDDEN", "The Management API is read-only"],
     [{ maxBodySize: 2 }, 1, "PAYLOAD_TOO_LARGE", "Payload Too Large"],
   ])(
     "sends a declared error as defined (%j, priority %d, %s)",
     async (options, priority, code, message) => {
       const setJobPriority = vi.fn<NonNullable<ManagementMonque["setJobPriority"]>>();
 
-      const { client } = connect({
+      const client = connect({
         monque: createManagementMonque({ setJobPriority }),
         ...options,
       });
@@ -93,7 +91,7 @@ describe("Management RPC transport", () => {
   it("authorizes an action with its job and redacts the payload", async () => {
     const job = createManagementJob();
 
-    const { client } = connect({
+    const client = connect({
       authorize: ({ action, context, job: target }) => {
         expect(context.role).toBe("operator");
 
@@ -120,13 +118,13 @@ describe("Management RPC transport", () => {
   ] as const)("protects RPC before scheduler access (%j)", async (headers, options, code) => {
     const listJobs = vi.fn<ManagementMonque["listJobs"]>();
     const monque = createManagementMonque({ listJobs });
-    const { client } = connect({ monque, ...options }, headers);
+    const client = connect({ monque, ...options }, headers);
     await expect(client.jobs({})).rejects.toMatchObject({ code });
     expect(listJobs).not.toHaveBeenCalled();
   });
 
   it("allows configured trusted origins and validates RPC inputs", async () => {
-    const { client } = connect(
+    const client = connect(
       { monque: createManagementMonque(), trustedOrigins: ["https://host.test"] },
       { origin: "https://host.test" },
     );
@@ -135,22 +133,11 @@ describe("Management RPC transport", () => {
     await expect(client.jobs({ limit: "0" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 
-  it("reads the prefix from a class with getters", async () => {
-    class HandleOptions {
-      readonly #prefix = "/custom/rpc" as const;
-      get prefix() {
-        return this.#prefix;
-      }
-    }
-
-    const { surface } = connect({ monque: createManagementMonque() });
-    const request = new Request("https://management.test/custom/rpc/health", { method: "POST" });
-    const { matched } = await surface.rpcHandler.handle(request, new HandleOptions());
-    expect(matched).toBe(true);
-  });
-
   it("does not mount mutations on GET or match other spellings of a path", async () => {
-    const { surface } = connect({ monque: createManagementMonque() });
+    const handle = createManagementHandler({
+      monque: createManagementMonque(),
+      basePath: "/custom",
+    });
 
     await Promise.all(
       [
@@ -159,12 +146,9 @@ describe("Management RPC transport", () => {
         "/custom/rpc/%68ealth",
         "/custom/rpc/health/",
       ].map(async (path) => {
-        const result = await surface.rpcHandler.handle(
-          new Request(`https://management.test${path}`),
-          { prefix: "/custom/rpc" },
-        );
+        const response = await handle(new Request(`https://management.test${path}`));
 
-        expect(result.matched).toBe(false);
+        expect(response).toBeUndefined();
       }),
     );
   });

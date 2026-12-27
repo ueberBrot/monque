@@ -1,81 +1,46 @@
 # @monque/dashboard-express
 
-This package serves the [Monque Dashboard](../dashboard) from an Express application. It includes the
-built files, so you do not need a frontend build or React.
-
-[View screenshots](../dashboard/README.md#screenshots).
+This package serves the [Monque Dashboard](../dashboard) from an Express application. It contains the
+built files, so you need no frontend build. [View screenshots](../dashboard/README.md#screenshots).
 
 ## Installation
 
 ```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb@7
+bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express@5 mongodb@7
 ```
 
-You need Node.js 22.24 or later and Express in the `^5.2.1` range.
+You need Node.js 22.24 or later, and Express 5.2.1 or a later 5.x release.
 
 ## Usage
 
-The Dashboard needs the Management API, so mount both routers:
+The Dashboard gets its data from the [Management API](../management-express), so mount both routers:
 
 ```typescript
-import { Monque } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
-import express from "express";
-import { MongoClient } from "mongodb";
 
-const client = await MongoClient.connect("mongodb://localhost:27017");
-const monque = new Monque(client.db("my-app"));
-await monque.start();
-
-const app = express();
-
-app.use("/ops", createManagementExpressRouter({ monque }));
 app.use(
-  "/ops/dashboard",
-  createDashboardExpressRouter({
-    apiBaseUrl: "/ops",
-    pollingIntervalMs: 15_000,
-  }),
+  "/monque",
+  requireOperator,
+  createManagementExpressRouter({ monque }),
+  createDashboardExpressRouter({ pollingIntervalMs: 15_000 }),
 );
-
-app.listen(3000);
 ```
 
-Open `http://localhost:3000/ops/dashboard`.
+`app` is your Express application, and `monque` is your scheduler. The routers do not authenticate
+requests. `requireOperator` is your own middleware, which rejects everybody who is not allowed to use the
+Dashboard.
 
-See the [core README](../core/README.md) to register workers and to stop the scheduler.
-
-## Authentication
-
-The example lets everybody in. Mount your authentication middleware before both routers:
-
-```typescript
-app.use("/ops", requireOperator);
-```
-
-`requireOperator` is your own middleware. Here it protects the Dashboard, the API and the OpenAPI document,
-because all of them are below `/ops`. If you use two separate paths, protect both. The browser sends the
-session cookie with each request.
-
-To control which actions a user can run, use the `context` and `authorize` options of the
-[Management router](../management-express/README.md#authentication-and-authorization). For a Dashboard
-without actions, set `readOnly: true` there.
+Open `/monque` in your browser.
 
 ## Options
 
 | Option              | Meaning                                                                                                                                                        |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiBaseUrl`        | Mount path or URL of the Management router. If it depends on the request, pass a function `({ req, res }) => string`. It can be async.                         |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the Dashboard refreshes only when the user asks for it.                                                |
-| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](https://ueberbrot.github.io/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
+| `apiBaseUrl`        | Path or URL of the Management API, if it is not mounted at the same path. It can be a function `({ req, res }) => string`.                                     |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                                                                        |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](https://ueberBrot.github.io/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
 
-The Dashboard reads its own path from the Express mount.
-
-## Compression
-
-The router does not compress files. Use gzip or Brotli in your reverse proxy, or mount a compression
-middleware before the router.
-
-The router sets the cache headers. Browsers keep the fingerprinted files and load the HTML again for each
-visit. Do not cache the HTML in a proxy.
+See the [guide](https://ueberBrot.github.io/monque/dashboard/express/) for permissions, and the
+[configuration](https://ueberBrot.github.io/monque/dashboard/configuration/) for reverse proxies, caching
+and problems.

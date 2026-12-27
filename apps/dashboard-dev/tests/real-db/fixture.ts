@@ -126,9 +126,10 @@ const createApp = async () => {
 
   const authenticatedManagementRouter = createManagementExpressRouter({
     monque,
-    context: ({ req }) => sessionFor(req)?.role,
-    authorize: ({ action, context, job }) => {
-      if (context !== "operator" && !(context === "viewer" && action === "read")) {
+    authorize: ({ action, context: { req }, job }) => {
+      const role = sessionFor(req)?.role;
+
+      if (role !== "operator" && !(role === "viewer" && action === "read")) {
         return false;
       }
 

@@ -1,10 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { JobStateError } from "@monque/core";
 import type { BulkOperationResult, JobSelector, Job } from "@monque/core";
-import { ORPCError } from "@orpc/server";
 import { vi, describe, expect, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler, ManagementError } from "@/index";
 import type { ManagementMonque } from "@/index";
 import {
   createManagementJob,
@@ -35,11 +34,11 @@ describe("bulk job actions", () => {
 
       const mutate = vi.fn<(...args: readonly unknown[]) => Promise<Job>>().mockResolvedValue(job);
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({ getJob: getManagementJobById(job), [method]: mutate }),
       });
 
-      const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
+      const response = await handleManagementPost(handle, "/api/v1/jobs/actions/selected", {
         ...action,
         ids: [id, id.toUpperCase(), id],
       });
@@ -57,7 +56,7 @@ describe("bulk job actions", () => {
     let active = 0;
     let maximum = 0;
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         getJob: async (id) => await Promise.resolve(jobs.find((job) => job._id.equals(id)) ?? null),
         retryJob: async (id) => {
@@ -77,7 +76,7 @@ describe("bulk job actions", () => {
       }),
     });
 
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
+    const response = await handleManagementPost(handle, "/api/v1/jobs/actions/selected", {
       action: "retry",
       ids: [slowId, ...otherIds],
     });
@@ -93,7 +92,7 @@ describe("bulk job actions", () => {
     const client = new AbortController();
     const started: string[] = [];
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque(
         {
           getJob: async (id) =>
@@ -109,7 +108,7 @@ describe("bulk job actions", () => {
       ),
     });
 
-    const response = surface.openApiHandler.handle(
+    const response = handle(
       new Request("http://localhost/api/v1/jobs/actions/selected", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -141,7 +140,7 @@ describe("bulk job actions", () => {
     const failures = new Map([
       [claimed.id, new JobStateError("Job was claimed", claimed.id, "processing", "retry")],
       [broken.id, new Error("private diagnostic")],
-      [limited.id, new ORPCError("QUOTA_REACHED", { message: "Quota reached" })],
+      [limited.id, new ManagementError(429, "Quota reached")],
     ]);
 
     const retryJob = vi.fn<NonNullable<ManagementMonque["retryJob"]>>(async (id) => {
@@ -154,7 +153,7 @@ describe("bulk job actions", () => {
       return await Promise.resolve(id === removed.id ? null : allowed.job);
     });
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque(
         {
           getJob: async (id) =>
@@ -177,10 +176,10 @@ describe("bulk job actions", () => {
     const ids = [missing, ...jobs.map(({ id }) => id)];
 
     const response = await handleManagementPost(
-      surface,
+      handle,
       "/api/v1/jobs/actions/selected",
       { action: "retry", ids },
-      { managementContext: context },
+      context,
     );
 
     await expectJsonResponse(response, 200, {
@@ -191,7 +190,7 @@ describe("bulk job actions", () => {
         { jobId: claimed.id, status: 409, error: "Job was claimed" },
         { jobId: removed.id, status: 404, error: "Job not found" },
         { jobId: broken.id, status: 500, error: "Job action failed" },
-        { jobId: limited.id, status: 400, error: "Quota reached" },
+        { jobId: limited.id, status: 429, error: "Quota reached" },
       ],
     });
     expect(retryJob.mock.calls.map(([id]) => id)).not.toContain(denied.id);
@@ -212,14 +211,14 @@ describe("bulk job actions", () => {
   ])("rejects the selection %j before authorization", async (body) => {
     const authorize = vi.fn<() => boolean>(() => true);
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         setJobPriority: vi.fn<NonNullable<ManagementMonque["setJobPriority"]>>(),
       }),
       authorize,
     });
 
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/selected", {
+    const response = await handleManagementPost(handle, "/api/v1/jobs/actions/selected", {
       action: "priority",
       priority: 0,
       ...body,
@@ -238,11 +237,11 @@ describe("bulk job actions", () => {
       .fn<(selector: JobSelector) => Promise<BulkOperationResult>>()
       .mockResolvedValue({ count: 1, errors: [{ jobId: "job-1", error: "still processing" }] });
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ [method]: run }),
     });
 
-    const response = await handleManagementPost(surface, `/api/v1/jobs/actions/${route}`, {
+    const response = await handleManagementPost(handle, `/api/v1/jobs/actions/${route}`, {
       status: ["completed", "cancelled"],
     });
 
@@ -262,9 +261,9 @@ describe("bulk job actions", () => {
     { olderThen: "2026-02-01T10:30:00.000Z" },
   ])("rejects the selector %j before the mutation", async (selector) => {
     const cancelJobs = vi.fn<NonNullable<ManagementMonque["cancelJobs"]>>();
-    const surface = createManagementSurface({ monque: createManagementMonque({ cancelJobs }) });
+    const handle = createManagementHandler({ monque: createManagementMonque({ cancelJobs }) });
 
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/cancel", selector);
+    const response = await handleManagementPost(handle, "/api/v1/jobs/actions/cancel", selector);
 
     await expectJsonResponse(response, 400, { error: "Input validation failed" });
     expect(cancelJobs).not.toHaveBeenCalled();
@@ -278,13 +277,13 @@ describe("bulk job actions", () => {
     ],
     [new Error("Database unavailable"), 500, "Internal server error"],
   ])("answers the scheduler failure %s with %i", async (failure, status, error) => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         cancelJobs: vi.fn<NonNullable<ManagementMonque["cancelJobs"]>>().mockRejectedValue(failure),
       }),
     });
 
-    const response = await handleManagementPost(surface, "/api/v1/jobs/actions/cancel", {
+    const response = await handleManagementPost(handle, "/api/v1/jobs/actions/cancel", {
       name: "mail",
     });
 

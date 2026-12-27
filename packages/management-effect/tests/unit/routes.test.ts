@@ -52,8 +52,7 @@ describe("management routes", () => {
       expect(yield* readJson(document)).toMatchObject({
         servers: [{ url: "https://ops.example.test" }],
       });
-      expect(posted.status).toBe(405);
-      expect(posted.headers.get("allow")).toBe("GET, HEAD");
+      expect(posted.status).toBe(404);
     }),
   );
 
@@ -122,26 +121,6 @@ describe("management handler", () => {
 
       expect(response.status).toBe(400);
       expect(yield* readJson(response)).toStrictEqual({ error: "Invalid request URL" });
-    }),
-  );
-
-  it.effect("fails with the error of the context hook", () =>
-    Effect.gen(function* contextFailure() {
-      const monque = yield* makeOfflineScheduler("context-error");
-      const failure = new Error("host context failed");
-
-      const result = yield* createManagementEffectHandler({
-        monque,
-        context: () => Effect.fail(failure),
-      }).pipe(
-        Effect.provideService(
-          HttpServerRequest.HttpServerRequest,
-          HttpServerRequest.fromWeb(new Request("http://localhost/api/v1/processing")),
-        ),
-        Effect.flip,
-      );
-
-      expect(result).toBe(failure);
     }),
   );
 });

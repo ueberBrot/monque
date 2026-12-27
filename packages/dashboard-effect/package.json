@@ -1,7 +1,7 @@
 {
   "name": "@monque/dashboard-effect",
   "version": "0.2.0",
-  "description": "Portable Effect HTTP routes for the Monque Dashboard",
+  "description": "Serve the Monque Dashboard from an Effect HTTP server",
   "keywords": [
     "dashboard",
     "effect",

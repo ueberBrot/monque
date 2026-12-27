@@ -9,22 +9,20 @@ Pass the options to the adapter in your server code. This example uses Express. 
 
 ```typescript
 app.use(
-  "/ops/dashboard",
-  createDashboardExpressRouter({
-    apiBaseUrl: "/ops",
-    pollingIntervalMs: 15_000,
-  }),
+  "/monque",
+  createManagementExpressRouter({ monque }),
+  createDashboardExpressRouter({ pollingIntervalMs: 15_000 }),
 );
 ```
 
-| Option              | Meaning                                                                                             |
-| ------------------- | --------------------------------------------------------------------------------------------------- |
-| `apiBaseUrl`        | Mount path or URL of the Management API, without `/api/v1`. Required.                               |
-| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.             |
-| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame). |
+| Option              | Meaning                                                                                                     |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `apiBaseUrl`        | Path or URL of the Management API, without `/api/v1`. In Express, the default is the path of the Dashboard. |
+| `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                     |
+| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame).         |
 
 The browser sends requests to `apiBaseUrl`, so the browser must be able to reach it. Everybody who can open
-the Dashboard can read these options. Do not put secrets in them.
+the Dashboard can read the options. Do not put secrets in them.
 
 The Express adapter finds the path of the Dashboard from its mount. If a reverse proxy changes this path,
 links do not work. Use the same path outside and inside.
@@ -55,7 +53,6 @@ their origins:
 
 ```typescript
 createDashboardExpressRouter({
-  apiBaseUrl: "/ops",
   frameAncestors: ["https://portal.example.com"],
 });
 ```

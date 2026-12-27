@@ -1,7 +1,7 @@
 {
   "name": "@monque/management-express",
   "version": "0.9.0",
-  "description": "Express adapter for the Monque management surface",
+  "description": "Serve the Management API of Monque from Express",
   "keywords": [
     "express",
     "jobs",

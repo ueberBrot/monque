@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementPayloadSerializer } from "@/index";
 import {
   createManagementJob,
@@ -20,7 +20,7 @@ describe("payload serialization", () => {
       const job = createManagementJob({ failReason: "Rejected jo@example.com", uniqueKey: "jo" });
       const page = createPage([job]);
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({
           listJobs: async () => await Promise.resolve(page),
           listJobSummaries: async () => await Promise.resolve(page),
@@ -33,9 +33,9 @@ describe("payload serialization", () => {
       });
 
       const response = await handleManagementGet(
-        surface,
+        handle,
         path.endsWith("/") ? `${path}${job._id.toHexString()}` : path,
-        { managementContext: "alice" },
+        "alice",
       );
 
       const body = await response.text();
@@ -45,14 +45,14 @@ describe("payload serialization", () => {
   );
 
   it("serializes the payloads of a list", async () => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         listJobs: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: serializeAs("global"),
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/jobs");
+    const response = await handleManagementGet(handle, "/api/v1/jobs");
 
     await expect(response.json()).resolves.toStrictEqual({
       ...createPage(),
@@ -68,15 +68,17 @@ describe("payload serialization", () => {
     // A serializer can redact secrets, so one that is not enumerable counts too.
     Object.defineProperty(serializers, job.name, { value: serializePayload });
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ getJob: getManagementJobById(job) }),
       serializePayload: serializeAs("global"),
       serializePayloadByJobName: serializers,
     });
 
-    const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`, {
-      managementContext: context,
-    });
+    const response = await handleManagementGet(
+      handle,
+      `/api/v1/jobs/${job._id.toHexString()}`,
+      context,
+    );
 
     await expect(response.json()).resolves.toMatchObject({ payload: { source: "name" } });
     expect(serializePayload).toHaveBeenCalledExactlyOnceWith({ job, context, payload: job.data });
@@ -93,12 +95,12 @@ describe("payload serialization", () => {
       },
     });
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ getJob: getManagementJobById(job) }),
       serializePayloadByJobName: serializers,
     });
 
-    const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
+    const response = await handleManagementGet(handle, `/api/v1/jobs/${job._id.toHexString()}`);
 
     await expect(response.json()).resolves.toMatchObject({ payload: "redacted" });
   });
@@ -111,13 +113,13 @@ describe("payload serialization", () => {
       const serializers: Record<string, ManagementPayloadSerializer> = {};
       Object.defineProperty(serializers, "send-email", { value: undefined });
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({ getJob: getManagementJobById(job) }),
         serializePayload: serializeAs("global"),
         serializePayloadByJobName: serializers,
       });
 
-      const response = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
+      const response = await handleManagementGet(handle, `/api/v1/jobs/${job._id.toHexString()}`);
       await expect(response.json()).resolves.toMatchObject({
         name,
         payload: { source: "global" },

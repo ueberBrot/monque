@@ -1,7 +1,7 @@
 {
   "name": "@monque/management-effect",
   "version": "0.2.0",
-  "description": "Portable Effect HTTP routes for the Monque Management Surface",
+  "description": "Serve the Management API of Monque from an Effect HTTP server",
   "keywords": [
     "effect",
     "jobs",

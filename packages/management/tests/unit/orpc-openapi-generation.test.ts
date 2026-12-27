@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { generateManagementOpenApiDocument } from "@/index";
+import { generateManagementOpenApiDocument } from "@/orpc";
 
 describe(generateManagementOpenApiDocument, () => {
   it("generates one document for all calls", async () => {

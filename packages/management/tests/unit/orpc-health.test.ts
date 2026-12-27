@@ -1,6 +1,6 @@
 import { describe, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import {
   createManagementMonque,
   expectJsonResponse,
@@ -12,12 +12,12 @@ describe("health route", () => {
     [true, "ok"],
     [false, "unavailable"],
   ])("reports a scheduler that runs (%s) as %s without authorization", async (running, status) => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ isRunning: () => running }),
       authorize: () => false,
     });
 
-    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/health"), 200, {
+    await expectJsonResponse(await handleManagementGet(handle, "/api/v1/health"), 200, {
       status,
       scheduler: { running },
     });

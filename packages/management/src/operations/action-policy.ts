@@ -1,6 +1,5 @@
-import { ORPCError } from "@orpc/server";
-
 import { mapConcurrently } from "../concurrency.js";
+import { ManagementError } from "../errors.js";
 import { CapabilityActionsDtoSchema } from "../schemas/index.js";
 import type { CapabilitiesDto } from "../schemas/index.js";
 import type {
@@ -30,7 +29,7 @@ export const ACTION_METHODS = {
 
 type ManagementActionTarget = Omit<ManagementAuthorizationInput, "action" | "context">;
 
-const forbidden = (message: string) => new ORPCError("FORBIDDEN", { message });
+const forbidden = (message: string) => new ManagementError(403, message);
 
 const requireAllowed = (denial: string | undefined): void => {
   if (denial !== undefined) {
@@ -54,7 +53,7 @@ const isManagementActionSupported = function isManagementActionSupported(
   );
 };
 
-/** Shares capability decisions and enforcement for one mounted Management Surface. */
+/** Shares capability decisions and enforcement for one handler. */
 export const createManagementActionPolicy = function createManagementActionPolicy<TContext>(
   options: ManagementOptions<TContext>,
 ) {
@@ -63,7 +62,7 @@ export const createManagementActionPolicy = function createManagementActionPolic
     supported = true,
   ): string | undefined {
     if (action !== "read" && options.readOnly === true) {
-      return "Management surface is read-only";
+      return "The Management API is read-only";
     }
 
     return supported ? undefined : unsupportedActionReason;

@@ -1,7 +1,7 @@
 import { ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementAction, ManagementMonque, ManagementOptions } from "@/index";
 import { CapabilitiesDtoSchema } from "@/schemas";
 import {
@@ -163,12 +163,12 @@ describe("action policy", () => {
 
   describe.each(routes)("$route", ({ action, body, method, path, runs = method }) => {
     const request = async (options: ManagementOptions) => {
-      const surface = createManagementSurface(options);
-      const capabilities = await handleManagementGet(surface, "/api/v1/capabilities");
+      const handle = createManagementHandler(options);
+      const capabilities = await handleManagementGet(handle, "/api/v1/capabilities");
 
       const response = await (action === "delete"
-        ? handleManagementDelete(surface, `/api/v1${path}`)
-        : handleManagementPost(surface, `/api/v1${path}`, body));
+        ? handleManagementDelete(handle, `/api/v1${path}`)
+        : handleManagementPost(handle, `/api/v1${path}`, body));
 
       return { response, capabilities: CapabilitiesDtoSchema.parse(await capabilities.json()) };
     };
@@ -188,7 +188,7 @@ describe("action policy", () => {
       [
         "in read-only mode",
         { monque: createFacade(), readOnly: true },
-        "Management surface is read-only",
+        "The Management API is read-only",
       ],
       ["without scheduler support", { monque: createFacade(method) }, "Unsupported action"],
       [
@@ -206,8 +206,8 @@ describe("action policy", () => {
   });
 
   it.each([
-    [`/jobs/${id}/actions/cancel`, undefined, "Management surface is read-only"],
-    ["/jobs/actions/cancel", { name: "mail" }, "Management surface is read-only"],
+    [`/jobs/${id}/actions/cancel`, undefined, "The Management API is read-only"],
+    ["/jobs/actions/cancel", { name: "mail" }, "The Management API is read-only"],
     [selected, { action: "cancel", ids }, "Unsupported action"],
     ["/processing/actions/pause", { instanceId }, "Unsupported action"],
   ])(
@@ -216,13 +216,13 @@ describe("action policy", () => {
       const authorize = vi.fn<() => boolean>(() => true);
       const getJob = vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null);
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: createManagementMonque({ getJob }),
         readOnly: true,
         authorize,
       });
 
-      await expectJsonResponse(await handleManagementPost(surface, `/api/v1${path}`, body), 403, {
+      await expectJsonResponse(await handleManagementPost(handle, `/api/v1${path}`, body), 403, {
         error,
       });
       expect(authorize).not.toHaveBeenCalled();
@@ -236,7 +236,7 @@ describe("action policy", () => {
       const read = vi.fn<() => Promise<never>>();
       const authorize = vi.fn<NonNullable<ManagementOptions["authorize"]>>(() => false);
 
-      const surface = createManagementSurface({
+      const handle = createManagementHandler({
         monque: {
           isRunning: () => true,
           listJobs: read,
@@ -249,8 +249,8 @@ describe("action policy", () => {
         authorize,
       });
 
-      const context = { managementContext: { role: "viewer" } };
-      await expectJsonResponse(await handleManagementGet(surface, `/api/v1${path}`, context), 403, {
+      const context = { role: "viewer" };
+      await expectJsonResponse(await handleManagementGet(handle, `/api/v1${path}`, context), 403, {
         error: "Read access denied",
       });
       expect(authorize).toHaveBeenCalledExactlyOnceWith({
@@ -263,14 +263,14 @@ describe("action policy", () => {
 
   it("reads the read-only option again for each request", async () => {
     const options = { monque: createFacade(), readOnly: false };
-    const surface = createManagementSurface(options);
+    const handle = createManagementHandler(options);
     options.readOnly = true;
-    const capabilities = await handleManagementGet(surface, "/api/v1/capabilities");
+    const capabilities = await handleManagementGet(handle, "/api/v1/capabilities");
     await expect(capabilities.json()).resolves.toMatchObject({ readOnly: true });
     await expectJsonResponse(
-      await handleManagementPost(surface, `/api/v1/jobs/${id}/actions/cancel`),
+      await handleManagementPost(handle, `/api/v1/jobs/${id}/actions/cancel`),
       403,
-      { error: "Management surface is read-only" },
+      { error: "The Management API is read-only" },
     );
   });
 });

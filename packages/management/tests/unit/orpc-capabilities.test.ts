@@ -1,12 +1,7 @@
 import { describe, expect, vi, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
-import type { ManagementOptions } from "@/index";
-import {
-  createManagementMonque,
-  expectJsonResponse,
-  handleManagementGet,
-} from "@tests/unit/management-test-utils";
+import { createManagementHandler } from "@/index";
+import { createManagementMonque, handleManagementGet } from "@tests/unit/management-test-utils";
 
 describe("capabilities", () => {
   it("evaluates one authorization check at a time by default", async () => {
@@ -14,7 +9,7 @@ describe("capabilities", () => {
     let active = 0;
     let maximum = 0;
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({}, { mutations: true }),
       authorize: async ({ action }) => {
         checks.push(action);
@@ -27,7 +22,7 @@ describe("capabilities", () => {
       },
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/capabilities");
+    const response = await handleManagementGet(handle, "/api/v1/capabilities");
 
     expect(response.status).toBe(200);
     expect(maximum).toBe(1);
@@ -47,7 +42,7 @@ describe("capabilities", () => {
     const gate: PromiseWithResolvers<void> = Promise.withResolvers();
     const checks: string[] = [];
 
-    const surface = createManagementSurface<{ user: string }>({
+    const handle = createManagementHandler<{ user: string }>({
       monque: createManagementMonque({}, { mutations: true }),
       parallelCapabilityChecks: true,
       authorize: async ({ action, context }) => {
@@ -58,14 +53,14 @@ describe("capabilities", () => {
       },
     });
 
-    const pending = Promise.all([
-      handleManagementGet(surface, "/api/v1/capabilities", {
-        managementContext: { user: "alice" },
-      }),
-      handleManagementGet(surface, "/api/v1/capabilities", {
-        managementContext: { user: "bob" },
-      }),
-    ]);
+    const pending = Promise.all(
+      ["alice", "bob"].map(
+        async (user) =>
+          await handle(new Request("https://management.example/api/v1/capabilities"), {
+            context: { user },
+          }),
+      ),
+    );
 
     try {
       await vi.waitFor(() => {
@@ -76,40 +71,11 @@ describe("capabilities", () => {
     }
 
     const [aliceResponse, bobResponse] = await pending;
-    await expect(aliceResponse.json()).resolves.toMatchObject({
+    await expect(aliceResponse?.json()).resolves.toMatchObject({
       actions: { read: true, retry: false, delete: false },
     });
-    await expect(bobResponse.json()).resolves.toMatchObject({
+    await expect(bobResponse?.json()).resolves.toMatchObject({
       actions: { read: false, retry: true, delete: false },
-    });
-  });
-
-  it.each<[string, Partial<ManagementOptions<{ role: string }>>]>([
-    ["authorize", { authorize: () => true }],
-    ["serializePayload", { serializePayload: async () => await Promise.resolve(null) }],
-    ["serializeText", { serializeText: async () => await Promise.resolve(null) }],
-    [
-      "serializePayloadByJobName",
-      { serializePayloadByJobName: { mail: async () => await Promise.resolve(null) } },
-    ],
-  ])("returns a clear error when managementContext is missing for %s", async (_hook, hooks) => {
-    const surface = createManagementSurface<{ role: string }>({
-      monque: createManagementMonque({}, { mutations: true }),
-      ...hooks,
-    });
-
-    const result = await surface.openApiHandler.handle(
-      new Request("https://management.example/api/v1/capabilities"),
-      {},
-    );
-
-    if (!result.matched) {
-      throw new Error("Expected oRPC OpenAPI handler to match capabilities route");
-    }
-
-    await expectJsonResponse(result.response, 500, {
-      error:
-        "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
     });
   });
 });
