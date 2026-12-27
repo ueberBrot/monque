@@ -82,6 +82,11 @@
     transition: stroke-dashoffset 220ms var(--ease-out);
   }
 }
+@media (max-width: 30rem) {
+  .schedule .outcome {
+    min-height: 4.8em;
+  }
+}
 @media (max-width: 62rem) {
   .schedule .head {
     grid-template-columns: minmax(0, 1fr);

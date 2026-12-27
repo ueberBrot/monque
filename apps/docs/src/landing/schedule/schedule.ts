@@ -9,6 +9,8 @@ const DAY = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", mo
 
 const WEEKDAY = new Intl.DateTimeFormat("en", { weekday: "short" });
 
+const MONTH = new Intl.DateTimeFormat("en", { month: "short" });
+
 const TIME = new Intl.DateTimeFormat("en", {
   hour: "2-digit",
   minute: "2-digit",
@@ -56,7 +58,7 @@ export const schedule = (root: HTMLElement): void => {
       }
     };
 
-    fill("weekday", ({ date }) => WEEKDAY.format(date));
+    fill("weekday", ({ date }) => `${WEEKDAY.format(date)}, ${MONTH.format(date)}`);
     fill("day", ({ date }) => String(date.getDate()));
     fill("time", ({ date }) => TIME.format(date));
     fill("mark", ({ state }) => state);

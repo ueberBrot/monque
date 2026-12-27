@@ -9,35 +9,44 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
     current: HTMLAnchorElement;
   }
 
-  const contents = document.querySelector<Contents>(".right-sidebar starlight-toc");
-  const panel = contents?.closest(".right-sidebar");
+  // The last sections cannot scroll to the top, so Starlight marks the section above them.
+  const markTarget = () => {
+    const { clientHeight, scrollHeight } = document.documentElement;
 
-  if (contents && panel) {
-    // The last sections cannot scroll to the top, so Starlight marks the section above them.
-    const markTarget = () => {
-      const { clientHeight, scrollHeight } = document.documentElement;
+    if (scrollY + clientHeight <= scrollHeight - 2) {
+      return;
+    }
+
+    for (const contents of document.querySelectorAll<Contents>(
+      "starlight-toc, mobile-starlight-toc",
+    )) {
       const link = [...contents.querySelectorAll("a")].find(({ hash }) => hash === location.hash);
 
-      if (link && scrollY + clientHeight > scrollHeight - 2) {
+      if (link) {
         contents.current = link;
       }
-    };
+    }
+  };
 
-    const markLater = () => {
-      requestAnimationFrame(() => setTimeout(markTarget, 60));
-    };
+  const markLater = () => {
+    requestAnimationFrame(() => setTimeout(markTarget, 60));
+  };
 
-    addEventListener("hashchange", markLater);
-    addEventListener("load", markLater);
+  addEventListener("hashchange", markLater);
 
-    // A long list scrolls with the page.
+  addEventListener("load", markLater);
+
+  const panel = document.querySelector(".right-sidebar");
+
+  // A long list scrolls with the page.
+  if (panel) {
     new MutationObserver(() => {
-      const link = contents.querySelector("[aria-current]")?.getBoundingClientRect();
+      const link = panel.querySelector("[aria-current]")?.getBoundingClientRect();
       const view = panel.getBoundingClientRect();
 
       if (link && (link.top < view.top || link.bottom > view.bottom)) {
         panel.scrollTop += link.top - view.top - view.height / 2;
       }
-    }).observe(contents, { subtree: true, attributeFilter: ["aria-current"] });
+    }).observe(panel, { subtree: true, attributeFilter: ["aria-current"] });
   }
 </script>

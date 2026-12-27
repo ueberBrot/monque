@@ -50,6 +50,9 @@
 }
 
 @media (max-width: 56rem) {
+  .retry .outcome {
+    min-height: 7.7rem;
+  }
   .retry .inner {
     align-items: stretch;
   }

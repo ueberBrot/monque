@@ -40,7 +40,7 @@
 }
 .hero .copy {
   position: relative;
-  z-index: 2;
+  z-index: 4;
   padding: clamp(1.75rem, 4.2vw, 3rem) var(--side) 0;
   pointer-events: none;
 }
@@ -63,8 +63,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem;
-  width: fit-content;
-  max-width: 100%;
+  max-width: 30rem;
   margin-top: 1.35rem;
 }
 .hero .copy .news {

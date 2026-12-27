@@ -135,7 +135,7 @@ export default defineConfig({
       customCss: ["./src/styles/tokens.css", "./src/styles/docs.css"],
       pagefind: {
         // The titles of the API reference repeat the words of the guides.
-        ranking: { pageLength: 0.5, termFrequency: 1, metaWeights: { title: 0.5 } },
+        ranking: { pageLength: 0.5, termFrequency: 1, metaWeights: { title: 0.3 } },
         index: { excludeSelectors: ['a[href*="/blob/main/packages/"]'] },
       },
       expressiveCode: {

@@ -480,6 +480,16 @@ site-search .pagefind-ui .pagefind-ui__message {
     width: 20%;
   }
 }
+/* A shadow at the side shows that a table scrolls. */
+.sl-markdown-content table[tabindex] {
+  background:
+    linear-gradient(to left, var(--sl-color-bg) 40%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to right, var(--sl-color-bg) 40%, transparent) left / 3rem 100% no-repeat local,
+    linear-gradient(to left, light-dark(#0b241933, #000000b0), transparent) right / 1rem 100%
+      no-repeat scroll,
+    linear-gradient(to right, light-dark(#0b241933, #000000b0), transparent) left / 1rem 100%
+      no-repeat scroll;
+}
 .sl-markdown-content .contains-task-list {
   padding: 0;
   list-style: none;
