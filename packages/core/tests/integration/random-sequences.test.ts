@@ -2,9 +2,15 @@ import { setTimeout as pauseFor } from "node:timers/promises";
 import { describe, expect, it } from "vite-plus/test";
 
 import { JobStateError, JobStatus, SchedulerStateError } from "@/index";
-import type { Monque, MonqueOptions } from "@/index";
+import type { Job, Monque, MonqueOptions } from "@/index";
+import { documentToJob } from "@/jobs";
+import { JobIntake } from "@/scheduler/services/job-intake.js";
+import { JobOwnership } from "@/scheduler/services/job-ownership.js";
 import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils";
+import { createMockContext } from "@tests/factories";
+import { createManualClock } from "@tests/setup/clock.js";
 import { act, checkSequences, SEQUENCES_TIMEOUT } from "@tests/setup/random-sequences.js";
+import { requireValue } from "@tests/setup/require-value.js";
 
 import { createOperationLog, waitUntil } from "./helpers.js";
 
@@ -422,6 +428,102 @@ describe("random call sequences", () => {
     };
   };
 
+  const prepareRecurrence = async () => {
+    const { clock, advance } = createManualClock(Date.UTC(2026, 0, 1, 12));
+    const collection = suite.db.collection(uniqueCollectionName("recurrence"));
+    const ctx = { ...createMockContext(), collection, clock };
+    const intake = new JobIntake(ctx);
+    const ownership = new JobOwnership(ctx);
+    const crons = ["0 0 * * *", "0 6 * * *"] as const;
+    let other = false;
+    let claims = 0;
+    let running: Job | null = null;
+
+    const schedule = async () =>
+      await intake.schedule(
+        "work",
+        {},
+        { cron: crons[other ? 1 : 0], timezone: "UTC", uniqueKey: "key" },
+      );
+
+    const { _id } = await schedule();
+    const read = async () => documentToJob(requireValue(await collection.findOne({ _id })));
+
+    return {
+      observe: async () => {
+        const { repeatInterval, nextRunAt, status, failCount } = await read();
+        const retrying = failCount > 0;
+
+        return {
+          retrying,
+          other: repeatInterval === crons[1],
+          running: status === JobStatus.PROCESSING,
+          // The date of a retry comes from neither expression.
+          ...(!retrying && { other_date: nextRunAt.getUTCHours() === 6 }),
+        };
+      },
+      perform: {
+        change: async () => {
+          other = !other;
+          await schedule();
+
+          return "change";
+        },
+        repeat: async () => {
+          await schedule();
+
+          return "repeat";
+        },
+        claim: async () => {
+          if (running) {
+            return null;
+          }
+
+          const { nextRunAt } = await read();
+          advance(nextRunAt.getTime() - clock.now());
+          claims += 1;
+
+          const { jobs } = await ownership.claim(
+            "work",
+            [String(claims)],
+            new AbortController().signal,
+          );
+
+          running = requireValue(jobs[0]);
+
+          return "claim";
+        },
+        complete: async () => {
+          if (!running) {
+            return null;
+          }
+
+          await ownership.completeOwned(running, new Date(clock.now()));
+          running = null;
+
+          return "complete";
+        },
+        fail: async () => {
+          if (!running) {
+            return null;
+          }
+
+          await ownership.failOwned(running, new Error("Failed"), {
+            maxAttempts: 100,
+            baseRetryInterval: 1000,
+            maxBackoffDelay: 1000,
+          });
+          running = null;
+
+          return "fail";
+        },
+      },
+      cleanup: async () => {
+        await collection.drop();
+      },
+    };
+  };
+
   const prepareConcurrency = async () => {
     const received: string[] = [];
     const operations = createOperationLog();
@@ -618,6 +720,20 @@ describe("random call sequences", () => {
             runs: 40,
           },
           prepareDeduplication,
+        ),
+      ).resolves.toBeUndefined();
+    },
+    SEQUENCES_TIMEOUT,
+  );
+
+  it(
+    "plans each run of a recurring job with its current cron expression",
+    async () => {
+      await expect(
+        checkSequences(
+          "recurrence",
+          { actions: ["change", "repeat", "claim", "complete", "fail"], runs: 60 },
+          prepareRecurrence,
         ),
       ).resolves.toBeUndefined();
     },

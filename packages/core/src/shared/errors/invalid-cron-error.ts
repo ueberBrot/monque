@@ -6,7 +6,7 @@ import { MonqueError } from "./monque-error.js";
  * @example
  * ```typescript
  * try {
- *   await monque.schedule('invalid cron', 'job', data);
+ *   await monque.schedule('report', null, { cron: 'invalid', uniqueKey: 'report' });
  * } catch (error) {
  *   if (error instanceof InvalidCronError) {
  *     console.error('Invalid expression:', error.expression);

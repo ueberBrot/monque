@@ -230,20 +230,19 @@ import { Cron, JobController } from "@monque/tsed";
 
 @JobController("report")
 export class ReportJobs {
-  @Cron("0 9 * * *", { name: "daily", timezone: "Europe/Berlin", uniqueKey: "report.daily" })
+  @Cron("0 9 * * *", { name: "daily", timezone: "Europe/Berlin" })
   async createDailyReport() {
     console.log("Creating the report");
   }
 }
 ```
 
-Always set a `uniqueKey`. Without it, every start of the application adds another recurring job.
+If you change the cron expression or the options in the code, the next start of the application
+[changes the job](/monque/core-concepts/scheduling/#call-schedule-at-every-start).
 
-A job with this key keeps its cron expression and its timezone. If you change them in the code,
-[cancel the old job](/monque/core-concepts/scheduling/#call-schedule-at-every-start) first.
-
-`@Cron` accepts the [schedule options](/monque/api/interfaces/scheduleoptions/), the worker options and
-`name`. Without `name`, the name of the method is used.
+`@Cron` accepts `timezone`, `priority`, `uniqueKey`, the worker options and `name`. The default of `name` is
+the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you rename
+the job, cancel the job with the old name.
 
 ## Add and read jobs
 

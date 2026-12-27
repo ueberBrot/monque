@@ -1,0 +1,64 @@
+// One recurring job whose cron expression `schedule()` changes between two values. `other` tells which
+// one is stored, and `other_date` which one the date of the next run comes from. A `retrying` job
+// waits for the retry of a failed run.
+struct Recurrence {
+    other: Bool,
+    other_date: Bool,
+    running: Bool,
+    retrying: Bool,
+}
+
+impl Recurrence {
+    action init() -> Recurrence {
+        Recurrence { other: false, other_date: false, running: false, retrying: false }
+    }
+
+    // A run that already started, or a retry, comes first. The date changes after it.
+    action change(self) -> Recurrence {
+        Self {
+            ..self,
+            other: !self.other,
+            other_date: if self.running || self.retrying { self.other_date } else { !self.other },
+        }
+    }
+
+    action repeat(self) -> Recurrence {
+        self
+    }
+
+    action claim(self) -> Recurrence {
+        require !self.running;
+        Self { ..self, running: true }
+    }
+
+    // The scheduler claimed the job with the old expression, but it uses the stored one.
+    action complete(self) -> Recurrence {
+        require self.running;
+        Self { ..self, running: false, retrying: false, other_date: self.other }
+    }
+
+    action fail(self) -> Recurrence {
+        require self.running;
+        Self { ..self, running: false, retrying: true }
+    }
+
+    action next(self) -> Recurrence {
+        any {
+            self.change(),
+            self.repeat(),
+            self.claim(),
+            self.complete(),
+            self.fail(),
+        }
+    }
+
+    fn waits_for_stored_expression(self) -> Bool {
+        (!self.running && !self.retrying) ==> self.other_date == self.other
+    }
+}
+
+model recurrence {
+    init = Recurrence::init;
+    next = Recurrence::next;
+    invariants = [Recurrence::waits_for_stored_expression];
+}

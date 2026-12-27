@@ -197,18 +197,24 @@ export interface EnqueueManyResult {
  *
  * @example
  * ```typescript
- * await monque.schedule('0 * * * *', 'hourly-cleanup', { dir: '/tmp' }, {
- *   uniqueKey: 'hourly-cleanup-job',
+ * await monque.schedule('clean-up', { dir: '/tmp' }, {
+ *   cron: '0 * * * *',
+ *   uniqueKey: 'clean-up-tmp',
  * });
  * ```
  */
 export interface ScheduleOptions extends JobWriteOptions {
-  /** A safe integer that applies to every run. Defaults to 0. */
-  priority?: number;
+  /** Five fields, or an expression such as `@daily`. */
+  cron: string;
+  /**
+   * Identifies the recurring job among the jobs with the same name. If it exists, `schedule()` changes
+   * it instead of adding another one.
+   */
+  uniqueKey: string;
   /** IANA timezone, for example `Europe/Berlin`. Defaults to the timezone of the server. */
-  timezone?: string;
-  /** Do not store the job if a pending or processing job with the same name has this key. */
-  uniqueKey?: string;
+  timezone?: string | undefined;
+  /** A safe integer that applies to every run. Defaults to 0, or to the priority of the existing job. */
+  priority?: number | undefined;
 }
 
 /** Second argument of every job handler. */

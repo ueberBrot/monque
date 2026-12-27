@@ -16,7 +16,7 @@ const filter = { name: "mail", status: "failed" } as const;
 const calls: SchedulerCall = {
   enqueue: ["enqueue", "mail", { to: "a" }, { runAt: new Date(0), uniqueKey: "a" }],
   enqueueMany: ["enqueueMany", [{ job: "mail", data: 1, priority: 5 }], {}],
-  schedule: ["schedule", "0 9 * * *", "mail", { to: "a" }, { timezone: "Europe/Berlin" }],
+  schedule: ["schedule", "mail", { to: "a" }, { cron: "0 9 * * *", uniqueKey: "a" }],
   cancelJob: ["cancelJob", id.toHexString()],
   retryJob: ["retryJob", id.toHexString(), { status: "failed" }],
   rescheduleJob: ["rescheduleJob", id.toHexString(), new Date(0)],

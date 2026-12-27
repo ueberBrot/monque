@@ -22,12 +22,18 @@ export interface JobMetadata {
 
 /** Options of `@Cron`: when the job runs, and how its worker runs it. */
 export interface CronDecoratorOptions<Name extends JobReference<null> = JobReference<null>>
-  extends ScheduleOptions, WorkerOptions {
+  extends Pick<ScheduleOptions, "timezone" | "priority">, WorkerOptions {
   /**
    * Job name without the namespace of the controller, or a definition, which has the full name.
    * @default the name of the method
    */
   name?: Name;
+
+  /**
+   * Identifies the recurring job. Each start of the application changes the job with this key.
+   * @default `cron:` and the full job name
+   */
+  uniqueKey?: string;
 }
 
 /** A method with `@Cron`. */

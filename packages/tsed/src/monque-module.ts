@@ -135,7 +135,12 @@ export class MonqueModule implements OnInit, OnDestroy {
 
         if ("pattern" in metadata) {
           // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
-          await monque.schedule(metadata.pattern, fullName, null, metadata.opts);
+          await monque.schedule(fullName, null, {
+            cron: metadata.pattern,
+            uniqueKey: metadata.opts.uniqueKey ?? `cron:${fullName}`,
+            timezone: metadata.opts.timezone,
+            priority: metadata.opts.priority,
+          });
         }
       }
     }

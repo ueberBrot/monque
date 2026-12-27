@@ -12,7 +12,6 @@ import type {
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { Job } from "@/jobs";
 import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
@@ -266,50 +265,31 @@ describe(JobIntake, () => {
 
     ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(error);
     ctx.mockCollection.findOne.mockResolvedValueOnce(null);
-    await expect(
-      intake.schedule("* * * * *", "work", {}, { uniqueKey: "shared" }),
-    ).rejects.toMatchObject({ cause: error });
-  });
-  describe("a stored job", () => {
-    const start = new Date("2026-01-01T00:30:00.000Z");
-    const nextHour = new Date("2026-01-01T01:00:00.000Z");
-
-    it.each<{
-      operation: string;
-      store: () => Promise<Job>;
-      stored: Pick<Job, "nextRunAt" | "repeatInterval">;
-    }>([
-      {
-        operation: "enqueue",
-        store: async () => await intake.enqueue("work", { x: 1 }),
-        stored: { nextRunAt: start },
-      },
-      {
-        operation: "schedule with a name for the interval",
-        store: async () => await intake.schedule(" @hourly ", "work", { x: 1 }),
-        stored: { nextRunAt: nextHour, repeatInterval: "@hourly" },
-      },
-    ])("of $operation is the job that the caller gets", async ({ store, stored }) => {
-      const insertedId = new ObjectId();
-      ctx.mockCollection.insertOne.mockResolvedValueOnce({ insertedId, acknowledged: true });
-      intake = new JobIntake({ ...ctx, clock: createManualClock(start.getTime()).clock });
-      const job = await store();
-
-      const document = {
-        name: "work",
-        data: { x: 1 },
-        priority: 0,
-        status: JobStatus.PENDING,
-        failCount: 0,
-        createdAt: start,
-        updatedAt: start,
-        ...stored,
-      };
-
-      expect(ctx.mockCollection.insertOne.mock.calls[0]?.[0]).toStrictEqual(document);
-      expect(job).toStrictEqual({ ...document, _id: insertedId });
-      expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("work", stored.nextRunAt);
+    await expect(intake.enqueue("work", {}, { uniqueKey: "shared" })).rejects.toMatchObject({
+      cause: error,
     });
+  });
+  it("returns the job that it stored", async () => {
+    const start = new Date("2026-01-01T00:30:00.000Z");
+    const insertedId = new ObjectId();
+    ctx.mockCollection.insertOne.mockResolvedValueOnce({ insertedId, acknowledged: true });
+    intake = new JobIntake({ ...ctx, clock: createManualClock(start.getTime()).clock });
+    const job = await intake.enqueue("work", { x: 1 });
+
+    const document = {
+      name: "work",
+      data: { x: 1 },
+      priority: 0,
+      status: JobStatus.PENDING,
+      failCount: 0,
+      nextRunAt: start,
+      createdAt: start,
+      updatedAt: start,
+    };
+
+    expect(ctx.mockCollection.insertOne.mock.calls[0]?.[0]).toStrictEqual(document);
+    expect(job).toStrictEqual({ ...document, _id: insertedId });
+    expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("work", start);
   });
   it.each([
     { status: JobStatus.PENDING, wakeups: 1 },
@@ -326,12 +306,16 @@ describe(JobIntake, () => {
   });
   it.each([
     { operation: "enqueue", store: async () => await intake.enqueue("work", {}) },
-    { operation: "schedule", store: async () => await intake.schedule("* * * * *", "work", {}) },
+    {
+      operation: "schedule",
+      store: async () => await intake.schedule("work", {}, { cron: "* * * * *", uniqueKey: "key" }),
+    },
   ])(
     "$operation rejects with a ConnectionError if the write fails",
     async ({ operation, store }) => {
       const cause = new Error("Database connection lost");
       ctx.mockCollection.insertOne.mockRejectedValueOnce(cause);
+      ctx.mockCollection.findOneAndUpdate.mockRejectedValueOnce(cause);
       await expect(store()).rejects.toStrictEqual(
         new ConnectionError(`Failed to ${operation} job: Database connection lost`, { cause }),
       );
@@ -346,7 +330,8 @@ interface Payload {
 
 const operations = [
   async (intake: JobIntake, data: Payload) => await intake.enqueue("work", data),
-  async (intake: JobIntake, data: Payload) => await intake.schedule("0 * * * *", "work", data),
+  async (intake: JobIntake, data: Payload) =>
+    await intake.schedule("work", data, { cron: "0 * * * *", uniqueKey: "key" }),
   async (intake: JobIntake, data: Payload) => await intake.enqueueMany([{ job: "work", data }]),
 ];
 
@@ -357,6 +342,7 @@ const intakeWithLimit = (maxPayloadSize: number, ignoreUndefined = false) => {
   ctx.mockCollection.bsonOptions = { ignoreUndefined };
   ctx.mockCollection.insertOne.mockRejectedValue(stored);
   ctx.mockCollection.bulkWrite.mockRejectedValue(stored);
+  ctx.mockCollection.findOneAndUpdate.mockRejectedValue(stored);
 
   return new JobIntake(ctx);
 };

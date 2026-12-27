@@ -1,6 +1,6 @@
 import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
-import { documentToJob, JobStatus } from "@/jobs";
+import { documentToJob, isRecurringJob, JobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
 import {
   calculateBackoffDelay,
@@ -88,6 +88,11 @@ const repeatOnce = async <T>(write: () => Promise<T>): Promise<T> => {
   }
 };
 
+const completion = (finishedAt: Date, fields: Partial<Job>) => ({
+  $set: { ...fields, updatedAt: finishedAt },
+  $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
+});
+
 interface ClaimedJobs {
   readonly jobs: Job[];
   /** Whether no other job was due. */
@@ -161,27 +166,54 @@ export class JobOwnership {
    */
   async completeOwned(job: Job, finishedAt: Date, repeated = false): Promise<Job | null> {
     return await this.ctx.observe("result.complete", async () => {
-      // A stored job can also hold null here.
-      const repeatInterval = job.repeatInterval ?? "";
+      if (!isRecurringJob(job)) {
+        return await this.storeResult(
+          job,
+          completion(finishedAt, { status: JobStatus.COMPLETED }),
+          repeated,
+        );
+      }
 
-      const completion =
-        repeatInterval === ""
-          ? { status: JobStatus.COMPLETED }
-          : {
-              status: JobStatus.PENDING,
-              nextRunAt: getNextStoredCronDate(repeatInterval, finishedAt, job.timezone),
-              failCount: 0,
-            };
-
-      return await this.storeResult(
-        job,
-        {
-          $set: { ...completion, updatedAt: finishedAt },
-          $unset: { ...CLAIM_CLEANUP_FIELDS, failReason: "" },
-        },
-        repeated,
-      );
+      return await this.completeRecurring(job, finishedAt, repeated);
     });
+  }
+  /** `schedule()` can change the cron expression and the timezone while the job runs. */
+  private async completeRecurring(
+    job: Job,
+    finishedAt: Date,
+    repeated: boolean,
+    { repeatInterval = "", timezone }: Pick<Job, "repeatInterval" | "timezone"> = job,
+  ): Promise<Job | null> {
+    const completed = await this.storeResult(
+      job,
+      completion(finishedAt, {
+        status: JobStatus.PENDING,
+        nextRunAt: getNextStoredCronDate(repeatInterval, finishedAt, timezone),
+        failCount: 0,
+      }),
+      repeated,
+      { repeatInterval, timezone: timezone ?? null },
+    );
+
+    if (completed) {
+      return completed;
+    }
+
+    // A stored result keeps the expression too, so this also finds a result without a response.
+    const document = await this.ctx.collection.findOne({ _id: job._id }, PRIMARY_READ);
+    const current = document && documentToJob(document);
+
+    if (!current || !isRecurringJob(current)) {
+      return null;
+    }
+
+    const isChanged = current.repeatInterval !== repeatInterval || current.timezone !== timezone;
+    // The expression can change back before this reads it.
+    const isOwned = current.status === JobStatus.PROCESSING && current.claimId === job.claimId;
+
+    return isChanged || isOwned
+      ? await this.completeRecurring(job, finishedAt, repeated, current)
+      : null;
   }
   /** Fail an owned job, either with a later retry or for good. */
   async failOwned(
@@ -304,6 +336,7 @@ export class JobOwnership {
     job: Job,
     update: { readonly $set: Document; readonly $unset: Document },
     repeated = false,
+    condition: Filter<Document> = {},
   ): Promise<Job | null> {
     const { collection } = this.ctx;
     let canBeStored = repeated;
@@ -313,7 +346,7 @@ export class JobOwnership {
       canBeStored = true;
 
       const updated = await collection.findOneAndUpdate(
-        this.ownedJobFilter(job),
+        { ...this.ownedJobFilter(job), ...condition },
         update,
         STORED_RESULT,
       );

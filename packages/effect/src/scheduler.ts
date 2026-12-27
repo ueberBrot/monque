@@ -78,12 +78,8 @@ export const makeScheduler = (
       ),
     enqueue: <T>(job: JobReference<T>, data: JobPayload<T>, options?: EnqueueOptions) =>
       call(async () => await monque.enqueue(job, data, options), failure.enqueue),
-    schedule: <T>(
-      cron: string,
-      job: JobReference<T>,
-      data: JobPayload<T>,
-      options?: ScheduleOptions,
-    ) => call(async () => await monque.schedule(cron, job, data, options), failure.schedule),
+    schedule: <T>(job: JobReference<T>, data: JobPayload<T>, options: ScheduleOptions) =>
+      call(async () => await monque.schedule(job, data, options), failure.schedule),
     enqueueMany: <References extends readonly JobReference[]>(
       jobs: EnqueueBatch<References>,
       options?: JobWriteOptions,

@@ -8,7 +8,7 @@ import type {
   WithId,
 } from "mongodb";
 
-import { documentToJob, JobStatus } from "@/jobs";
+import { documentToJob, isRecurringJob, JobStatus } from "@/jobs";
 import type {
   EnqueueJob,
   EnqueueManyResult,
@@ -19,6 +19,8 @@ import type {
 } from "@/jobs";
 import {
   getNextCronDate,
+  InvalidJobIdentifierError,
+  JobStateError,
   PayloadTooLargeError,
   toConnectionError,
   toError,
@@ -73,6 +75,81 @@ const newJob = <T>(
   ...(uniqueKey !== undefined && { uniqueKey }),
 });
 
+interface Schedule {
+  readonly data: unknown;
+  readonly repeatInterval: string;
+  readonly timezone: string | undefined;
+  readonly priority: number | undefined;
+  readonly nextRunAt: Date;
+  readonly now: Date;
+}
+
+/**
+ * Write a schedule to a new or an existing recurring job, and leave a job that runs once as it is. An
+ * existing job gets the new date only if it waits for its next run. A run that started or is due, or
+ * the retry of a failed run, comes first.
+ */
+const recurringUpdate = ({
+  data,
+  repeatInterval,
+  timezone,
+  priority,
+  nextRunAt,
+  now,
+}: Schedule): Document[] => {
+  const isNew = { $eq: [{ $type: "$status" }, "missing"] };
+
+  const runsOnce = {
+    $and: [{ $not: [isNew] }, { $eq: [{ $strLenBytes: { $ifNull: ["$repeatInterval", ""] } }, 0] }],
+  };
+
+  const hasOtherDates = {
+    $or: [
+      { $ne: ["$repeatInterval", repeatInterval] },
+      { $ne: [{ $ifNull: ["$timezone", null] }, timezone ?? null] },
+    ],
+  };
+
+  const waits = {
+    $and: [
+      { $eq: ["$status", JobStatus.PENDING] },
+      { $eq: ["$failCount", 0] },
+      { $gt: ["$nextRunAt", now] },
+    ],
+  };
+
+  const definition = {
+    repeatInterval,
+    // With `ignoreUndefined`, the driver removes an undefined value and leaves an empty expression.
+    data: { $literal: data ?? null },
+    timezone: timezone ?? "$$REMOVE",
+    priority: priority ?? { $ifNull: ["$priority", 0] },
+  };
+
+  const isChanged = {
+    $or: Object.entries(definition).map(([field, value]) => ({ $ne: [`$${field}`, value] })),
+  };
+
+  const fields = {
+    ...definition,
+    nextRunAt: {
+      $cond: [{ $or: [isNew, { $and: [hasOtherDates, waits] }] }, nextRunAt, "$nextRunAt"],
+    },
+    status: { $ifNull: ["$status", JobStatus.PENDING] },
+    failCount: { $ifNull: ["$failCount", 0] },
+    createdAt: { $ifNull: ["$createdAt", now] },
+    // After a lost response, a worker finds its stored result by this date.
+    updatedAt: { $cond: [isChanged, now, "$updatedAt"] },
+  };
+
+  const changes = Object.entries(fields).map(([field, value]): [string, Document] => [
+    field,
+    { $cond: [runsOnce, `$${field}`, value] },
+  ]);
+
+  return [{ $set: Object.fromEntries(changes) }];
+};
+
 /** The unique keys of failed writes, or null if anything else went wrong too. */
 const findConflicts = ({ result }: MongoBulkWriteError, jobs: NewJob[]): JobKey[] | null => {
   const conflicts = result.getWriteErrors().flatMap((writeError) => {
@@ -97,31 +174,56 @@ export class JobIntake {
   async enqueue<T>(name: string, data: T, options: EnqueueOptions = {}): Promise<Job<T>> {
     return await this.ctx.observe("intake.enqueue", async () => {
       const job = this.createJob(name, data, options);
+      const { session } = options;
 
-      return await this.persist("enqueue", job, options.session);
+      return await this.persist(
+        "enqueue",
+        async () =>
+          job.uniqueKey === undefined
+            ? await this.insert(job, session)
+            : await this.insertUnique(job, job.uniqueKey, session),
+        session,
+      );
     });
   }
   async schedule<T>(
-    cron: string,
     name: string,
     data: T,
-    options: ScheduleOptions = {},
+    { cron, uniqueKey, timezone, priority, session }: ScheduleOptions,
   ): Promise<Job<T>> {
     return await this.ctx.observe("intake.schedule", async () => {
-      this.validate(name, data, options);
-      const now = this.currentDate();
+      this.validate(name, data, { priority });
 
-      const job: NewJob<T> = {
-        ...newJob(name, data, options, now),
-        nextRunAt: getNextCronDate(cron, now, options.timezone),
-        repeatInterval: cron.trim(),
-      };
-
-      if (options.timezone !== undefined) {
-        job.timezone = options.timezone;
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Callers without types can omit the options of 1.x.
+      if (uniqueKey === undefined) {
+        throw new InvalidJobIdentifierError(
+          "uniqueKey",
+          "undefined",
+          "A recurring job needs a unique key, so that every start of the application finds it again.",
+        );
       }
 
-      return await this.persist("schedule", job, options.session);
+      validateUniqueKey(uniqueKey);
+
+      const planAt = (now: Date): Schedule => ({
+        data,
+        priority,
+        timezone,
+        now,
+        nextRunAt: getNextCronDate(cron, now, timezone),
+        repeatInterval: cron.trim(),
+      });
+
+      // Reject an invalid expression now. The date must come later, because the scheduler can still
+      // have to create its indexes.
+      planAt(this.currentDate());
+
+      return await this.persist(
+        "schedule",
+        async () =>
+          await this.upsertRecurring<T>({ name, uniqueKey }, planAt(this.currentDate()), session),
+        session,
+      );
     });
   }
   async enqueueMany(
@@ -153,7 +255,11 @@ export class JobIntake {
       nextRunAt: runAt === undefined ? now : new Date(runAt),
     };
   }
-  private validate(name: string, data: Job["data"], options: EnqueueOptions): void {
+  private validate(
+    name: string,
+    data: Job["data"],
+    options: Pick<ScheduleOptions, "priority"> & { readonly uniqueKey?: string },
+  ): void {
     validateJobName(name);
 
     if (options.uniqueKey !== undefined) {
@@ -196,16 +302,13 @@ export class JobIntake {
   }
   private async persist<T>(
     operation: "enqueue" | "schedule",
-    job: NewJob<T>,
+    store: () => Promise<Job<T>>,
     session: ClientSession | undefined,
   ): Promise<Job<T>> {
     await this.ctx.ensureReady(session);
 
     try {
-      const persisted =
-        job.uniqueKey === undefined
-          ? await this.insert(job, session)
-          : await this.insertUnique(job, job.uniqueKey, session);
+      const persisted = await store();
 
       if (persisted.status === JobStatus.PENDING) {
         this.notify([persisted], session);
@@ -214,7 +317,7 @@ export class JobIntake {
       return persisted;
     } catch (error) {
       // A transaction needs the driver's own error to decide about a retry.
-      if (session?.inTransaction() === true) {
+      if (error instanceof JobStateError || session?.inTransaction() === true) {
         throw error;
       }
 
@@ -265,6 +368,49 @@ export class JobIntake {
     }
 
     return documentToJob<T>(result);
+  }
+  /** Add the recurring job of a key, or change the one that exists. */
+  private async upsertRecurring<T>(
+    key: JobKey,
+    schedule: Schedule,
+    session: ClientSession | undefined,
+  ): Promise<Job<T>> {
+    const upsert = async () =>
+      await this.ctx.collection.findOneAndUpdate(
+        { ...key, status: ACTIVE_STATUSES },
+        recurringUpdate(schedule),
+        { upsert: true, returnDocument: "after", ...(session && { session }) },
+      );
+
+    let result: WithId<Document> | null;
+
+    try {
+      result = await upsert();
+    } catch (error) {
+      if (session?.inTransaction() === true || !isUniqueJobConflict(error)) {
+        throw error;
+      }
+
+      // Two upserts can both find no job. The second one then finds the job of the other.
+      result = await upsert();
+    }
+
+    if (!result) {
+      throw new Error("findOneAndUpdate returned no document");
+    }
+
+    const job = documentToJob<T>(result);
+
+    if (!isRecurringJob(job)) {
+      throw new JobStateError(
+        `Cannot schedule job: a job that runs once has the unique key "${key.uniqueKey}"`,
+        job._id.toHexString(),
+        job.status,
+        "schedule",
+      );
+    }
+
+    return job;
   }
   private async persistMany(
     jobs: NewJob[],

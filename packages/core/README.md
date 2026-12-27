@@ -37,10 +37,10 @@ await monque.start();
 
 await monque.enqueue(logMessage, { message: "Hello from Monque" });
 await monque.schedule(
-  "0 9 * * *",
   logMessage,
   { message: "Daily reminder" },
   {
+    cron: "0 9 * * *",
     timezone: "UTC",
     uniqueKey: "daily-reminder",
   },
@@ -80,7 +80,7 @@ disposal finishes.
 | Need                              | Use                                                                                                                                |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Immediate or delayed work         | `enqueue(name, data, { runAt?, uniqueKey?, priority? })`                                                                           |
-| Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                                                 |
+| Recurring work                    | `schedule(name, data, { cron, uniqueKey, timezone?, priority? })`                                                                  |
 | Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                                                             |
 | Jobs committed with business data | Pass `{ session }` to `enqueue()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction. Call `initialize()` before it |
 | Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()`                                                                        |
@@ -115,9 +115,9 @@ await monque.enqueue("send-email", { kind: "digest" }, { priority: -10 });
 await monque.enqueue("send-email", { kind: "password-reset" }, { priority: 10 });
 ```
 
-Duplicate submissions with an active unique key keep the existing Job's priority, payload,
-and schedule. Retries, rescheduling, stale recovery, and later recurring runs retain that
-priority. Public reads and lifecycle events include its numeric value. Use
+`enqueue()` and `enqueueMany()` do not change a Job that already has the unique key. `schedule()`
+changes the recurring Job of the key, but its priority only if you pass one. A Job keeps its priority
+when it is retried, rescheduled, recovered or repeated. Public reads and lifecycle events include its numeric value. Use
 `setJobPriority(id, priority)` to change a pending Job's priority without changing its
 scheduled time.
 
@@ -125,7 +125,7 @@ Jobs created before 1.18 can have no stored priority. They run after every other
 [start 1.22 once](https://ueberBrot.github.io/monque/core-concepts/scheduling/#jobs-without-a-priority)
 before you upgrade. Upgrade all producers and claiming schedulers for consistent ordering.
 If you manage indexes yourself, keep both the priority claim index and the deadline index. See
-[priority and index deployment guidance](https://ueberBrot.github.io/monque/advanced/production-checklist/#10-ensure-index-permissions).
+[priority and index deployment guidance](https://ueberBrot.github.io/monque/advanced/production-checklist/#9-ensure-index-permissions).
 
 ## Recovering interrupted work
 

@@ -186,7 +186,44 @@ await handler(
 );
 ```
 
-## Cron expressions
+## Recurring jobs
+
+`schedule()` takes the cron expression and the `uniqueKey` in its options, and both are required:
+
+```ts
+// 1.x
+await monque.schedule("0 9 * * *", "report", {}, { uniqueKey: "report" });
+
+// 2.0
+await monque.schedule("report", {}, { cron: "0 9 * * *", uniqueKey: "report" });
+```
+
+If the recurring job exists, `schedule()` now changes its cron expression, timezone and payload. Remove
+code that cancels the old job first. If a job that runs once has the same name and `uniqueKey`,
+`schedule()` throws a `JobStateError`.
+
+While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
+worker plans the next run with the values from the start of the current run.
+
+Recurring jobs that 1.x stored without a `uniqueKey` continue to run next to the new job. When no 1.x
+process runs anymore, find them in `mongosh`:
+
+```js
+const old = { repeatInterval: { $gt: "" }, uniqueKey: { $exists: false }, status: "pending" };
+
+db.monque_jobs.find(old, { name: 1, data: 1, repeatInterval: 1, timezone: 1 });
+```
+
+Then delete each job that your code now schedules with a `uniqueKey`. Select it by its ID, because other
+jobs with the same name can have another payload:
+
+```js
+db.monque_jobs.deleteMany({ ...old, _id: { $in: [ObjectId("...")] } });
+```
+
+A job that runs at that moment stays, so repeat both commands later.
+
+### Cron expressions
 
 An expression must have exactly five fields or be a name such as `@daily`. See
 [Cron expressions](/monque/core-concepts/scheduling/#cron-expressions). 1.x also accepted fewer
@@ -404,6 +441,8 @@ With `@monque/management-effect`:
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
 - The payload of a `@Cron` job is `null`. It was `{}`.
+- The default `uniqueKey` of a `@Cron` job is `cron:` and its full name. If you did not set a `uniqueKey` in 1.x,
+  [delete the old jobs](#recurring-jobs).
 - The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.

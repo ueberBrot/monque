@@ -134,6 +134,55 @@ describe(JobOwnership, () => {
     );
   });
 
+  it("plans the next run of a stored job with null as its timezone", async () => {
+    const { collection } = await insertDueJob(
+      fromAny({ repeatInterval: "@daily", timezone: null }),
+    );
+
+    const ownership = makeOwnership(collection, { now: () => 5000 });
+    const job = await claimJob(ownership, "claim-1");
+    await expect(ownership.completeOwned(job, new Date(5000))).resolves.toHaveProperty(
+      "status",
+      JobStatus.PENDING,
+    );
+  });
+
+  it("finds its own stored result, also if the schedule changed during the run", async () => {
+    const timezone = "UTC";
+    const { collection, read } = await insertDueJob({ repeatInterval: "0 9 * * *", timezone });
+    const ownership = makeOwnership(collection, { now: () => 5000 });
+    const job = await claimJob(ownership, "claim-1");
+    await collection.updateOne({}, { $set: { repeatInterval: "0 6 * * *" } });
+    const completed = await ownership.completeOwned(job, new Date(5000));
+    expect(completed).toMatchObject({ nextRunAt: new Date("1970-01-01T06:00:00Z") });
+    await expect(ownership.completeOwned(job, new Date(5000), true)).resolves.toStrictEqual(
+      await read(),
+    );
+  });
+
+  it("completes a run whose schedule changes and changes back during the write", async () => {
+    const { collection } = await insertDueJob({ repeatInterval: "0 9 * * *", timezone: "UTC" });
+    const ownership = makeOwnership(collection, { now: () => 5000 });
+    const job = await claimJob(ownership, "claim-1");
+
+    const change = async (repeatInterval: string) =>
+      await collection.updateOne({}, { $set: { repeatInterval } });
+
+    const findOneAndUpdate = collection.findOneAndUpdate.bind(collection);
+    vi.spyOn(collection, "findOneAndUpdate").mockImplementationOnce(async (...args) => {
+      await change("0 6 * * *");
+      const missed = await findOneAndUpdate(...args);
+      await change("0 9 * * *");
+
+      return missed;
+    });
+
+    await expect(ownership.completeOwned(job, new Date(5000))).resolves.toMatchObject({
+      status: JobStatus.PENDING,
+      nextRunAt: new Date("1970-01-01T09:00:00Z"),
+    });
+  });
+
   it("claims many jobs in their order, without those that another scheduler takes meanwhile", async () => {
     const collection = suite.db.collection(uniqueCollectionName("ownership"));
 
