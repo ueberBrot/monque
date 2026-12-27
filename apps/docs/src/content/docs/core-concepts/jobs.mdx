@@ -30,19 +30,19 @@ stateDiagram-v2
 | `failed`     | The last attempt failed.                    |
 | `cancelled`  | `cancelJob()` or `cancelJobs()` stopped it. |
 
-`JobStatus` from `@monque/core` has a constant for each status.
+`JobStatus` from `@monque/core` has a constant for each status, and is also their type.
 
 ## Add a job
 
-[`now()`](/monque/api/classes/monque/#now) adds a job that is due at once.
-[`enqueue()`](/monque/api/classes/monque/#enqueue) accepts a later date as `runAt`:
+[`enqueue()`](/monque/api/classes/monque/#enqueue) adds a job that is due at once, or later if you set
+`runAt`:
 
 ```typescript
 import { defineJob } from "@monque/core";
 
 const sendEmail = defineJob<{ to: string }>("send-email");
 
-await monque.now(sendEmail, { to: "ada@example.com" });
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
 
 await monque.enqueue(
   sendEmail,
@@ -51,11 +51,11 @@ await monque.enqueue(
 );
 ```
 
-Both return the stored job. You can add jobs before a worker for the name exists. If a job needs no payload,
+`enqueue()` returns the stored job. You can add jobs before a worker for the name exists. If a job needs no payload,
 pass `null`, because MongoDB stores `undefined` as `null` too.
 
 TypeScript checks the payload against the [definition](/monque/core-concepts/workers/#register-a-worker). You can also
-pass the name, for example `now("send-email", data)`. TypeScript then accepts every
+pass the name, for example `enqueue("send-email", data)`. TypeScript then accepts every
 payload.
 
 `priority` decides which due job of a name runs first. See
@@ -69,13 +69,13 @@ payload.
 ```typescript
 const result = await monque.enqueueMany([
   { job: sendEmail, data: { to: "ada@example.com" }, priority: 10, uniqueKey: "welcome-ada" },
-  { name: "send-reminder", data: { userId: "123" }, runAt: new Date(Date.now() + 3_600_000) },
+  { job: "send-reminder", data: { userId: "123" }, runAt: new Date(Date.now() + 3_600_000) },
 ]);
 
 console.log(result.insertedCount, result.deduplicatedCount);
 ```
 
-Each job has a definition as `job`, or a `name`.
+`job` is a definition or a name.
 
 Monque checks the whole batch first. If one job is invalid, it writes nothing. If two new jobs in the batch
 have the same name and `uniqueKey`, only one of them is stored, and it is not defined which one.
@@ -86,7 +86,7 @@ each job a `uniqueKey`, or write the batch in a transaction.
 
 ### Enqueue in a transaction
 
-Pass a MongoDB session to store jobs together with your other data. `enqueue()`, `now()`,
+Pass a MongoDB session to store jobs together with your other data. `enqueue()`,
 `enqueueMany()` and `schedule()` accept it:
 
 ```typescript
@@ -197,7 +197,7 @@ import { JobStatus } from "@monque/core";
 
 const job = await monque.getJob("507f1f77bcf86cd799439011");
 
-const { jobs } = await monque.getJobsWithCursor({
+const { jobs } = await monque.listJobs({
   filter: { name: "send-email", status: [JobStatus.PENDING, JobStatus.PROCESSING] },
   sort: { by: "nextRunAt", direction: "asc" },
   limit: 100,

@@ -1,5 +1,5 @@
 ---
-"@monque/core": minor
+"@monque/core": major
 ---
 
-The job that a handler receives is now typed as `PersistedJob`, so `job._id` is always defined.
+There is one type for a stored job, `Job`, with a required `_id` and `priority`. Remove `PersistedJob` and `isPersistedJob()`.

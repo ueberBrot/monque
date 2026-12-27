@@ -1,7 +1,7 @@
 ---
-"@monque/core": minor
+"@monque/core": major
 "@monque/effect": minor
-"@monque/tsed": minor
+"@monque/tsed": major
 ---
 
-`defineJob()` connects a job name with the type or the schema of its payload. Pass the definition instead of the name to `register()`, `enqueue()`, `enqueueMany()`, `now()`, `schedule()` and the `@Job` decorator of Ts.ED, and TypeScript checks the payload everywhere. The schema of a definition belongs in `defineJob()`. TypeScript rejects a `schema` in the options of `register()` or `@Job` next to a definition.
+`defineJob()` connects a job name with the type or the schema of its payload. Every method that takes a job name also takes the definition, and TypeScript then checks the payload. A schema now belongs in `defineJob()`, so `register()` and `@Job` no longer have a `schema` option and throw a `WorkerRegistrationError` if you pass one.

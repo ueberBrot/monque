@@ -22,7 +22,7 @@ it returns `null`.
 
 ## Pagination
 
-[`getJobsWithCursor()`](/monque/api/classes/monque/#getjobswithcursor) returns one page of jobs and a
+[`listJobs()`](/monque/api/classes/monque/#listjobs) returns one page of jobs and a
 cursor for the next page:
 
 ```typescript
@@ -32,10 +32,10 @@ const query = {
   limit: 20,
 } as const;
 
-const firstPage = await monque.getJobsWithCursor(query);
+const firstPage = await monque.listJobs(query);
 
 if (firstPage.hasNextPage) {
-  const nextPage = await monque.getJobsWithCursor({ ...query, cursor: firstPage.cursor });
+  const nextPage = await monque.listJobs({ ...query, cursor: firstPage.cursor });
   console.log(nextPage.jobs);
 }
 ```
@@ -53,7 +53,7 @@ Jobs can change between two pages. A query stops with an error after 30 seconds.
 
 ### Metadata-only listings
 
-[`getJobSummariesWithCursor()`](/monque/api/classes/monque/#getjobsummarieswithcursor) takes the same
+[`listJobSummaries()`](/monque/api/classes/monque/#listjobsummaries) takes the same
 options and returns jobs without `data`. MongoDB does not send the payloads, so this is faster for long
 lists.
 

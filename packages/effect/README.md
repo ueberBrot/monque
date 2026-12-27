@@ -30,7 +30,7 @@ const scheduler = MonqueScheduler.layer(client.db("app"), {}, (monque) =>
 
 const program = Effect.gen(function* () {
   const monque = yield* MonqueScheduler;
-  yield* monque.now(mail, { to: "ada@example.com" });
+  yield* monque.enqueue(mail, { to: "ada@example.com" });
   return yield* Effect.never;
 }).pipe(Effect.provide(scheduler));
 ```
