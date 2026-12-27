@@ -12,9 +12,6 @@ const ERROR_CODES = {
   503: "SERVICE_UNAVAILABLE",
 } as const satisfies Record<number, ORPCErrorCode>;
 
-/** The ESM and the CommonJS build each have their own class, and an application can load both. */
-const BRAND = Symbol.for("@monque/management/ManagementError");
-
 /** HTTP status of a `ManagementError`. */
 export type ManagementErrorStatus = keyof typeof ERROR_CODES;
 
@@ -38,16 +35,10 @@ export type ManagementErrorStatus = keyof typeof ERROR_CODES;
 export class ManagementError extends Error {
   public readonly status: ManagementErrorStatus;
 
-  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- `instanceof` accepts any value.
-  public static override [Symbol.hasInstance](value: unknown): boolean {
-    return value instanceof Error && BRAND in value;
-  }
-
   public constructor(status: ManagementErrorStatus, message: string, options?: ErrorOptions) {
     super(message, options);
     this.name = "ManagementError";
     this.status = status;
-    Object.defineProperty(this, BRAND, { value: true });
   }
 }
 
