@@ -4,8 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: Branch or tag with the documentation to publish, for example release/1.x.
-        type: string
+        description: Branch with the documentation of the latest stable release.
+        type: choice
+        options: [release/1.x, main]
         required: true
   workflow_call:
 
