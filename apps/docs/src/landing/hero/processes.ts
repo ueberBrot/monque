@@ -1,9 +1,11 @@
 /** The minutes of a lease. One second on the page is one minute in production. */
 export const LEASE = 5;
 
-/** How many jobs a process runs at most, and how many each one has at the start. */
+/** How many jobs a process runs at most. */
 const LIMIT = 5;
-const LOAD = [5, 3, 2];
+
+/** How many jobs each process has at the start. After one crash, the others have a place for all of them. */
+const LOADS = { 2: [3, 2], 3: [5, 3, 2] };
 
 export interface Process {
   readonly index: number;
@@ -42,31 +44,21 @@ const give = (job: Job, process: Process): number => {
   return place;
 };
 
-/** Stops a process. Its jobs keep their lease, but nobody renews it. */
-export const crash = (process: Process): Job[] => {
-  const lost = process.jobs.filter((job) => job !== null);
-  const lease = LEASE - Math.random() * 0.4;
-  process.up = false;
-  process.jobs.fill(null);
-
-  for (const job of lost) {
-    job.lease = lease;
-  }
-
-  return lost;
-};
-
 /** Processes that share the jobs of one collection, as Monque runs them. */
 export class Processes {
   readonly all: readonly Process[];
   readonly jobs = new Set<Job>();
+  /** How many jobs each process took since the last crash or start. */
+  readonly taken = new Map<Process, number>();
+  readonly #load: readonly number[];
   readonly #react: Reactions;
   #nextClaim = 0;
   #nextJob = 2;
 
-  constructor(count: number, react: Reactions) {
+  constructor(count: keyof typeof LOADS, react: Reactions) {
     this.#react = react;
-    this.all = LOAD.slice(0, count).map((_, index) => ({
+    this.#load = LOADS[count];
+    this.all = this.#load.map((_, index) => ({
       index,
       letter: "ABC".charAt(index),
       jobs: Array.from({ length: LIMIT }, () => null),
@@ -74,7 +66,7 @@ export class Processes {
     }));
 
     for (const process of this.all) {
-      for (let job = 0; job < LOAD[process.index]; job += 1) {
+      for (let job = 0; job < this.#load[process.index]; job += 1) {
         this.#add(process);
       }
     }
@@ -91,8 +83,38 @@ export class Processes {
       .toSorted((a, b) => (a.lease ?? 0) - (b.lease ?? 0));
   }
 
+  /** The jobs that no process claimed. */
+  get waiting(): Job[] {
+    return [...this.jobs].filter(({ owner }) => owner === null);
+  }
+
+  /** True when a crash is over: all leases ended, and no process can take another job. */
+  get settled(): boolean {
+    return (
+      this.lost.length === 0 &&
+      this.taken.size + this.waiting.length > 0 &&
+      (this.waiting.length === 0 || this.alive.every((process) => placeIn(process) === -1))
+    );
+  }
+
+  /** Stops a process. Its jobs keep their lease, but nobody renews it. */
+  crash(process: Process): Job[] {
+    const lost = process.jobs.filter((job) => job !== null);
+    const lease = LEASE - Math.random() * 0.4;
+    process.up = false;
+    process.jobs.fill(null);
+    this.taken.clear();
+
+    for (const job of lost) {
+      job.lease = lease;
+    }
+
+    return lost;
+  }
+
   /** A process that starts again has a new ID, so its old leases still have to end. */
   start(process: Process): void {
+    this.taken.clear();
     process.up = true;
     this.#nextJob = 0.2;
   }
@@ -138,7 +160,7 @@ export class Processes {
   }
 
   #claim(): void {
-    const job = [...this.jobs].find(({ owner }) => owner === null);
+    const job = this.waiting.at(0);
 
     const process = this.alive
       .filter((candidate) => placeIn(candidate) !== -1)
@@ -147,6 +169,7 @@ export class Processes {
 
     if (job && process) {
       this.#nextClaim = 0.16;
+      this.taken.set(process, (this.taken.get(process) ?? 0) + 1);
       this.#react.claimed(job, process, give(job, process));
     }
   }
@@ -169,9 +192,9 @@ export class Processes {
     const free = this.alive.filter((process) => placeIn(process) !== -1);
 
     const process =
-      free.find((candidate) => running(candidate) < LOAD[candidate.index]) ?? free.at(0);
+      free.find((candidate) => running(candidate) < this.#load[candidate.index]) ?? free.at(0);
 
-    const wanted = LOAD.slice(0, this.all.length).reduce((sum, load) => sum + load, 0);
+    const wanted = this.#load.reduce((sum, load) => sum + load, 0);
 
     if (process && this.jobs.size < wanted) {
       this.#add(process);

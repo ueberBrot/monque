@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { crash, LEASE, Processes } from "../../src/landing/hero/processes";
+import { newsOf } from "../../src/landing/hero/news";
+import { LEASE, Processes } from "../../src/landing/hero/processes";
 import type { Process } from "../../src/landing/hero/processes";
 
 const reactions = {
@@ -10,7 +11,7 @@ const reactions = {
   recovered() {},
 };
 
-const create = () => new Processes(3, reactions);
+const create = (count: 2 | 3 = 3) => new Processes(count, reactions);
 
 const pass = (processes: Processes, minutes: number, busy = false) => {
   for (let time = 0; time < minutes; time += 0.02) {
@@ -18,13 +19,13 @@ const pass = (processes: Processes, minutes: number, busy = false) => {
   }
 };
 
-const count = ({ jobs }: Process) => jobs.filter((job) => job !== null).length;
+const load = ({ jobs }: Process) => jobs.filter((job) => job !== null).length;
 
 describe(Processes, () => {
   it("gives the jobs of a crashed process to the others after its lease ended", () => {
     const processes = create();
     const [a, b, c] = processes.all;
-    crash(a);
+    processes.crash(a);
     pass(processes, LEASE - 1);
 
     expect(processes.lost).toHaveLength(5);
@@ -32,17 +33,17 @@ describe(Processes, () => {
     pass(processes, 3);
 
     expect(processes.lost).toHaveLength(0);
-    expect([a, b, c].map(count)).toStrictEqual([0, 5, 5]);
+    expect([a, b, c].map(load)).toStrictEqual([0, 5, 5]);
   });
 
   it("keeps an old lease when the process starts and crashes again", () => {
     const processes = create();
     const [a] = processes.all;
-    crash(a);
+    processes.crash(a);
     pass(processes, 1);
     const before = processes.lost.map(({ lease }) => lease);
     processes.start(a);
-    crash(a);
+    processes.crash(a);
 
     expect(processes.lost.map(({ lease }) => lease)).toStrictEqual(before);
   });
@@ -52,7 +53,7 @@ describe(Processes, () => {
     const [a] = processes.all;
 
     for (const process of processes.all) {
-      crash(process);
+      processes.crash(process);
     }
 
     pass(processes, 2 * LEASE);
@@ -62,7 +63,7 @@ describe(Processes, () => {
     processes.start(a);
     pass(processes, 3);
 
-    expect(count(a)).toBe(5);
+    expect(load(a)).toBe(5);
     expect([...processes.jobs].filter(({ owner }) => owner === null)).toHaveLength(5);
   });
 
@@ -74,5 +75,51 @@ describe(Processes, () => {
     expect(first.some((job) => processes.jobs.has(job))).toBe(false);
     expect(processes.jobs.size).toBeGreaterThan(0);
     expect(processes.jobs.size).toBeLessThanOrEqual(10);
+  });
+});
+
+describe(newsOf, () => {
+  it.each([2, 3] as const)("explains a crash with %s processes from start to end", (count) => {
+    const processes = create(count);
+    const [a] = processes.all;
+    processes.crash(a);
+
+    expect(newsOf(processes, "")).toMatch(/^Process A crashed\. Its lease ends in 4:/u);
+
+    pass(processes, LEASE + 1.5);
+
+    expect(processes.settled).toBe(true);
+    expect(newsOf(processes, "")).toMatch(
+      count === 2
+        ? /^The lease ended\. Process B took 3 jobs\.$/u
+        : /^The lease ended\. Process C took 3 jobs\. Process B took 2 jobs\.$/u,
+    );
+  });
+
+  it("counts the jobs that have no place", () => {
+    const processes = create();
+    const [a, b] = processes.all;
+    processes.crash(a);
+    processes.crash(b);
+    pass(processes, LEASE + 1.5);
+
+    expect(processes.settled).toBe(true);
+    expect(newsOf(processes, "")).toBe(
+      "The lease ended. Process C took 3 jobs. 5 jobs wait for a free place.",
+    );
+  });
+
+  it("does not repeat an old result after the next crash", () => {
+    const processes = create();
+    const [a, b] = processes.all;
+    processes.crash(a);
+    pass(processes, LEASE + 1.5);
+    processes.crash(b);
+
+    expect(newsOf(processes, "")).toMatch(/^Process B crashed\./u);
+
+    pass(processes, LEASE + 1.5);
+
+    expect(newsOf(processes, "")).toBe("The lease ended. 5 jobs wait for a free place.");
   });
 });

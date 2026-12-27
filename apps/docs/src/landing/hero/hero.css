@@ -269,6 +269,9 @@
   font-size: 0.875rem;
   line-height: 1.3;
 }
+.document :is(dt, dd) {
+  overflow-wrap: anywhere;
+}
 .document dd {
   font: 500 0.9688rem/1.35 var(--mono);
   font-variant-numeric: tabular-nums;
@@ -355,7 +358,9 @@
   .hero .copy .news {
     min-height: 4.35em;
   }
-  .sky .monastery {
+  .sky .monastery,
+  .process-a .cubes > :nth-child(n + 4),
+  .process-b .cubes > :nth-child(n + 3) {
     display: none;
   }
   .scene {
@@ -379,5 +384,8 @@
   }
   .wall .word {
     display: none;
+  }
+  .wall .button {
+    padding-inline: min(1.25rem, 3.5vw);
   }
 }

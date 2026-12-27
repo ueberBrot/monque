@@ -160,12 +160,12 @@ To delete jobs by other rules, call
 
 <Status />
 
-| Status       | Meaning                                     |
-| ------------ | ------------------------------------------- |
-| `pending`    | The job waits for its time or for a worker. |
-| `processing` | A worker runs the job.                      |
-| `completed`  | The job succeeded.                          |
-| `failed`     | The last attempt failed.                    |
-| `cancelled`  | You cancelled the job.                      |
+| Status       | Meaning                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pending`    | The job waits for its time or for a worker. `cancelJob()` makes it `cancelled`.                                              |
+| `processing` | A worker runs the job. It becomes `completed`, `failed`, or `pending` again for a retry, the next cron run or after a crash. |
+| `completed`  | The job succeeded.                                                                                                           |
+| `failed`     | The last attempt failed. `retryJob()` makes it `pending` again.                                                              |
+| `cancelled`  | You cancelled the job. `retryJob()` makes it `pending` again.                                                                |
 
 `JobStatus` from `@monque/core` has a constant for each status, and is also their type.

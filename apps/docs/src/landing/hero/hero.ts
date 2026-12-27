@@ -5,13 +5,9 @@ import { heightOf, separate, Solid, svg } from "../../art/solid";
 import { clamp } from "../../art/vector";
 import type { Vector } from "../../art/vector";
 import { FIGURE } from "./figure";
-import { crash, LEASE, Processes } from "./processes";
+import { clock, countOf, newsOf } from "./news";
+import { LEASE, Processes } from "./processes";
 import type { Job, Process } from "./processes";
-
-const jobs = (count: number) => `${count} ${count === 1 ? "job" : "jobs"}`;
-
-const clock = (minutes: number) =>
-  `${Math.floor(minutes)}:${String(Math.floor((minutes % 1) * 60)).padStart(2, "0")}`;
 
 const write = (node: Element, text: string) => {
   if (node.textContent !== text) {
@@ -106,7 +102,7 @@ class Post {
   /** `lease` is the time until the oldest lease of a crash ends, or `null` without a crash. */
   show(process: Process, lease: number | null): void {
     const count = process.jobs.filter((job) => job !== null).length;
-    const work = count > 0 ? `Runs ${jobs(count)}` : "Waits for jobs";
+    const work = count > 0 ? `Runs ${countOf(count)}` : "Waits for jobs";
     write(this.#status, process.up ? work : "Crashed");
     write(this.#action, process.up ? "Crash" : "Start");
     this.#node.classList.toggle("down", !process.up);
@@ -116,7 +112,14 @@ class Post {
   }
 }
 
-const play = (root: HTMLElement, signal: AbortSignal) => {
+interface Options {
+  /** The text for the time when nothing happens. */
+  text: string;
+  paused: boolean;
+  signal: AbortSignal;
+}
+
+const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
   const scene = find(root, ".scene", HTMLElement);
   const stage = find(root, ".stage", SVGSVGElement);
   const live = find(root, "[data-live]", HTMLElement);
@@ -140,8 +143,7 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
   const leaving = new Set<Solid>();
   /** The job in the panel that shows the document in MongoDB. */
   let shown: Job | null = null;
-  /** What happened last. */
-  let last = news.textContent ?? "";
+  let note = text;
 
   const measure = () => {
     const box = scene.getBoundingClientRect();
@@ -170,8 +172,8 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
     write(expiry, owner ? time : "not set");
   };
 
-  const say = (text: string) => {
-    live.textContent = text;
+  const say = (message: string) => {
+    write(live, message);
   };
 
   const rest = () => {
@@ -183,11 +185,10 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
     }
   };
 
-  const takers = new Map<Process, number>();
   let ready = false;
   measure();
 
-  const processes = new Processes(posts.length, {
+  const processes = new Processes(posts.length === 2 ? 2 : 3, {
     added(job, { index }, place) {
       const post = posts[index];
 
@@ -219,16 +220,8 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
         arc: (300 + far * 900) * unit,
       });
       post.reach();
-      takers.set(process, (takers.get(process) ?? 0) + 1);
 
-      if ([...processes.jobs].every(({ owner }) => owner)) {
-        const parts = [...takers].map(
-          ([{ letter }, count]) => `Process ${letter} took ${jobs(count)}.`,
-        );
-
-        last = `The lease ended. ${parts.join(" ")}`;
-        say(last);
-        takers.clear();
+      if (processes.waiting.length === 0) {
         setTimeout(rest, 1500);
       }
 
@@ -283,21 +276,18 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
       posts[process.index].show(process, oldest?.lease ?? null);
     }
 
-    const [next] = lost;
-    let text = last;
-    let action = "Crash a process";
+    const sentence = newsOf(processes, note);
+    write(news, sentence);
 
-    if (alive.length === 0) {
-      text = "No process runs. The jobs wait in MongoDB until you start one.";
-      action = "Start the processes";
-    } else if (lost.length > 0) {
-      const count = lost.filter(({ lease }) => lease === next.lease).length;
-      text = `Process ${next.owner?.letter} crashed. Its lease ends in ${clock(next.lease ?? 0)}. Then another process takes its ${jobs(count)}.`;
-      action = calm() ? "Let the lease end" : action;
+    if (processes.settled) {
+      say(sentence);
     }
 
-    write(news, text);
-    write(crashOne, action);
+    if (alive.length === 0) {
+      write(crashOne, "Start the processes");
+    } else {
+      write(crashOne, calm() && lost.length > 0 ? "Let the lease end" : "Crash a process");
+    }
 
     if (shown && shown.lease !== null) {
       describe();
@@ -351,31 +341,30 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
     moves: () => true,
   });
 
-  const run = (paused: boolean) => {
-    loop.paused = paused;
-    scene.classList.toggle("paused", paused);
-    pause.setAttribute("aria-label", paused ? "Play the scene" : "Pause the scene");
+  const setPaused = (on: boolean) => {
+    loop.paused = on;
+    scene.classList.toggle("paused", on);
+    pause.setAttribute("aria-label", on ? "Play the scene" : "Pause the scene");
   };
 
   pause.addEventListener(
     "click",
     () => {
-      run(!loop.paused);
+      setPaused(!loop.paused);
     },
     { signal },
   );
 
   /** With reduced motion, the lease stays visible until the reader lets it end. */
   const go = (seconds: number) => {
-    show();
-    run(false);
+    setPaused(false);
     loop.start(seconds);
   };
 
   const stop = (process: Process) => {
     const post = posts[process.index];
-    const lost = crash(process);
-    takers.clear();
+    const lost = processes.crash(process);
+    note = `Process ${process.letter} crashed. It ran no jobs.`;
 
     for (const [index, job] of lost.entries()) {
       solids.get(job)?.fall(1000 * post.step.unit, index * 0.05);
@@ -390,15 +379,15 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
       posts[index].glance(index > process.index ? -46 : 46);
     }
 
-    say(`Process ${process.letter} crashed. ${jobs(lost.length)} fell down. The lease still runs.`);
+    say(newsOf(processes, note));
     go(3);
   };
 
   const start = (process: Process) => {
     processes.start(process);
     posts[process.index].set("off", false);
-    last = `Process ${process.letter} started.`;
-    say(last);
+    note = `Process ${process.letter} started.`;
+    say(note);
     go(3);
   };
 
@@ -434,8 +423,6 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
       for (const stopped of processes.all) {
         start(stopped);
       }
-
-      last = "The processes run again. They claim the jobs that wait.";
     }
   };
 
@@ -443,7 +430,8 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
 
   ready = true;
   root.classList.add("live");
-  loop.start();
+  say("");
+  setPaused(paused);
 
   const resize = new ResizeObserver(() => {
     const before = [...solids.values()].map((solid) => {
@@ -472,16 +460,19 @@ const play = (root: HTMLElement, signal: AbortSignal) => {
     resize.disconnect();
     stage.replaceChildren();
   });
+
+  return loop;
 };
 
 /** Phones show two processes. If the number changes, the scene starts again. */
 export const hero = (root: HTMLElement): void => {
   const wide = matchMedia("(min-width: 45rem)");
+  const text = find(root, "[data-news]", HTMLElement).textContent?.trim() ?? "";
   let run = new AbortController();
-  play(root, run.signal);
+  let loop = play(root, { text, paused: false, signal: run.signal });
   wide.addEventListener("change", () => {
     run.abort();
     run = new AbortController();
-    play(root, run.signal);
+    loop = play(root, { text, paused: loop.paused, signal: run.signal });
   });
 };

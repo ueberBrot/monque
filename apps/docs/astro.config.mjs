@@ -54,6 +54,7 @@ const dashboardSetup = `${base}/dashboard/setup/`;
 export default defineConfig({
   base,
   compressHTML: true,
+  trailingSlash: "always",
   vite: {
     environments: {
       prerender: {
@@ -120,6 +121,7 @@ export default defineConfig({
       components: {
         Head: "./src/components/head.astro",
         Header: "./src/components/header.astro",
+        MarkdownContent: "./src/components/markdown-content.astro",
         PageTitle: "./src/components/page-title.astro",
         SiteTitle: "./src/components/site-title.astro",
         TableOfContents: "./src/components/table-of-contents.astro",
@@ -235,7 +237,7 @@ export default defineConfig({
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
       ],
       plugins: [
-        starlightLlmsTxt(),
+        starlightLlmsTxt({ promote: ["getting-started/quick-start", "getting-started/packages"] }),
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),

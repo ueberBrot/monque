@@ -50,9 +50,13 @@ export class Loop {
       }
 
       this.#scene.draw();
-    } else if (this.#runs && this.#frame === undefined) {
-      this.#last = performance.now();
-      this.#frame = requestAnimationFrame(this.#run);
+    } else if (this.#frame === undefined) {
+      if (this.#runs) {
+        this.#last = performance.now();
+        this.#frame = requestAnimationFrame(this.#run);
+      } else {
+        this.#scene.draw();
+      }
     }
   }
 

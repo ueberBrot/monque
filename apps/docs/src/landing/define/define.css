@@ -8,6 +8,7 @@
   justify-self: center;
 }
 .choices {
+  min-width: 0;
   display: grid;
   gap: 0.5rem;
   margin: 1.6rem 0 1.2rem;
@@ -36,6 +37,9 @@
 .choices label:has(:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+.choices code {
+  overflow-wrap: anywhere;
 }
 .choices input {
   flex: none;

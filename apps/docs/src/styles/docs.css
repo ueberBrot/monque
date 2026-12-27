@@ -157,14 +157,48 @@ button[data-open-modal] > kbd {
   background: light-dark(#1c6d4c, #1a4a37);
 }
 site-search dialog {
+  --focus: light-dark(#125239, #fff);
   border: 3px solid var(--outline);
   border-radius: 14px;
   background: var(--card);
   color: var(--fg);
 }
+/* Names from the API are longer than a phone is wide. */
+site-search .pagefind-ui :is(div, li) {
+  min-width: 0;
+}
+site-search .pagefind-ui :is(a, p, mark) {
+  overflow-wrap: anywhere;
+}
 @media (max-width: 49.99rem) {
   .bar {
-    gap: 0.25rem;
+    gap: min(0.25rem, 1vw);
+  }
+  /* The header keeps its place on phones if the reader makes the text larger. */
+  header.header {
+    padding-inline-start: min(var(--sl-nav-pad-x), 4vw);
+  }
+  :root:not([data-has-sidebar]) header.header {
+    padding-inline-end: min(var(--sl-nav-pad-x), 4vw);
+  }
+  .brand {
+    gap: min(0.6rem, 2.4vw);
+    font-size: min(1.35rem, 5.5vw);
+  }
+  .brand img {
+    width: min(2.6rem, 10.7vw);
+    height: auto;
+  }
+  .brand small {
+    padding-inline: min(0.5rem, 2vw);
+    font-size: min(0.8125rem, 3.4vw);
+  }
+  .bar .links a {
+    padding-inline: min(0.7rem, 2.9vw);
+    font-size: min(1.0625rem, 4.4vw);
+  }
+  :is(.theme-button, button[data-open-modal]) {
+    width: min(2.75rem, 11.3vw);
   }
   .bar .wide,
   [data-has-sidebar] .bar .links {
@@ -174,7 +208,6 @@ site-search dialog {
     flex: none;
   }
   button[data-open-modal] {
-    width: 2.75rem;
     justify-content: center;
     border: 0;
     background: none;
@@ -193,7 +226,7 @@ site-search dialog {
 
 /* The menu button of small screens. */
 .sl-menu-button.sl-menu-button {
-  --sl-menu-button-size: 2.75rem;
+  --sl-menu-button-size: min(2.75rem, 11.3vw);
   align-items: center;
   justify-content: center;
   border-radius: 10px;
@@ -230,8 +263,16 @@ site-search dialog {
   border: 0;
   padding: 0;
 }
-.sidebar-content ul ul ul {
+.sidebar-content ul ul > li:has(> details) {
   padding-inline-start: 0.7rem;
+}
+.sidebar-content ul ul ul {
+  padding-inline-start: 0.3rem;
+}
+.sidebar-content ul ul summary .large {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 500;
 }
 .sidebar-content [aria-current="page"],
 .sidebar-content [aria-current="page"]:is(:hover, :focus) {
