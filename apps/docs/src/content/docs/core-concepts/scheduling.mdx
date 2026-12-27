@@ -17,10 +17,10 @@ Call `schedule()` at every start of your application. The first call adds the jo
 name and `uniqueKey` and change it to the new values. To change a schedule, change your code and deploy it.
 
 A [worker](/monque/core-concepts/workers/) runs the job like any other job. Each run finishes before the next
-one starts. If the application was not running at a cron date, Monque skips this date.
+one starts. If the application was not running at one or more cron dates, the job runs once at the next start.
 
 A failed run is [retried](/monque/core-concepts/retry/). If the last attempt fails, the job stops repeating
-until you [retry it](/monque/core-concepts/management/#change-one-job).
+until you [retry it](/monque/core-concepts/management/#change-one-job) or call `schedule()` again.
 
 ### What a later call changes
 
@@ -29,7 +29,7 @@ until you [retry it](/monque/core-concepts/management/#change-one-job).
 - The priority changes only if you pass one.
 - If the job is due, runs or waits for a retry, this run comes first. The run after it uses the new
   expression.
-- If you cancelled the job, the call adds a new one.
+- If you cancelled the job, or its last attempt failed, the call adds a new one.
 - If a job that runs only once has the same name and `uniqueKey`, the call throws a `JobStateError`.
 
 ## Cron expressions
@@ -77,11 +77,13 @@ day in spring, so the job runs at 3:30. In autumn 2:30 exists twice, and the job
 2. Cancel or delete the job while it waits for its next run:
 
 ```typescript
-import { isRecurringJob } from "@monque/core";
+const { jobs } = await monque.listJobs({
+  filter: { name: weeklyReport, status: "pending" },
+  limit: 1000,
+});
+const job = jobs.find(({ uniqueKey }) => uniqueKey === "weekly-report");
 
-const { jobs } = await monque.listJobs({ filter: { name: "weekly-report", status: "pending" } });
-
-for (const job of jobs.filter(isRecurringJob)) {
+if (job) {
   await monque.cancelJob(job._id.toHexString());
 }
 ```

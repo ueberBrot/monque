@@ -19,7 +19,7 @@ docker exec -it mongodb mongosh --eval "rs.initiate({ _id: 'rs0', members: [{ _i
 If the second command cannot connect, wait a few seconds and run it again.
 
 The commands start a replica set, which Monque needs for [Change Streams](/monque/advanced/change-streams/)
-and transactions. A standalone server works too, but new jobs then start up to one second later.
+and transactions. A standalone server works too, but jobs from other processes then start up to one second later.
 
 ## 2. Install Monque
 

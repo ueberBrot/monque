@@ -117,7 +117,8 @@ For traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/)
 
 ## Create the indexes yourself
 
-The scheduler creates its indexes when it starts. If its database user does not have this permission, set
+The first call that uses the database creates the indexes, also in an application that only adds jobs. The
+database user needs the permission even if the indexes exist. If the user does not have it, set
 `skipIndexCreation: true`. Then run this in `mongosh` with your collection name:
 
 ```javascript

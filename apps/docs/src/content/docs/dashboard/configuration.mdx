@@ -9,6 +9,7 @@ Pass the options to `createDashboardExpressRouter()` or `createDashboardEffectLa
 | Option              | Meaning                                                                                                     |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `apiBaseUrl`        | Path or URL of the Management API, without `/api/v1`. In Express, the default is the path of the Dashboard. |
+| `basePath`          | Only for Effect, and required there: the path of the Dashboard. The Management API needs another path.      |
 | `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                     |
 | `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame).         |
 

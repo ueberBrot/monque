@@ -56,10 +56,12 @@ if (firstPage.hasNextPage) {
 | [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | The job is gone. A worker that runs it is not stopped. |
 
 If the job does not exist, `deleteJob()` returns `false` and the other methods return `null`. If the job has
-another status, the method throws a `JobStateError`.
+another status, the method throws a `JobStateError`. To cancel a job twice is not an error.
 
 `retryJob()` and `deleteJob()` accept the status that you expect, for example
 `deleteJob(id, { status: "failed" })`. If the status changed in the meantime, they throw a `JobStateError` too.
+
+`retryJob()` also throws it while another waiting or running job has the same `uniqueKey`.
 
 ## Change many jobs
 
@@ -67,7 +69,8 @@ These methods change every job that matches:
 
 ```typescript
 await monque.cancelJobs({ name: "send-email" });
-await monque.retryJobs({ name: "send-email", status: "failed" });
+
+const { errors } = await monque.retryJobs({ name: "send-email", status: "failed" });
 
 const { count } = await monque.deleteJobs({
   status: ["completed", "cancelled"],
@@ -78,7 +81,7 @@ const { count } = await monque.deleteJobs({
 You can combine `name`, `status`, `createdBefore` and `createdAfter`. An empty object `{}` matches every job.
 
 `cancelJobs()` changes only pending jobs. `retryJobs()` changes only failed and cancelled jobs, and spreads
-them over 30 seconds. `deleteJobs()` deletes jobs with every status, also running ones.
+them over 30 seconds. A job whose `uniqueKey` another job uses stays as it is and is in `errors`. `deleteJobs()` deletes jobs with every status, also running ones.
 
 ## Count jobs
 

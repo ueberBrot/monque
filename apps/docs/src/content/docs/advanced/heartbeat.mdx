@@ -37,7 +37,7 @@ const monque = new Monque(db, { leaseDuration: 10 * 60 * 1000 });
 
 Choose a lease that is longer than the longest time that your workers block the event loop. Heartbeats
 cannot run while the event loop is blocked. If several jobs run at once, their blocking times add up. The
-process renews the lease after a tenth of this time, but at least every 30 seconds.
+process renews the lease after a tenth of `leaseDuration`, but at least every 30 seconds.
 
 ## If two processes run the same job
 
