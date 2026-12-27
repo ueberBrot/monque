@@ -22,7 +22,7 @@ jobs:
       id-token: write
     timeout-minutes: 15
     outputs:
-      published: ${{ steps.changesets.outputs.published }}
+      stable: ${{ steps.stable.outputs.stable }}
       dashboard-version: ${{ steps.dashboard.outputs.version }}
     steps:
       - name: Generate App Token
@@ -69,6 +69,14 @@ jobs:
           version=$(jq -r '.[] | select(.name == "@monque/dashboard") | .version' <<< "$PUBLISHED_PACKAGES")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - name: Look for the prerelease mode
+        id: stable
+        if: steps.changesets.outputs.published == 'true'
+        run: |
+          if [[ ! -f .changeset/pre.json ]]; then
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+          fi
+
   dashboard-image:
     needs: release
     if: needs.release.outputs.dashboard-version != ''
@@ -81,7 +89,7 @@ jobs:
 
   deploy-docs:
     needs: release
-    if: needs.release.outputs.published == 'true'
+    if: needs.release.outputs.stable == 'true'
     uses: ./.github/workflows/deploy-docs.yml
     permissions:
       contents: read

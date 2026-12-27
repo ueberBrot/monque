@@ -15,6 +15,10 @@ Monque runs background jobs in Node.js applications and stores them in MongoDB. 
 collection, and workers in one or more processes run them. A Dashboard and a Management API show the jobs
 and let you retry, cancel or change them.
 
+This branch contains Monque 2.0, which is not released yet. The public documentation and the `latest` packages
+belong to `@monque/core` 1.22. Their source is on [release/1.x](https://github.com/ueberBrot/monque/tree/release/1.x), and the guides for
+2.0 are in [apps/docs](./apps/docs/src/content/docs).
+
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Quick start](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
 [Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/)
@@ -133,6 +137,14 @@ choose updates in Taze and refresh `bun.lock`.
 ### Documentation
 
 The documentation site is in [apps/docs](./apps/docs). `vp run @monque/docs#dev` starts it on your computer.
+
+The public site describes the latest stable release. Each stable release from `main` publishes it. A prerelease
+does not. Until 2.0.0 is out, the documentation of the latest stable release is on `release/1.x`. To publish it
+again, run:
+
+```bash
+gh workflow run deploy-docs.yml --ref main -f ref=release/1.x
+```
 
 ## Inspired by
 
