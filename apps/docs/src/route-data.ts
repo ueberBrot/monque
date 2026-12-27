@@ -8,7 +8,7 @@ const banner =
   base === "/monque/next"
     ? {
         content:
-          "These docs describe a prerelease. Install each Monque package with the tag next, for example @monque/core@next.",
+          "These docs describe a prerelease. When it is on npm, install each Monque package with the tag next, for example @monque/core@next.",
       }
     : undefined;
 

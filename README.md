@@ -22,7 +22,7 @@ belong to `@monque/core` 1.22. Their source is on
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Quick start](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
-[Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/)
+[Dashboard](https://ueberBrot.github.io/monque/dashboard/express/)
 
 ## Quick start
 
@@ -67,7 +67,7 @@ process.once("SIGTERM", shutdown);
 - Add a job in [your own MongoDB transaction](https://ueberBrot.github.io/monque/core-concepts/jobs/#add-jobs-in-a-transaction).
 - [Retry](https://ueberBrot.github.io/monque/core-concepts/retry/) failed jobs with a growing delay.
 - Run a job again if [its process crashes](https://ueberBrot.github.io/monque/advanced/heartbeat/).
-- See and change jobs in a [Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/).
+- See and change jobs in a [Dashboard](https://ueberBrot.github.io/monque/dashboard/express/).
 
 A job can run more than once, for example after a crash. Write workers that are
 [safe to repeat](https://ueberBrot.github.io/monque/core-concepts/jobs/#write-handlers-that-are-safe-to-repeat).
