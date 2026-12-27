@@ -68,9 +68,9 @@ export class MonqueModule implements OnInit, OnDestroy {
   }
 
   /** Ts.ED runs all `$onInit` hooks at the same time. Jobs need providers that finished theirs. */
-  $afterInit(): void {
+  async $afterInit(): Promise<void> {
     if (this.monque && this.monqueConfig.disableJobProcessing !== true) {
-      this.monque.start();
+      await this.monque.start();
       this.logger.info("Monque: Started successfully");
     }
   }

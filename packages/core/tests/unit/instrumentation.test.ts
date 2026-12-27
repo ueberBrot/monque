@@ -46,7 +46,7 @@ describe("instrumentation", () => {
 
     await surrounding.run("request", async () => {
       await scheduler.enqueue(NAME, {});
-      scheduler.start();
+      await scheduler.start();
     });
     order.push(await handled.promise);
     await scheduler.dispose();
@@ -75,7 +75,7 @@ describe("instrumentation", () => {
       throw error;
     });
 
-    scheduler.start();
+    await scheduler.start();
     await vi.waitFor(() => {
       expect(find("result.fail")).toMatchObject({ parent: "dispatch" });
     });

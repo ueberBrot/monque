@@ -59,7 +59,7 @@ describe("shutdown", () => {
     monque.register("barrier", () => {});
     await monque.enqueue("work", {});
     const other = await monque.enqueue("other", {});
-    monque.start();
+    await monque.start();
     const { job, signal } = await started.promise;
     const otherSignal = await startedOther.promise;
 
@@ -76,7 +76,7 @@ describe("shutdown", () => {
 
     const waiting = await monque.enqueue("work", {}, { priority: 1 });
     const barrier = await monque.enqueue("barrier", {});
-    monque.start();
+    await monque.start();
     await waitForStatus(monque, barrier._id, JobStatus.COMPLETED);
     // dispose() also waits for a shutdown that has already begun.
     const disposing = Promise.all([monque.stop(), monque.dispose()]);
@@ -126,7 +126,7 @@ describe("shutdown", () => {
       { concurrency: 20 },
     );
     await monque.enqueueMany(Array.from({ length: 6 }, () => ({ job: "work", data: {} })));
-    monque.start();
+    await monque.start();
     await disposal.promise;
 
     expect(runs).toBe(3);
@@ -153,7 +153,7 @@ describe("shutdown", () => {
 
       monque.register(defineJob("work", { schema }), handler, { maxAttempts: 1 });
       await monque.enqueue("work", {});
-      monque.start();
+      await monque.start();
       await validating.promise;
 
       const disposing = monque.dispose();

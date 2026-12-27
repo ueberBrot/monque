@@ -37,8 +37,7 @@ monque.register(printMessage, async (job) => {
   console.log(job.data.message);
 });
 
-await monque.initialize();
-monque.start();
+await monque.start();
 await monque.enqueue(printMessage, { message: "Hello from Monque" });
 
 const app = express();

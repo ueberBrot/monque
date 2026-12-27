@@ -27,7 +27,6 @@ sdk.start();
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("app"), { instrumentation: openTelemetry() });
-await monque.initialize();
 
 monque.register("email", async (job) => {
   // This span is a child of monque.worker.
@@ -36,7 +35,7 @@ monque.register("email", async (job) => {
     span.end();
   });
 });
-monque.start();
+await monque.start();
 
 // When the application shuts down:
 await monque.dispose();

@@ -36,7 +36,7 @@ describe("leases", () => {
       const claimed: PromiseWithResolvers<Job> = Promise.withResolvers();
       monque.register("work", claimed.resolve);
       await monque.enqueue("work", {});
-      monque.start();
+      await monque.start();
       const { heartbeatInterval, lastHeartbeat, leaseExpiresAt } = await claimed.promise;
 
       expect({
@@ -83,7 +83,7 @@ describe("leases", () => {
     const { clock, advance } = createManualClock(Date.now());
     const { monque, collection } = await suite.create({ clock, leaseDuration: 10_000 });
     monque.register("work", () => {});
-    monque.start();
+    await monque.start();
 
     const abandoned = JobFactoryHelpers.processing({
       name: "work",
@@ -135,7 +135,7 @@ describe("leases", () => {
       });
 
       await once(thread, "online");
-      monque.start();
+      await monque.start();
       await waitFor(
         async () =>
           (await collection.countDocuments({ status: JobStatus.COMPLETED })) === payloads.length,
@@ -195,7 +195,7 @@ describe("leases", () => {
         errors.push(error);
       });
       const { _id } = await monque.enqueue("work", {});
-      monque.start();
+      await monque.start();
       await waitFor(() => handler.mock.calls.length + errors.length > 0);
       await waitForStatus(monque, _id, started ? JobStatus.COMPLETED : JobStatus.PENDING);
 

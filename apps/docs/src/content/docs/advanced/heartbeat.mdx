@@ -67,7 +67,7 @@ if (job) {
 ```
 
 The scheduler emits an event when it recovers jobs or cannot renew a lease. Add the listeners before
-`initialize()`, because it already recovers jobs:
+`start()`, because it recovers jobs at once:
 
 ```typescript
 monque.on("stale:recovered", ({ count }) => {

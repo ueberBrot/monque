@@ -50,7 +50,7 @@ test("health follows scheduler start/stop and shows actual permissions", async (
   await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();
   await expect(page.getByText("11 of 11 available")).toBeVisible();
   await expect(page.getByText("Change job priority", { exact: true })).toBeVisible();
-  app.monque.start();
+  await app.monque.start();
   await expect(page.getByRole("heading", { name: "Scheduler running" })).toBeVisible();
   await app.monque.stop();
   await expect(page.getByRole("heading", { name: "Scheduler not running" })).toBeVisible();

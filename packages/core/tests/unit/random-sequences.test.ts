@@ -2,7 +2,15 @@ import { EventEmitter } from "node:events";
 import { setImmediate as yieldImmediate } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
 import { ObjectId } from "mongodb";
-import type { ChangeStream, Collection, Db, Document, Filter, FindOptions } from "mongodb";
+import type {
+  ChangeStream,
+  ClientSession,
+  Collection,
+  Db,
+  Document,
+  Filter,
+  FindOptions,
+} from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
@@ -445,6 +453,20 @@ const afterTwoClaims = (jobs: number) => [
   "respondFirst" as const,
 ];
 
+/** Take a step that initializes the scheduler if nothing did it before. */
+const attempt = async (step: string, operation: () => Promise<void>) => {
+  const [result] = await Promise.race([
+    Promise.allSettled([operation()]),
+    yieldImmediate([{ status: "pending" } as const]),
+  ]);
+
+  if (result.status !== "rejected") {
+    return step;
+  }
+
+  return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
+};
+
 const prepareInitialization = async () => {
   const { collection, mockCollection } = createMockContext();
   let lastCommand: PromiseWithResolvers<null> | null = null;
@@ -452,6 +474,9 @@ const prepareInitialization = async () => {
   let ready = false;
   let disposed = false;
   let openDisposals = 0;
+  let openStops = 0;
+
+  mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
 
   // The initialization ends with a search for jobs of another scheduler with the same ID.
   mockCollection.findOne.mockImplementation(async (filter) => {
@@ -494,18 +519,10 @@ const prepareInitialization = async () => {
     },
   });
 
-  const initialize = async (step: string) => {
-    const [result] = await Promise.race([
-      Promise.allSettled([monque.initialize()]),
-      yieldImmediate([{ status: "pending" } as const]),
-    ]);
-
-    if (result.status !== "rejected") {
-      return step;
-    }
-
-    return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
-  };
+  const initialize = async (step: string) =>
+    await attempt(step, async () => {
+      await monque.initialize();
+    });
 
   const endCommand = async (step: string, end: (open: NonNullable<typeof lastCommand>) => void) => {
     if (!lastCommand) {
@@ -521,18 +538,39 @@ const prepareInitialization = async () => {
 
   return await Promise.resolve({
     observe: async () => {
-      const [read] = await Promise.allSettled([monque.getJob(new ObjectId())]);
-      ready = read.status === "fulfilled";
+      // Only this operation does not initialize the scheduler.
+      const session = fromPartial<ClientSession>({ inTransaction: () => true });
+      const [probe] = await Promise.allSettled([monque.enqueue("work", null, { session })]);
+      ready = probe.status === "fulfilled";
 
       return {
         ready,
         disposed,
+        running: monque.isRunning(),
+        stopping: openStops > 0,
         open: lastCommand !== null,
         closed: disposed && openDisposals === 0,
       };
     },
     perform: {
       initialize: async () => await initialize("initialize"),
+      read: async () =>
+        await attempt("initialize", async () => {
+          await monque.getJob(new ObjectId());
+        }),
+      start: async () =>
+        await attempt("start", async () => {
+          await monque.start();
+        }),
+      stop: async () => {
+        openStops += 1;
+        void monque.stop().finally(() => {
+          openStops -= 1;
+        });
+        await yieldImmediate();
+
+        return "stop";
+      },
       initializeAndDispose: async () => {
         if (disposed || ready || lastCommand) {
           return null;
@@ -659,7 +697,7 @@ describe("random call sequences", () => {
   );
 
   it(
-    "disposes a scheduler only after its initialization ended",
+    "starts and disposes a scheduler only after its initialization ended",
     async () => {
       await expect(
         checkSequences(
@@ -667,13 +705,16 @@ describe("random call sequences", () => {
           {
             actions: [
               "initialize",
-              "initialize",
+              "read",
+              "start",
+              "start",
+              "stop",
               "initializeAndDispose",
               "finish",
               "fail",
               "dispose",
             ],
-            runs: 40,
+            runs: 80,
           },
           prepareInitialization,
         ),

@@ -26,8 +26,7 @@ import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
-await monque.initialize();
-monque.start();
+await monque.start();
 
 const app = express();
 

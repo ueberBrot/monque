@@ -70,7 +70,7 @@ describe("random lease sequences", () => {
         runs.delete(run);
       }
     });
-    monque.start();
+    await monque.start();
 
     const claim = async () => {
       const before = runs.size;

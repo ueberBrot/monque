@@ -52,7 +52,7 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
     );
     client.on("commandStarted", countCommand);
     const before = process.cpuUsage();
-    monque.start();
+    await monque.start();
     await finished.promise;
     const { user, system } = process.cpuUsage(before);
     client.off("commandStarted", countCommand);

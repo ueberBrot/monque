@@ -72,7 +72,7 @@ const measureProcessing = async (db: Db, instances: Monque[], options: Options, 
     monque.on("job:complete", onComplete);
     monque.on("scheduler:error", onError);
     monque.on("job:fail", onError);
-    monque.start();
+    await monque.start();
   }
 
   for (let repetition = -options.warmup; repetition < options.repetitions; repetition += 1) {

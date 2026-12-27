@@ -3,6 +3,7 @@ import { MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
+import { parseSelector } from "@/scheduler/job-filter.js";
 import { JobManager } from "@/scheduler/services/job-manager.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, JobFactory, updateResult } from "@tests/factories";
@@ -131,7 +132,7 @@ describe(JobManager, () => {
       operation: "deleteJob",
       run: async () => await manager.deleteJob(new ObjectId().toHexString()),
     },
-    { operation: "deleteJobs", run: async () => await manager.deleteJobs({}) },
+    { operation: "deleteJobs", run: async () => await manager.deleteJobs(parseSelector({})) },
   ])("$operation clears the statistics, also if the database fails", async ({ run }) => {
     const failure = new Error("Unavailable");
     ctx.mockCollection.deleteOne.mockRejectedValue(failure);
@@ -146,7 +147,10 @@ describe(JobManager, () => {
   ])(
     "$operation writes nothing if it cannot change $status jobs",
     async ({ operation, status }) => {
-      await expect(manager[operation]({ status })).resolves.toStrictEqual({ count: 0, errors: [] });
+      await expect(manager[operation](parseSelector({ status }))).resolves.toStrictEqual({
+        count: 0,
+        errors: [],
+      });
       expect(ctx.mockCollection.updateMany).not.toHaveBeenCalled();
       expect(clearStatsCache).toHaveBeenCalledOnce();
     },
@@ -159,7 +163,10 @@ describe(JobManager, () => {
       const scope = { name: "mail", createdAt: { $lt: createdBefore, $gt: createdAfter } };
       retryMany(3, async function* none() {});
       const filter = { createdBefore, createdAfter, name: "mail", status: JobStatus.FAILED };
-      await expect(manager.retryJobs(filter)).resolves.toStrictEqual({ count: 3, errors: [] });
+      await expect(manager.retryJobs(parseSelector(filter))).resolves.toStrictEqual({
+        count: 3,
+        errors: [],
+      });
       const primary = { readPreference: "primary" };
       expect(ctx.mockCollection.updateMany.mock.calls[0]?.slice(0, 2)).toMatchObject([
         { ...scope, status: JobStatus.FAILED, uniqueKey: { $exists: false } },
@@ -193,7 +200,7 @@ describe(JobManager, () => {
         yield { name: "second", nextRunAt: runAt };
         yield { name: 5, nextRunAt: null };
       });
-      await manager.retryJobs({});
+      await manager.retryJobs(parseSelector({}));
       expect(wakeups).toStrictEqual([1, 1]);
       expect(ctx.emitHistory).toStrictEqual([{ event: "jobs:retried", payload: { count: 3 } }]);
       expect(ctx.notifyPendingJob.mock.calls).toStrictEqual([
@@ -208,7 +215,7 @@ describe(JobManager, () => {
       retryMany(1, async function* fail() {
         yield await Promise.reject(error);
       });
-      await expect(manager.retryJobs({ name: "mail" })).resolves.toStrictEqual({
+      await expect(manager.retryJobs(parseSelector({ name: "mail" }))).resolves.toStrictEqual({
         count: 1,
         errors: [],
       });
@@ -253,7 +260,9 @@ describe(JobManager, () => {
         },
       ])("rejects and announces the jobs before it if $label", async ({ code, writeErrors }) => {
         const cause = failBulk(code, writeErrors);
-        await expect(manager.retryJobs({ name: "mail" })).rejects.toMatchObject({ cause });
+        await expect(manager.retryJobs(parseSelector({ name: "mail" }))).rejects.toMatchObject({
+          cause,
+        });
         expect(ctx.mockCollection.updateOne).not.toHaveBeenCalled();
         expect(ctx.notifyPendingJob).toHaveBeenCalledExactlyOnceWith("mail", anyMatcher(Date));
         expect(ctx.emitHistory).toStrictEqual([{ event: "jobs:retried", payload: { count: 1 } }]);
@@ -262,7 +271,10 @@ describe(JobManager, () => {
       it("retries a job whose unique key became free in the meantime", async () => {
         failBulk(11_000, [{ code: 11_000, index: 1 }]);
         ctx.mockCollection.updateOne.mockResolvedValueOnce(updateResult(1));
-        await expect(manager.retryJobs({})).resolves.toStrictEqual({ count: 2, errors: [] });
+        await expect(manager.retryJobs(parseSelector({}))).resolves.toStrictEqual({
+          count: 2,
+          errors: [],
+        });
         expect(ctx.mockCollection.updateOne.mock.calls[0]?.[0]).toMatchObject({
           _id: unique[1]?._id,
         });

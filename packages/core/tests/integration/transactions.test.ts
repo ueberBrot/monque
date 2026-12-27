@@ -42,7 +42,7 @@ describe("transactional intake", () => {
     monque.register("work", (job) => {
       processed.push([job.data, job.priority]);
     });
-    monque.start();
+    await monque.start();
     const client = getMongoClient();
     await client.withSession(async (session) => {
       await session.withTransaction(async () => {

@@ -29,7 +29,7 @@ const start = async (monque: Monque) => {
     drained.resolve();
   });
   await monque.enqueue("idle", {});
-  monque.start();
+  await monque.start();
   await drained.promise;
 };
 
@@ -47,7 +47,7 @@ describe("job discovery", () => {
       monque.register(`worker-${index}`, () => {});
     }
 
-    monque.start();
+    await monque.start();
     await waitFor(() => reads.mock.results.length > 0);
     await monque.dispose();
 
@@ -72,7 +72,7 @@ describe("job discovery", () => {
       });
     }
 
-    monque.start();
+    await monque.start();
     await waitFor(() => received.length > 0);
     const early = [...received];
     advance(1000);
@@ -107,7 +107,7 @@ describe("job discovery", () => {
 
       return job;
     });
-    monque.start();
+    await monque.start();
     await waitFor(() => received.length === 2);
 
     expect(received).toStrictEqual(["first", "second"]);
@@ -192,7 +192,7 @@ describe("job discovery", () => {
     await storeRunAt("distant", Long.MAX_VALUE);
     await monque.enqueue("shared", "due");
     await monque.enqueue("soon", "soon", { runAt: soon() });
-    monque.start();
+    await monque.start();
     await waitFor(() => received.length === 3);
 
     expect(received.toSorted()).toStrictEqual(["due", "invalid", "soon"]);
@@ -216,7 +216,7 @@ describe("job discovery", () => {
       });
       await producer.enqueue("EMAIL", {});
       await producer.enqueue("Email", {}, { runAt: soon() });
-      consumer.start();
+      await consumer.start();
       await waitFor(() => received.length === 2);
       await producer.enqueue("eMAIL", {}, { runAt: soon() });
       await waitFor(() => received.length === 3);
@@ -242,7 +242,7 @@ describe("job discovery", () => {
       }
 
       await monque.enqueueMany(Array.from({ length: 4 }, () => ({ job: "EMAIL", data: {} })));
-      monque.start();
+      await monque.start();
       await waitFor(() => handledBy.length === 4);
 
       expect(handledBy).toStrictEqual(["email", "EMAIL", "email", "EMAIL"]);
@@ -272,7 +272,7 @@ describe("job discovery", () => {
     consumer.register<string>("work", ({ data }) => {
       received.push(data);
     });
-    consumer.start();
+    await consumer.start();
     await connected.promise;
 
     const job = await producer.enqueue("work", "payload", { runAt: minutesFromNow(60) });
@@ -325,7 +325,7 @@ describe("job discovery", () => {
     consumer.register<string>("work", ({ data }) => {
       received.push(data);
     });
-    consumer.start();
+    await consumer.start();
     await waitFor(() => connections === 1);
 
     await collection.drop();

@@ -89,7 +89,7 @@ describe("job lifecycle", () => {
         throw run.failure;
       }
     });
-    monque.start();
+    await monque.start();
     await waitFor(() => completed.mock.calls.length + failed.mock.calls.length > 0);
     await monque.stop();
     const stored = await collection.findOne({ _id: job._id });
@@ -132,7 +132,7 @@ describe("job lifecycle", () => {
     monque.register("work", (job) => {
       received.push(job);
     });
-    monque.start();
+    await monque.start();
     await waitFor(() => received.length > 0);
     await monque.stop();
 
@@ -155,7 +155,7 @@ describe("job lifecycle", () => {
       { maxAttempts: 2, baseRetryInterval: 5000, maxBackoffDelay: 1000 },
     );
     await monque.enqueue("work", {});
-    monque.start();
+    await monque.start();
     const { job, willRetry } = await failed.promise;
     const delay = job.nextRunAt.getTime() - job.updatedAt.getTime();
 
@@ -181,7 +181,7 @@ describe("job lifecycle", () => {
       throw new Error(data);
     });
     await monque.enqueue("work", tooLarge.slice(actualSize - maxSize));
-    monque.start();
+    await monque.start();
     await waitFor(() => failed.mock.calls.length > 0);
 
     await expect(collection.findOne({}, { projection: { data: 0 } })).resolves.toMatchObject({

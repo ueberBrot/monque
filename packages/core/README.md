@@ -23,7 +23,6 @@ import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("myapp"));
-await monque.initialize();
 
 const logMessage = defineJob<{ message: string }>("log-message");
 
@@ -34,7 +33,7 @@ monque.register(
   },
   { concurrency: 2, maxAttempts: 3 },
 );
-monque.start();
+await monque.start();
 
 await monque.enqueue(logMessage, { message: "Hello from Monque" });
 await monque.schedule(

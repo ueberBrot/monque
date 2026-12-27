@@ -269,7 +269,7 @@ test("actual workers complete and fail jobs while the dashboard polls", async ({
   const failure = await app.monque.enqueue("fails", { work: "fail" });
   await page.goto(`${app.base}/dashboard/jobs/${String(success._id)}`);
   await expect(page.getByText("Pending", { exact: true })).toBeVisible();
-  app.monque.start();
+  await app.monque.start();
   await expect(page.getByText("Completed", { exact: true })).toBeVisible();
   await expect
     .poll(async () => await app.jobs.findOne({ _id: failure._id }))

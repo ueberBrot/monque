@@ -97,9 +97,19 @@ every job. `cancelJobs()`, `retryJobs()` and `deleteJobs()` also throw it for a 
 
 `now()` ignored `runAt`. `enqueue()` uses it, so do not pass it for a job that runs at once.
 
-A scheduler that is not initialized or is disposed now throws a `SchedulerStateError`. It was a
-`ConnectionError`. The same applies to `initialize()`, if an
-active scheduler has the same `schedulerInstanceId`.
+`start()` now returns a promise, so await it:
+
+```diff
+- await monque.initialize();
+- monque.start();
++ await monque.start();
+```
+
+`start()` and the first method that uses the database call `initialize()` for you. Call it yourself only
+before you add the first job in a transaction, or to find a problem with the database early.
+
+A disposed scheduler now throws a `SchedulerStateError`. It was a `ConnectionError`. The same applies to
+`initialize()`, if an active scheduler has the same `schedulerInstanceId`.
 
 ## Leases
 
@@ -124,7 +134,7 @@ telemetry, each search records a `recovery` span. See
 
 ## Indexes
 
-2.0 needs three fewer indexes, so every write is cheaper. `initialize()` does not remove them from an existing
+2.0 needs three fewer indexes, so every write is cheaper. It does not remove them from an existing
 collection. When no 1.x scheduler runs anymore, drop them in `mongosh`:
 
 ```js

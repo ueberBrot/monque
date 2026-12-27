@@ -36,8 +36,7 @@ const monque = new Monque(db, {
 });
 
 monque.register("send-email", emailHandler);
-await monque.initialize();
-monque.start();
+await monque.start();
 ```
 
 Each scheduler claims only jobs for which it has a worker, so the processes can also register different
@@ -58,8 +57,8 @@ import { hostname } from "node:os";
 const monque = new Monque(db, { schedulerInstanceId: `${hostname()}-${randomUUID()}` });
 ```
 
-Two active schedulers must never use the same ID. If `initialize()` finds a running job of another
-scheduler with the same ID, it throws a `SchedulerStateError`. If that scheduler runs no job, Monque cannot
+Two active schedulers must never use the same ID. If a new scheduler finds a running job of another
+scheduler with the same ID, its first call throws a `SchedulerStateError`. If that scheduler runs no job, Monque cannot
 detect the conflict.
 
 ## Results of an old claim

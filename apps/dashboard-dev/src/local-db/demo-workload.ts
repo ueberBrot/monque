@@ -65,7 +65,7 @@ const startDemoWorkload = async (monque: Monque): Promise<void> => {
       uniqueKey: "dashboard-demo-startup",
     },
   );
-  monque.start();
+  await monque.start();
 };
 
 export { startDemoWorkload };

@@ -49,7 +49,7 @@ describe(defineJob, () => {
     ]);
     const recurring = await monque.schedule("@yearly", resize, { width: "4" });
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
-    monque.start();
+    await monque.start();
     await waitFor(() => widths.length === 4 && receivers.length === 2);
 
     expect(widths.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3, 4]);
@@ -71,7 +71,7 @@ describe(defineJob, () => {
       runs += 1;
     });
     await monque.enqueue(resize.name, { width: 5 });
-    monque.start();
+    await monque.start();
     await waitFor(() => errors.length === 1);
 
     expect(errors[0]).toBeInstanceOf(PayloadValidationError);
@@ -95,7 +95,7 @@ describe(defineJob, () => {
 
     monque.register(defineJob("work", { schema }), () => {});
     await monque.enqueue("work", "data");
-    monque.start();
+    await monque.start();
 
     await expect(failed.promise).resolves.toMatchObject({ error, willRetry: true });
   });
