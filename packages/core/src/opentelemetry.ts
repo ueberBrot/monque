@@ -64,7 +64,6 @@ export const openTelemetry = ({
   tracerProvider = trace,
   meterProvider,
 }: OpenTelemetryOptions = {}): MonqueInstrumentation => {
-  const tracer = tracerProvider.getTracer(SCOPE);
   let instruments: ReturnType<typeof makeInstruments> | undefined;
 
   const measure = (operation: MonqueOperation, { outcome, durationMs }: MonqueOperationResult) => {
@@ -84,6 +83,8 @@ export const openTelemetry = ({
   return {
     start: (operation, { background }) => {
       const parent = background ? ROOT_CONTEXT : context.active();
+      // The application can register its global tracer provider later, and with another copy of the API.
+      const tracer = tracerProvider.getTracer(SCOPE);
       const span = tracer.startSpan(`monque.${operation}`, {}, parent);
 
       return {

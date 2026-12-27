@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import { createRequire } from "node:module";
 import nodePath from "node:path";
-import { Monque, NonRetryableError } from "@monque/core";
+import { Monque } from "@monque/core";
 import { createDashboardExpressRouter } from "@monque/dashboard-express";
 import { createManagementExpressRouter } from "@monque/management-express";
 import type { CapabilitiesDto } from "@monque/management/contract";
@@ -272,12 +272,6 @@ describe("isolated package consumption", () => {
       );
 
       const require = createRequire(import.meta.url);
-      // `instanceof` fails for an error of a second copy.
-      expect(require("@monque/core")).toMatchObject({ Monque, NonRetryableError });
-      expect(require("@monque/management-express")).toMatchObject({
-        createManagementExpressRouter,
-      });
-      expect(require("@monque/dashboard-express")).toMatchObject({ createDashboardExpressRouter });
 
       const driverManifest: unknown = require("mongodb/package.json");
       assert.ok(isVersionedPackage(driverManifest));

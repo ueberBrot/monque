@@ -1,8 +1,10 @@
+import { createRequire } from "node:module";
 import { context, metrics, SpanStatusCode, trace } from "@opentelemetry/api";
 import { AsyncLocalStorageContextManager } from "@opentelemetry/context-async-hooks";
 import { SimpleSpanProcessor } from "@opentelemetry/sdk-trace";
 import { ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
 
 import { openTelemetry } from "@/opentelemetry.js";
 import type { MonqueInstrumentation, MonqueOperationResult } from "@/scheduler/types.js";
@@ -128,11 +130,17 @@ describe("OpenTelemetry", () => {
     ]);
   });
 
-  it("uses global providers that the application registers later", async () => {
+  it("uses global providers that a CommonJS application registers later", async () => {
     const instrumentation = openTelemetry();
     await finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
-    trace.setGlobalTracerProvider(host.tracerProvider);
-    metrics.setGlobalMeterProvider(host.meterProvider);
+
+    const commonJs = z
+      .object({ trace: z.custom<typeof trace>(), metrics: z.custom<typeof metrics>() })
+      .parse(createRequire(import.meta.url)("@opentelemetry/api"));
+
+    expect(commonJs.trace).not.toBe(trace);
+    commonJs.trace.setGlobalTracerProvider(host.tracerProvider);
+    commonJs.metrics.setGlobalMeterProvider(host.meterProvider);
     await finishWorker(instrumentation, { outcome: "success", durationMs: 1 });
 
     expect(host.spanExporter.getFinishedSpans()).toHaveLength(1);

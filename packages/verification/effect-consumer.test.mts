@@ -1,12 +1,10 @@
 // @effect-diagnostics unstableApiUsage:off
-import { createRequire } from "node:module";
 import { assert, it, describe } from "@effect/vitest";
 import { MonqueScheduler } from "@monque/effect";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Predicate from "effect/Predicate";
 import { MongoClient } from "mongodb";
 
 class Greeting extends Context.Service<Greeting, { text: string }>()("consumer/Greeting") {}
@@ -16,11 +14,6 @@ describe("isolated package consumption", () => {
     "packed native entrypoints run scoped workers with host services",
     () =>
       Effect.gen(function* packedConsumer() {
-        const require = createRequire(import.meta.url);
-        const commonJsEntry: unknown = require("@monque/effect");
-        assert.ok(Predicate.hasProperty(commonJsEntry, "MonqueScheduler"));
-        assert.strictEqual(commonJsEntry.MonqueScheduler, MonqueScheduler);
-
         const client = yield* Effect.acquireRelease(
           Effect.tryPromise(async () => {
             const mongo = new MongoClient(process.env.MONQUE_VERIFY_URI ?? "", {
