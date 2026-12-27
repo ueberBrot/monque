@@ -313,7 +313,7 @@ MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sen
 ```
 
 - Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`. The type of the options
-  is now `MonqueSchedulerOptions` instead of `MonqueEffectOptions`.
+  is now `MonqueSchedulerOptions` instead of `MonqueOptions`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
 - Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `enqueue()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
@@ -482,6 +482,8 @@ With `@monque/management-effect`:
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
 - The payload of a `@Cron` job is `null`. It was `{}`.
+- `@Cron` no longer has the option `session`. To add a recurring job in a transaction, call
+  `MonqueService.schedule()` with the session.
 - The default `uniqueKey` of a `@Cron` job is `cron:` and its full name. If you did not set a `uniqueKey` in 1.x,
   [delete the old jobs](#recurring-jobs).
 - The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.

@@ -10,6 +10,6 @@ The Management API checks more requests and can hide more data.
 - Set the new option `serializeText` to change or remove `failureReason` and `uniqueKey` before the API returns a job. Use it if you hide payloads, because these texts can repeat a value of the payload.
 - If `authorize` denies `read`, the result of an action contains no payload, failure reason or unique key.
 - An action on a missing job calls `authorize` without `job` before the API answers `404`. Before, a user without the permission learned that the job does not exist.
-- The API throws a `TypeError` at the start if `authorize`, `readOnly`, `allowedHosts` or a serializer option is `null`. Before, `authorize: null` could allow every action.
+- The API throws a `TypeError` at the start if `authorize`, `readOnly`, `allowedHosts` or a serializer option is `null`. Before, `authorize: null` allowed every action in `@monque/management-effect`.
 - `trustedOrigins` throws a `TypeError` for an origin with a wildcard, such as `https://*.example.com`, because it never matched a request. List each subdomain instead.
-- A request with an invalid `Host` header gets `400`.
+- The Express router and the Effect handler answer a request with an invalid `Host` header with `400`.

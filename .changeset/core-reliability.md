@@ -10,6 +10,6 @@ Fix problems with failovers, outages and stored jobs.
 - Conflicts of unique keys also work if the connection comes from another copy of the `mongodb` package, for example that of Mongoose.
 - The check for another scheduler with the same `schedulerInstanceId` always reads from the primary. Before, a secondary with old data could hide a running scheduler.
 - A stored job with an invalid `nextRunAt` no longer makes the scheduler query MongoDB ten times a second.
-- The average time to completion is never negative, and `getQueueViewSummaries()` leaves out completed jobs without a creation or update date.
+- The average time to completion is never negative, also if the clocks of two servers differ.
 - Changes to the `jobRetention` object after you created the scheduler have no effect. Before, the scheduler used them without a check.
 - The stack of a Monque error starts at the line that creates the error.
