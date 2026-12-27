@@ -11,6 +11,8 @@ import starlightThemeNova from "starlight-theme-nova";
 import starlightTypeDoc from "starlight-typedoc";
 import { z } from "zod";
 
+import { rehypeBaseLinks } from "./src/base-links.ts";
+
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
 
 const parsedPackage = z
@@ -33,8 +35,17 @@ const apiReferences = [
   { package: "dashboard-express", output: "api-dashboard-express", label: "Dashboard Express API" },
 ];
 
+// The workflow `deploy-docs.yml` on `main` sets the base path of each version.
+const base = process.env.DOCS_BASE ?? "/monque";
+
+const otherVersion = {
+  label: "Version 2",
+  href: base === "/monque/v1" ? "/monque/" : "/monque/next/",
+};
+
 // https://astro.build/config
 export default defineConfig({
+  base,
   compressHTML: true,
   vite: {
     environments: {
@@ -49,10 +60,9 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified(),
+    processor: unified({ rehypePlugins: [[rehypeBaseLinks, base]] }),
   },
   site: "https://ueberBrot.github.io",
-  base: "/monque",
   integrations: [
     astroMermaid(),
     starlight({
@@ -68,9 +78,10 @@ export default defineConfig({
       },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/ueberbrot/monque" }],
       editLink: {
-        baseUrl: "https://github.com/ueberbrot/monque/edit/main/apps/docs/",
+        baseUrl: "https://github.com/ueberbrot/monque/edit/release/1.x/apps/docs/",
       },
       lastUpdated: true,
+      routeMiddleware: "./src/route-data.ts",
       customCss: [
         "@fontsource/quicksand/400.css",
         "@fontsource/quicksand/500.css",
@@ -79,6 +90,12 @@ export default defineConfig({
         "./src/styles/custom.css",
       ],
       sidebar: [
+        {
+          label: otherVersion.label,
+          link: `https://ueberBrot.github.io${otherVersion.href}`,
+          // The header shows this link on wide screens.
+          attrs: { class: "md:sl-hidden" },
+        },
         {
           label: "Getting Started",
           items: [
@@ -155,7 +172,7 @@ export default defineConfig({
       ],
       plugins: [
         starlightLlmsTxt(),
-        starlightThemeNova(),
+        starlightThemeNova({ nav: [otherVersion] }),
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),
@@ -173,7 +190,7 @@ export default defineConfig({
               parametersFormat: "table",
               enumMembersFormat: "table",
               useCodeBlocks: true,
-              gitRevision: "main",
+              gitRevision: "release/1.x",
             },
           }),
         ),
