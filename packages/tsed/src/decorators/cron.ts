@@ -4,9 +4,8 @@ import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
 import type { CronDecoratorOptions, JobDecoratorTarget, MethodOf } from "./types.js";
 
 /**
- * Registers a method as a worker, and adds its recurring job when the application starts.
- *
- * Set a `uniqueKey`. Without it, every start of the application adds another recurring job.
+ * Registers a method as a worker. Each start of the application adds its recurring job, or changes the
+ * existing one to the options of the decorator.
  *
  * @param pattern - Cron expression with five fields, or a name such as `@daily`
  * @param options - Job name, schedule options and worker options
@@ -15,7 +14,7 @@ import type { CronDecoratorOptions, JobDecoratorTarget, MethodOf } from "./types
  * ```typescript
  * @JobController("report")
  * class ReportJobs {
- *   @Cron("0 9 * * *", { name: "daily", timezone: "UTC", uniqueKey: "report.daily" })
+ *   @Cron("0 9 * * *", { name: "daily", timezone: "UTC" })
  *   async createDailyReport() {
  *     // ...
  *   }

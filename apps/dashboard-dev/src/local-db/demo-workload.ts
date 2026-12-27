@@ -51,12 +51,9 @@ const startDemoWorkload = async (monque: Monque): Promise<void> => {
   // Batches that an earlier run planned would all start at once.
   await monque.deleteJobs({ name: demoBatchJobName });
   await monque.schedule(
-    "* * * * *",
     demoScheduleJobName,
     { source: demoSource },
-    {
-      uniqueKey: "dashboard-demo-recurring",
-    },
+    { cron: "* * * * *", uniqueKey: "dashboard-demo-recurring" },
   );
   await monque.enqueue(
     demoScheduleJobName,

@@ -30,7 +30,7 @@ import type { NotifyPendingJob } from "./pending-notification-router.js";
 
 const RETRYABLE_STATUSES = [JobStatus.FAILED, JobStatus.CANCELLED];
 
-type JobAction = JobStateError["attemptedAction"];
+type JobAction = Exclude<JobStateError["attemptedAction"], "schedule">;
 
 const ACTION_TEXTS: Record<JobAction, string> = {
   cancel: "cancel",

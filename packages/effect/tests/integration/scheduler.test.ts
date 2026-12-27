@@ -207,7 +207,13 @@ describe("scheduler with MongoDB", () => {
       yield* scheduler.enqueue(resize, { width: "1" });
       yield* scheduler.enqueue(resize, { width: "1" });
       yield* scheduler.enqueueMany([{ job: resize, data: { width: "1" } }]);
-      const { _id } = yield* scheduler.schedule("@yearly", resize, { width: "1" });
+
+      const { _id } = yield* scheduler.schedule(
+        resize,
+        { width: "1" },
+        { cron: "@yearly", uniqueKey: "yearly" },
+      );
+
       yield* scheduler.rescheduleJob(_id.toHexString(), new Date());
       yield* scheduler.start;
       expect(yield* Queue.takeN(widths, 4)).toStrictEqual([1, 1, 1, 1]);

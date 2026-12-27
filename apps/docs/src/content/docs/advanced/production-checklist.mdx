@@ -4,7 +4,6 @@ description: What to configure and check before you deploy Monque.
 ---
 
 - [ ] Every handler is safe to repeat.
-- [ ] Every `schedule()` call that runs at the start of the application has a `uniqueKey`.
 - [ ] MongoDB is a replica set or a sharded cluster.
 - [ ] The application calls `dispose()` when it gets `SIGTERM`, and has enough time to end.
 - [ ] The lease is longer than the longest time that a handler blocks the event loop.
@@ -76,22 +75,12 @@ If two handlers run this at the same time, one of them can fail because of the u
 then retried and finds the stored transfer. Keep the transfers as long as someone can submit the same one
 again.
 
-## 2. Use a `uniqueKey` for recurring jobs
-
-Without a `uniqueKey`, every start of the application adds another recurring job:
-
-```typescript
-await monque.schedule("0 * * * *", "hourly-report", {}, { uniqueKey: "hourly-report" });
-```
-
-See [Prevent duplicates](/monque/core-concepts/jobs/#prevent-duplicates).
-
-## 3. Use a replica set
+## 2. Use a replica set
 
 On a standalone server, Monque polls every second instead of using
 [Change Streams](/monque/advanced/change-streams/), and you cannot add jobs in a transaction.
 
-## 4. Shut down in order
+## 3. Shut down in order
 
 ```typescript
 const monque = new Monque(db, { shutdownTimeout: 30_000 });
@@ -117,13 +106,13 @@ spec:
 
 If the process is killed earlier, another scheduler recovers its jobs after the lease.
 
-## 5. Check the lease duration
+## 4. Check the lease duration
 
 The default lease of 5 minutes fits most applications, also if jobs run for hours. Change `leaseDuration`
 if handlers block the event loop for minutes, or if crashed jobs must run again sooner. See
 [Leases and heartbeats](/monque/advanced/heartbeat/).
 
-## 6. Set the concurrency
+## 5. Set the concurrency
 
 ```typescript
 const monque = new Monque(db, {
@@ -138,7 +127,7 @@ Each process has its own limits.
 Concurrency does not limit requests per second. If an API has such a limit, use a rate limiter that all
 your processes share.
 
-## 7. Separate web servers and workers
+## 6. Separate web servers and workers
 
 An application that only adds jobs does not call `start()`:
 
@@ -155,7 +144,7 @@ await consumer.start();
 You can then deploy and scale both parts separately, and jobs do not take CPU time from your requests. For
 Ts.ED, see [Producer-only mode](/monque/integrations/tsed/#producer-only-mode).
 
-## 8. Watch the scheduler
+## 7. Watch the scheduler
 
 ```typescript
 monque.on("job:fail", ({ job, error, willRetry }) => {
@@ -179,12 +168,12 @@ run, and the job or call that emitted the event does not fail. Without a listene
 
 For traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/).
 
-## 9. Delete old jobs
+## 8. Delete old jobs
 
 Without [`jobRetention`](/monque/core-concepts/jobs/#job-retention), finished jobs stay in the collection
 forever.
 
-## 10. Ensure index permissions
+## 9. Ensure index permissions
 
 The scheduler creates its indexes, so its database user needs that permission. To create them yourself,
 set `skipIndexCreation: true` and run this in `mongosh` with your collection name:
@@ -238,7 +227,7 @@ db.monque_jobs.createIndex(
 
 Without the unique index, two processes can add a job with the same `uniqueKey` at the same moment.
 
-## 11. Protect the Dashboard and the Management API
+## 10. Protect the Dashboard and the Management API
 
 They do not authenticate requests. Put your authentication middleware before both. Limit the actions with
 `authorize` or `readOnly`, and remove secrets from payloads with a

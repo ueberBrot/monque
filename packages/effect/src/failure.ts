@@ -44,7 +44,8 @@ const intake = (error: Error) =>
 
 const enqueue = (error: Error) => (isBaseError(error) ? error : intake(error));
 
-const schedule = (error: Error) => (error instanceof InvalidCronError ? error : intake(error));
+const schedule = (error: Error) =>
+  error instanceof InvalidCronError || error instanceof JobStateError ? error : intake(error);
 
 const state = (error: Error) => (error instanceof JobStateError ? error : common(error));
 

@@ -598,14 +598,16 @@ describe("operations", () => {
     Effect.gen(function* recoverSchedule() {
       const scheduler = yield* MonqueScheduler.make(fakeDb(), { skipIndexCreation: true });
 
-      const expression = yield* scheduler.schedule("bad cron", "mail", {}).pipe(
-        Effect.catchTag("InvalidCronError", (error) => {
-          expect(error).toBeInstanceOf(InvalidCronError);
-          expect(error.cause).toBeInstanceOf(Error);
+      const expression = yield* scheduler
+        .schedule("mail", {}, { cron: "bad cron", uniqueKey: "mail" })
+        .pipe(
+          Effect.catchTag("InvalidCronError", (error) => {
+            expect(error).toBeInstanceOf(InvalidCronError);
+            expect(error.cause).toBeInstanceOf(Error);
 
-          return Effect.succeed(error.expression);
-        }),
-      );
+            return Effect.succeed(error.expression);
+          }),
+        );
 
       expect(expression).toBe("bad cron");
     }),

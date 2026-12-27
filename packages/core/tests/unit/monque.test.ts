@@ -5,7 +5,7 @@ import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { EnqueueOptions, Job, JobSelector } from "@/jobs";
+import type { EnqueueOptions, Job, JobSelector, ScheduleOptions } from "@/jobs";
 import { defineJob } from "@/scheduler/define-job.js";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueOptions } from "@/scheduler/types.js";
@@ -53,7 +53,7 @@ describe(Monque, () => {
     {
       label: "a cron expression",
       error: InvalidCronError,
-      operation: async () => await monque.schedule(" ", "work", {}),
+      operation: async () => await monque.schedule("work", {}, { cron: " ", uniqueKey: "key" }),
     },
     {
       label: "the name of an enqueued job",
@@ -63,7 +63,8 @@ describe(Monque, () => {
     {
       label: "the name of a scheduled job",
       error: InvalidJobIdentifierError,
-      operation: async () => await monque.schedule("* * * * *", "bad name", {}),
+      operation: async () =>
+        await monque.schedule("bad name", {}, { cron: "@daily", uniqueKey: "key" }),
     },
     {
       label: "the unique key of an enqueued job",
@@ -73,7 +74,13 @@ describe(Monque, () => {
     {
       label: "the unique key of a scheduled job",
       error: InvalidJobIdentifierError,
-      operation: async () => await monque.schedule("* * * * *", "work", {}, { uniqueKey: " " }),
+      operation: async () => await monque.schedule("work", {}, { cron: "@daily", uniqueKey: " " }),
+    },
+    {
+      label: "the missing unique key of a scheduled job",
+      error: InvalidJobIdentifierError,
+      operation: async () =>
+        await monque.schedule("work", {}, fromPartial<ScheduleOptions>({ cron: "@daily" })),
     },
     {
       label: "a priority",

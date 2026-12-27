@@ -45,10 +45,9 @@ Upgrade every scheduler that shares the collection. Schedulers older than 1.18 i
 
 ```typescript
 const job = await monque.schedule(
-  "0 9 * * 1",
   "weekly-report",
   { report: "sales" },
-  { timezone: "Europe/Berlin", uniqueKey: "weekly-report" },
+  { cron: "0 9 * * 1", timezone: "Europe/Berlin", uniqueKey: "weekly-report" },
 );
 
 console.log(job.nextRunAt); // Next Monday at 9:00 in Berlin
@@ -64,18 +63,17 @@ attempt fails, the job stops repeating until you
 
 ### Call `schedule()` at every start
 
-Use a `uniqueKey`. Without it, every start of your application adds another recurring job. With it, Monque
-returns the job that exists.
+Monque finds the recurring job by its name and `uniqueKey`. The first call adds the job. A later call
+changes its cron expression, timezone and payload to the new values. Therefore you change a schedule in
+your code and deploy it. If you omit `timezone`, the job loses its timezone. If you omit `priority`, the
+job keeps its priority.
 
-`schedule()` does not change that job. If you change the cron expression, the timezone or the payload in
-your code, cancel the old job first:
+A new cron expression or timezone changes the date of the next run. If the job is due, runs or waits for a
+retry, this run comes first. The run after it uses the new expression.
 
-```typescript
-await monque.cancelJobs({ name: "weekly-report" });
-await monque.schedule("0 8 * * 1", "weekly-report", {}, { uniqueKey: "weekly-report" });
-```
-
-`cancelJobs()` does not cancel a job that runs at that moment.
+If a job that runs once has the same name and `uniqueKey`, `schedule()` throws a `JobStateError`. If you
+cancelled the recurring job, `schedule()` adds a new one. To stop a recurring job for good, remove its
+`schedule()` call too.
 
 ## Cron expressions
 

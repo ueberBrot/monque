@@ -239,7 +239,11 @@ monque.register("delete-old-emails", async () => {
   });
 });
 
-await monque.schedule("0 3 * * *", "delete-old-emails", {}, { uniqueKey: "delete-old-emails" });
+await monque.schedule(
+  "delete-old-emails",
+  {},
+  { cron: "0 3 * * *", uniqueKey: "delete-old-emails" },
+);
 ```
 
 ## Indexes
@@ -248,5 +252,5 @@ The first call that uses the database creates the indexes for claims, unique key
 user needs the permission to create indexes, also if they already exist.
 
 If you create the indexes yourself, set `skipIndexCreation: true`. The
-[Production checklist](/monque/advanced/production-checklist/#10-ensure-index-permissions) lists all of
+[Production checklist](/monque/advanced/production-checklist/#9-ensure-index-permissions) lists all of
 them.

@@ -69,14 +69,14 @@ does not add a second one.
 
 ```typescript
 await monque.schedule(
-  "0 * * * *",
   printMessage,
   { message: "Hourly message" },
-  { uniqueKey: "hourly-message" },
+  { cron: "0 * * * *", uniqueKey: "hourly-message" },
 );
 ```
 
-The same worker runs recurring jobs. See [Scheduling](/monque/core-concepts/scheduling/) for cron
+The same worker runs recurring jobs. The next start of the application finds the job by its `uniqueKey` and
+does not add a second one. See [Scheduling](/monque/core-concepts/scheduling/) for cron
 expressions and timezones.
 
 ## Read jobs

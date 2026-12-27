@@ -68,7 +68,8 @@ describe("enqueue", () => {
     advance(1000);
     const delayed = await intake.enqueue("delayed", data, { runAt: LATER, priority: -3 });
 
-    const recurring = await intake.schedule("0 9 * * *", "recurring", data, {
+    const recurring = await intake.schedule("recurring", data, {
+      cron: "0 9 * * *",
       timezone: "Europe/Berlin",
       uniqueKey: "daily",
       priority: 5,
@@ -136,14 +137,13 @@ describe("enqueue", () => {
     async ({ status, isActive }) => {
       const { monque, collection } = await suite.create();
 
-      const holders = ["single", "recurring", "batch"].map((name) =>
+      const holders = ["single", "batch"].map((name) =>
         JobFactory.build({ name, status, uniqueKey: "key", priority: -5, data: "first" }),
       );
 
       await collection.insertMany(holders);
       const options = { uniqueKey: "key", priority: 9 };
       const single = await monque.enqueue("single", "second", options);
-      const recurring = await monque.schedule("@daily", "recurring", "second", options);
 
       const batch = await monque.enqueueMany([
         { ...options, job: "batch", data: "second" },
@@ -156,11 +156,10 @@ describe("enqueue", () => {
       const added = isActive ? 0 : 1;
       expect(batch).toStrictEqual({ insertedCount: 3 + added, deduplicatedCount: 2 - added });
       expect(isActive).toBe(single._id.equals(String(holders[0]?._id)));
-      expect(isActive).toBe(recurring._id.equals(String(holders[1]?._id)));
       const stored = await collection.find({ uniqueKey: "key" }).toArray();
-      expect(stored.slice(0, 3)).toStrictEqual(holders);
-      expect(stored.slice(3).map(({ name, data }) => ({ name, data }))).toStrictEqual(
-        isActive ? [] : ["single", "recurring", "batch"].map((name) => ({ name, data: "second" })),
+      expect(stored.slice(0, 2)).toStrictEqual(holders);
+      expect(stored.slice(2).map(({ name, data }) => ({ name, data }))).toStrictEqual(
+        isActive ? [] : ["single", "batch"].map((name) => ({ name, data: "second" })),
       );
     },
   );
@@ -171,7 +170,7 @@ describe("enqueue", () => {
     await using session = client.startSession();
     session.startTransaction();
     await intake.enqueue("inside", {}, { session, uniqueKey: "key" });
-    await intake.schedule("@daily", "inside", {}, { session });
+    await intake.schedule("inside", {}, { session, cron: "@daily", uniqueKey: "daily" });
     await intake.enqueueMany([{ job: "inside", data: {} }], { session });
     await session.commitTransaction();
     await intake.enqueue("outside", {}, { session });

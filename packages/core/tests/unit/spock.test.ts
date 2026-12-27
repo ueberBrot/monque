@@ -146,6 +146,16 @@ const counterexamples: Counterexample[] = [
     steps: [["abort", { orders: true, jobs: true }]],
   },
   {
+    fault: "a completed run that uses the cron expression of its claim",
+    model: "recurrence",
+    start: { other: false, other_date: false, running: false, retrying: false },
+    steps: [
+      ["claim", { running: true }],
+      ["change", { other: true }],
+      ["complete", { running: false }],
+    ],
+  },
+  {
     fault: "a deleted job that a retry brings back",
     model: "management",
     start: { pending: true, cancelled: false, deleted: false },

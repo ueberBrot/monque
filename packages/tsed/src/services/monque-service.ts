@@ -88,18 +88,13 @@ export class MonqueService {
     return await this.monque.enqueueMany(jobs, options);
   }
 
-  /**
-   * Add a recurring job.
-   *
-   * @param cron - Cron expression with five fields, or a name such as `@daily`
-   */
+  /** Add a recurring job, or change the one with this name and `uniqueKey`. */
   async schedule<T>(
-    cron: string,
     job: JobReference<T>,
     data: JobPayload<T>,
-    options?: ScheduleOptions,
+    options: ScheduleOptions,
   ): Promise<Job<T>> {
-    return await this.monque.schedule<T>(cron, job, data, options);
+    return await this.monque.schedule(job, data, options);
   }
 
   /** Cancel a pending job. Returns `null` if the job does not exist. */

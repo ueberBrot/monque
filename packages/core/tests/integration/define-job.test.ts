@@ -47,7 +47,13 @@ describe(defineJob, () => {
       { job: sendEmail, data: { to: "a" } },
       { job: sendEmail.name, data: { to: "b" } },
     ]);
-    const recurring = await monque.schedule("@yearly", resize, { width: "4" });
+
+    const recurring = await monque.schedule(
+      resize,
+      { width: "4" },
+      { cron: "@yearly", uniqueKey: "4" },
+    );
+
     await monque.rescheduleJob(recurring._id.toHexString(), new Date());
     await monque.start();
     await waitFor(() => widths.length === 4 && receivers.length === 2);
@@ -133,7 +139,7 @@ describe(defineJob, () => {
       // @ts-expect-error -- There is no `cc`.
       async () => await monque.enqueue(sendEmail, { to: "a", cc: "b" }),
       // @ts-expect-error -- The schema expects a string.
-      async () => await monque.schedule("@daily", resize, { width: 1 }),
+      async () => await monque.schedule(resize, { width: 1 }, { cron: "@daily", uniqueKey: "1" }),
       // @ts-expect-error -- The job has no payload.
       async () => await monque.enqueue(defineJob("clean-up"), { to: "a" }),
       async () => {

@@ -261,40 +261,40 @@ export class Monque extends EventEmitter {
     return await this.#run(async () => await this.#intake.enqueueMany(jobs, options));
   }
   /**
-   * Store a recurring job. After each successful run it becomes pending again, with the next date
-   * of the cron expression.
+   * Add a recurring job, or change the one with this name and `uniqueKey`. So you can call this at
+   * every start of the application. After each successful run, the job becomes pending again with the
+   * next cron date after that time.
    *
-   * A `uniqueKey` prevents a second job when the application schedules it again after a restart.
-   * The result is then the existing job, with its old cron expression and payload.
+   * An existing job gets the new payload, cron expression and timezone, and the `priority` if you pass
+   * one. A run that is due or that failed still happens first. A running handler keeps its payload.
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
-   * @param cron - Five fields (minute, hour, day of month, month, day of week), or an expression
-   * such as `@daily`. The dates use `timezone`, or else the timezone of the server
    * @param job - A definition or a name. It selects the worker that runs the job
-   * @returns The stored job, or the one that holds the unique key
+   * @returns The stored job
    * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidCronError} If the cron expression or the timezone is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
    * @throws {PayloadTooLargeError} If the payload is larger than `maxPayloadSize`
+   * @throws {JobStateError} If a pending or processing job that runs once has the `uniqueKey`
    * @throws {SchedulerStateError} If the scheduler is disposed or cannot initialize
    * @throws {ConnectionError} If the write fails
    *
    * @example Every day at 9:00 in Berlin
    * ```typescript
-   * await monque.schedule('0 9 * * *', 'daily-report', { type: 'sales' }, {
+   * await monque.schedule('daily-report', { type: 'sales' }, {
+   *   cron: '0 9 * * *',
    *   timezone: 'Europe/Berlin',
-   *   uniqueKey: 'daily-report-sales',
+   *   uniqueKey: 'sales',
    * });
    * ```
    */
   async schedule<T>(
-    cron: string,
     job: JobReference<T>,
     data: JobPayload<T>,
-    options: ScheduleOptions = {},
+    options: ScheduleOptions,
   ): Promise<Job<T>> {
     return await this.#run(
-      async () => await this.#intake.schedule(cron, toDefinition(job).name, data, options),
+      async () => await this.#intake.schedule(toDefinition(job).name, data, options),
     );
   }
   /**

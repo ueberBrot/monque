@@ -71,10 +71,9 @@ describe("transactional intake", () => {
           ),
         ).resolves.toStrictEqual({ insertedCount: 1, deduplicatedCount: 1 });
         await monque.schedule(
-          "0 0 1 1 *",
           "annual",
           {},
-          { session, timezone: "UTC", uniqueKey: "annual", priority: 12 },
+          { session, cron: "0 0 1 1 *", timezone: "UTC", uniqueKey: "annual", priority: 12 },
         );
         expect({
           processed,
@@ -123,7 +122,7 @@ describe("transactional intake", () => {
           await monque.enqueue("work", {}, { session });
           await monque.enqueue("work", {}, { session });
           await monque.enqueueMany([{ job: "work", data: {} }], { session });
-          await monque.schedule("@daily", "work", {}, { session, timezone: "UTC" });
+          await monque.schedule("work", {}, { session, cron: "@daily", uniqueKey: "daily" });
           trace.step("write", await visible());
           throw failure;
         }),
@@ -142,10 +141,9 @@ describe("transactional intake", () => {
           await db.collection("orders").insertOne({ reference: "abort" }, { session });
           await monque.enqueue("work", { id: 1 }, { session, priority: 7 });
           await monque.schedule(
-            "0 9 * * *",
             "aborted-report",
             {},
-            { session, priority: -8, timezone: "UTC" },
+            { session, cron: "0 9 * * *", uniqueKey: "report", priority: -8, timezone: "UTC" },
           );
           await monque.enqueueMany(
             [
@@ -174,7 +172,7 @@ describe("transactional intake", () => {
         attempts += 1;
         await monque.enqueue("single", {}, { session });
         await monque.enqueueMany([{ job: "batch", data: {} }], { session });
-        await monque.schedule("@daily", "recurring", {}, { session, uniqueKey: "key" });
+        await monque.schedule("recurring", {}, { session, cron: "@daily", uniqueKey: "key" });
       });
     });
     const jobs = await listJobs(monque);

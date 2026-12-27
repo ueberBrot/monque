@@ -127,11 +127,13 @@ class AccountJobs {
 class DailyReport {
   @Cron("0 9 * * *", {
     timezone: "Asia/Kathmandu",
-    uniqueKey: "daily-report",
     priority: 17,
     concurrency: 3,
   })
   daily(): void {}
+
+  @Cron("0 0 1 * *", { uniqueKey: "bills" })
+  monthly(): void {}
 }
 
 const getService = () => PlatformTest.get<MonqueService>(MonqueService);
@@ -282,18 +284,18 @@ describe("MonqueModule", () => {
     try {
       await bootstrapMonque({ connectionStrategy: "dbFactory", imports: [DailyReport] });
 
-      await expect(
-        getService().listJobs({ filter: { name: "reports.daily" } }),
-      ).resolves.toMatchObject({
+      await expect(getService().listJobs()).resolves.toMatchObject({
         jobs: [
+          { name: yearlyReport.name, uniqueKey: yearlyReport.name },
           {
             name: "reports.daily",
             repeatInterval: "0 9 * * *",
             timezone: "Asia/Kathmandu",
             priority: 17,
-            uniqueKey: "daily-report",
+            uniqueKey: "reports.daily",
             nextRunAt: new Date("2026-01-15T03:15:00Z"),
           },
+          { name: "reports.monthly", repeatInterval: "0 0 1 * *", uniqueKey: "bills" },
         ],
       });
       await expect(
