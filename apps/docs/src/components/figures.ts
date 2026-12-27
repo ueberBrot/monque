@@ -28,7 +28,7 @@ const pile = [
 
 const lease = `<g class="icon" transform="translate(74 ${GROUND - FIGURE.height * 0.062}) scale(0.062)">${figure("a", 1)}</g>`;
 
-const sheets = `<path class="beam" d="M30 23H270"/><g transform="translate(0 23) scale(0.82)">${[
+const sheets = `<path class="beam" d="M30 23H270"/><g transform="translate(24 23) scale(0.72)">${[
   "1",
   "8",
 ]

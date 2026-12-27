@@ -1,4 +1,4 @@
-/* The shelf stands on the line of the text, and is the right half of the page. */
+/* The blocks stand on the line of the text, in the right half of the page. */
 .unique .inner {
   align-items: end;
 }
@@ -10,13 +10,13 @@
   --line: 13px;
   grid-column: 7 / -1;
 }
-.unique .shelf {
-  fill: #1f7a55;
+.unique .block {
+  fill: var(--stone);
   stroke: var(--outline);
   stroke-width: 7;
 }
-.unique .niche {
-  fill: light-dark(#e6f7ed, #0f241b);
+.unique .top {
+  fill: light-dark(#6bbd93, #2f8f65);
   stroke: var(--outline);
   stroke-width: 7;
 }

@@ -37,21 +37,19 @@ const duplicates = page("core-concepts/jobs", "Prevent duplicates");
     </div>
     <svg
       class="drawing"
-      viewBox="0 40 640 582"
+      viewBox="0 60 640 540"
       role="img"
-      aria-label="A shelf with a place for each unique key. A second cube with the same key joins the first one."
+      aria-label="Two stone blocks, one for each unique key. A second cube with the same key joins the first one."
     >
-      <rect class="shelf" x="20" y="70" width="600" height="520"></rect>
       {BAYS.map(({ key, x }) => (
         <>
-          <rect class="niche" x={x - 125} y="120" width="250" height="400" />
-          <rect class="shelf" x={x - 125} y="430" width="250" height="90" />
-          <text x={x} y="562">
+          <path class="top" d={`M${x - 130} 440H${x + 130}V516H${x - 130}Z`} />
+          <path class="block" d={`M${x - 130} 516H${x + 130}V600H${x - 130}Z`} />
+          <text x={x} y="566">
             {key}
           </text>
         </>
       ))}
-      <path class="shelf" d="M4 584H636V622H4Z"></path>
       <g data-layer="shadows"></g>
       <g data-layer="solids">
         <Fragment set:html={cube(BAYS[0].x, FLOOR - 40, 82)} />

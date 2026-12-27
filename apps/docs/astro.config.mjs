@@ -79,7 +79,7 @@ export default defineConfig({
       name: "Schibsted Grotesk Variable",
       cssVariable: "--font-text",
       weights: ["400 900"],
-      styles: ["normal", "italic"],
+      styles: ["normal"],
       subsets: ["latin", "latin-ext"],
       fallbacks: ["sans-serif"],
       options: { package: "@fontsource-variable/schibsted-grotesk" },
@@ -148,6 +148,7 @@ export default defineConfig({
           focusBorder: "var(--focus)",
           frames: {
             shadowColor: "transparent",
+            inlineButtonBorderOpacity: "0",
             editorTabBarBackground: soft,
             editorActiveTabBackground: soft,
             editorTabBarBorderBottomColor: rule,
@@ -235,6 +236,14 @@ export default defineConfig({
         },
         { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
         { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        {
+          tag: "meta",
+          attrs: {
+            property: "og:image:alt",
+            content:
+              "Your jobs outlive the process. Three robot monks hold the jobs of three processes.",
+          },
+        },
       ],
       plugins: [
         starlightLlmsTxt({ promote: ["getting-started/quick-start", "getting-started/packages"] }),

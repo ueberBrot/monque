@@ -11,8 +11,12 @@
   --rule: light-dark(oklch(0.89 0.003 160), oklch(0.31 0.006 160));
   --edge: light-dark(oklch(0.6 0.006 160), oklch(0.58 0.008 160));
   /* The line that drawings stand on. */
-  --ground: light-dark(var(--fg), oklch(0.62 0.008 160));
-  --brand: light-dark(#0d6b43, #46dd89);
+  --ground: light-dark(#125239, #2f8f65);
+  --brand: light-dark(oklch(0.43 0.12 153), oklch(0.8 0.2 153));
+  --on-brand: light-dark(#fff, #0b2419);
+  /* The ground of the first drawing and of the end of the page. */
+  --earth: light-dark(#125239, #0c2a1f);
+  --on-earth: #f3fbf6;
   --focus: light-dark(#0d6b43, #8df5bb);
   --radius: 4px;
 
@@ -233,8 +237,8 @@
   padding: 0.55rem 1.15rem;
   border: 0;
   border-radius: var(--radius);
-  background: var(--fg);
-  color: var(--bg);
+  background: var(--brand);
+  color: var(--on-brand);
   font: 600 1rem/1.25 var(--text);
   text-align: center;
   text-decoration: none;
@@ -251,15 +255,22 @@
   background: var(--soft);
   color: var(--fg);
 }
+.button.act {
+  background: var(--orange);
+  color: var(--ink);
+}
 .button[hidden] {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .button:hover {
-    background: color-mix(in oklab, var(--fg), var(--bg) 18%);
+    background: color-mix(in oklab, var(--brand), var(--fg) 22%);
   }
   .button.plain:hover {
     background: var(--soft-hover);
+  }
+  .button.act:hover {
+    background: #ffb04d;
   }
 }
 

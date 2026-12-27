@@ -6,8 +6,7 @@
   grid-column: 1 / -1;
   margin-bottom: 0.5rem;
 }
-.start h3,
-.start .aside {
+.start h3 {
   grid-column: 1 / 5;
 }
 .start .needs,
@@ -32,27 +31,8 @@
 .start dd {
   margin: 0;
 }
-.start .worker {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: subgrid;
-}
-.start .aside {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-.start .aside svg {
-  --line: 4px;
-  width: min(16rem, 100%);
-  height: auto;
-  overflow: visible;
-}
 .start .step .expressive-code {
   margin: 0 -1rem;
-}
-.start .code .expressive-code {
-  margin-bottom: 1.25rem;
 }
 .start .step p {
   margin-top: 1rem;
@@ -68,22 +48,6 @@
   .start .step,
   .start .needs {
     margin-bottom: 1.5rem;
-  }
-  .start .step.code {
-    margin-bottom: 0;
-  }
-  /* The monk stands below the code that registers it. */
-  .start :is(.worker, .aside) {
-    display: contents;
-  }
-  .start .aside svg {
-    order: 1;
-    width: 10rem;
-    margin: 0 auto 1.5rem;
-    border-bottom: 2px solid var(--ground);
-  }
-  .start .worker ~ * {
-    order: 2;
   }
 }
 @media (max-width: 30rem) {

@@ -1,4 +1,5 @@
 .hero {
+  overflow-x: clip;
   padding-inline: var(--gutter);
 }
 
@@ -127,9 +128,23 @@
 }
 
 .processes {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  grid-template: auto auto / repeat(var(--columns), minmax(0, 1fr));
   margin-top: 0.75rem;
+}
+/* The ground is as wide as the window. */
+.processes::before {
+  content: "";
+  position: absolute;
+  inset: 0 calc(50% - 50vw);
+  grid-row: 2;
+  background: var(--earth);
+}
+.process {
+  display: grid;
+  grid-row: 1 / span 2;
+  grid-template-rows: subgrid;
 }
 .process > svg {
   position: relative;
@@ -149,8 +164,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
-  padding: 0.8rem 1.25rem 0 0;
-  border-top: 2px solid var(--ground);
+  position: relative;
+  padding: 1rem 1.25rem 1rem 0;
+  --focus: #fff;
+  color: var(--on-earth);
   line-height: 1.35;
 }
 .process strong {
@@ -158,13 +175,16 @@
 }
 .process [data-status] {
   display: block;
-  color: var(--muted);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
+.process .button {
+  background: #ffffff1f;
+  color: inherit;
+}
 .process.down .button {
-  background: var(--fg);
-  color: var(--bg);
+  background: var(--job);
+  color: var(--ink);
 }
 
 .stage {
@@ -184,9 +204,12 @@
 }
 
 .hero .note {
-  max-width: var(--page-width);
-  margin: 1.5rem auto 0;
-  color: var(--muted);
+  --focus: #fff;
+  margin-inline: calc(50% - 50vw);
+  padding: 0.5rem max(var(--gutter), 50vw - var(--page-width) / 2) 1.5rem;
+  --underline: currentcolor;
+  background: var(--earth);
+  color: var(--on-earth);
   font-size: 0.9375rem;
 }
 

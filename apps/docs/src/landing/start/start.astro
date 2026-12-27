@@ -2,8 +2,6 @@
 import "./start.css";
 import { Code } from "@astrojs/starlight/components";
 
-import { monk } from "../../art/monk";
-import { cube } from "../../art/polyhedron";
 import Install from "../../components/install.astro";
 import { page } from "../../links";
 
@@ -55,18 +53,9 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
       <Install packages="@monque/core mongodb@7" />
     </div>
 
-    <div class="worker floor-line">
-      <div class="aside">
-        <h3>Save as worker.mts</h3>
-        <svg viewBox="0 0 300 260" aria-hidden="true">
-          <Fragment
-            set:html={monk("a", 150, 258, 0.12) + cube(150, 258 - 2428 * 0.12, 32, "claimed")}
-          />
-        </svg>
-      </div>
-      <div class="step code">
-        <Code code={example} lang="ts" title="worker.mts" />
-      </div>
+    <h3>Save as worker.mts</h3>
+    <div class="step">
+      <Code code={example} lang="ts" />
     </div>
 
     <h3>Run it</h3>

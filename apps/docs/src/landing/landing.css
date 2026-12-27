@@ -26,7 +26,7 @@
 }
 .landing a:not(.button) {
   color: inherit;
-  text-decoration-color: var(--brand);
+  text-decoration-color: var(--underline, var(--brand));
   text-decoration-thickness: 0.11em;
   text-underline-offset: 0.2em;
 }
@@ -151,7 +151,7 @@ main:has(.landing) footer {
   cursor: pointer;
 }
 .segments label:has(:checked) {
-  border-color: var(--fg);
+  border-color: var(--brand);
   color: var(--fg);
   font-weight: 700;
 }
@@ -186,7 +186,12 @@ main:has(.landing) footer {
 }
 
 .close {
-  padding: clamp(4rem, 8vw, 7rem) var(--gutter) 0;
+  margin-top: clamp(4rem, 8vw, 7rem);
+  padding: 3rem var(--gutter) 0;
+  --focus: #fff;
+  --underline: currentcolor;
+  background: var(--earth);
+  color: var(--on-earth);
 }
 .close .links {
   display: grid;
@@ -194,8 +199,6 @@ main:has(.landing) footer {
   gap: 2rem clamp(1rem, 2.5vw, 2rem);
   max-width: var(--page-width);
   margin-inline: auto;
-  border-top: 2px solid var(--ground);
-  padding-top: 1.5rem;
 }
 .close h2 {
   margin-bottom: 0.5rem;
@@ -209,7 +212,6 @@ main:has(.landing) footer {
 .close li a {
   display: inline-block;
   padding: 0.35rem 0;
-  color: var(--muted);
 }
 .close li a:not(:hover) {
   text-decoration: none;
@@ -219,6 +221,5 @@ main:has(.landing) footer {
   max-width: var(--page-width);
   margin: 3rem auto 0;
   padding-bottom: 1.5rem;
-  color: var(--muted);
   font-size: 0.9375rem;
 }
