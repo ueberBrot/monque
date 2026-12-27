@@ -286,13 +286,13 @@ describe("MonqueModule", () => {
 
       await expect(getService().listJobs()).resolves.toMatchObject({
         jobs: [
-          { name: yearlyReport.name, uniqueKey: yearlyReport.name },
+          { name: yearlyReport.name, uniqueKey: `cron:${yearlyReport.name}` },
           {
             name: "reports.daily",
             repeatInterval: "0 9 * * *",
             timezone: "Asia/Kathmandu",
             priority: 17,
-            uniqueKey: "reports.daily",
+            uniqueKey: "cron:reports.daily",
             nextRunAt: new Date("2026-01-15T03:15:00Z"),
           },
           { name: "reports.monthly", repeatInterval: "0 0 1 * *", uniqueKey: "bills" },

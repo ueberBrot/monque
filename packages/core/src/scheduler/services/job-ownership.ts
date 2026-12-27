@@ -182,9 +182,8 @@ export class JobOwnership {
     job: Job,
     finishedAt: Date,
     repeated: boolean,
+    { repeatInterval = "", timezone }: Pick<Job, "repeatInterval" | "timezone"> = job,
   ): Promise<Job | null> {
-    const { repeatInterval = "", timezone } = job;
-
     const completed = await this.storeResult(
       job,
       completion(finishedAt, {
@@ -200,14 +199,14 @@ export class JobOwnership {
       return completed;
     }
 
-    const current = await this.ctx.collection.findOne(this.ownedJobFilter(job), PRIMARY_READ);
+    // A stored result keeps the expression too, so this also finds a result without a response.
+    const document = await this.ctx.collection.findOne({ _id: job._id }, PRIMARY_READ);
+    const current = document && documentToJob(document);
 
-    return current
-      ? await this.completeRecurring(
-          { ...documentToJob(current), data: job.data },
-          finishedAt,
-          repeated,
-        )
+    const isUnchanged = current?.repeatInterval === repeatInterval && current.timezone === timezone;
+
+    return current && isRecurringJob(current) && !isUnchanged
+      ? await this.completeRecurring(job, finishedAt, repeated, current)
       : null;
   }
   /** Fail an owned job, either with a later retry or for good. */

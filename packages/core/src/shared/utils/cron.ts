@@ -62,16 +62,19 @@ const validateTimezone = (expression: string, timezone: string): void => {
 export const getNextStoredCronDate = (
   expression: string,
   currentDate: Date,
-  timezone?: string,
+  timezone?: string | null,
 ): Date => {
-  if (timezone !== undefined) {
-    validateTimezone(expression, timezone);
+  // A stored job can also hold null here.
+  const tz = timezone ?? undefined;
+
+  if (tz !== undefined) {
+    validateTimezone(expression, tz);
   }
 
   try {
     const cron = CronExpressionParser.parse(expression, {
       currentDate,
-      ...(timezone !== undefined && { tz: timezone }),
+      ...(tz !== undefined && { tz }),
     });
 
     let next = cron.next();

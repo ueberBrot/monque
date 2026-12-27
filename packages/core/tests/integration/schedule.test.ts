@@ -2,8 +2,11 @@ import { once } from "node:events";
 import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
+import { JobIntake } from "@/scheduler/services/job-intake.js";
 import { uniqueCollectionName, useSchedulers } from "@test-utils/test-utils.js";
+import { createMockContext } from "@tests/factories";
 import { createManualClock } from "@tests/setup/clock.js";
+import { getMongoClient } from "@tests/setup/mongodb.js";
 
 describe("schedule", () => {
   const suite = useSchedulers("schedule");
@@ -56,6 +59,19 @@ describe("schedule", () => {
     });
   });
 
+  it("stores null for a missing payload, also if the driver ignores undefined values", async () => {
+    const collection = suite.db.collection(uniqueCollectionName("schedule"), {
+      ignoreUndefined: true,
+    });
+
+    const intake = new JobIntake({ ...createMockContext(), collection });
+    const options = { cron: " @daily ", uniqueKey: "key" };
+    await expect(intake.schedule("report", undefined, options)).resolves.toMatchObject({
+      data: null,
+      repeatInterval: "@daily",
+    });
+  });
+
   describe("a second call with the same key", () => {
     const NOW = Date.UTC(2026, 0, 1, 12);
     const NEXT_NOON_IN_BERLIN = new Date("2026-01-02T11:00:00Z");
@@ -103,8 +119,9 @@ describe("schedule", () => {
       { reason: "the job is due", fields: { nextRunAt: PAST }, same: false },
       { reason: "a retry waits", fields: { nextRunAt: LATER, failCount: 1 }, same: false },
       {
+        // The clock of this scheduler can be behind that of the worker.
         reason: "the job runs",
-        fields: { nextRunAt: PAST, status: JobStatus.PROCESSING },
+        fields: { nextRunAt: LATER, status: JobStatus.PROCESSING },
         same: false,
       },
     ])("keeps the date if $reason", async ({ fields, same }) => {
@@ -139,12 +156,41 @@ describe("schedule", () => {
     it("does not turn a job that runs once into a recurring one", async () => {
       const { monque } = await suite.create();
       const job = await monque.enqueue("report", { version: 1 }, { uniqueKey: "key" });
-      await expect(monque.schedule("report", {}, changed)).rejects.toMatchObject({
+
+      const error = {
         name: "JobStateError",
         jobId: String(job._id),
         attemptedAction: "schedule",
+      };
+
+      await expect(monque.schedule("report", {}, changed)).rejects.toMatchObject(error);
+      await getMongoClient().withSession(async (session) => {
+        const scheduling = session.withTransaction(
+          async () => await monque.schedule("report", {}, { ...changed, session }),
+        );
+
+        await expect(scheduling).rejects.toMatchObject(error);
       });
       await expect(monque.getJob(job._id)).resolves.toStrictEqual(job);
+    });
+
+    it("keeps the date of a run that gets due while the scheduler initializes", async () => {
+      const { collection: jobs, first } = await prepare();
+      const collection = suite.db.collection(jobs.collectionName);
+      const { clock, advance } = createManualClock(NOW);
+
+      const intake = new JobIntake({
+        ...createMockContext(),
+        collection,
+        clock,
+        ensureReady: async () => {
+          advance(first.nextRunAt.getTime() - NOW);
+          await Promise.resolve();
+        },
+      });
+
+      const second = await intake.schedule("report", {}, changed);
+      expect(second).toMatchObject({ nextRunAt: first.nextRunAt, repeatInterval: changed.cron });
     });
   });
 });

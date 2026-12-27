@@ -85,8 +85,9 @@ interface Schedule {
 }
 
 /**
- * Write a schedule to a new or an existing job. An existing job gets the new date only if it waits for
- * its next run. A run that is due, or the retry of a failed run, still happens first.
+ * Write a schedule to a new or an existing recurring job, and leave a job that runs once as it is. An
+ * existing job gets the new date only if it waits for its next run. A run that started or is due, or
+ * the retry of a failed run, comes first.
  */
 const recurringUpdate = ({
   data,
@@ -98,6 +99,10 @@ const recurringUpdate = ({
 }: Schedule): Document[] => {
   const isNew = { $eq: [{ $type: "$status" }, "missing"] };
 
+  const runsOnce = {
+    $and: [{ $not: [isNew] }, { $eq: [{ $strLenBytes: { $ifNull: ["$repeatInterval", ""] } }, 0] }],
+  };
+
   const hasOtherDates = {
     $or: [
       { $ne: ["$repeatInterval", repeatInterval] },
@@ -105,25 +110,35 @@ const recurringUpdate = ({
     ],
   };
 
-  const waits = { $and: [{ $eq: ["$failCount", 0] }, { $gt: ["$nextRunAt", now] }] };
+  const waits = {
+    $and: [
+      { $eq: ["$status", JobStatus.PENDING] },
+      { $eq: ["$failCount", 0] },
+      { $gt: ["$nextRunAt", now] },
+    ],
+  };
 
-  return [
-    {
-      $set: {
-        repeatInterval,
-        data: { $literal: data },
-        timezone: timezone ?? "$$REMOVE",
-        priority: priority ?? { $ifNull: ["$priority", 0] },
-        nextRunAt: {
-          $cond: [{ $or: [isNew, { $and: [hasOtherDates, waits] }] }, nextRunAt, "$nextRunAt"],
-        },
-        status: { $ifNull: ["$status", JobStatus.PENDING] },
-        failCount: { $ifNull: ["$failCount", 0] },
-        createdAt: { $ifNull: ["$createdAt", now] },
-        updatedAt: now,
-      },
+  const fields = {
+    repeatInterval,
+    // With `ignoreUndefined`, the driver removes an undefined value and leaves an empty expression.
+    data: { $literal: data ?? null },
+    timezone: timezone ?? "$$REMOVE",
+    priority: priority ?? { $ifNull: ["$priority", 0] },
+    nextRunAt: {
+      $cond: [{ $or: [isNew, { $and: [hasOtherDates, waits] }] }, nextRunAt, "$nextRunAt"],
     },
-  ];
+    status: { $ifNull: ["$status", JobStatus.PENDING] },
+    failCount: { $ifNull: ["$failCount", 0] },
+    createdAt: { $ifNull: ["$createdAt", now] },
+    updatedAt: now,
+  };
+
+  const changes = Object.entries(fields).map(([field, value]): [string, Document] => [
+    field,
+    { $cond: [runsOnce, `$${field}`, value] },
+  ]);
+
+  return [{ $set: Object.fromEntries(changes) }];
 };
 
 /** The unique keys of failed writes, or null if anything else went wrong too. */
@@ -180,13 +195,24 @@ export class JobIntake {
       }
 
       validateUniqueKey(uniqueKey);
-      const now = this.currentDate();
-      const nextRunAt = getNextCronDate(cron, now, timezone);
-      const schedule = { data, priority, timezone, nextRunAt, now, repeatInterval: cron.trim() };
+
+      const planAt = (now: Date): Schedule => ({
+        data,
+        priority,
+        timezone,
+        now,
+        nextRunAt: getNextCronDate(cron, now, timezone),
+        repeatInterval: cron.trim(),
+      });
+
+      // Reject an invalid expression now. The date must come later, because the scheduler can still
+      // have to create its indexes.
+      planAt(this.currentDate());
 
       return await this.persist(
         "schedule",
-        async () => await this.upsertRecurring<T>({ name, uniqueKey }, schedule, session),
+        async () =>
+          await this.upsertRecurring<T>({ name, uniqueKey }, planAt(this.currentDate()), session),
         session,
       );
     });
@@ -340,11 +366,9 @@ export class JobIntake {
     schedule: Schedule,
     session: ClientSession | undefined,
   ): Promise<Job<T>> {
-    const holder = { ...key, status: ACTIVE_STATUSES };
-
     const upsert = async () =>
       await this.ctx.collection.findOneAndUpdate(
-        { ...holder, repeatInterval: { $gt: "" } },
+        { ...key, status: ACTIVE_STATUSES },
         recurringUpdate(schedule),
         { upsert: true, returnDocument: "after", ...(session && { session }) },
       );
@@ -358,21 +382,7 @@ export class JobIntake {
         throw error;
       }
 
-      // Another call added the recurring job first, or a job that runs once has the key.
-      const current = await this.ctx.collection.findOne(holder, {
-        readPreference: "primary",
-        ...(session && { session }),
-      });
-
-      if (current && !isRecurringJob(documentToJob(current))) {
-        throw new JobStateError(
-          `Cannot schedule job: a job that runs once has the unique key "${key.uniqueKey}"`,
-          current._id.toHexString(),
-          String(current["status"]),
-          "schedule",
-        );
-      }
-
+      // Two upserts can both find no job. The second one then finds the job of the other.
       result = await upsert();
     }
 
@@ -380,7 +390,18 @@ export class JobIntake {
       throw new Error("findOneAndUpdate returned no document");
     }
 
-    return documentToJob<T>(result);
+    const job = documentToJob<T>(result);
+
+    if (!isRecurringJob(job)) {
+      throw new JobStateError(
+        `Cannot schedule job: a job that runs once has the unique key "${key.uniqueKey}"`,
+        job._id.toHexString(),
+        job.status,
+        "schedule",
+      );
+    }
+
+    return job;
   }
   private async persistMany(
     jobs: NewJob[],

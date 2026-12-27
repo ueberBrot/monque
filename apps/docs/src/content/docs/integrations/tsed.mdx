@@ -241,7 +241,7 @@ If you change the cron expression or the options in the code, the next start of 
 [changes the job](/monque/core-concepts/scheduling/#call-schedule-at-every-start).
 
 `@Cron` accepts `timezone`, `priority`, `uniqueKey`, the worker options and `name`. The default of `name` is
-the name of the method. The default of `uniqueKey` is the full job name, here `report.daily`. If you rename
+the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you rename
 the job, cancel the job with the old name.
 
 ## Add and read jobs

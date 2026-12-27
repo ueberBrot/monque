@@ -116,8 +116,8 @@ await monque.enqueue("send-email", { kind: "password-reset" }, { priority: 10 })
 ```
 
 `enqueue()` and `enqueueMany()` do not change a Job that already has the unique key. `schedule()`
-changes the recurring Job of the key. Retries, rescheduling, stale recovery, and later recurring runs retain that
-priority. Public reads and lifecycle events include its numeric value. Use
+changes the recurring Job of the key, but its priority only if you pass one. A Job keeps its priority
+when it is retried, rescheduled, recovered or repeated. Public reads and lifecycle events include its numeric value. Use
 `setJobPriority(id, priority)` to change a pending Job's priority without changing its
 scheduled time.
 

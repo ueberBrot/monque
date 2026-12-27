@@ -31,7 +31,7 @@ export interface CronDecoratorOptions<Name extends JobReference<null> = JobRefer
 
   /**
    * Identifies the recurring job. Each start of the application changes the job with this key.
-   * @default the full job name
+   * @default `cron:` and the full job name
    */
   uniqueKey?: string;
 }
