@@ -36,7 +36,7 @@ const OPTION_KEYS = {
 } as const satisfies Record<keyof CursorOptions, true>;
 
 const prepareRead = (options: CursorOptions) => {
-  // `listJobs({ status })` of 1.x would otherwise read the jobs of every status.
+  // `listJobs({ status })` would otherwise read the jobs of every status.
   const unknownKey = Object.keys(options).find((key) => !Object.hasOwn(OPTION_KEYS, key));
 
   if (unknownKey !== undefined) {

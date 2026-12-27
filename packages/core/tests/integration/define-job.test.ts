@@ -168,10 +168,20 @@ describe(defineJob, () => {
 
     await monque.enqueue(sendEmail, { to: "a" });
     await monque.enqueue(cleanUp, null);
-    const { jobs } = await monque.listJobs({ filter: { name: sendEmail } });
-    expect(jobs.map(({ data }) => data.to)).toStrictEqual(["a"]);
-    await expect(monque.getQueueStats({ name: sendEmail })).resolves.toMatchObject({ total: 1 });
-    await expect(monque.cancelJobs({ name: sendEmail })).resolves.toMatchObject({ count: 1 });
+    await monque.enqueue(sendEmail, { to: "b" });
+    const query = { filter: { name: sendEmail }, limit: 1 };
+    let page = await monque.listJobs(query);
+    const receivers = page.jobs.map(({ data }) => data.to);
+
+    while (page.hasNextPage) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Each page needs the cursor of the page before it.
+      page = await monque.listJobs({ ...query, cursor: page.cursor });
+      receivers.push(...page.jobs.map(({ data }) => data.to));
+    }
+
+    expect(receivers).toStrictEqual(["a", "b"]);
+    await expect(monque.getQueueStats({ name: sendEmail })).resolves.toMatchObject({ total: 2 });
+    await expect(monque.cancelJobs({ name: sendEmail })).resolves.toMatchObject({ count: 2 });
   });
 
   it("rejects a value that is neither a name nor a definition", async () => {
@@ -190,6 +200,7 @@ describe(defineJob, () => {
     const options = { concurrency: 2, schema: z.string() };
 
     expect(() => {
+      // @ts-expect-error -- A schema belongs in the definition.
       monque.register("work", () => {}, options);
     }).toThrow(WorkerRegistrationError);
   });

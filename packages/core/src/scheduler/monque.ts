@@ -483,17 +483,14 @@ export class Monque extends EventEmitter {
    *
    * @example Read all pending jobs
    * ```typescript
-   * let cursor: string | null = null;
+   * const query = { filter: { name: sendEmail, status: 'pending' as const }, limit: 100 };
+   * let page = await monque.listJobs(query);
+   * const receivers = page.jobs.map((job) => job.data.to);
    *
-   * do {
-   *   const page = await monque.listJobs({
-   *     filter: { name: sendEmail, status: 'pending' },
-   *     limit: 100,
-   *     cursor,
-   *   });
-   *   console.log(page.jobs.map((job) => job.data.to));
-   *   cursor = page.hasNextPage ? page.cursor : null;
-   * } while (cursor);
+   * while (page.hasNextPage) {
+   *   page = await monque.listJobs({ ...query, cursor: page.cursor });
+   *   receivers.push(...page.jobs.map((job) => job.data.to));
+   * }
    * ```
    */
   async listJobs<T>(options: DefinedCursorOptions<T>): Promise<CursorPage<T>>;

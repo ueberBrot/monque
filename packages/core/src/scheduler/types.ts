@@ -220,6 +220,8 @@ export interface WorkerOptions extends RetryOptions {
    * @default false
    */
   replace?: boolean;
+  /** A schema belongs in `defineJob()`. */
+  schema?: never;
 }
 
 /** The ID and the pause state of a scheduler, or of one worker on it. */

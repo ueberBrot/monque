@@ -82,7 +82,7 @@ default. A lease no longer limits how long a job can run.
 | `avgProcessingDurationMs` in the counts                                         | `avgTimeToCompletionMs`               |
 | `worker.maxRetries` from `getQueueViewSummaries()`                              | `worker.maxAttempts`                  |
 | `monque.now(name, data, options)`                                               | `monque.enqueue(name, data, options)` |
-| `monque.listJobs()`                                                             | `monque.listJobs()`                   |
+| `monque.getJobsWithCursor()`                                                    | `monque.listJobs()`                   |
 | `monque.getJobSummariesWithCursor()`                                            | `monque.listJobSummaries()`           |
 | `name` of a job in `enqueueMany()`                                              | `job`                                 |
 | Types `PersistedJob` and `JobStatusType`                                        | `Job` and `JobStatus`                 |
@@ -314,6 +314,7 @@ If you pass your own scheduler object instead of a `Monque` instance:
 - Rename `isHealthy()` to `isRunning()`.
 - Pass the second argument of `retryJob()` and `deleteJob()` on. It contains the status that the job must
   still have.
+- Return `priority` in each job.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
 - Return `avgTimeToCompletionMs` in the counts.
 - Return `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` in each `worker` of
