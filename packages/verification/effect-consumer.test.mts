@@ -19,6 +19,7 @@ describe("isolated package consumption", () => {
         const require = createRequire(import.meta.url);
         const commonJsEntry: unknown = require("@monque/effect");
         assert.ok(Predicate.hasProperty(commonJsEntry, "MonqueScheduler"));
+        assert.strictEqual(commonJsEntry.MonqueScheduler, MonqueScheduler);
 
         const client = yield* Effect.acquireRelease(
           Effect.tryPromise(async () => {
