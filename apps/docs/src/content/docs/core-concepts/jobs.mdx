@@ -75,12 +75,13 @@ console.log(result.insertedCount, result.deduplicatedCount);
 ```
 
 If one job is invalid, Monque stores none of them. If the database fails during the write, some jobs can
-already be stored. The method then throws a `ConnectionError`. To repeat such a call safely, give each job a
-`uniqueKey`.
+already be stored. The method then throws a `ConnectionError`. A `uniqueKey` prevents a second copy only while
+the first job waits or runs. To store all jobs or none, use a [transaction](#add-jobs-in-a-transaction).
 
 ## Add jobs in a transaction
 
-Pass a MongoDB session to store a job together with your other data:
+Pass a MongoDB session to `enqueue()`, `enqueueMany()` or `schedule()` to store jobs together with your other
+data:
 
 ```typescript
 await monque.initialize();
@@ -99,6 +100,7 @@ Workers see the job after the commit. If the transaction aborts, the job does no
 - Use the `MongoClient` that Monque uses.
 - Call `initialize()` before the first transaction. It creates the indexes, which a transaction cannot do.
 - Await each operation before the next one, and let errors leave the callback. The driver can then repeat it.
+- Do not call other systems in the callback, because it can run more than once.
 
 In Effect applications, use [`withTransaction`](/monque/integrations/effect/#transactions).
 
@@ -107,6 +109,7 @@ In Effect applications, use [`withTransaction`](/monque/integrations/effect/#tra
 A job can run more than once:
 
 - A failed attempt runs again.
+- The worker finished, but MongoDB did not get the result.
 - After a crash, another process runs the job again.
 - If a process hangs, two handlers can run the same job at the same time.
 

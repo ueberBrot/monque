@@ -50,7 +50,7 @@ Write workers that are [safe to repeat](/monque/core-concepts/jobs/#write-handle
 
 ```typescript
 monque.on("stale:recovered", ({ count }) => {
-  console.warn(`Took over ${count} jobs`);
+  console.warn(`${count} jobs wait for a new worker`);
 });
 ```
 

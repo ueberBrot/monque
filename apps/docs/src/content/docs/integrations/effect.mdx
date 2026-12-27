@@ -167,8 +167,8 @@ export const mailLayer = (db: Db) =>
 A stream gets only the events after its start, so start it in the setup, before you register Workers. A slow
 reader does not slow down the scheduler, but unread events stay in memory.
 
-The stream ends when the scheduler is disposed. Before that, the scheduler waits up to `shutdownTimeout` for
-readers that still handle events. If you use `MonqueScheduler.make`, fork the readers in a scope that closes
+The stream ends when the scheduler is disposed. When the scope of the scheduler closes, it waits up to
+`shutdownTimeout` for readers that still handle events. If you use `MonqueScheduler.make`, fork the readers in a scope that closes
 after the one of the scheduler. Otherwise they miss the events of the shutdown.
 
 ## Shutdown

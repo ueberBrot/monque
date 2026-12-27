@@ -65,8 +65,8 @@ monque.register<Transfer>("transfer-funds", async (job) => {
 });
 ```
 
-If two workers run this at the same time, the unique index makes one of them fail. The job is then retried and
-finds the stored transfer. Keep the transfers as long as someone can submit the same one again.
+If two workers run this at the same time, the unique index prevents a second transfer. If one worker fails
+because of this, its next attempt finds the stored transfer. Keep the transfers as long as someone can submit the same one again.
 
 ## Shut down in order
 
@@ -103,7 +103,7 @@ monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error", error);
 });
 monque.on("stale:recovered", ({ count }) => {
-  console.warn(`Took over ${count} jobs`);
+  console.warn(`${count} jobs wait for a new worker`);
 });
 monque.on("changestream:fallback", ({ reason }) => {
   console.warn("Polling only", reason);

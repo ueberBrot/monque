@@ -7,16 +7,19 @@ description: Test your workers without a database, and control time in integrati
 
 A worker is a function, so call it with a job. You need no scheduler and no database:
 
-```typescript
+```typescript title="welcome.ts"
 import type { JobOf } from "@monque/core";
 
-export async function handleResize({ data }: Pick<JobOf<typeof resizeImage>, "data">) {
-  return await resize(data.url, data.width);
+export async function createGreeting({ data }: Pick<JobOf<typeof welcome>, "data">) {
+  return `Hello ${data.name}`;
 }
+```
 
-test("resizes the image", async () => {
-  await handleResize({ data: { url: "https://example.com/a.png", width: 200 } });
-  expect(resize).toHaveBeenCalled();
+```typescript title="welcome.test.ts"
+import { expect, test } from "vitest";
+
+test("greets the user", async () => {
+  await expect(createGreeting({ data: { name: "Ada" } })).resolves.toBe("Hello Ada");
 });
 ```
 

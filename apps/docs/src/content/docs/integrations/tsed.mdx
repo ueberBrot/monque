@@ -136,7 +136,7 @@ job runs, because `$afterInit` is already over.
 
 When the application stops, the module calls `dispose()` in the `$onDestroy` hook. Ts.ED runs these hooks at the
 same time, so another module can close the connection while Monque still waits for running jobs. `@tsed/mongoose`
-does this. The result of such a job is lost, and the job runs again later. To prevent this, stop the scheduler
+does this. The result of such a job is lost, and the job runs again later. To prevent this, dispose the scheduler
 before the platform:
 
 ```typescript
@@ -145,7 +145,7 @@ import { injector } from "@tsed/di";
 
 process.once("SIGTERM", async () => {
   try {
-    await injector().get<MonqueService>(MonqueService)?.monque.stop();
+    await injector().get<MonqueService>(MonqueService)?.monque.dispose();
   } finally {
     await platform.stop();
   }
@@ -236,8 +236,8 @@ If you change the cron expression or the options in the code, the next start of 
 [changes the job](/monque/core-concepts/scheduling/#what-a-later-call-changes).
 
 `@Cron` accepts `timezone`, `priority`, `uniqueKey`, the worker options and `name`. The default of `name` is
-the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you rename
-the job, cancel the job with the old name.
+the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you
+change the full name or the `uniqueKey`, cancel the old job.
 
 ## Add and read jobs
 

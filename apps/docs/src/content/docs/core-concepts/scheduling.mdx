@@ -30,7 +30,8 @@ until you [retry it](/monque/core-concepts/management/#change-one-job) or call `
 - If the job is due, runs or waits for a retry, this run comes first. The run after it uses the new
   expression.
 - If you cancelled the job, or its last attempt failed, the call adds a new one.
-- If a job that runs only once has the same name and `uniqueKey`, the call throws a `JobStateError`.
+- If a waiting or running job that is not recurring has the same name and `uniqueKey`, the call throws a
+  `JobStateError`.
 
 ## Cron expressions
 
@@ -39,7 +40,7 @@ until you [retry it](/monque/core-concepts/management/#change-one-job) or call `
 │ ┌───────────── hour (0-23)
 │ │ ┌───────────── day of month (1-31)
 │ │ │ ┌───────────── month (1-12)
-│ │ │ │ ┌───────────── day of week (0-6, Sunday is 0)
+│ │ │ │ ┌───────────── day of week (0-7, Sunday is 0 or 7)
 │ │ │ │ │
 * * * * *
 ```
@@ -66,7 +67,8 @@ const nextRun = getNextCronDate("0 9 * * 1", new Date(), "Europe/Berlin");
 
 ## Timezones
 
-Pass an IANA timezone, for example `Europe/Berlin` or `UTC`. Without one, the timezone of the server applies.
+Pass an IANA timezone, for example `Europe/Berlin` or `UTC`. Without one, the timezone of the process that runs
+the job applies.
 
 Daylight saving time changes some dates. For `30 2 * * *` in Berlin, the time 2:30 does not exist on one
 day in spring, so the job runs at 3:30. In autumn 2:30 exists twice, and the job runs at the first one.

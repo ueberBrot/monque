@@ -18,7 +18,7 @@ const { jobs } = await monque.listJobs({
 });
 ```
 
-`getJob()` returns `null` if the job does not exist. If you filter by a job definition, TypeScript knows the
+`getJob()` returns `null` if the job does not exist or the ID is not valid. If you filter by a job definition, TypeScript knows the
 payload of the jobs.
 
 You can also filter by dates, for example with `createdAtFrom` and `createdAtTo`. `limit` is at most 1,000, and the default is 50. See

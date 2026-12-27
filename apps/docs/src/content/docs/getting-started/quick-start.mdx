@@ -58,7 +58,9 @@ Monque works with version 7 of the MongoDB driver from 7.8, and with version 6 f
 
 ## 3. Run a job
 
-```typescript
+Save this file as `worker.mts`:
+
+```typescript title="worker.mts"
 import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 
@@ -75,6 +77,14 @@ await monque.start();
 await monque.enqueue(sendEmail, { to: "ada@example.com" });
 ```
 
+Run it:
+
+```bash
+node worker.mts
+```
+
+It prints `Sending an email to ada@example.com` and waits for more jobs.
+
 - `defineJob()` gives the job a name and a payload type. TypeScript checks the payload wherever you use the
   definition.
 - `register()` adds a worker, which is the function that runs these jobs.
@@ -85,7 +95,7 @@ If a worker throws an error, Monque [runs the job again](/monque/core-concepts/r
 
 ## 4. Handle errors and shutdown
 
-Listen for jobs that fail and for errors of the scheduler:
+Listen for jobs that fail and for errors of the scheduler. Add the listeners before `start()`:
 
 ```typescript
 monque.on("job:fail", ({ job, error, willRetry }) => {
@@ -97,14 +107,17 @@ monque.on("scheduler:error", ({ error }) => {
 });
 ```
 
-When your application stops, call `dispose()` before you close the MongoDB client. It waits up to 30 seconds
-for running jobs:
+When your application stops, call `dispose()` before you close the MongoDB client. It
+[waits for running jobs](/monque/core-concepts/workers/#stop-work-on-shutdown):
 
 ```typescript
-process.once("SIGTERM", async () => {
+async function shutdown() {
   await monque.dispose();
   await client.close();
-});
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
 ```
 
 ## Next steps

@@ -70,8 +70,8 @@ const monque = new Monque(db, {
 monque.register(syncAccount, handleSync, { concurrency: 10 });
 ```
 
-The default is 5 jobs for each worker and no limit for the process. The limits apply to one process, so two
-processes run up to twice as many jobs.
+The default is 5 jobs for each worker and no limit for the process. The limits apply to one scheduler, and a
+process normally has one. Two processes run up to twice as many jobs.
 
 | The worker                        | Start with                                |
 | --------------------------------- | ----------------------------------------- |
@@ -111,10 +111,10 @@ monque.resume();
 ```
 
 A paused worker starts no jobs. Running jobs continue, and you can still add jobs. A pause applies to one
-process and ends when the process exits.
+process and ends when the process exits. `stop()` and `start()` do not end it.
 
 `resume()` without a name does not resume the workers that you paused by name.
-[`getProcessingState()`](/monque/api/classes/monque/#getprocessingstate) returns both states.
+[`getProcessingState("send-email")`](/monque/api/classes/monque/#getprocessingstate) returns both states.
 
 ## Listen to events
 

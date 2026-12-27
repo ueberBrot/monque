@@ -15,7 +15,8 @@ Monque opens the stream when you call `start()`. It needs a replica set or a sha
 Atlas always has. On your computer, start a replica set as in the
 [Quick start](/monque/getting-started/quick-start/#1-start-mongodb).
 
-A process starts the jobs that it adds itself at once, also without a Change Stream.
+Without a Change Stream, a process still starts the jobs that it adds itself at once. Jobs from a transaction
+wait for the next poll.
 
 ## Watch the connection
 
@@ -29,7 +30,7 @@ monque.on("changestream:fallback", ({ reason }) => {
 ```
 
 After an error, Monque connects again up to three times. If that fails, it emits `changestream:fallback` and
-only polls until the next `start()`.
+only polls. To connect again, call `stop()` and then `start()`.
 
 ## Troubleshooting
 
