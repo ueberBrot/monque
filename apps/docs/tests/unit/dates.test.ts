@@ -28,6 +28,19 @@ describe(Dates, () => {
     expect(dates.place).toBe(-1);
   });
 
+  it("keeps the first missed date when all sheets show new dates", () => {
+    const dates = create();
+    dates.pass(true);
+    const first = dates.pass(false);
+    dates.pass(false);
+    dates.turn();
+    dates.pass(false);
+
+    expect(dates.catchUp()).toStrictEqual(first);
+    expect(dates.passed.map(({ state }) => state)).toStrictEqual(["ran late", "missed"]);
+    expect(dates.place).toBe(0);
+  });
+
   it("goes on after the last date when all sheets show new dates", () => {
     const dates = create();
     dates.pass(true);

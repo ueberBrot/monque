@@ -36,12 +36,12 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
 
   addEventListener("load", markLater);
 
-  /** Scrolls a list until its current link is visible. */
+  /** Scrolls a list until its current link is visible. A link in a closed group has no height. */
   const reveal = (list: Element) => {
     const link = list.querySelector("[aria-current]")?.getBoundingClientRect();
     const view = list.getBoundingClientRect();
 
-    if (link && (link.top < view.top || link.bottom > view.bottom)) {
+    if (link?.height && (link.top < view.top || link.bottom > view.bottom)) {
       list.scrollTop += link.top - view.top - view.height / 2;
     }
   };

@@ -69,6 +69,7 @@
 }
 
 header.header {
+  container-type: inline-size;
   border-bottom: 1px solid var(--rule);
   padding-block: 0;
 }
@@ -131,6 +132,28 @@ header.header {
   color: inherit;
   cursor: pointer;
 }
+/* The header has one line, also if the reader makes the text larger. */
+@container (max-width: 32rem) {
+  .bar .wide {
+    display: none;
+  }
+}
+@media (min-width: 50rem) {
+  .brand {
+    font-size: min(1.3rem, 2.7vw);
+  }
+  .brand img {
+    width: min(2.25rem, 4.6vw);
+    height: auto;
+  }
+  .bar .links a {
+    padding-inline: min(0.7rem, 1.45vw);
+    font-size: min(1em, 2.2vw);
+  }
+  .theme-button {
+    width: min(2.75rem, 5.6vw);
+  }
+}
 .theme-button > span {
   display: grid;
 }
@@ -165,9 +188,11 @@ button[data-open-modal] {
   color: var(--muted);
   font-size: 0.9375rem;
 }
-button[data-open-modal]:hover {
-  background: var(--soft-hover);
-  color: var(--fg);
+@media (hover: hover) and (pointer: fine) {
+  button[data-open-modal]:hover {
+    background: var(--soft-hover);
+    color: var(--fg);
+  }
 }
 button[data-open-modal] > kbd {
   background: none;
@@ -522,7 +547,7 @@ site-search .pagefind-ui .pagefind-ui__message {
   padding: 0;
   background: none;
 }
-.reference .sl-markdown-content li:not(:has(ul, p)) {
+.reference .sl-heading-wrapper:has(#extends) + ul li {
   white-space: pre-line;
 }
 

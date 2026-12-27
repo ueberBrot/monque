@@ -360,7 +360,7 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
   const stop = (process: Process) => {
     const post = posts[process.index];
     const lost = processes.crash(process);
-    note = `Process ${process.letter} crashed. It ran no jobs.`;
+    note = lost.length > 0 ? text : `Process ${process.letter} crashed. It ran no jobs.`;
 
     for (const [index, job] of lost.entries()) {
       solids.get(job)?.fall(1000 * post.step.unit, index * 0.05);

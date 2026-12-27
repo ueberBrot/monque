@@ -65,8 +65,8 @@ export class Dates {
     this.passed = this.passed.slice(-sheets);
   }
 
-  /** All sheets show new dates. */
+  /** All sheets show new dates. The first missed date stays, because the job runs late for it. */
   turn(): void {
-    this.passed = [];
+    this.passed = this.missed > 0 && this.#current ? [this.#current] : [];
   }
 }

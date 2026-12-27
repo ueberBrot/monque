@@ -178,19 +178,21 @@
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
-.process .button {
+.process .button.plain {
   background: #ffffff1f;
   color: inherit;
-}
-.process .button.plain:hover {
-  background: #ffffff38;
 }
 .process.down .button.plain {
   background: var(--job);
   color: var(--ink);
 }
-.process.down .button.plain:hover {
-  background: var(--job-light);
+@media (hover: hover) and (pointer: fine) {
+  .process .button.plain:hover {
+    background: #ffffff38;
+  }
+  .process.down .button.plain:hover {
+    background: var(--job-light);
+  }
 }
 
 .stage {
@@ -262,7 +264,7 @@
   .process strong {
     font-size: min(1em, 9vw);
   }
-  .process .button {
+  .process .button.plain {
     padding-inline: min(1.1rem, 4vw);
   }
   .document dl {
