@@ -1,21 +1,93 @@
+/* A procedure: the name of each step stands beside its command. */
 .start .inner {
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  row-gap: 2.5rem;
+}
+.start h2 {
+  grid-column: 1 / -1;
+  margin-bottom: 0.5rem;
+}
+.start h3,
+.start .aside {
+  grid-column: 1 / 5;
+}
+.start .needs,
+.start .step {
+  grid-column: 5 / -1;
+  min-width: 0;
 }
 .start .needs {
-  margin: 1.4rem 0 1.6rem;
-  padding: 0;
-  list-style: none;
+  margin: 0;
+  border-top: 2px solid var(--ground);
 }
-.start .needs li {
-  padding: 0.55rem 0;
-  border-top: 1px solid var(--rule);
+.start .needs > div {
+  display: grid;
+  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  column-gap: 1.5rem;
+  padding-block: 0.65rem;
+  border-bottom: 1px solid var(--rule);
 }
-.start .snippets > * + * {
+.start dt {
+  font-weight: 700;
+}
+.start dd {
+  margin: 0;
+}
+.start .worker {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+}
+.start .aside {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.start .aside svg {
+  --line: 4px;
+  width: min(16rem, 100%);
+  height: auto;
+  overflow: visible;
+}
+.start .step .expressive-code {
+  margin: 0 -1rem;
+}
+.start .code .expressive-code {
+  margin-bottom: 1.25rem;
+}
+.start .step p {
   margin-top: 1rem;
+}
+.start .step .row {
+  margin-top: 1.5rem;
 }
 
 @media (max-width: 56rem) {
-  .start .snippets {
-    margin-top: 2rem;
+  .start .inner {
+    row-gap: 0.75rem;
+  }
+  .start .step,
+  .start .needs {
+    margin-bottom: 1.5rem;
+  }
+  .start .step.code {
+    margin-bottom: 0;
+  }
+  /* The monk stands below the code that registers it. */
+  .start :is(.worker, .aside) {
+    display: contents;
+  }
+  .start .aside svg {
+    order: 1;
+    width: 10rem;
+    margin: 0 auto 1.5rem;
+    border-bottom: 2px solid var(--ground);
+  }
+  .start .worker ~ * {
+    order: 2;
+  }
+}
+@media (max-width: 30rem) {
+  .start .needs > div {
+    display: block;
   }
 }

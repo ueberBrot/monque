@@ -18,7 +18,7 @@ export const retry = (root: HTMLElement): void => {
   const succeed = find(root, "[data-succeed]", HTMLButtonElement);
   const again = find(root, "[data-again]", HTMLButtonElement);
   const floors = [...root.querySelectorAll(".floor")];
-  const ground = heightOf(GROUND + 24);
+  const ground = heightOf(GROUND);
   let failures = 0;
   let nextAttempt: number | undefined;
   let waits = false;
@@ -38,16 +38,16 @@ export const retry = (root: HTMLElement): void => {
     step(seconds, time) {
       solid.step(seconds, time, {
         gravity: 2200,
-        floor: () => ground,
+        floor: (falling) => ground + falling.lift,
         contain(falling) {
           falling.confine(0, 40, 330);
-          falling.confine(2, 0, 20);
+          falling.confine(2, 0, 0);
         },
       });
     },
     draw() {
       const down = solid.motion.kind === "falling" || solid.motion.kind === "resting";
-      solid.draw(down ? ground : undefined);
+      solid.draw(down ? ground + solid.lift : undefined);
     },
     moves: () => solid.moves,
   });

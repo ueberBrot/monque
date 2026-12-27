@@ -8,16 +8,12 @@ const drawing = FIGURES.get(id);
 
 {
   // A splash page has its own title. The pages of the API reference have long names and no drawing.
-  template === "splash" ? null : id.startsWith("api") ? (
-    <h1 class="plain-title" id="_top" data-pagefind-weight="0.2">
-      {title}
-    </h1>
-  ) : (
-    <div class="mast">
-      <div>
-        <h1 id="_top">{title}</h1>
-        <p>{description}</p>
-      </div>
+  template === "splash" ? null : (
+    <div class="title">
+      <h1 id="_top" data-pagefind-weight={id.startsWith("api") ? "0.2" : undefined}>
+        {title}
+      </h1>
+      {!id.startsWith("api") && <p>{description}</p>}
       {drawing && <svg viewBox={`0 0 ${WIDTH} ${GROUND}`} aria-hidden="true" set:html={drawing} />}
     </div>
   )

@@ -47,6 +47,7 @@ const base = process.env.DOCS_BASE ?? "/monque";
 const otherVersion = versionOne(base);
 
 const rule = "var(--rule)";
+const soft = "var(--soft)";
 const dashboardSetup = `${base}/dashboard/setup/`;
 
 // https://astro.build/config
@@ -75,33 +76,23 @@ export default defineConfig({
   fonts: [
     {
       provider: fontProviders.npm({ remote: false }),
-      name: "Dela Gothic One",
-      cssVariable: "--font-display",
-      weights: [400],
-      styles: ["normal"],
-      subsets: ["latin", "latin-ext"],
-      fallbacks: ["sans-serif"],
-      options: { package: "@fontsource/dela-gothic-one" },
-    },
-    {
-      provider: fontProviders.npm({ remote: false }),
-      name: "Atkinson Hyperlegible Next Variable",
+      name: "Schibsted Grotesk Variable",
       cssVariable: "--font-text",
-      weights: ["200 800"],
-      styles: ["normal"],
+      weights: ["400 900"],
+      styles: ["normal", "italic"],
       subsets: ["latin", "latin-ext"],
       fallbacks: ["sans-serif"],
-      options: { package: "@fontsource-variable/atkinson-hyperlegible-next" },
+      options: { package: "@fontsource-variable/schibsted-grotesk" },
     },
     {
       provider: fontProviders.npm({ remote: false }),
-      name: "Atkinson Hyperlegible Mono Variable",
+      name: "Source Code Pro Variable",
       cssVariable: "--font-code",
-      weights: ["200 800"],
+      weights: ["200 900"],
       styles: ["normal"],
       subsets: ["latin", "latin-ext"],
       fallbacks: ["monospace"],
-      options: { package: "@fontsource-variable/atkinson-hyperlegible-mono" },
+      options: { package: "@fontsource-variable/source-code-pro" },
     },
   ],
   redirects: {
@@ -146,21 +137,27 @@ export default defineConfig({
           overridesByLang: { "bash,sh": { frame: "none" } },
         },
         styleOverrides: {
-          borderRadius: "12px",
-          borderColor: rule,
+          borderRadius: "var(--radius)",
+          borderColor: "transparent",
           codeFontFamily: "var(--mono)",
           codeFontSize: "0.9rem",
+          codeLineHeight: "1.65",
+          codePaddingInline: "1rem",
           uiFontFamily: "var(--text)",
-          uiFontSize: "0.9375rem",
+          uiFontSize: "0.875rem",
           focusBorder: "var(--focus)",
           frames: {
             shadowColor: "transparent",
-            editorTabBarBackground: "var(--code)",
+            editorTabBarBackground: soft,
+            editorActiveTabBackground: soft,
             editorTabBarBorderBottomColor: rule,
-            editorActiveTabIndicatorTopColor: "var(--orange)",
-            editorActiveTabIndicatorBottomColor: "transparent",
-            tooltipSuccessBackground: "var(--stone)",
-            tooltipSuccessForeground: "var(--on-stone)",
+            editorActiveTabIndicatorTopColor: "transparent",
+            editorActiveTabIndicatorBottomColor: "var(--fg)",
+            terminalBackground: soft,
+            terminalTitlebarBackground: soft,
+            terminalTitlebarBorderBottomColor: rule,
+            tooltipSuccessBackground: "var(--fg)",
+            tooltipSuccessForeground: "var(--bg)",
           },
         },
       },

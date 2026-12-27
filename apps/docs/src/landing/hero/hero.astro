@@ -4,7 +4,6 @@ import { FIGURE, figure } from "../../art/figure";
 import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
 import { START } from "./processes";
-import Sky from "./sky.astro";
 
 const shown = START.at(-1)?.kind;
 const quickStart = page("getting-started/quick-start");
@@ -13,45 +12,76 @@ const leases = page("advanced/heartbeat");
 
 <section class="hero" aria-labelledby="_top">
   <div class="scene">
-    <Sky />
-    <div class="copy">
+    <div class="intro">
       <h1 id="_top">Your jobs outlive the process</h1>
-      <p>
-        Monque runs background jobs in Node.js and stores them in MongoDB. If a process crashes,
-        another one runs its jobs.
-      </p>
-      <div class="actions">
-        <a class="button" href={quickStart}>
-          Run your first job
-        </a>
-        <button class="button act" type="button" data-crash>
-          Crash a process
-        </button>
-        <button class="button plain pause" type="button" data-pause aria-label="Pause the scene">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path class="bars" d="M7 5v14M17 5v14"></path>
-            <path class="play" d="M7 4v16l13-8z"></path>
-          </svg>
-        </button>
+      <div class="copy">
+        <p>
+          Monque runs background jobs in Node.js and stores them in MongoDB. If a process crashes,
+          another one runs its jobs.
+        </p>
+        <div class="actions">
+          <a class="button" href={quickStart}>
+            Run your first job
+          </a>
+          <button class="button plain" type="button" data-crash>
+            Crash a process
+          </button>
+          <button class="button plain pause" type="button" data-pause aria-label="Pause the scene">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path class="bars" d="M7 5v14M17 5v14"></path>
+              <path class="play" d="M7 4v16l13-8z"></path>
+            </svg>
+          </button>
+        </div>
+        <p class="news" data-news>
+          Each monk is a process. One second here is one minute in production.
+        </p>
       </div>
-      <p class="news" data-news>
-        Each monk is a process. One second here is one minute in production.
-      </p>
+      <div class="document">
+        <h2>
+          <svg
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+            set:html={cube(12, 12, 13, "shown claimed")}
+          />
+          This job in MongoDB
+        </h2>
+        <dl>
+          <div>
+            <dt>name</dt>
+            <dd>resize-image</dd>
+          </div>
+          <div>
+            <dt>status</dt>
+            <dd data-field="status" data-status="processing">
+              processing
+            </dd>
+          </div>
+          <div>
+            <dt>claimedBy</dt>
+            <dd data-field="claimedBy">process-{shown}</dd>
+          </div>
+          <div>
+            <dt>leaseExpiresAt</dt>
+            <dd data-field="leaseExpiresAt">in 5:00 min</dd>
+          </div>
+        </dl>
+      </div>
     </div>
-    <div class="steps">
+    <div class="processes">
       {START.map(({ letter, kind, jobs }) => (
-        <div class:list={["process", `process-${kind}`]}>
+        <div class="process">
           <svg
             viewBox={`0 0 ${FIGURE.width} ${FIGURE.height}`}
             aria-hidden="true"
             set:html={figure(kind, jobs, kind === shown)}
           />
-          <div class="wall">
-            <p class="label">
+          <div class="label">
+            <p>
               <strong>Process {letter}</strong>
               <span data-status>Runs {jobs} jobs</span>
             </p>
-            <button class="button act" type="button">
+            <button class="button plain" type="button">
               <span>
                 <span data-action>Crash</span> <span class="word">process</span> {letter}
               </span>
@@ -61,32 +91,6 @@ const leases = page("advanced/heartbeat");
       ))}
     </div>
     <svg class="stage" aria-hidden="true"></svg>
-    <div class="document">
-      <h2>
-        <svg viewBox="0 0 24 24" aria-hidden="true" set:html={cube(12, 12, 13, "shown claimed")} />
-        This job in MongoDB
-      </h2>
-      <dl>
-        <div>
-          <dt>name</dt>
-          <dd>resize-image</dd>
-        </div>
-        <div>
-          <dt>status</dt>
-          <dd data-field="status" data-status="processing">
-            processing
-          </dd>
-        </div>
-        <div>
-          <dt>claimedBy</dt>
-          <dd data-field="claimedBy">process-{shown}</dd>
-        </div>
-        <div>
-          <dt>leaseExpiresAt</dt>
-          <dd data-field="leaseExpiresAt">in 5:00 min</dd>
-        </div>
-      </dl>
-    </div>
   </div>
   <p class="note">
     The incense stick is the lease of the jobs. A process renews it while it runs, so it burns down

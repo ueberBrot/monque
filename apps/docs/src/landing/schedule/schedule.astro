@@ -12,13 +12,11 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
 <section class="room schedule" aria-labelledby="schedule-title">
   <div class="inner">
     <div class="head">
-      <div>
-        <h2 id="schedule-title">Run a job on a schedule</h2>
-        <p class="lead">
-          Give a job a cron expression and a timezone. Each sheet is one date. Stop the application,
-          let some dates pass, and start it again.
-        </p>
-      </div>
+      <h2 id="schedule-title">Run a job on a schedule</h2>
+      <p class="lead">
+        Give a job a cron expression and a timezone. Each sheet is one date. Stop the application,
+        let some dates pass, and start it again.
+      </p>
       <fieldset class="segments">
         <legend>Schedule</legend>
         <div>
@@ -45,7 +43,7 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
     >
       <g data-layer="row" set:html={row.markup()} />
       <g data-layer="job">
-        <Fragment set:html={cube(row.start, RAIL - 26, JOB)} />
+        <Fragment set:html={cube(row.start, RAIL - JOB * 0.82, JOB)} />
       </g>
     </svg>
     <div class="controls">
@@ -53,13 +51,13 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
         <button class="button" type="button" data-next>
           Go to the next date
         </button>
-        <button class="button act" type="button" data-power>
+        <button class="button plain" type="button" data-power>
           Stop the application
         </button>
       </div>
       <p class="outcome" role="status"></p>
     </div>
-    <p class="after lead">
+    <p class="after">
       The dates are examples in your timezone. Each run finishes before the next one starts.
       <a href={recurring}>Recurring jobs</a>
     </p>

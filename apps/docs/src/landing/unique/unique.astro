@@ -8,29 +8,7 @@ const duplicates = page("core-concepts/jobs", "Prevent duplicates");
 ---
 
 <section class="room unique" aria-labelledby="unique-title">
-  <div class="inner">
-    <svg
-      class="drawing"
-      viewBox="0 0 640 640"
-      role="img"
-      aria-label="A shelf with a place for each unique key. A second cube with the same key joins the first one."
-    >
-      <rect class="shelf" x="20" y="70" width="600" height="520"></rect>
-      {BAYS.map(({ key, x }) => (
-        <>
-          <rect class="niche" x={x - 125} y="120" width="250" height="400" />
-          <rect class="shelf" x={x - 125} y="430" width="250" height="90" />
-          <text x={x} y="562">
-            {key}
-          </text>
-        </>
-      ))}
-      <path class="shelf" d="M4 584H636V622H4Z"></path>
-      <g data-layer="shadows"></g>
-      <g data-layer="solids">
-        <Fragment set:html={cube(BAYS[0].x, FLOOR - 40, 82)} />
-      </g>
-    </svg>
+  <div class="inner floor-line">
     <div class="text">
       <h2 id="unique-title">Prevent duplicate jobs</h2>
       <p class="lead">
@@ -53,10 +31,32 @@ const duplicates = page("core-concepts/jobs", "Prevent duplicates");
           <span class="new">new job …3ad0</span>
         </li>
       </ol>
-      <p>
+      <p class="after">
         After the job ends, you can use the key again. <a href={duplicates}>Prevent duplicates</a>
       </p>
     </div>
+    <svg
+      class="drawing"
+      viewBox="0 40 640 582"
+      role="img"
+      aria-label="A shelf with a place for each unique key. A second cube with the same key joins the first one."
+    >
+      <rect class="shelf" x="20" y="70" width="600" height="520"></rect>
+      {BAYS.map(({ key, x }) => (
+        <>
+          <rect class="niche" x={x - 125} y="120" width="250" height="400" />
+          <rect class="shelf" x={x - 125} y="430" width="250" height="90" />
+          <text x={x} y="562">
+            {key}
+          </text>
+        </>
+      ))}
+      <path class="shelf" d="M4 584H636V622H4Z"></path>
+      <g data-layer="shadows"></g>
+      <g data-layer="solids">
+        <Fragment set:html={cube(BAYS[0].x, FLOOR - 40, 82)} />
+      </g>
+    </svg>
   </div>
 </section>
 

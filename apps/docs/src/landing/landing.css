@@ -1,23 +1,33 @@
-/* The start page. Every section is one floor of a building, with a beam as its ceiling. */
+/* The start page. A grid of twelve columns, and drawings that stand on its lines. */
 .landing {
-  --gutter: clamp(1rem, 4.5vw, 4.5rem);
-  /* The space beside the text, which has the same width in every section. */
-  --side: max(var(--gutter), 50% - 42rem);
+  --gutter: var(--page-gutter);
   font: 400 1.0625rem/1.6 var(--text);
   color: var(--fg);
 }
-.landing :is(h1, h2) {
-  font-family: var(--display);
-  font-weight: 400;
-  letter-spacing: -0.015em;
+.landing :is(h1, h2, h3) {
+  font-family: var(--text);
   text-wrap: balance;
+}
+.landing h1 {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+}
+.landing h2 {
+  font-weight: 750;
+  letter-spacing: -0.03em;
+}
+.landing h3 {
+  font-size: 1.0625rem;
+  font-weight: 700;
+  line-height: 1.6;
 }
 .landing p {
   text-wrap: pretty;
 }
 .landing a:not(.button) {
   color: inherit;
-  text-decoration-thickness: 0.09em;
+  text-decoration-color: var(--brand);
+  text-decoration-thickness: 0.11em;
   text-underline-offset: 0.2em;
 }
 .landing :is(pre, code) {
@@ -42,44 +52,32 @@ main:has(.landing) footer {
 }
 
 .room {
-  position: relative;
-  padding: clamp(2.75rem, 6vw, 5rem) var(--gutter);
-}
-.room::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 22px;
-  border-block: 5px solid var(--outline);
-  background: var(--lip);
+  padding: clamp(4.5rem, 9vw, 8rem) var(--gutter) 0;
 }
 .room .inner {
   display: grid;
-  gap: 2rem clamp(2rem, 5vw, 5rem);
-  max-width: 84rem;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: clamp(1rem, 2.5vw, 2rem);
+  align-content: start;
+  max-width: var(--page-width);
   margin-inline: auto;
 }
 .room h2 {
-  font-size: clamp(1.8rem, 1.1rem + 2.6vw, 3.6rem);
-  line-height: 1.06;
-}
-.room h2 + p {
-  margin-top: 1.5rem;
+  font-size: clamp(2.125rem, 1.2rem + 3vw, 3.75rem);
+  line-height: 1.02;
 }
 .room .lead {
-  max-width: 38rem;
-  font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.2rem);
+  max-width: 34rem;
+  font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  line-height: 1.5;
 }
 .room p a:not(.button) {
   font-weight: 600;
 }
-.room .after {
-  margin-top: 1rem;
-}
 .room .row {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 .room .drawing {
   display: block;
@@ -88,20 +86,30 @@ main:has(.landing) footer {
   overflow: visible;
   pointer-events: none;
 }
-
-.sheet {
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 12px;
-  background: var(--code);
+/* The line that the drawings stand on. */
+.room .floor-line {
+  border-bottom: 2px solid var(--ground);
 }
-.sheet pre {
-  padding: 1.1rem 1.25rem;
+.room figcaption {
+  margin-top: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+/* Code starts on the same line as the text, and its fill is wider. */
+.listing {
+  margin-inline: -1rem;
+  border-radius: var(--radius);
+  background: var(--soft);
+}
+.listing pre {
+  padding: 1rem;
   overflow-x: auto;
   font-size: 0.95rem;
-  line-height: 1.6;
+  line-height: 1.65;
 }
-.sheet pre:focus-visible {
+.listing pre:focus-visible {
   outline-offset: -4px;
 }
 .t-text {
@@ -121,35 +129,34 @@ main:has(.landing) footer {
   border: 0;
 }
 .segments legend {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.25rem;
   padding: 0;
   font-weight: 700;
 }
 .segments div {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0 1.5rem;
+  border-bottom: 1px solid var(--rule);
 }
 .segments label {
   position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 2.75rem;
-  padding: 0.3rem 0.95rem;
-  border: 2px solid var(--rule);
-  border-radius: 12px;
-  background: var(--card);
-  color: var(--fg);
-  font: 600 0.95rem var(--mono);
+  margin-bottom: -1px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font: 500 0.95rem var(--mono);
   cursor: pointer;
 }
 .segments label:has(:checked) {
-  border-color: var(--primary);
-  background: var(--primary);
-  color: var(--on-primary);
+  border-color: var(--fg);
+  color: var(--fg);
+  font-weight: 700;
 }
 .segments label:has(:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .segments input {
@@ -160,19 +167,13 @@ main:has(.landing) footer {
   cursor: pointer;
 }
 
-/* On narrow screens each drawing follows its controls directly, so the text has no box of its own. */
 @media (max-width: 56rem) {
-  .room .inner {
+  .landing .room .inner {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 0;
-  }
-  .room .text {
-    display: contents;
   }
   .room .drawing {
-    order: 1;
     align-self: center;
   }
 }
@@ -185,23 +186,21 @@ main:has(.landing) footer {
 }
 
 .close {
-  position: relative;
-  overflow: hidden;
-  padding-top: 4rem;
-  background: var(--sky);
-  color: var(--on-sky);
+  padding: clamp(4rem, 8vw, 7rem) var(--gutter) 0;
 }
 .close .links {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(9rem, 45%), 1fr));
-  gap: 2rem;
-  max-width: 93rem;
+  gap: 2rem clamp(1rem, 2.5vw, 2rem);
+  max-width: var(--page-width);
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  border-top: 2px solid var(--ground);
+  padding-top: 1.5rem;
 }
 .close h2 {
   margin-bottom: 0.5rem;
-  font-size: 1.15rem;
+  font-size: 1rem;
+  letter-spacing: 0;
 }
 .close ul {
   padding: 0;
@@ -209,16 +208,17 @@ main:has(.landing) footer {
 }
 .close li a {
   display: inline-block;
-  padding: 0.3rem 0;
-  font-weight: 600;
+  padding: 0.35rem 0;
+  color: var(--muted);
 }
 .close li a:not(:hover) {
   text-decoration: none;
 }
 .close small {
   display: block;
-  max-width: 93rem;
-  margin: 2.5rem auto 0;
-  padding: 0 var(--gutter) 1.5rem;
-  font-size: 0.95rem;
+  max-width: var(--page-width);
+  margin: 3rem auto 0;
+  padding-bottom: 1.5rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
 }

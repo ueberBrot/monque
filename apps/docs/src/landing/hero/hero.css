@@ -1,89 +1,67 @@
 .hero {
-  position: relative;
-  background: var(--sky);
-  color: var(--on-sky);
+  padding-inline: var(--gutter);
 }
 
-/* `--unit` is one unit of the icon. The steps fill the width, and shrink if the screen is not high enough. */
+/* `--unit` is one unit of the icon. The monks fill their columns, and shrink if the screen is not high enough. */
 .scene {
   --columns: 3;
-  --column: calc(100vw / var(--columns));
-  --unit: clamp(var(--column) / 3820, (100svh - var(--first-screen)) / 3320, var(--column) / 3050);
-  --first-screen: calc(var(--sl-nav-height) + 31rem);
+  --column: calc(min(100vw - 2 * var(--gutter), var(--page-width)) / var(--columns));
+  --unit: clamp(var(--column) / 4200, (100svh - var(--first-screen)) / 2800, var(--column) / 3050);
+  --first-screen: calc(var(--sl-nav-height) + 27.5rem);
   --line: calc(50 * var(--unit));
   position: relative;
-  overflow: hidden;
-  isolation: isolate;
+  max-width: var(--page-width);
+  margin-inline: auto;
 }
 /* The notice about the prerelease takes one more line. */
 .sl-banner ~ * .scene {
-  --first-screen: calc(var(--sl-nav-height) + 33.7rem);
+  --first-screen: calc(var(--sl-nav-height) + 30rem);
 }
-.sky {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-}
-.sky .far {
-  fill: var(--far);
-}
-.sky .far-side {
-  fill: var(--far-side);
-}
-.sky .mid {
-  fill: var(--mid);
-}
-.sky .near {
-  fill: var(--near);
-}
-.hero .copy {
-  position: relative;
-  z-index: 4;
-  padding: clamp(1.75rem, 4.2vw, 3rem) var(--side) 0;
-  pointer-events: none;
-}
-.hero .copy > * {
-  pointer-events: auto;
+
+.intro {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.5rem clamp(1rem, 2.5vw, 2rem);
+  align-items: start;
+  padding-top: clamp(1.75rem, 4vw, 3rem);
 }
 .hero h1 {
-  max-width: 11em;
-  font-size: clamp(2rem, 0.9rem + 4.2vw, 5.5rem);
-  line-height: 1.04;
-  text-wrap: balance;
+  grid-column: 1 / -1;
+  font-size: clamp(2.75rem, 0.5rem + 6vw, 5.75rem);
+  line-height: 0.98;
+}
+.hero .copy {
+  grid-column: 1 / 8;
 }
 .hero .copy p {
-  max-width: 33rem;
-  margin-top: 1.4rem;
-  font-size: clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem);
+  max-width: 34rem;
+  font-size: clamp(1.0625rem, 0.98rem + 0.35vw, 1.25rem);
   line-height: 1.45;
 }
 .hero .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  max-width: 30rem;
-  margin-top: 1.35rem;
+  gap: 0.5rem;
+  margin-top: 1.1rem;
 }
 .hero .copy .news {
-  max-width: 27rem;
+  max-width: 40rem;
   min-height: 2.9em;
-  margin-top: 0.9rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
 }
 /* The longest label, so the pause button keeps its place. */
 .hero [data-crash] {
-  min-width: min(12.6rem, 100%);
+  min-width: min(12rem, 100%);
 }
 .button.pause {
-  width: 2.875rem;
+  width: 2.75rem;
   padding: 0;
 }
 .pause svg {
-  width: 1.3rem;
-  height: 1.3rem;
+  width: 1.2rem;
+  height: 1.2rem;
   fill: currentcolor;
   stroke: currentcolor;
   stroke-width: 4;
@@ -102,24 +80,56 @@
   }
 }
 
-.steps {
+/* The document of one job, as a table. */
+.document {
+  grid-column: 9 / -1;
+  font-size: 0.9375rem;
+  line-height: 1.3;
+}
+.document h2 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 2px solid var(--ground);
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.document h2 svg {
+  --line: 1.6px;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.document dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding-block: 0.3rem;
+  border-bottom: 1px solid var(--rule);
+}
+.document dt {
+  color: var(--muted);
+}
+.document :is(dt, dd) {
+  overflow-wrap: anywhere;
+}
+.document dd {
+  font: 500 0.9rem/1.35 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.document [data-status="processing"] {
+  color: light-dark(#8a4a00, #ffb75e);
+}
+.document [data-status="completed"] {
+  color: var(--brand);
+}
+
+.processes {
   display: grid;
   grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  align-items: end;
-}
-.process {
-  --rise: 0;
-  position: relative;
-}
-.process-b {
-  --rise: 640;
-}
-.process-c {
-  --rise: 1280;
-}
-/* Higher steps grow over the text, so each column keeps the height of the first one. */
-.process + .process {
-  margin-top: calc(var(--rise) * -1 * var(--unit));
+  margin-top: 0.75rem;
 }
 .process > svg {
   position: relative;
@@ -133,67 +143,28 @@
 .process .monk {
   cursor: pointer;
 }
-.process-c::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  left: 50%;
-  bottom: calc(100% - 3000 * var(--unit));
-  width: calc(2660 * var(--unit));
-  aspect-ratio: 1;
-  translate: calc(-50% - 90 * var(--unit)) 0;
-  border-radius: 50%;
-  background: var(--moon);
-}
-.wall {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+.process .label {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  align-content: start;
+  justify-content: space-between;
   gap: 0.5rem 1rem;
-  min-height: calc(6.4rem + (170 + var(--rise)) * var(--unit));
-  padding: calc(170 * var(--unit) + 0.8rem) clamp(0.75rem, 2vw, 2rem) 1rem;
-  background: var(--stone);
-  color: var(--on-stone);
-  --focus: #fff;
+  padding: 0.8rem 1.25rem 0 0;
+  border-top: 2px solid var(--ground);
+  line-height: 1.35;
 }
-/* The step: a tread seen from above, and its front edge. */
-.wall::before,
-.wall::after {
-  content: "";
-  position: absolute;
-  inset-inline: calc(var(--line) / -2);
-  border: var(--line) solid var(--outline);
-}
-.wall::before {
-  bottom: calc(100% - var(--line) / 2);
-  z-index: 0;
-  height: calc(545 * var(--unit));
-  background: var(--tread);
-}
-.wall::after {
-  top: calc(var(--line) / -2);
-  height: calc(195 * var(--unit));
-  background: var(--lip);
-}
-.wall .label {
-  line-height: 1.3;
-}
-.wall strong {
+.process strong {
   display: block;
-  font: 400 min(1.05rem, 6.7vw) / 1.25 var(--display);
 }
-.wall [data-status] {
+.process [data-status] {
   display: block;
+  color: var(--muted);
   font-size: 0.9375rem;
   font-variant-numeric: tabular-nums;
 }
-.wall .button {
-  --outline: #0a1a12;
-}
 .process.down .button {
-  background: var(--job);
+  background: var(--fg);
+  color: var(--bg);
 }
 
 .stage {
@@ -202,6 +173,7 @@
   z-index: 3;
   width: 100%;
   height: 100%;
+  overflow: visible;
   pointer-events: none;
 }
 .live .cubes {
@@ -211,94 +183,26 @@
   stroke: none;
 }
 
-.document {
-  position: absolute;
-  z-index: 2;
-  inset: clamp(1.75rem, 4.2vw, 3rem) var(--side) auto auto;
-  width: 25rem;
-  padding: 1rem 1.25rem 1.1rem;
-  border: 3px solid var(--outline);
-  border-radius: 12px;
-  background: var(--stone);
-  color: var(--on-stone);
-}
-.document h2 {
-  overflow-wrap: anywhere;
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font: 400 1rem/1.3 var(--display);
-}
-.document h2 svg {
-  --line: 1.6px;
-  width: 1.7rem;
-  height: 1.7rem;
-}
-.document dl {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.4rem 1.5rem;
-  margin-top: 0.5rem;
-}
-.document dt {
-  color: #b9dccb;
-  font-size: 0.875rem;
-  line-height: 1.3;
-}
-.document :is(dt, dd) {
-  overflow-wrap: anywhere;
-}
-.document dd {
-  font: 500 0.9688rem/1.35 var(--mono);
-  font-variant-numeric: tabular-nums;
-}
-.document [data-status="processing"] {
-  color: #ffb75e;
-}
-.document [data-status="completed"] {
-  color: #3ce584;
-}
-
 .hero .note {
-  padding: 1rem var(--side) 1.3rem;
-  border-top: 5px solid var(--outline);
-  background: var(--stone);
-  color: #cfe8db;
-  font-size: 0.9688rem;
-  --focus: #fff;
-}
-.hero .note a {
-  font-weight: 600;
+  max-width: var(--page-width);
+  margin: 1.5rem auto 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
 }
 
-/* Too narrow for the document beside the title. */
-@media (max-width: 75rem) {
+/* The document moves below the text. */
+@media (max-width: 62rem) {
+  .hero .copy,
   .document {
-    position: relative;
-    inset: auto;
-    width: 100%;
-    padding: 1rem var(--side);
-    border-width: 5px 0 0;
-    border-radius: 0;
+    grid-column: 1 / -1;
   }
   .document dl {
-    grid-template-columns: repeat(4, auto);
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 1.5rem;
   }
-  .hero .note {
-    border-top: 0;
-    padding-top: 0;
-  }
-  /* The cubes of the second step stay below the text. */
-  .steps {
-    margin-top: calc(700 * var(--unit));
-  }
-  .wall {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: calc(8.8rem + (170 + var(--rise)) * var(--unit));
-  }
-  .wall .button {
-    justify-self: start;
+  .processes {
+    margin-top: 2rem;
   }
 }
 @media (max-width: 44.99rem) {
@@ -309,25 +213,19 @@
     --columns: 2;
     --unit: calc(var(--column) / 2920);
   }
-  .process-c {
+  .process:nth-child(3) {
     display: none;
   }
   .process > svg {
     margin-inline: calc((var(--column) - 2900 * var(--unit)) / 2);
   }
-  .steps {
-    margin-top: calc(760 * var(--unit));
-  }
-  .wall {
-    padding-inline: 0.75rem 0.5rem;
+  .process .label {
+    padding-inline-end: 0.5rem;
   }
   .document dl {
-    grid-template-columns: auto auto;
+    display: block;
   }
-  .wall .word {
+  .process .word {
     display: none;
-  }
-  .wall .button {
-    padding-inline: min(1.25rem, 3.5vw);
   }
 }

@@ -3,82 +3,77 @@ import "./define.css";
 import { monk } from "../../art/monk";
 import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
-import { HEIGHT, SLAB } from "./slab";
+import { GROUND, HANDS, MONK, SIZE, WIDTH } from "./place";
 
-const { top, front, bottom, hole } = SLAB;
 const transactions = page("core-concepts/jobs", "Add jobs in a transaction");
 const checkPayload = page("core-concepts/workers", "Check the payload");
 ---
 
 <section class="room define" id="what-monque-does" aria-labelledby="define-title">
   <div class="inner">
-    <div class="text">
-      <h2 id="define-title">Define a job once</h2>
-      <p class="lead">
-        The definition holds the name and the type of the payload. TypeScript checks the payload
-        where you add the job and where you run it.
-      </p>
-      <fieldset class="choices">
-        <legend>Add a job with this payload</legend>
-        <label>
-          <input type="radio" name="payload" value="right" checked autocomplete="off" />
-          <code>{`{ to: "ada@example.com" }`}</code>
-        </label>
-        <label>
-          <input type="radio" name="payload" value="number" autocomplete="off" />
-          <code>{`{ to: 42 }`}</code>
-        </label>
-        <label>
-          <input type="radio" name="payload" value="name" autocomplete="off" />
-          <code>{`{ too: "ada@example.com" }`}</code>
-        </label>
-      </fieldset>
-      <div class="sheet">
-        <pre tabindex="0"><code><span class="t-word">const</span> sendEmail = <span class="t-call">defineJob</span>{"<{ "}to: <span class="t-word">string</span>{" }>("}<span class="t-text">"send-email"</span>);
+    <h2 id="define-title">Define a job once</h2>
+    <p class="lead">
+      The definition holds the name and the type of the payload. TypeScript checks the payload where
+      you add the job and where you run it.
+    </p>
+    <div class="bench floor-line">
+      <div class="try">
+        <fieldset class="choices">
+          <legend>Add a job with this payload</legend>
+          <label>
+            <input type="radio" name="payload" value="right" checked autocomplete="off" />
+            <code>{`{ to: "ada@example.com" }`}</code>
+          </label>
+          <label>
+            <input type="radio" name="payload" value="number" autocomplete="off" />
+            <code>{`{ to: 42 }`}</code>
+          </label>
+          <label>
+            <input type="radio" name="payload" value="name" autocomplete="off" />
+            <code>{`{ too: "ada@example.com" }`}</code>
+          </label>
+        </fieldset>
+        <div class="listing">
+          <pre tabindex="0"><code><span class="t-word">const</span> sendEmail = <span class="t-call">defineJob</span>{"<{ "}to: <span class="t-word">string</span>{" }>("}<span class="t-text">"send-email"</span>);
 
 <span class="t-word">await</span> monque.<span class="t-call">enqueue</span>(sendEmail, {"{"}
   <span data-key>to</span>: <span class="t-text" data-value>"ada@example.com"</span>,
 {"}"});</code></pre>
-        <p class="verdict" role="status">
-          No errors. The worker gets job.data.to as a string.
-        </p>
+          <p class="verdict" role="status">
+            No errors. The worker gets job.data.to as a string.
+          </p>
+        </div>
       </div>
-      <p class="after">
-        TypeScript cannot check jobs that are already stored. Pass a schema, for example from Zod,
-        and Monque checks each payload before the worker gets it.{" "}
-        <a href={checkPayload}>Check the payload</a>
-      </p>
-      <p class="after">
-        A job can be part of your own MongoDB transaction. MongoDB then stores the job and your
-        other data together, or not at all. <a href={transactions}>Add jobs in a transaction</a>
-      </p>
+      <figure>
+        <svg
+          class="drawing"
+          viewBox={`0 0 ${WIDTH} ${GROUND}`}
+          role="img"
+          aria-label="A monk waits for a job. A payload of the right type goes to the monk. A wrong payload falls to the floor beside the monk."
+        >
+          <g class="expected">
+            <Fragment set:html={cube(MONK.x, HANDS, SIZE)} />
+          </g>
+          <Fragment set:html={monk("a", MONK.x, GROUND, MONK.scale)} />
+          <g data-layer="shadows"></g>
+          <g data-layer="solids">
+            <Fragment set:html={cube(MONK.x, HANDS, SIZE, "claimed")} />
+          </g>
+        </svg>
+      </figure>
     </div>
-    <svg
-      class="drawing"
-      viewBox={`0 0 640 ${HEIGHT}`}
-      role="img"
-      aria-label="A stone slab with a hole in the form of a cube. A cube falls through to the monk below. Other forms stay on top."
-    >
-      <rect class="cell" x="44" y={front} width="552" height={HEIGHT - front - 34}></rect>
-      <rect class="slab side" x="20" y={HEIGHT - 38} width="600" height="34"></rect>
-      <path class="slab side" d={`M20 ${front}H620V${bottom}H20Z`}></path>
-      <path class="slab" d={`M20 ${top}H620V${front}H20Z`}></path>
-      <path class="hole" d={`M320 ${hole - 30}L372 ${hole}L320 ${hole + 30}L268 ${hole}Z`}></path>
-      <Fragment set:html={monk("a", 320, 974, 0.245)} />
-      <g data-layer="below">
-        <Fragment set:html={cube(320, 396, 50, "claimed")} />
-      </g>
-      <path
-        class="slab"
-        style="stroke: none"
-        d={`M24 ${hole}H268L320 ${hole + 30}L372 ${hole}H616V${front}H24Z`}
-      ></path>
-      <path class="hole" style="fill: none" d={`M268 ${hole}L320 ${hole + 30}L372 ${hole}`}></path>
-      <path class="slab side" d={`M20 ${front}H620V${bottom}H20Z`}></path>
-      <path class="slab" style="fill: none" d={`M20 ${top}V${front}M620 ${top}V${front}`}></path>
-      <g data-layer="shadows"></g>
-      <g data-layer="above"></g>
-    </svg>
+    <p class="caption">
+      The monk takes only a payload of the right type. A wrong one stays on the floor.
+    </p>
+    <p class="after">
+      TypeScript cannot check jobs that are already stored. Pass a schema, for example from Zod, and
+      Monque checks each payload before the worker gets it.{" "}
+      <a href={checkPayload}>Check the payload</a>
+    </p>
+    <p class="after">
+      A job can be part of your own MongoDB transaction. MongoDB then stores the job and your other
+      data together, or not at all. <a href={transactions}>Add jobs in a transaction</a>
+    </p>
   </div>
 </section>
 

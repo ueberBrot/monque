@@ -104,6 +104,16 @@ export class Solid {
     this.#bands = Array.from({ length: VISIBLE.sides }, () => svg("path", this.node, "band"));
   }
 
+  /**
+   * The front corners of a solid are drawn below its place on the floor. A floor that is higher by this much
+   * keeps the whole solid above a line.
+   */
+  get lift(): number {
+    const front = Math.max(...this.#form.corners.map((corner) => rotate(this.rotation, corner)[2]));
+
+    return (front * this.size * SIN) / COS;
+  }
+
   get moves(): boolean {
     return this.motion.kind !== "resting" && !(this.motion.kind === "held" && this.still);
   }

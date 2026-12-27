@@ -35,7 +35,7 @@ export const unique = (root: HTMLElement): void => {
 
   const add = (bay: Bay) => {
     const solid = new Solid(layer, { size: SIZE, shadows });
-    solid.position = [bay.x + (Math.random() - 0.5) * 20, heightOf(-80), 0];
+    solid.position = [bay.x + (Math.random() - 0.5) * 20, heightOf(90), 0];
     solid.velocity = [0, -200, 0];
     solid.fall(20);
     solid.spin = [solid.spin[0] * 0.35, solid.spin[1] * 0.35, solid.spin[2] * 0.35];

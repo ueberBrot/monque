@@ -1,22 +1,69 @@
-.define .inner {
-  align-items: start;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+/* The code and the drawing stand on one line. The notes are below it. */
+.define h2 {
+  grid-column: 1 / 7;
+  align-self: baseline;
+}
+.define .lead {
+  grid-column: 7 / -1;
+  align-self: baseline;
+}
+.define .bench {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: end;
+  margin-top: 2.5rem;
+}
+.define .try {
+  grid-column: 1 / 7;
+  min-width: 0;
+}
+.define .listing {
+  margin-bottom: 1.25rem;
+}
+.define figure {
+  grid-column: 7 / -1;
+  margin: 0;
 }
 .define .drawing {
-  --line: 11px;
-  max-width: max(20rem, min(36rem, (100svh - 7rem) * 0.634));
-  justify-self: center;
+  --line: 7px;
+}
+.define .expected path {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 3px;
+  stroke-dasharray: 8 7;
+}
+.define .expected {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.define .expected.open {
+  opacity: 1;
+}
+.define .caption {
+  grid-column: 7 / -1;
+  margin-top: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.define .after {
+  grid-column: 1 / 7;
+  max-width: 34rem;
+  margin-top: 2rem;
+}
+.define .after ~ .after {
+  grid-column: 7 / -1;
 }
 .choices {
   min-width: 0;
-  display: grid;
-  gap: 0.5rem;
-  margin: 1.6rem 0 1.2rem;
+  margin: 0 0 1.25rem;
   padding: 0;
   border: 0;
 }
 .choices legend {
-  margin-bottom: 0.5rem;
+  margin-bottom: 0.4rem;
   padding: 0;
   font-weight: 700;
 }
@@ -24,18 +71,18 @@
   display: flex;
   align-items: center;
   gap: 0.75rem;
-  min-height: 2.9rem;
-  padding: 0.4rem 1rem;
-  border: 2px solid var(--rule);
-  border-radius: 12px;
-  background: var(--card);
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--rule);
   cursor: pointer;
 }
+.choices label:first-of-type {
+  border-top: 2px solid var(--ground);
+}
 .choices label:has(:checked) {
-  border-color: var(--primary);
+  font-weight: 700;
 }
 .choices label:has(:focus-visible) {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .choices code {
@@ -43,11 +90,11 @@
 }
 .choices input {
   flex: none;
-  width: 1.15rem;
-  height: 1.15rem;
+  width: 1.1rem;
+  height: 1.1rem;
   margin: 0;
   outline: 0;
-  accent-color: var(--primary);
+  accent-color: var(--fg);
 }
 .define pre {
   white-space: pre-wrap;
@@ -55,7 +102,7 @@
 }
 .verdict {
   min-height: 5.6em;
-  padding: 0.8rem 1.25rem;
+  padding: 0.8rem 1rem;
   border-top: 1px solid var(--rule);
   font: 500 0.9rem/1.5 var(--mono);
   color: light-dark(#0d5f3c, #3fe089);
@@ -68,36 +115,38 @@
   text-decoration: underline wavy light-dark(#c2331f, #ff8a76) 1.5px;
   text-underline-offset: 4px;
 }
-.cell {
-  fill: var(--sky);
-  stroke: var(--outline);
-  stroke-width: 7;
-}
-.slab {
-  fill: var(--tread);
-  stroke: var(--outline);
-  stroke-width: 7;
-  stroke-linejoin: round;
-}
-.slab.side {
-  fill: var(--lip);
-}
-.hole {
-  fill: light-dark(#0d422d, #061a12);
-  stroke: var(--outline);
-  stroke-width: 7;
-  stroke-linejoin: round;
-}
 
 @media (max-width: 56rem) {
-  .define .inner {
-    align-items: stretch;
+  .define :is(.bench, .try) {
+    display: contents;
+  }
+  .define .lead {
+    margin-top: 1.25rem;
+  }
+  .define .choices {
+    margin-top: 1.75rem;
+  }
+  .define figure {
+    order: 1;
+    margin-top: 1rem;
+    border-bottom: 2px solid var(--ground);
   }
   .define .drawing {
-    max-width: min(24rem, (100svh - 7rem) * 0.634);
-    margin-block: 0.5rem;
+    max-width: 28rem;
   }
+  .define .caption {
+    order: 1;
+  }
+  .define .listing,
   .define .after {
     order: 2;
+  }
+  .define .listing {
+    margin-block: 1.5rem 0;
+  }
+}
+@media (min-width: 56.0625rem) and (max-width: 75rem) {
+  .define pre {
+    font-size: 0.84rem;
   }
 }

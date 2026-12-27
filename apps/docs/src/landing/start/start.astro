@@ -2,6 +2,8 @@
 import "./start.css";
 import { Code } from "@astrojs/starlight/components";
 
+import { monk } from "../../art/monk";
+import { cube } from "../../art/polyhedron";
 import Install from "../../components/install.astro";
 import { page } from "../../links";
 
@@ -27,16 +29,52 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
 
 <section class="room start" id="packages" aria-labelledby="start-title">
   <div class="inner">
-    <div class="text">
-      <h2 id="start-title">Run your first job</h2>
-      <ul class="needs">
-        <li>Node.js 22.24 or later</li>
-        <li>
-          MongoDB 6.0 or later. A standalone server works. Change Streams and transactions need a
-          replica set or a sharded cluster.
-        </li>
-        <li>MongoDB driver 7.8 or a later 7.x release, or 6.22 or a later 6.x release</li>
-      </ul>
+    <h2 id="start-title">Run your first job</h2>
+
+    <h3>You need</h3>
+    <dl class="needs">
+      <div>
+        <dt>Node.js</dt>
+        <dd>22.24 or later</dd>
+      </div>
+      <div>
+        <dt>MongoDB</dt>
+        <dd>
+          6.0 or later. A standalone server works. Change Streams and transactions need a replica
+          set or a sharded cluster.
+        </dd>
+      </div>
+      <div>
+        <dt>MongoDB driver</dt>
+        <dd>7.8 or a later 7.x release, or 6.22 or a later 6.x release</dd>
+      </div>
+    </dl>
+
+    <h3>Install</h3>
+    <div class="step">
+      <Install packages="@monque/core mongodb@7" />
+    </div>
+
+    <div class="worker floor-line">
+      <div class="aside">
+        <h3>Save as worker.mts</h3>
+        <svg viewBox="0 0 300 260" aria-hidden="true">
+          <Fragment
+            set:html={monk("a", 150, 258, 0.12) + cube(150, 258 - 2428 * 0.12, 32, "claimed")}
+          />
+        </svg>
+      </div>
+      <div class="step code">
+        <Code code={example} lang="ts" title="worker.mts" />
+      </div>
+    </div>
+
+    <h3>Run it</h3>
+    <div class="step">
+      <Code code="node worker.mts" lang="sh" />
+      <p>
+        It prints <code>Sending an email to ada@example.com</code> and waits for more jobs.
+      </p>
       <div class="row">
         <a class="button" href={quickStart}>
           Open the quick start
@@ -45,14 +83,6 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
           See all packages
         </a>
       </div>
-    </div>
-    <div class="snippets">
-      <Install packages="@monque/core mongodb@7" />
-      <Code code={example} lang="ts" title="worker.mts" />
-      <Code code="node worker.mts" lang="sh" />
-      <p>
-        It prints <code>Sending an email to ada@example.com</code> and waits for more jobs.
-      </p>
     </div>
   </div>
 </section>

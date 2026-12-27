@@ -1,37 +1,27 @@
-/* The colors of the site. Everything drawn uses the second group. */
+/* The page is neutral. Only the drawings have color and outlines. */
 :root {
-  --display: var(--font-display);
   --text: var(--font-text);
   --mono: var(--font-code);
 
-  --bg: light-dark(oklch(0.985 0.002 153), oklch(0.17 0.006 180));
-  --card: light-dark(#fff, oklch(0.2 0.006 180));
-  --fg: light-dark(oklch(0.2 0.01 170), oklch(0.97 0.004 160));
-  --muted: light-dark(oklch(0.43 0.015 170), oklch(0.76 0.008 180));
-  --rule: light-dark(oklch(0.86 0.012 160), oklch(0.31 0.012 175));
-  --edge: light-dark(oklch(0.62 0.02 160), oklch(0.52 0.015 175));
-  --primary: light-dark(oklch(0.43 0.12 153), oklch(0.8 0.2 153));
-  --on-primary: light-dark(#fff, #0b2419);
-  --code: light-dark(#eef6f1, #0b1512);
-  --focus: light-dark(#125239, #fff);
+  --bg: light-dark(#fff, oklch(0.18 0.004 160));
+  --fg: light-dark(oklch(0.21 0.008 160), oklch(0.95 0.003 160));
+  --muted: light-dark(oklch(0.47 0.008 160), oklch(0.74 0.006 160));
+  --soft: light-dark(oklch(0.963 0.002 160), oklch(0.228 0.005 160));
+  --soft-hover: light-dark(oklch(0.93 0.003 160), oklch(0.28 0.006 160));
+  --rule: light-dark(oklch(0.89 0.003 160), oklch(0.31 0.006 160));
+  --edge: light-dark(oklch(0.6 0.006 160), oklch(0.58 0.008 160));
+  /* The line that drawings stand on. */
+  --ground: light-dark(var(--fg), oklch(0.62 0.008 160));
+  --brand: light-dark(#0d6b43, #46dd89);
+  --focus: light-dark(#0d6b43, #8df5bb);
+  --radius: 4px;
 
-  --outline: light-dark(#302f2c, #1b1d1a);
-  --sky: light-dark(#cdefdb, #125239);
-  --on-sky: light-dark(#10291d, #f5fbf7);
-  --moon: light-dark(#fffdf4, #1f7551);
-  --far: light-dark(#b9e7cd, #10482f);
-  --far-side: light-dark(#a5dcbe, #0e4029);
-  --mid: light-dark(#93d4b0, #0d3c28);
-  --near: light-dark(#6bbd93, #0a3021);
-  --tread: light-dark(#e6f7ed, #2f8f65);
-  --lip: light-dark(#1c6d4c, #1a6446);
-  --stone: light-dark(#125239, #0b2c20);
-  --on-stone: #f3fbf6;
+  --outline: light-dark(#26221c, #0b0d0c);
+  --stone: light-dark(#125239, #1d6e4c);
   --job-light: #3ce584;
   --job: #16d768;
   --job-dark: #0fb455;
   --orange: #fc991b;
-  --dusk: light-dark(#fc991b, #ee8a12);
   --ink: #26221c;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -234,19 +224,18 @@
   opacity: 0;
 }
 
-/* Buttons are cut from the same planes as the drawings. */
 .button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   max-width: 100%;
-  min-height: 2.875rem;
-  padding: 0.55rem 1.25rem;
-  border: 3px solid var(--outline);
-  border-radius: 12px;
-  background: var(--job);
-  color: #10231a;
-  font: 700 1.0625rem/1.2 var(--text);
+  min-height: 2.75rem;
+  padding: 0.55rem 1.15rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--fg);
+  color: var(--bg);
+  font: 600 1rem/1.25 var(--text);
   text-align: center;
   text-decoration: none;
   cursor: pointer;
@@ -259,37 +248,28 @@
   transform: scale(0.97);
 }
 .button.plain {
-  border-color: light-dark(var(--outline), var(--edge));
-  background: var(--card);
+  background: var(--soft);
   color: var(--fg);
-}
-.button.act {
-  background: var(--orange);
-  color: var(--ink);
 }
 .button[hidden] {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
   .button:hover {
-    background: #4aea8e;
+    background: color-mix(in oklab, var(--fg), var(--bg) 18%);
   }
   .button.plain:hover {
-    background: color-mix(in oklab, var(--card), var(--job) 16%);
-  }
-  .button.act:hover {
-    background: #ffb04d;
+    background: var(--soft-hover);
   }
 }
 
 :focus-visible {
-  outline: 3px solid var(--focus);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
-  border-radius: 6px;
 }
 ::selection {
-  background: var(--job);
-  color: #0b2419;
+  background: light-dark(#bdf2d3, #1d6b47);
+  color: var(--fg);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -303,7 +283,7 @@
 }
 
 .roof {
-  fill: #125239;
+  fill: var(--stone);
   stroke: var(--outline);
   stroke-width: 7;
   stroke-linejoin: round;
@@ -327,7 +307,8 @@
 }
 .tower text {
   fill: var(--ink);
-  font: 400 24px var(--display);
+  font: 700 26px var(--text);
+  font-variant-numeric: tabular-nums;
 }
 .tower .lit .window {
   fill: #fff3c9;
@@ -358,7 +339,8 @@
   font: 700 24px var(--text);
 }
 .sheet .day {
-  font: 400 56px var(--display);
+  font: 700 62px var(--text);
+  letter-spacing: -0.02em;
 }
 .sheet .time {
   font: 600 22px var(--text);

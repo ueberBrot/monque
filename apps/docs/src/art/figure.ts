@@ -1,18 +1,17 @@
 import { CUBE, monk, PLACES } from "./monk";
 import type { MonkKind } from "./monk";
-import { cube, SIN } from "./polyhedron";
+import { cube } from "./polyhedron";
 
-/** The step that a monk sits on. All lengths are in the units of the icon. */
-const DEPTH = 900;
-
-/** The picture of a process: a monk and the incense that burns while its lease runs. */
+/**
+ * The picture of a process: a monk and the incense that burns while its lease runs. Both stand on the bottom
+ * edge. All lengths are in the units of the icon.
+ */
 export const FIGURE = {
   width: 2900,
-  height: 3150,
-  depth: DEPTH,
-  /** The point on the step where the monk sits. */
-  seat: { x: 1360, y: 3150 - DEPTH * SIN * 0.66 },
-  incense: { x: 2690, y: 3150 - DEPTH * SIN * 0.5, height: 1000 },
+  height: 2800,
+  /** The point where the monk sits. */
+  seat: { x: 1360, y: 2800 },
+  incense: { x: 2690, y: 2800 - 130, height: 1000 },
 };
 
 const incense = () => {

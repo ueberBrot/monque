@@ -15,11 +15,11 @@ const write = (node: Element, text: string) => {
   }
 };
 
-/** The step of one process, in the pixels of the scene. */
+/** The column of one process, in the pixels of the scene. */
 interface Step {
   left: number;
   right: number;
-  /** The front edge of the step. */
+  /** The line that the monk sits on. */
   front: number;
   /** The size of one unit of the icon. */
   unit: number;
@@ -69,17 +69,16 @@ class Post {
   place(index: number): Vector {
     const { front, unit } = this.step;
     const [x, y] = PLACES[index];
-    const z = FIGURE.depth * 0.12 * unit;
 
     return [
       this.#origin + (FIGURE.seat.x + x) * unit,
-      heightOf(front + (FIGURE.seat.y - FIGURE.height + y) * unit, z),
-      z,
+      heightOf(front + (FIGURE.seat.y - FIGURE.height + y) * unit),
+      0,
     ];
   }
 
   get floor(): number {
-    return heightOf(this.step.front, (FIGURE.depth / 2) * this.step.unit);
+    return heightOf(this.step.front);
   }
 
   set(state: "alert" | "off" | "reach", on = true): void {
@@ -255,13 +254,13 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
 
   const world = {
     gravity: 2400,
-    floor: (solid: Solid) => stepOf(solid).floor,
+    floor: (solid: Solid) => stepOf(solid).floor + solid.lift,
     contain(solid: Solid) {
       const { step } = stepOf(solid);
       const radius = solid.size * 0.72;
-      const front = (FIGURE.depth / 2) * step.unit - radius * 0.95;
       solid.confine(0, step.left + radius, step.right - radius);
-      solid.confine(2, 0, Math.max(front, 0));
+      // Solids stay in one plane, so that they lie on the line.
+      solid.confine(2, 0, 0);
     },
   };
 
@@ -323,7 +322,7 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
           solid.settle();
         }
 
-        solid.draw(stepOf(solid).floor);
+        solid.draw(world.floor(solid));
       }
 
       show();

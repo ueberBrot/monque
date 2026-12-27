@@ -25,7 +25,7 @@ export class Row {
     }
 
     this.#left = wide ? 262 : 0;
-    this.start = wide ? 240 : 26;
+    this.start = wide ? 240 : 32;
     this.width = this.#left + this.sheets * GAP;
   }
 
@@ -41,7 +41,7 @@ export class Row {
     });
 
     return (
-      `<rect class="beam" x="4" y="6" width="${this.width - 8}" height="34"/><rect class="rail" x="4" y="${RAIL}" width="${this.width - 8}" height="20"/>` +
+      `<path class="rail" d="M0 40H${this.width}M0 ${RAIL}H${this.width}"/>` +
       `${sheets.join("")}${this.#left > 0 ? monk("c", 104, RAIL, 0.1) : ""}`
     );
   }

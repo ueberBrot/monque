@@ -1,76 +1,75 @@
-.retry {
-  --outline: #302f2c;
-  --focus: var(--ink);
-  padding-block: clamp(2.75rem, 6vw, 5rem) 0;
-  background: var(--dusk);
-  color: var(--ink);
-  overflow: clip;
-}
+/* The tower stands on the line of the text, and is the left half of the page. */
 .retry .inner {
-  align-items: start;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-}
-.retry .drawing {
-  max-width: max(22rem, min(44rem, (100svh - 7rem) * 0.672));
-  justify-self: end;
-  margin-right: 3%;
+  align-items: end;
 }
 .retry .text {
-  position: sticky;
-  top: calc(var(--sl-nav-height) + 2rem);
-  padding-bottom: clamp(2rem, 6vw, 6rem);
+  grid-column: 8 / -1;
+  grid-row: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
+  padding-bottom: 1.25rem;
 }
-.retry .row {
-  margin-top: 1.5rem;
+.retry .drawing {
+  grid-column: 1 / 8;
+  grid-row: 1;
+  justify-self: start;
+  max-width: max(22rem, min(100%, (100svh - 7rem) * 0.762));
+}
+.retry .lead {
+  margin-top: 1.25rem;
 }
 .retry .outcome {
-  min-height: 5.6rem;
-  margin-top: 1.3rem;
-  font-size: 1.15rem;
+  min-height: 7.2rem;
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
 }
 .retry .outcome b {
   display: block;
-  margin-bottom: 0.35rem;
-  font: 400 clamp(min(1.5rem, 6.6vw), 1rem + 1.6vw, 2.3rem) / 1.15 var(--display);
-}
-.retry .button.plain {
-  --card: #fff3e0;
-  --fg: var(--ink);
-}
-.retry a {
-  color: inherit;
-}
-.retry .sun {
-  fill: light-dark(#ffb14a, #fba236);
-}
-.retry .ground {
-  fill: #125239;
-  stroke: var(--outline);
-  stroke-width: 7;
+  margin-bottom: 0.25rem;
+  font: 750 clamp(1.5rem, 1rem + 1.4vw, 2.25rem) / 1.1 var(--text);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 56rem) {
-  .retry .outcome {
-    min-height: 7.7rem;
-  }
-  .retry .inner {
-    align-items: stretch;
+  .retry .text {
+    display: contents;
   }
   .retry .drawing {
-    max-width: max(17rem, min(30rem, (100svh - 20rem) * 0.672));
+    order: 1;
+    max-width: max(17rem, min(30rem, (100svh - 20rem) * 0.762));
+    margin-top: 0.5rem;
+  }
+  .retry :is(.about, .demo) {
+    display: contents;
+  }
+  .retry .row {
     margin-top: 1.5rem;
   }
-  /* The text is on the ground of the drawing. */
   .retry .after {
-    position: relative;
     order: 2;
-    margin: 0 calc(var(--gutter) * -1);
-    padding: 1rem var(--gutter) 2rem;
-    background: #125239;
-    color: var(--on-stone);
-    --focus: #fff;
+    margin-top: 1rem;
+  }
+  .retry .inner {
+    border-bottom: 0;
+  }
+  .retry .drawing {
+    border-bottom: 2px solid var(--ground);
   }
   .retry .drawing text {
-    font-size: 29px;
+    font-size: 31px;
+  }
+}
+/* The heading needs more columns on a small laptop. */
+@media (min-width: 56.0625rem) and (max-width: 75rem) {
+  .retry .text {
+    grid-column: 7 / -1;
+  }
+  .retry .drawing {
+    grid-column: 1 / 7;
   }
 }
