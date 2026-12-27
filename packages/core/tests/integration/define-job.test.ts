@@ -60,7 +60,7 @@ describe(defineJob, () => {
 
     expect(widths.toSorted((left, right) => left - right)).toStrictEqual([1, 2, 3, 4]);
     expect(receivers.toSorted()).toStrictEqual(["a", "b"]);
-    const stored = await collection.find({ name: resize.name }).sort({ _id: 1 }).toArray();
+    const stored = await collection.find({ name: resize.name }).sort({ "data.width": 1 }).toArray();
     expect(stored.map(({ data }) => data)).toStrictEqual(
       ["1", "2", "3", "4"].map((width) => ({ width })),
     );
