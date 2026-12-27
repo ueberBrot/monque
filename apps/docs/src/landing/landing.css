@@ -1,0 +1,229 @@
+/* The start page. Every section is one floor of a building, with a beam as its ceiling. */
+.landing {
+  --gutter: clamp(1rem, 4.5vw, 4.5rem);
+  font: 400 1.0625rem/1.6 var(--text);
+  color: var(--fg);
+}
+.landing :is(h1, h2) {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.landing p {
+  text-wrap: pretty;
+}
+.landing a:not(.button) {
+  color: inherit;
+  text-decoration-thickness: 0.09em;
+  text-underline-offset: 0.2em;
+}
+.landing :is(pre, code) {
+  font-family: var(--mono);
+  font-size: 0.94em;
+  font-variant-ligatures: none;
+}
+
+/* The page fills the width, and Starlight prints no title or footer around it. */
+main {
+  --sl-main-pad: 0;
+}
+.content-panel {
+  padding: 0;
+}
+.content-panel:not(:has(.landing)),
+.sl-markdown-content + footer {
+  display: none;
+}
+.content-panel .sl-container {
+  max-width: none;
+}
+
+.room {
+  position: relative;
+  padding: clamp(4rem, 9vw, 8rem) var(--gutter);
+}
+.room::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 22px;
+  border-block: 5px solid var(--outline);
+  background: var(--lip);
+}
+.room .inner {
+  display: grid;
+  gap: 2rem clamp(2rem, 5vw, 5rem);
+  max-width: 84rem;
+  margin-inline: auto;
+}
+.room h2 {
+  font-size: clamp(1.8rem, 1.1rem + 2.6vw, 3.6rem);
+  line-height: 1.06;
+}
+.room h2 + p {
+  margin-top: 1.5rem;
+}
+.room .lead {
+  max-width: 38rem;
+  font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.2rem);
+}
+.room p a:not(.button) {
+  font-weight: 600;
+}
+.room .after {
+  margin-top: 1rem;
+}
+.room .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+.room .drawing {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.sheet {
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: var(--code);
+}
+.sheet pre {
+  padding: 1.1rem 1.25rem;
+  overflow-x: auto;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+.sheet pre:focus-visible {
+  outline-offset: -4px;
+}
+.t-text {
+  color: light-dark(#8a4a00, #ffb75e);
+}
+.t-word {
+  color: light-dark(#0d5f3c, #3fe089);
+  font-weight: 600;
+}
+.t-call {
+  color: light-dark(#17414f, #b9d6dd);
+}
+
+.segments {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.segments legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 700;
+}
+.segments div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.segments label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.95rem;
+  border: 2px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  font: 600 0.95rem var(--mono);
+  cursor: pointer;
+}
+.segments label:has(:checked) {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.segments label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.segments input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* On narrow screens each drawing follows its controls directly, so the text has no box of its own. */
+@media (max-width: 56rem) {
+  .room .inner {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .room .text {
+    display: contents;
+  }
+  .room .drawing {
+    order: 1;
+    align-self: center;
+  }
+}
+
+.close {
+  position: relative;
+  overflow: hidden;
+  padding-top: 5rem;
+  background: var(--sky);
+  color: var(--on-sky);
+}
+.close .links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 45%), 1fr));
+  gap: 2rem;
+  max-width: 93rem;
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+.close h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
+}
+.close ul {
+  padding: 0;
+  list-style: none;
+}
+.close li a {
+  display: inline-block;
+  padding: 0.3rem 0;
+  font-weight: 600;
+}
+.close li a:not(:hover) {
+  text-decoration: none;
+}
+.close .row {
+  display: block;
+  width: 100%;
+  min-width: 46rem;
+  margin: 2rem 0 0 50%;
+  translate: -50%;
+}
+.close .row .edge {
+  fill: var(--tread);
+  stroke: var(--outline);
+  stroke-width: 6;
+}
+.close .row .front {
+  fill: var(--stone);
+}
+.close small {
+  display: block;
+  padding: 0 var(--gutter) 1.5rem;
+  background: var(--stone);
+  color: #cfe8db;
+  font-size: 0.95rem;
+}

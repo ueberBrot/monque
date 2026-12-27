@@ -1,0 +1,345 @@
+/* The colors of the site. Everything drawn uses the second group. */
+:root {
+  --display: var(--font-display);
+  --text: var(--font-text);
+  --mono: var(--font-code);
+
+  --bg: light-dark(oklch(0.985 0.002 153), oklch(0.17 0.006 180));
+  --card: light-dark(#fff, oklch(0.2 0.006 180));
+  --fg: light-dark(oklch(0.2 0.01 170), oklch(0.97 0.004 160));
+  --muted: light-dark(oklch(0.43 0.015 170), oklch(0.76 0.008 180));
+  --rule: light-dark(oklch(0.86 0.012 160), oklch(0.31 0.012 175));
+  --edge: light-dark(oklch(0.62 0.02 160), oklch(0.52 0.015 175));
+  --primary: light-dark(oklch(0.43 0.12 153), oklch(0.8 0.2 153));
+  --on-primary: light-dark(#fff, #0b2419);
+  --code: light-dark(#eef6f1, #0b1512);
+  --focus: light-dark(#125239, #fff);
+
+  --outline: light-dark(#302f2c, #1b1d1a);
+  --sky: light-dark(#cdefdb, #125239);
+  --on-sky: light-dark(#10291d, #f5fbf7);
+  --moon: light-dark(#fffdf4, #1f7551);
+  --far: light-dark(#b9e7cd, #10482f);
+  --far-side: light-dark(#a5dcbe, #0e4029);
+  --mid: light-dark(#93d4b0, #0d3c28);
+  --near: light-dark(#6bbd93, #0a3021);
+  --tread: light-dark(#e6f7ed, #2f8f65);
+  --lip: light-dark(#1c6d4c, #1a6446);
+  --stone: light-dark(#125239, #0b2c20);
+  --joint: light-dark(#0d422d, #0f3a2a);
+  --on-stone: #f3fbf6;
+  --job-light: #3ce584;
+  --job: #16d768;
+  --job-dark: #0fb455;
+  --orange: #fc991b;
+  --dusk: light-dark(#fc991b, #ee8a12);
+  --ink: #26221c;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Figures: flat faces with one dark outline, like the icon. */
+.monk {
+  --robe: var(--orange);
+  --gray1: #d0d2d2;
+  --gray2: #909c9d;
+  --gray3: #748080;
+  stroke: var(--outline);
+  stroke-width: 50;
+  stroke-linejoin: round;
+}
+.monk-b {
+  --robe: #f5b32e;
+}
+.monk-c {
+  --robe: #ee7f22;
+}
+.monk .g1 {
+  fill: var(--gray1);
+}
+.monk .g2 {
+  fill: var(--gray2);
+}
+.monk .g3 {
+  fill: var(--gray3);
+}
+.monk .n {
+  fill: none;
+}
+.monk .round {
+  stroke-linecap: round;
+}
+.monk .hi {
+  fill: none;
+  stroke: var(--gray1);
+}
+.monk .r {
+  fill: var(--robe);
+}
+.monk :is(path, rect, circle) {
+  transition: fill 500ms ease;
+}
+.monk .eye {
+  fill: var(--outline);
+  stroke: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms var(--ease-out);
+}
+.monk .look {
+  transition: transform 320ms var(--ease-out);
+}
+.monk .head {
+  transform-origin: 2048px 1900px;
+  transition: transform 620ms var(--ease-out);
+}
+.monk .body {
+  transform-origin: 2048px 3000px;
+  transition: transform 620ms var(--ease-out);
+}
+.monk :is(.left, .right) {
+  transform-origin: 1635px 2144px;
+  transition: transform 520ms var(--ease-out);
+}
+.monk .fore {
+  transform-origin: 1520px 2590px;
+  transition: transform 520ms var(--ease-out);
+}
+.monk.alert .eye {
+  transform: scale(0.72, 2.3);
+}
+.monk.reach :is(.left, .right) {
+  transform: rotate(24deg);
+}
+.monk.reach .fore {
+  transform: rotate(62deg);
+}
+.monk.off {
+  --robe: #a9762f;
+  --gray1: #a5abab;
+  --gray2: #7d8787;
+  --gray3: #626c6c;
+}
+.monk.off .head {
+  transform: translateY(64px) rotate(15deg);
+}
+.monk.off .body {
+  transform: translateY(26px) rotate(2.5deg);
+}
+.monk.off :is(.left, .right) {
+  transform: rotate(-9deg);
+}
+.monk.off .fore {
+  transform: rotate(-26deg);
+}
+.monk.off .eye {
+  transform: scale(0.55, 0.8);
+}
+
+.solid path {
+  stroke: var(--outline);
+  stroke-width: var(--line, 7px);
+  stroke-linejoin: round;
+}
+.solid .light {
+  fill: var(--job-light);
+}
+.solid .middle {
+  fill: var(--job);
+}
+.solid .dark {
+  fill: var(--job-dark);
+}
+.solid .band {
+  display: none;
+  fill: var(--orange);
+  stroke-width: calc(var(--line, 7px) * 0.45);
+}
+.solid.claimed .band {
+  display: inline;
+}
+.solid.shown .band {
+  fill: #fff;
+}
+.solid.done {
+  --job-light: #fff;
+  --job: #dff8e9;
+  --job-dark: #bfe9d0;
+}
+.solid.failed {
+  --job-light: #b9bfbf;
+  --job: #909c9d;
+  --job-dark: #748080;
+}
+.solid.cancelled {
+  --job-light: light-dark(#fff, #4d5956);
+  --job: light-dark(#fff, #3c4744);
+  --job-dark: light-dark(#fff, #323c39);
+}
+.solid.cancelled path {
+  stroke-dasharray: 7 5;
+}
+.solid.wrong {
+  --job-light: #ffbe6b;
+  --job: #fc991b;
+  --job-dark: #d97a0c;
+}
+.shadow {
+  fill: #04150d;
+  r: 1px;
+  rx: 1px;
+  ry: 1px;
+}
+
+.incense {
+  --line: 50px;
+}
+.incense path {
+  fill: none;
+  stroke-linecap: round;
+}
+.incense .outline {
+  stroke: var(--outline);
+  stroke-width: 100;
+}
+.incense .wood {
+  stroke: #e9c79a;
+  stroke-width: 38;
+}
+.incense .ember {
+  fill: #ff7a1a;
+  stroke: var(--outline);
+  stroke-width: 35;
+}
+.incense .bowl {
+  fill: #909c9d;
+  stroke: var(--outline);
+  stroke-width: 50;
+  stroke-linejoin: round;
+}
+.incense .smoke {
+  stroke: light-dark(#5c8f76, #a9d8c1);
+  stroke-width: 30;
+  transition: opacity 300ms ease;
+}
+.incense .stick {
+  transform: scaleY(var(--left, 1));
+}
+.incense :is(.smoke, .ember) {
+  transform: translateY(calc((1 - var(--left, 1)) * 1000px));
+}
+.incense.out :is(.smoke, .ember, .stick) {
+  opacity: 0;
+}
+
+/* Buttons are cut from the same planes as the drawings. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.875rem;
+  padding: 0.55rem 1.25rem;
+  border: 3px solid var(--outline);
+  border-radius: 12px;
+  background: var(--job);
+  color: #10231a;
+  font: 700 1.0625rem/1.2 var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 140ms ease;
+}
+.button:active {
+  transform: scale(0.97);
+}
+.button.plain {
+  background: var(--card);
+  color: var(--fg);
+}
+.button.act {
+  background: var(--orange);
+  color: var(--ink);
+}
+.button[hidden] {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: #4aea8e;
+  }
+  .button.plain:hover {
+    background: color-mix(in oklab, var(--card), var(--job) 16%);
+  }
+  .button.act:hover {
+    background: #ffb04d;
+  }
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+::selection {
+  background: var(--job);
+  color: #0b2419;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.roof {
+  fill: #125239;
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.roof-edge {
+  fill: #16d768;
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.tower .wall {
+  fill: #d0d2d2;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.tower .window {
+  fill: #59625f;
+  stroke: var(--outline);
+  stroke-width: 6;
+  transition: fill 250ms ease;
+}
+.tower text {
+  fill: var(--ink);
+  font: 400 24px var(--display);
+}
+.tower .lit .window {
+  fill: #fff3c9;
+}
+.tower .lit .wall {
+  fill: #f3f4f2;
+}
+.rope {
+  stroke: var(--outline);
+  stroke-width: 9;
+}
+.bell path {
+  fill: #16845a;
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.bell .rim {
+  fill: #1da06d;
+}

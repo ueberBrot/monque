@@ -1,0 +1,70 @@
+---
+import { monk } from "../art/monk";
+import { page } from "../links";
+import { versionOne } from "../versions";
+
+const older = versionOne(import.meta.env.BASE_URL);
+
+const groups = [
+  {
+    title: "Learn",
+    links: [
+      ["Jobs", await page("core-concepts/jobs")],
+      ["Workers", await page("core-concepts/workers")],
+      ["Production checklist", await page("advanced/production-checklist")],
+    ],
+  },
+  {
+    title: "Connect",
+    links: [
+      ["Ts.ED", await page("integrations/tsed")],
+      ["Effect", await page("integrations/effect")],
+      ["OpenTelemetry", await page("integrations/opentelemetry")],
+    ],
+  },
+  {
+    title: "Operate",
+    links: [
+      ["Dashboard", await page("dashboard/setup")],
+      ["Management API", await page("management/surface")],
+      ["Several processes", await page("advanced/atomic-claim")],
+    ],
+  },
+  {
+    title: "Project",
+    links: [
+      ["GitHub", "https://github.com/ueberBrot/monque"],
+      ["Packages", await page("getting-started/packages")],
+      [older.label, older.href],
+      ["ISC license", "https://github.com/ueberBrot/monque/blob/main/LICENSE"],
+    ],
+  },
+];
+
+const monks = (["c", "a", "b", "a"] as const).map((kind, index) =>
+  monk(kind, 245 + index * 320, 222, 0.097),
+);
+---
+
+<section class="close" aria-label="More pages">
+  <div class="links">
+    {groups.map(({ title, links }) => (
+      <div>
+        <h2>{title}</h2>
+        <ul>
+          {links.map(([label, href]) => (
+            <li>
+              <a href={href}>{label}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+  </div>
+  <svg class="row" viewBox="0 0 1440 250" aria-hidden="true">
+    <rect class="edge" x="-10" y="196" width="1460" height="26"></rect>
+    <rect class="front" x="-10" y="222" width="1460" height="40"></rect>
+    <Fragment set:html={monks.join("")} />
+  </svg>
+  <small>Monque is open source. © Maurice de Bruyn</small>
+</section>

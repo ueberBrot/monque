@@ -1,0 +1,38 @@
+.dashboard .inner {
+  gap: 2.4rem;
+}
+.dashboard .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem 4rem;
+  align-items: end;
+}
+.dashboard .head p {
+  margin: 0;
+}
+.dashboard .frame {
+  overflow: hidden;
+  padding: clamp(0.5rem, 1.5vw, 1.25rem);
+  border: 6px solid var(--outline);
+  border-radius: 18px;
+  background: #125239;
+}
+.dashboard img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--outline);
+  border-radius: 8px;
+}
+[data-theme="light"] .for-dark,
+[data-theme="dark"] .for-light {
+  display: none;
+}
+@media (max-width: 62rem) {
+  .dashboard .head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

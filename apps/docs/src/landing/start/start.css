@@ -1,0 +1,21 @@
+.start .inner {
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+}
+.start .needs {
+  margin: 1.4rem 0 1.6rem;
+  padding: 0;
+  list-style: none;
+}
+.start .needs li {
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--rule);
+}
+.start .snippets > * + * {
+  margin-top: 1rem;
+}
+
+@media (max-width: 56rem) {
+  .start .snippets {
+    margin-top: 2rem;
+  }
+}

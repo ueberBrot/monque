@@ -1,0 +1,77 @@
+---
+import "./schedule.css";
+import { cube } from "../../art/polyhedron";
+import { page } from "../../links";
+import { HEIGHT, JOB, RAIL, Row } from "./row";
+
+const recurring = await page("core-concepts/scheduling");
+const row = new Row(1200);
+const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
+---
+
+<section class="room schedule" aria-labelledby="schedule-title">
+  <div class="inner">
+    <div class="head">
+      <div>
+        <h2 id="schedule-title">A cron job comes back</h2>
+        <p class="lead">
+          Give a job a cron expression and a timezone. Each bell is one date. Stop the application,
+          let some dates pass, and start it again.
+        </p>
+      </div>
+      <fieldset class="segments">
+        <legend>Schedule</legend>
+        <div>
+          {schedules.map((cron, index) => (
+            <label>
+              <input
+                type="radio"
+                name="cron"
+                value={cron}
+                checked={index === 0}
+                autocomplete="off"
+              />
+              {cron}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    </div>
+    <svg
+      class="drawing"
+      viewBox={`0 0 ${row.width} ${HEIGHT}`}
+      role="img"
+      aria-label="A row of bells, one for each date of the schedule. A cube jumps from bell to bell."
+    >
+      <g data-layer="row" set:html={row.markup()} />
+      <g data-layer="job">
+        <Fragment set:html={cube(row.start, RAIL - 26, JOB)} />
+      </g>
+    </svg>
+    <div class="controls">
+      <div class="row">
+        <button class="button" type="button" data-next>
+          Go to the next date
+        </button>
+        <button class="button act" type="button" data-power>
+          Stop the application
+        </button>
+      </div>
+      <p class="outcome" role="status"></p>
+    </div>
+    <p class="after lead">
+      The dates are examples in your timezone. Each run finishes before the next one starts.
+      <a href={recurring}>Recurring jobs</a>
+    </p>
+  </div>
+</section>
+
+<script>
+  import { schedule } from "./schedule";
+
+  const root = document.querySelector<HTMLElement>(".schedule");
+
+  if (root) {
+    schedule(root);
+  }
+</script>

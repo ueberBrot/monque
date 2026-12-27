@@ -1,0 +1,28 @@
+---
+import "./diagram.css";
+
+interface Props {
+  label: string;
+  width: number;
+  height: number;
+}
+
+const { label, width, height } = Astro.props;
+---
+
+<svg class="diagram not-content" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={label}>
+  <defs>
+    <marker
+      id="arrow"
+      viewBox="0 0 10 10"
+      refX="8"
+      refY="5"
+      markerWidth="5"
+      markerHeight="5"
+      orient="auto-start-reverse"
+    >
+      <path d="M0 0L10 5L0 10Z"></path>
+    </marker>
+  </defs>
+  <slot />
+</svg>

@@ -3,15 +3,15 @@
 import { readFileSync } from "node:fs";
 import { unified } from "@astrojs/markdown-remark";
 import starlight from "@astrojs/starlight";
-import astroMermaid from "astro-mermaid";
-import { defineConfig } from "astro/config";
+import { defineConfig, fontProviders } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
 import starlightLlmsTxt from "starlight-llms-txt";
-import starlightThemeNova from "starlight-theme-nova";
 import starlightTypeDoc from "starlight-typedoc";
 import { z } from "zod";
 
 import { rehypeBaseLinks } from "./src/base-links.ts";
+import { codeThemes } from "./src/code-theme.ts";
+import { versionOne } from "./src/versions.ts";
 
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
 
@@ -44,11 +44,9 @@ const apiReferences = [
 // The workflow `deploy-docs.yml` sets the base path of each version.
 const base = process.env.DOCS_BASE ?? "/monque";
 
-const otherVersion = {
-  label: "Version 1",
-  href: base === "/monque/next" ? "/monque/" : "/monque/v1/",
-};
+const otherVersion = versionOne(base);
 
+const rule = "var(--rule)";
 const dashboardSetup = `${base}/dashboard/setup/`;
 
 // https://astro.build/config
@@ -71,6 +69,38 @@ export default defineConfig({
     processor: unified({ rehypePlugins: [[rehypeBaseLinks, base]] }),
   },
   site: "https://ueberBrot.github.io",
+  fonts: [
+    {
+      provider: fontProviders.npm({ remote: false }),
+      name: "Dela Gothic One",
+      cssVariable: "--font-display",
+      weights: [400],
+      styles: ["normal"],
+      subsets: ["latin", "latin-ext"],
+      fallbacks: ["sans-serif"],
+      options: { package: "@fontsource/dela-gothic-one" },
+    },
+    {
+      provider: fontProviders.npm({ remote: false }),
+      name: "Atkinson Hyperlegible Next Variable",
+      cssVariable: "--font-text",
+      weights: ["200 800"],
+      styles: ["normal"],
+      subsets: ["latin", "latin-ext"],
+      fallbacks: ["sans-serif"],
+      options: { package: "@fontsource-variable/atkinson-hyperlegible-next" },
+    },
+    {
+      provider: fontProviders.npm({ remote: false }),
+      name: "Atkinson Hyperlegible Mono Variable",
+      cssVariable: "--font-code",
+      weights: ["200 800"],
+      styles: ["normal"],
+      subsets: ["latin", "latin-ext"],
+      fallbacks: ["monospace"],
+      options: { package: "@fontsource-variable/atkinson-hyperlegible-mono" },
+    },
+  ],
   redirects: {
     "/getting-started/installation": `${base}/getting-started/quick-start/`,
     "/dashboard/express": dashboardSetup,
@@ -80,29 +110,48 @@ export default defineConfig({
     "/management/express": `${base}/management/surface/`,
   },
   integrations: [
-    astroMermaid(),
     starlight({
       title: "Monque",
       description: "Run background jobs in Node.js and store them in MongoDB.",
       components: {
+        Head: "./src/components/head.astro",
+        Header: "./src/components/header.astro",
+        PageTitle: "./src/components/page-title.astro",
         SiteTitle: "./src/components/site-title.astro",
-      },
-      logo: {
-        src: "./src/assets/icon.svg",
+        TableOfContents: "./src/components/table-of-contents.astro",
+        ThemeSelect: "./src/components/theme-select.astro",
       },
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/ueberbrot/monque" }],
       editLink: {
         baseUrl: "https://github.com/ueberbrot/monque/edit/main/apps/docs/",
       },
       lastUpdated: true,
+      disable404Route: true,
       routeMiddleware: "./src/route-data.ts",
-      customCss: [
-        "@fontsource/quicksand/400.css",
-        "@fontsource/quicksand/500.css",
-        "@fontsource/quicksand/600.css",
-        "@fontsource/quicksand/700.css",
-        "./src/styles/custom.css",
-      ],
+      customCss: ["./src/styles/tokens.css", "./src/styles/docs.css"],
+      expressiveCode: {
+        themes: codeThemes,
+        styleOverrides: {
+          borderRadius: "12px",
+          borderColor: rule,
+          codeFontFamily: "var(--mono)",
+          codeFontSize: "0.9rem",
+          uiFontFamily: "var(--text)",
+          uiFontSize: "0.9375rem",
+          focusBorder: "var(--focus)",
+          frames: {
+            shadowColor: "transparent",
+            editorTabBarBackground: "var(--code)",
+            editorTabBarBorderBottomColor: rule,
+            editorActiveTabIndicatorTopColor: "var(--orange)",
+            editorActiveTabIndicatorBottomColor: "transparent",
+            terminalTitlebarBackground: "var(--code)",
+            terminalTitlebarBorderBottomColor: rule,
+            terminalTitlebarDotsForeground: "var(--orange)",
+            terminalTitlebarDotsOpacity: "1",
+          },
+        },
+      },
       sidebar: [
         {
           label: otherVersion.label,
@@ -114,6 +163,7 @@ export default defineConfig({
           label: "Start here",
           items: [
             { label: "Quick start", slug: "getting-started/quick-start" },
+            { label: "Packages", slug: "getting-started/packages" },
             { label: "Upgrade to 2.0", slug: "getting-started/upgrade-to-2" },
           ],
         },
@@ -180,7 +230,6 @@ export default defineConfig({
       ],
       plugins: [
         starlightLlmsTxt(),
-        starlightThemeNova({ nav: [otherVersion] }),
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),

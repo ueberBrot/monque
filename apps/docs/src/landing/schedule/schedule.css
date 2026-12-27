@@ -1,0 +1,73 @@
+.schedule {
+  --rule: light-dark(#8fcbab, #2f7d59);
+  background: var(--sky);
+  color: var(--on-sky);
+}
+.schedule .inner {
+  display: block;
+  container-type: inline-size;
+}
+.schedule .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1.5rem 3rem;
+  align-items: end;
+}
+.schedule .drawing {
+  margin-top: 2.2rem;
+  aspect-ratio: 1342 / 412;
+}
+@container (max-width: 1080px) {
+  .schedule .drawing {
+    aspect-ratio: 982 / 412;
+  }
+}
+@container (max-width: 640px) {
+  .schedule .drawing {
+    aspect-ratio: 540 / 412;
+  }
+}
+.schedule .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 2rem;
+  margin-top: 1.5rem;
+}
+.schedule .outcome {
+  display: flex;
+  flex: 1 1 22rem;
+  align-items: center;
+  min-height: 3.2em;
+  font-weight: 600;
+}
+.schedule .beam {
+  fill: var(--orange);
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.schedule .rail {
+  fill: var(--lip);
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.schedule .missed path {
+  fill: none;
+  stroke: light-dark(#5a8d74, #86bfa3);
+  stroke-dasharray: 14 10;
+}
+.schedule .drawing text {
+  fill: var(--on-sky);
+  font: 700 21px var(--text);
+  text-anchor: middle;
+}
+.schedule .drawing .mark {
+  fill: light-dark(#2f4a3d, #cfe8db);
+  font-size: 19px;
+  font-weight: 500;
+}
+@media (max-width: 62rem) {
+  .schedule .head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

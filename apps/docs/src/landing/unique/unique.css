@@ -1,0 +1,81 @@
+.unique {
+  --outline: #1b1d1a;
+  --focus: #fff;
+  --rule: #2c6a50;
+  background: var(--stone);
+  color: var(--on-stone);
+}
+.unique .inner {
+  align-items: center;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+}
+.unique .drawing {
+  --line: 13px;
+  max-width: 34rem;
+  justify-self: center;
+}
+.unique a {
+  color: #6df0a8;
+}
+.unique .shelf {
+  fill: #22805a;
+  stroke: #06140e;
+  stroke-width: 7;
+}
+.unique .niche {
+  fill: #08231a;
+  stroke: #06140e;
+  stroke-width: 7;
+}
+.unique .drawing text {
+  fill: var(--on-stone);
+  font: 600 21px var(--mono);
+  text-anchor: middle;
+}
+.unique .button {
+  --outline: #06140e;
+}
+.unique .row {
+  margin-top: 1.4rem;
+}
+.calls {
+  min-height: 10.6rem;
+  margin: 1.4rem 0 1rem;
+  padding: 0;
+  border-top: 1px solid var(--rule);
+  list-style: none;
+  font: 500 0.9rem/1.4 var(--mono);
+}
+.calls li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.calls .same {
+  color: #ffc27a;
+}
+.calls .new {
+  color: #6df0a8;
+}
+
+@media (max-width: 56rem) {
+  .unique .inner {
+    align-items: stretch;
+  }
+  .unique .drawing {
+    max-width: 28rem;
+    margin-top: 1rem;
+  }
+  .unique :is(.calls, .calls + p) {
+    order: 2;
+  }
+  .unique .calls {
+    min-height: 0;
+  }
+  .unique .drawing text {
+    font-size: 27px;
+  }
+}

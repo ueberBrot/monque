@@ -1,0 +1,33 @@
+---
+import "./dashboard.css";
+import { Image } from "astro:assets";
+
+import jobsDark from "../../../../../assets/dashboard/jobs-dark.png";
+import jobsLight from "../../../../../assets/dashboard/jobs-light.png";
+import { page } from "../../links";
+
+const setup = await page("dashboard/setup");
+
+const picture = {
+  alt: "The list of jobs in the Dashboard, with filters, status and actions",
+  widths: [640, 1100, 1600],
+  sizes: "(max-width: 90rem) 92vw, 80rem",
+};
+---
+
+<section class="room dashboard" aria-labelledby="dashboard-title">
+  <div class="inner">
+    <div class="head">
+      <h2 id="dashboard-title">Look inside with the Dashboard</h2>
+      <p>
+        The Dashboard shows jobs, counts, workers and the health of the scheduler. You can retry,
+        cancel, reschedule and delete jobs. Serve it from Express or Effect, or run it with Docker.
+        <a href={setup}>Set up the Dashboard</a>
+      </p>
+    </div>
+    <div class="frame">
+      <Image class="for-light" src={jobsLight} format="avif" {...picture} />
+      <Image class="for-dark" src={jobsDark} format="avif" {...picture} />
+    </div>
+  </div>
+</section>

@@ -1,8 +1,12 @@
 ---
-import Default from "@astrojs/starlight/components/SiteTitle.astro";
+import logo from "../assets/icon.svg?url";
+import { isPrerelease } from "../versions";
 
-import VersionBadge from "./version-badge.astro";
+const version = isPrerelease(import.meta.env.BASE_URL) ? "next" : `v${__MONQUE_CORE_VERSION__}`;
 ---
 
-<Default />
-<VersionBadge />
+<a href={Astro.locals.starlightRoute.siteTitleHref} class="brand" translate="no">
+  <img src={logo} alt="" width="44" height="44" />
+  <span>Monque</span>
+  <small aria-label={`Version ${version}`}>{version}</small>
+</a>

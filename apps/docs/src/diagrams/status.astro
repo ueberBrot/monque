@@ -1,0 +1,76 @@
+---
+import { cube } from "../art/polyhedron";
+import Arrow from "./arrow.astro";
+import Diagram from "./diagram.astro";
+
+const states = [
+  cube(170, 100, 46),
+  cube(170, 290, 46, "claimed"),
+  cube(75, 455, 46, "done"),
+  cube(290, 455, 46, "failed"),
+  cube(385, 100, 46, "cancelled"),
+];
+---
+
+<Diagram
+  width={440}
+  height={525}
+  label="The states of a job. A pending job becomes processing when a worker claims it. Then it becomes completed, or pending again for a retry, or failed after the last attempt. cancelJob() makes a pending job cancelled. retryJob() makes a failed or cancelled job pending."
+>
+  <Fragment set:html={states.join("")} />
+
+  <Arrow d="M8 100H128" />
+  <text class="code" x="8" y="88">
+    enqueue()
+  </text>
+  <Arrow d="M212 86H343" />
+  <text class="code middle" x="277" y="74">
+    cancelJob()
+  </text>
+  <Arrow d="M343 112H212" />
+  <text class="code middle" x="277" y="134">
+    retryJob()
+  </text>
+  <Arrow d="M156 144V246" />
+  <text class="end" x="144" y="191">
+    A worker
+  </text>
+  <text class="end" x="144" y="210">
+    claims the job
+  </text>
+  <Arrow d="M184 248V146" />
+  <text x="197" y="205">
+    Retry, next cron run
+  </text>
+  <text x="197" y="224">
+    or crash
+  </text>
+  <Arrow d="M150 326L99 407" />
+  <text class="end" x="108" y="366">
+    Success
+  </text>
+  <Arrow d="M194 326L265 407" />
+  <text x="244" y="366">
+    Last attempt failed
+  </text>
+  <Arrow d="M328 455H405Q418 455 418 442V182Q418 169 405 169H232Q219 169 214 157L206 138" />
+  <text class="code end" x="406" y="320">
+    retryJob()
+  </text>
+
+  <text class="name middle" x="170" y="46">
+    pending
+  </text>
+  <text class="name end" x="126" y="295">
+    processing
+  </text>
+  <text class="name middle" x="75" y="515">
+    completed
+  </text>
+  <text class="name middle" x="290" y="515">
+    failed
+  </text>
+  <text class="name middle" x="385" y="46">
+    cancelled
+  </text>
+</Diagram>

@@ -1,0 +1,63 @@
+.retry {
+  --outline: #302f2c;
+  --focus: var(--ink);
+  padding-block: clamp(4rem, 8vw, 7rem) 0;
+  background: var(--dusk);
+  color: var(--ink);
+  overflow: clip;
+}
+.retry .inner {
+  align-items: start;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+}
+.retry .drawing {
+  max-width: max(22rem, min(44rem, (100svh - 7rem) * 0.672));
+  justify-self: end;
+  margin-right: 3%;
+}
+.retry .text {
+  position: sticky;
+  top: calc(var(--sl-nav-height) + 2rem);
+  padding-bottom: clamp(2rem, 6vw, 6rem);
+}
+.retry .outcome {
+  margin: 1.5rem 0 1.1rem;
+  font-size: 1.15rem;
+}
+.retry .outcome b {
+  display: block;
+  font: 400 clamp(1.5rem, 1rem + 1.6vw, 2.3rem) / 1.15 var(--display);
+}
+.retry .button.plain {
+  background: #fff3e0;
+  color: var(--ink);
+}
+.retry a {
+  color: inherit;
+}
+.retry .sun {
+  fill: light-dark(#ffb14a, #fba236);
+}
+.retry .ground {
+  fill: #125239;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+
+@media (max-width: 56rem) {
+  .retry .inner {
+    align-items: stretch;
+  }
+  .retry .drawing {
+    order: 2;
+    max-width: 30rem;
+    margin: 1.75rem 0 0;
+  }
+  .retry .after {
+    order: 1;
+    margin-top: 1.25rem;
+  }
+  .retry .drawing text {
+    font-size: 29px;
+  }
+}

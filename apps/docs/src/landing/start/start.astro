@@ -1,0 +1,69 @@
+---
+import "./start.css";
+import { Code, Tabs, TabItem } from "@astrojs/starlight/components";
+
+import { page } from "../../links";
+
+const quickStart = await page("getting-started/quick-start");
+const packages = await page("getting-started/packages");
+
+const tag = import.meta.env.BASE_URL.startsWith("/monque/next") ? "@next" : "";
+const names = `@monque/core${tag} mongodb@7`;
+
+const installs = [
+  { manager: "bun", command: `bun add ${names}` },
+  { manager: "npm", command: `npm install ${names}` },
+  { manager: "pnpm", command: `pnpm add ${names}` },
+  { manager: "yarn", command: `yarn add ${names}` },
+];
+
+const example = `import { defineJob, Monque } from "@monque/core";
+import { MongoClient } from "mongodb";
+
+const client = await MongoClient.connect("mongodb://localhost:27017");
+const monque = new Monque(client.db("my-app"));
+
+const sendEmail = defineJob<{ to: string }>("send-email");
+
+monque.register(sendEmail, async (job) => {
+  console.log(\`Sending an email to \${job.data.to}\`);
+});
+
+await monque.start();
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
+`;
+---
+
+<section class="room start" aria-labelledby="start-title">
+  <div class="inner">
+    <div class="text">
+      <h2 id="start-title">Run your first job</h2>
+      <ul class="needs">
+        <li>Node.js 22.24 or later</li>
+        <li>
+          MongoDB 6.0 or later. A standalone server works. Change Streams and transactions need a
+          replica set or a sharded cluster.
+        </li>
+        <li>The MongoDB driver, version 7.8 or later, or version 6 from 6.22</li>
+      </ul>
+      <div class="row">
+        <a class="button" href={quickStart}>
+          Open the quick start
+        </a>
+        <a class="button plain" href={packages}>
+          See all packages
+        </a>
+      </div>
+    </div>
+    <div class="snippets">
+      <Tabs syncKey="package-manager">
+        {installs.map(({ manager, command }) => (
+          <TabItem label={manager}>
+            <Code code={command} lang="sh" frame="none" />
+          </TabItem>
+        ))}
+      </Tabs>
+      <Code code={example} lang="ts" />
+    </div>
+  </div>
+</section>

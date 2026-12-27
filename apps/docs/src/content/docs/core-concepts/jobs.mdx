@@ -3,6 +3,8 @@ title: Jobs
 description: Add jobs, avoid duplicates and delete old jobs.
 ---
 
+import Status from "../../../diagrams/status.astro";
+
 A job is a document in MongoDB. It has a name, which selects the worker, and a payload in `data`.
 
 ## Add a job
@@ -156,17 +158,7 @@ To delete jobs by other rules, call
 
 ## Status
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: enqueue()
-    pending --> processing: a worker claims the job
-    pending --> cancelled: cancelJob()
-    processing --> completed: success
-    processing --> pending: retry, next cron run or crash
-    processing --> failed: last attempt failed
-    failed --> pending: retryJob()
-    cancelled --> pending: retryJob()
-```
+<Status />
 
 | Status       | Meaning                                     |
 | ------------ | ------------------------------------------- |

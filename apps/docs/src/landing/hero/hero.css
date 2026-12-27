@@ -1,0 +1,339 @@
+.hero {
+  position: relative;
+  background: var(--sky);
+  color: var(--on-sky);
+}
+
+/* `--unit` is one unit of the icon. The steps fill the width, and shrink if the screen is not high enough. */
+.scene {
+  --columns: 3;
+  --column: calc(100vw / var(--columns));
+  --unit: clamp(var(--column) / 3820, (100svh - var(--first-screen)) / 3320, var(--column) / 3050);
+  --first-screen: calc(var(--sl-nav-height) + 29rem);
+  --line: calc(50 * var(--unit));
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+/* The notice about the prerelease takes one more line. */
+.sl-banner ~ * .scene {
+  --first-screen: calc(var(--sl-nav-height) + 31.7rem);
+}
+.sky {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+}
+.sky .far {
+  fill: var(--far);
+}
+.sky .far-side {
+  fill: var(--far-side);
+}
+.sky .mid,
+.sky .monastery :is(.wall, .roof) {
+  fill: var(--mid);
+}
+.sky .monastery .roof {
+  fill: light-dark(#3f8f69, #1a6446);
+}
+.sky .monastery .wall {
+  fill: light-dark(#6bbd93, #0a3021);
+}
+.sky .lamp {
+  fill: light-dark(#fff3c9, #ffc266);
+}
+.sky .near {
+  fill: var(--near);
+}
+.sky .stars {
+  fill: #cfeedd;
+  display: none;
+}
+.sky .birds {
+  fill: none;
+  stroke: #4f9474;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+[data-theme="dark"] .sky .stars {
+  display: inline;
+}
+[data-theme="dark"] .sky .birds {
+  display: none;
+}
+
+.hero .copy {
+  position: relative;
+  z-index: 2;
+  max-width: 66rem;
+  padding: clamp(1.75rem, 4.2vw, 3rem) var(--gutter) 0;
+  pointer-events: none;
+}
+.hero .copy > * {
+  pointer-events: auto;
+}
+.hero h1 {
+  max-width: 11em;
+  font-size: clamp(2rem, 0.9rem + 4.2vw, 5.5rem);
+  line-height: 1.04;
+  text-wrap: balance;
+}
+.hero .copy p {
+  max-width: 33rem;
+  margin-top: 1.4rem;
+  font-size: clamp(1.0625rem, 0.98rem + 0.35vw, 1.3125rem);
+  line-height: 1.45;
+}
+.hero .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  width: fit-content;
+  margin-top: 1.35rem;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  align-items: end;
+}
+.process {
+  --rise: 0;
+  position: relative;
+}
+.process-b {
+  --rise: 640;
+}
+.process-c {
+  --rise: 1280;
+}
+/* Higher steps grow over the text, so each column keeps the height of the first one. */
+.process + .process {
+  margin-top: calc(var(--rise) * -1 * var(--unit));
+}
+.process > svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: calc(2900 * var(--unit));
+  height: auto;
+  margin-inline: auto;
+  overflow: visible;
+}
+.process .monk {
+  cursor: pointer;
+}
+.process-c::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  bottom: calc(100% - 3000 * var(--unit));
+  width: calc(2660 * var(--unit));
+  aspect-ratio: 1;
+  translate: calc(-50% - 90 * var(--unit)) 0;
+  border-radius: 50%;
+  background: var(--moon);
+}
+.wall {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: start;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: calc(6.4rem + (170 + var(--rise)) * var(--unit));
+  padding: calc(170 * var(--unit) + 0.8rem) clamp(0.75rem, 2vw, 2rem) 1rem;
+  background: var(--stone);
+  color: var(--on-stone);
+  --focus: #fff;
+}
+/* The step: a tread seen from above, and its front edge. */
+.wall::before,
+.wall::after {
+  content: "";
+  position: absolute;
+  inset-inline: calc(var(--line) / -2);
+  border: var(--line) solid var(--outline);
+}
+.wall::before {
+  bottom: calc(100% - var(--line) / 2);
+  z-index: 0;
+  height: calc(545 * var(--unit));
+  background: var(--tread);
+}
+.wall::after {
+  top: calc(var(--line) / -2);
+  height: calc(195 * var(--unit));
+  background: var(--lip);
+}
+.wall .label {
+  line-height: 1.3;
+}
+.wall strong {
+  display: block;
+  font: 400 1.05rem/1.25 var(--display);
+  white-space: nowrap;
+}
+.wall [data-status] {
+  display: block;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.wall .button {
+  --outline: #0a1a12;
+  min-width: 11.4rem;
+}
+.down .button {
+  background: var(--job);
+}
+
+.stage {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.live .cubes {
+  display: none;
+}
+.stage .shadow {
+  stroke: none;
+}
+
+.document {
+  position: absolute;
+  z-index: 2;
+  inset: auto 0 0 auto;
+  width: calc(100% / var(--columns));
+  padding: 0 clamp(0.75rem, 2vw, 2rem) 1rem;
+  color: var(--on-stone);
+}
+.document h2 {
+  font: 400 1rem/1.3 var(--display);
+}
+.document dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem 1.5rem;
+  margin-top: 0.5rem;
+}
+.document dt {
+  color: #b9dccb;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+.document dd {
+  font: 500 0.9688rem/1.35 var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.document [data-status="processing"] {
+  color: #ffb75e;
+}
+.document [data-status="completed"] {
+  color: #3ce584;
+}
+
+.hero .note {
+  padding: 1rem var(--gutter) 1.3rem;
+  border-top: 5px solid var(--outline);
+  background: var(--stone);
+  color: #cfe8db;
+  font-size: 0.9688rem;
+  --focus: #fff;
+}
+.hero .note a {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .process .monk:not(.off) .body {
+    animation: breathe 5.2s ease-in-out infinite;
+  }
+  .process-b .monk .body {
+    animation-delay: -1.7s !important;
+  }
+  .process-c .monk .body {
+    animation-delay: -3.1s !important;
+  }
+  .off-screen .monk .body {
+    animation-play-state: paused !important;
+  }
+}
+@keyframes breathe {
+  50% {
+    transform: translateY(-14px);
+  }
+}
+
+/* These stars are behind the text on narrow screens. */
+@media (max-width: 75rem) {
+  .sky .stars circle:nth-child(n + 12) {
+    display: none;
+  }
+}
+/* Too narrow for the document on the wall of the last step. */
+@media (max-width: 75rem) {
+  .document {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    padding: 1rem var(--gutter);
+    border-top: 5px solid var(--outline);
+    background: var(--stone);
+  }
+  .document dl {
+    grid-template-columns: repeat(4, auto);
+    justify-content: space-between;
+  }
+  .hero .note {
+    border-top: 0;
+    padding-top: 0;
+  }
+  /* The cubes of the second step stay below the text. */
+  .steps {
+    margin-top: calc(700 * var(--unit));
+  }
+  .wall {
+    display: grid;
+    justify-content: stretch;
+    min-height: calc(8.8rem + (170 + var(--rise)) * var(--unit));
+  }
+  .wall .button {
+    justify-self: start;
+    min-width: 0;
+  }
+  .wall [data-status] {
+    min-height: 2.6em;
+  }
+}
+@media (max-width: 44.99rem) {
+  .scene {
+    --columns: 2;
+    --unit: calc(var(--column) / 2920);
+  }
+  .process-c {
+    display: none;
+  }
+  .process > svg {
+    margin-inline: calc((var(--column) - 2900 * var(--unit)) / 2);
+  }
+  .steps {
+    margin-top: calc(760 * var(--unit));
+  }
+  .wall {
+    padding-inline: 0.75rem 0.5rem;
+  }
+  .document dl {
+    grid-template-columns: 1fr auto;
+  }
+  .wall .word {
+    display: none;
+  }
+}

@@ -1,0 +1,54 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+
+import { monk } from "../art/monk";
+import { cube } from "../art/polyhedron";
+import { page } from "../links";
+
+const quickStart = await page("getting-started/quick-start");
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Page not found",
+    template: "splash",
+    editUrl: false,
+    lastUpdated: false,
+    pagefind: false,
+    prev: false,
+    next: false,
+  }}
+>
+  <div class="lost not-content">
+    <svg viewBox="0 0 420 250" aria-hidden="true">
+      <Fragment set:html={monk("a", 170, 240, 0.085, "off") + cube(350, 211, 46, "failed")} />
+    </svg>
+    <h1 id="_top">There is no page here</h1>
+    <p>The address is wrong, or the page moved. Search for it, or begin with the quick start.</p>
+    <p>
+      <a class="button" href={quickStart}>
+        Open the quick start
+      </a>
+    </p>
+  </div>
+</StarlightPage>
+
+<style>
+  .lost {
+    --line: 4px;
+    display: grid;
+    justify-items: center;
+    gap: 1.2rem;
+    padding-block: clamp(1rem, 8vh, 5rem);
+    text-align: center;
+  }
+  svg {
+    width: min(24rem, 90%);
+  }
+  h1 {
+    font: 400 clamp(1.8rem, 1rem + 3vw, 3rem) / 1.1 var(--display);
+  }
+  p {
+    max-width: 30rem;
+  }
+</style>

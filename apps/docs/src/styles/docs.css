@@ -1,0 +1,428 @@
+/* Starlight's tokens with our colors. */
+:root {
+  --sl-font: var(--font-text);
+  --sl-font-mono: var(--font-code);
+  --sl-nav-height: 4rem;
+  --sl-content-width: 46rem;
+  --sl-sidebar-width: 17.5rem;
+  --sl-text-body: 1.0625rem;
+  --sl-text-code: 0.9rem;
+  --sl-text-code-sm: 0.94em;
+  --sl-text-sm: 0.9688rem;
+  --sl-text-xs: 0.9375rem;
+  --sl-text-h1: clamp(1.9rem, 1.2rem + 2.2vw, 2.9rem);
+  --sl-text-h2: 1.65rem;
+  --sl-text-h3: 1.3rem;
+  --sl-text-h4: 1.125rem;
+  --sl-line-height: 1.65;
+
+  --sl-color-white: var(--fg);
+  --sl-color-black: var(--bg);
+  --sl-color-gray-1: var(--fg);
+  --sl-color-gray-2: var(--muted);
+  --sl-color-gray-3: var(--muted);
+  --sl-color-gray-4: var(--edge);
+  --sl-color-gray-5: var(--rule);
+  --sl-color-gray-6: var(--rule);
+  --sl-color-text: var(--fg);
+  --sl-color-bg-nav: var(--stone);
+  --sl-color-bg-sidebar: var(--bg);
+  --sl-color-bg-inline-code: var(--code);
+  --sl-color-hairline: transparent;
+  --sl-color-hairline-light: var(--rule);
+  --sl-color-hairline-shade: var(--rule);
+  --sl-color-accent-low: light-dark(#d9f3e4, #10392a);
+  --sl-color-accent: var(--primary);
+  --sl-color-accent-high: var(--primary);
+  --sl-color-text-accent: var(--primary);
+  --sl-color-text-invert: var(--on-primary);
+  --sl-color-bg-accent: var(--primary);
+
+  --sl-color-green-low: light-dark(#dff5e8, #0f2a1e);
+  --sl-color-green: light-dark(#2f9163, #2f8f65);
+  --sl-color-green-high: light-dark(#0d5f3c, #7df0ad);
+  --sl-color-orange-low: light-dark(#fff0da, #2a1c09);
+  --sl-color-orange: light-dark(#d98a24, #b8721a);
+  --sl-color-orange-high: light-dark(#7a4100, #ffc27a);
+  --sl-color-red-low: light-dark(#fde9e4, #2f130d);
+  --sl-color-red: light-dark(#c8452f, #c04a35);
+  --sl-color-red-high: light-dark(#9a2614, #ffab9b);
+  --sl-color-blue-low: var(--sl-color-green-low);
+  --sl-color-blue: var(--sl-color-green);
+  --sl-color-blue-high: var(--sl-color-green-high);
+  --sl-color-purple-low: var(--sl-color-green-low);
+  --sl-color-purple: var(--sl-color-green);
+  --sl-color-purple-high: var(--sl-color-green-high);
+}
+
+/* The header is the beam of the building. */
+header.header {
+  --focus: #fff;
+  border-bottom: 5px solid var(--outline);
+  padding-block: 0;
+  color: var(--on-stone);
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  height: 100%;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-inline-end: auto;
+  color: inherit;
+  font: 400 1.35rem/1 var(--display);
+  text-decoration: none;
+}
+.brand img {
+  width: 2.6rem;
+  height: 2.6rem;
+}
+.brand small {
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  background: var(--orange);
+  color: var(--ink);
+  font: 700 0.8125rem/1.2 var(--text);
+}
+.bar site-search {
+  flex: 0 1 20rem;
+  min-width: 0;
+}
+.bar .links {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.bar .links a {
+  padding: 0.65rem 0.7rem;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.theme-button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.theme-button svg {
+  transition: transform 260ms var(--ease-out);
+}
+.theme-button:active svg {
+  transform: rotate(-40deg) scale(0.9);
+}
+[data-theme="light"] .for-dark,
+[data-theme="dark"] .for-light {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .bar .links a:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 0.12em;
+    text-underline-offset: 0.3em;
+  }
+  .theme-button:hover {
+    background: color-mix(in oklab, currentcolor 14%, transparent);
+  }
+}
+
+button[data-open-modal] {
+  width: 100%;
+  height: 2.75rem;
+  border: 2px solid light-dark(#5fa483, #3a7d5e);
+  border-radius: 10px;
+  background: light-dark(#0d422d, #082219);
+  color: var(--on-stone);
+  font-size: 1rem;
+}
+button[data-open-modal]:hover {
+  border-color: var(--on-stone);
+  color: var(--on-stone);
+}
+button[data-open-modal] > kbd {
+  background: light-dark(#1c6d4c, #1a4a37);
+}
+site-search dialog {
+  border: 3px solid var(--outline);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--fg);
+}
+@media (max-width: 49.99rem) {
+  .bar {
+    gap: 0.25rem;
+  }
+  .bar .wide,
+  [data-has-sidebar] .bar .links {
+    display: none;
+  }
+  .bar site-search {
+    flex: none;
+  }
+  button[data-open-modal] {
+    width: 2.75rem;
+    justify-content: center;
+    border: 0;
+    background: none;
+  }
+  site-search dialog {
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+@media (max-width: 22.5rem) {
+  .brand small {
+    display: none;
+  }
+}
+
+/* The menu button of small screens. */
+.sl-menu-button.sl-menu-button {
+  --sl-menu-button-size: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: none;
+  box-shadow: none;
+  color: var(--on-stone);
+}
+
+.sl-menu-button svg {
+  width: 1.6rem;
+  height: 1.6rem;
+}
+
+/* The orange band marks a claimed job in the drawings. Here it marks the open page. */
+.sidebar-content {
+  padding-top: 1.4rem;
+}
+.sidebar-content a {
+  border: 2px solid transparent;
+  border-radius: 9px;
+  padding: 0.3rem 0.7rem;
+  color: var(--muted);
+  font-size: 1rem;
+}
+.sidebar-content a.large {
+  color: var(--fg);
+}
+.sidebar-content summary {
+  padding-inline: 0.7rem;
+  border-radius: 9px;
+}
+.sidebar-content ul ul li {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+.sidebar-content ul ul ul {
+  padding-inline-start: 0.7rem;
+}
+.sidebar-content [aria-current="page"],
+.sidebar-content [aria-current="page"]:is(:hover, :focus) {
+  border-color: var(--outline);
+  background: var(--orange);
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-content a:not([aria-current]):hover {
+    background: color-mix(in oklab, var(--primary) 10%, transparent);
+    color: var(--fg);
+  }
+}
+@media (max-width: 49.99rem) {
+  .sidebar-content a {
+    padding-block: 0.6rem;
+  }
+}
+
+.sl-banner {
+  padding: 0.55rem 1rem;
+  border-bottom: 1px solid light-dark(#e2b878, #5a3a10);
+  background: light-dark(#ffe9c8, #2a1c09);
+  color: light-dark(#4d2b00, #ffdcae);
+  font-size: 0.9688rem;
+  line-height: 1.45;
+}
+
+/* The title of a page, on a sill. */
+.mast {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 9rem;
+  margin-bottom: 1.2rem;
+  border-radius: 12px 12px 0 0;
+  background: var(--sky);
+  color: var(--on-sky);
+}
+.mast::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 17px;
+  border-block: 4px solid var(--outline);
+  background: var(--lip);
+}
+.mast > div {
+  align-self: center;
+  padding: 1.2rem 0 1.2rem 1.6rem;
+}
+.mast h1,
+.plain-title {
+  font: 400 var(--sl-text-h1) / 1.1 var(--display);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.mast p {
+  max-width: 27rem;
+  margin-top: 0.55rem;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.mast svg {
+  --line: 3.4px;
+  flex: 0 0 min(12.5rem, 34%);
+  height: auto;
+}
+.mast .icon {
+  --line: 50px;
+}
+.mast .beam {
+  stroke: var(--lip);
+  stroke-width: 20;
+}
+.plain-title {
+  color: var(--fg);
+  font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.1rem);
+}
+@media (max-width: 36rem) {
+  .mast > div {
+    padding-inline-start: 1rem;
+  }
+  .mast svg {
+    flex-basis: 30%;
+  }
+}
+.content-panel:has(.mast, .plain-title) {
+  padding-bottom: 0.5rem;
+}
+
+.sl-markdown-content h2 {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.sl-markdown-content :not(h1, h2, h3, h4) + h2:not(.not-content *) {
+  margin-top: 2.6rem;
+}
+.sl-markdown-content :is(p, li, td) {
+  text-wrap: pretty;
+}
+.sl-markdown-content a {
+  font-weight: 600;
+  text-decoration-thickness: 0.09em;
+  text-underline-offset: 0.2em;
+}
+.sl-markdown-content :not(pre) > code:not(.not-content *) {
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.sl-markdown-content th:not(.not-content *) {
+  border-bottom: 3px solid light-dark(#125239, #2f8f65);
+}
+.sl-markdown-content :is(th, td):not(.not-content *) {
+  line-height: 1.5;
+}
+.sl-markdown-content .contains-task-list {
+  padding: 0;
+  list-style: none;
+}
+.sl-markdown-content .task-list-item input {
+  margin-inline-end: 0.5rem;
+}
+.expressive-code {
+  margin-block: 1.5rem;
+}
+.starlight-aside {
+  border: 2px solid var(--sl-color-asides-border);
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+}
+
+.pagination-links a {
+  border: 2px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: none;
+  line-height: 1.4;
+}
+.pagination-links a:hover {
+  border-color: var(--primary);
+}
+.pagination-links .link-title {
+  font: 400 1.15rem/1.3 var(--display);
+}
+
+/* The contents of the page. */
+.right-sidebar {
+  border: 0;
+}
+.contents {
+  position: relative;
+  padding-inline-start: 1.1rem;
+}
+.right-sidebar-panel h2 {
+  font-size: 1rem;
+}
+.right-sidebar-panel a {
+  font-size: 0.9688rem;
+}
+.right-sidebar-panel a[aria-current="true"] {
+  color: var(--fg);
+  font-weight: 700;
+}
+.stick {
+  position: absolute;
+  inset: 2.3rem auto 0.4rem 0.3rem;
+  width: 5px;
+}
+.stick i {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: light-dark(#c99a5e, #d9b27c);
+  transform: scaleY(var(--left, 1));
+  transform-origin: bottom;
+  transition: transform 260ms var(--ease-out);
+}
+.stick b {
+  position: absolute;
+  inset: -7px auto auto -5px;
+  width: 15px;
+  height: 15px;
+  border: 3px solid var(--outline);
+  border-radius: 50%;
+  background: #ff7a1a;
+  transform: translateY(var(--burned, 0));
+  transition: transform 260ms var(--ease-out);
+}
+mobile-starlight-toc nav {
+  border: 0;
+  background: var(--bg);
+}

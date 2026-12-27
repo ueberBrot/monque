@@ -1,0 +1,36 @@
+---
+import "../landing/landing.css";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+
+import Close from "../landing/close.astro";
+import Dashboard from "../landing/dashboard/dashboard.astro";
+import Define from "../landing/define/define.astro";
+import Hero from "../landing/hero/hero.astro";
+import Retry from "../landing/retry/retry.astro";
+import Schedule from "../landing/schedule/schedule.astro";
+import Start from "../landing/start/start.astro";
+import Unique from "../landing/unique/unique.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Monque",
+    description: "Run background jobs in Node.js and store them in MongoDB.",
+    template: "splash",
+    lastUpdated: false,
+    editUrl: false,
+    prev: false,
+    next: false,
+  }}
+>
+  <div class="landing not-content">
+    <Hero />
+    <Define />
+    <Retry />
+    <Schedule />
+    <Unique />
+    <Dashboard />
+    <Start />
+    <Close />
+  </div>
+</StarlightPage>

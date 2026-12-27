@@ -1,0 +1,71 @@
+---
+import "./unique.css";
+import { cube } from "../../art/polyhedron";
+import { page } from "../../links";
+import { BAYS, FLOOR } from "./shelf";
+
+const duplicates = await page("core-concepts/jobs", "prevent-duplicates");
+---
+
+<section class="room unique" aria-labelledby="unique-title">
+  <div class="inner">
+    <svg
+      class="drawing"
+      viewBox="0 0 640 640"
+      role="img"
+      aria-label="A shelf with a place for each unique key. A second cube with the same key joins the first one."
+    >
+      <rect class="shelf" x="20" y="70" width="600" height="520"></rect>
+      {BAYS.map(({ key, x }) => (
+        <>
+          <rect class="niche" x={x - 125} y="120" width="250" height="400" />
+          <rect class="shelf" x={x - 125} y="430" width="250" height="90" />
+          <text x={x} y="562">
+            {key}
+          </text>
+        </>
+      ))}
+      <path class="shelf" d="M4 584H636V622H4Z"></path>
+      <g data-layer="shadows"></g>
+      <g data-layer="solids">
+        <Fragment set:html={cube(BAYS[0].x, FLOOR - 40, 82)} />
+      </g>
+    </svg>
+    <div class="text">
+      <h2 id="unique-title">The same key adds no second job</h2>
+      <p class="lead">
+        Set a <code>uniqueKey</code>. While a job with this name and key waits or runs,
+        <code>enqueue()</code> returns that job. Add the same user twice.
+      </p>
+      <div class="row">
+        {BAYS.map(({ key }) => (
+          <button class="button" type="button" data-key={key}>
+            Add {key}
+          </button>
+        ))}
+        <button class="button plain" type="button" data-finish>
+          Finish the jobs
+        </button>
+      </div>
+      <ol class="calls" reversed aria-label="Example calls, newest first" aria-live="polite">
+        <li>
+          <span>enqueue(…, "user-123")</span>
+          <span class="new">new job …3ad0</span>
+        </li>
+      </ol>
+      <p>
+        After the job ends, you can use the key again. <a href={duplicates}>Prevent duplicates</a>
+      </p>
+    </div>
+  </div>
+</section>
+
+<script>
+  import { unique } from "./unique";
+
+  const root = document.querySelector<HTMLElement>(".unique");
+
+  if (root) {
+    unique(root);
+  }
+</script>

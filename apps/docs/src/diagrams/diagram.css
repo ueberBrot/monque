@@ -1,0 +1,60 @@
+.diagram {
+  --line: 4px;
+  display: block;
+  width: 100%;
+  max-width: 34rem;
+  height: auto;
+  margin: 1.8rem auto;
+}
+.diagram .monk {
+  --line: 50px;
+}
+.diagram text {
+  fill: var(--muted);
+  font: 500 14.5px var(--text);
+}
+.diagram .name {
+  fill: var(--fg);
+  font: 600 15px var(--mono);
+}
+.diagram .code {
+  font-family: var(--mono);
+  font-size: 14px;
+}
+.diagram .middle {
+  text-anchor: middle;
+}
+.diagram .end {
+  text-anchor: end;
+}
+.diagram .arrow {
+  fill: none;
+  stroke: var(--fg);
+  stroke-width: 3;
+}
+.diagram marker path {
+  fill: var(--fg);
+}
+.diagram .life {
+  stroke: var(--edge);
+  stroke-width: 3;
+}
+.diagram .life.off {
+  stroke-dasharray: 4 9;
+}
+.diagram .lease {
+  fill: var(--orange);
+  stroke: var(--outline);
+  stroke-width: 3;
+}
+.diagram .slab {
+  fill: light-dark(#1c6d4c, #2f8f65);
+  stroke: var(--outline);
+  stroke-width: 4;
+}
+.diagram .crash {
+  fill: none;
+  stroke: light-dark(#c2331f, #ff8a76);
+  stroke-width: 6;
+  stroke-linecap: round;
+}

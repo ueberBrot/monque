@@ -1,0 +1,95 @@
+.define .inner {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+}
+.define .drawing {
+  --line: 11px;
+  max-width: max(20rem, min(36rem, (100svh - 7rem) * 0.634));
+  justify-self: center;
+}
+.choices {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1.6rem 0 1.2rem;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 0.5rem;
+  padding: 0;
+  font-weight: 700;
+}
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.9rem;
+  padding: 0.4rem 1rem;
+  border: 2px solid var(--rule);
+  border-radius: 12px;
+  background: var(--card);
+  cursor: pointer;
+}
+.choices label:has(:checked) {
+  border-color: var(--primary);
+}
+.choices label:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.choices input {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--primary);
+}
+.verdict {
+  min-height: 5.6em;
+  padding: 0.8rem 1.25rem;
+  border-top: 1px solid var(--rule);
+  font: 500 0.9rem/1.5 var(--mono);
+  color: light-dark(#0d5f3c, #3fe089);
+  overflow-wrap: anywhere;
+}
+.verdict.bad {
+  color: light-dark(#a02718, #ff9d8c);
+}
+.mistake {
+  text-decoration: underline wavy light-dark(#c2331f, #ff8a76) 1.5px;
+  text-underline-offset: 4px;
+}
+.cell {
+  fill: var(--sky);
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.slab {
+  fill: var(--tread);
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.slab.side {
+  fill: var(--lip);
+}
+.hole {
+  fill: light-dark(#0d422d, #061a12);
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+
+@media (max-width: 56rem) {
+  .define .inner {
+    align-items: stretch;
+  }
+  .define .drawing {
+    max-width: 24rem;
+    margin-bottom: 1.5rem;
+  }
+  .define :is(.sheet, .after) {
+    order: 2;
+  }
+}
