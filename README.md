@@ -16,25 +16,8 @@ collection, and workers in one or more processes run them. A Dashboard and a Man
 and let you retry, cancel or change them.
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
-[Getting started](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
-[Dashboard setup](https://ueberBrot.github.io/monque/dashboard/express/)
-
-## Packages
-
-Start with `@monque/core`. The other packages connect the scheduler to a framework, an HTTP API or the
-Dashboard. All packages have the same version.
-
-| Package                                                     | Use it to                                                   |
-| ----------------------------------------------------------- | ----------------------------------------------------------- |
-| [@monque/core](./packages/core)                             | Add jobs, register workers and run the scheduler.           |
-| [@monque/effect](./packages/effect)                         | Run the scheduler and its workers in an Effect application. |
-| [@monque/tsed](./packages/tsed)                             | Register workers with decorators in a Ts.ED application.    |
-| [@monque/management](./packages/management)                 | Read and change jobs over HTTP or RPC, with any framework.  |
-| [@monque/management-express](./packages/management-express) | Serve the Management API from Express.                      |
-| [@monque/management-effect](./packages/management-effect)   | Serve the Management API from an Effect HTTP server.        |
-| [@monque/dashboard-express](./packages/dashboard-express)   | Serve the Dashboard from Express.                           |
-| [@monque/dashboard-effect](./packages/dashboard-effect)     | Serve the Dashboard from an Effect HTTP server.             |
-| [@monque/dashboard](./packages/dashboard)                   | Write your own adapter for the Dashboard.                   |
+[Quick start](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
+[Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/)
 
 ## Quick start
 
@@ -69,35 +52,37 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 ```
 
-See the guides for [scheduling and transactions](https://ueberBrot.github.io/monque/core-concepts/jobs/),
-[workers and validation](https://ueberBrot.github.io/monque/core-concepts/workers/),
-[retry settings](https://ueberBrot.github.io/monque/core-concepts/retry/), and
-[leases and recovery](https://ueberBrot.github.io/monque/advanced/heartbeat/).
-
 ## What it does
 
-- Run a job now, at a later date or on a cron schedule with a timezone.
-- Add many jobs in one call, or add a job in your own MongoDB transaction.
-- Limit how many jobs run at the same time, for each worker and for each process.
-- Retry failed jobs with a growing delay.
-- Define a job once, and TypeScript checks its payload wherever you add or run it.
-- Check the payload with a Standard Schema validator, for example Zod, before the handler runs.
-- Run a job again if its process crashes.
-- Pause and resume the workers of a process.
+- Run a job [now or later](https://ueberBrot.github.io/monque/core-concepts/jobs/), or on a
+  [cron schedule](https://ueberBrot.github.io/monque/core-concepts/scheduling/) with a timezone.
+- Define a job once, and TypeScript checks its payload wherever you add or run it. A
+  [schema](https://ueberBrot.github.io/monque/core-concepts/workers/#check-the-payload), for example from Zod,
+  checks it before the worker runs.
+- Add a job in [your own MongoDB transaction](https://ueberBrot.github.io/monque/core-concepts/jobs/#add-jobs-in-a-transaction).
+- [Retry](https://ueberBrot.github.io/monque/core-concepts/retry/) failed jobs with a growing delay.
+- Run a job again if [its process crashes](https://ueberBrot.github.io/monque/advanced/heartbeat/).
+- See and change jobs in a [Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/).
 
-A job can run more than once, for example after a crash. Write handlers that are safe to repeat.
+A job can run more than once, for example after a crash. Write workers that are
+[safe to repeat](https://ueberBrot.github.io/monque/core-concepts/jobs/#write-handlers-that-are-safe-to-repeat).
 
-## Dashboard
+## Packages
 
-For Express, mount `@monque/management-express` and `@monque/dashboard-express` in your application. Put
-your authentication middleware before both. The
-[Dashboard setup](https://ueberBrot.github.io/monque/dashboard/express/) shows a complete server.
+Start with `@monque/core`. The other packages connect the scheduler to a framework, an HTTP API or the
+Dashboard. All packages have the same version.
 
-## Effect
-
-`@monque/effect` runs the scheduler and Effect Workers in a scope of your application. See the
-[Effect guide](https://ueberBrot.github.io/monque/integrations/effect/) and the
-[Effect host example](./examples/effect-host).
+| Package                                                     | Use it to                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| [@monque/core](./packages/core)                             | Add jobs, register workers and run the scheduler.           |
+| [@monque/effect](./packages/effect)                         | Run the scheduler and its workers in an Effect application. |
+| [@monque/tsed](./packages/tsed)                             | Register workers with decorators in a Ts.ED application.    |
+| [@monque/management](./packages/management)                 | Read and change jobs over HTTP or RPC, with any framework.  |
+| [@monque/management-express](./packages/management-express) | Serve the Management API from Express.                      |
+| [@monque/management-effect](./packages/management-effect)   | Serve the Management API from an Effect HTTP server.        |
+| [@monque/dashboard-express](./packages/dashboard-express)   | Serve the Dashboard from Express.                           |
+| [@monque/dashboard-effect](./packages/dashboard-effect)     | Serve the Dashboard from an Effect HTTP server.             |
+| [@monque/dashboard](./packages/dashboard)                   | Write your own adapter for the Dashboard.                   |
 
 ## Requirements
 

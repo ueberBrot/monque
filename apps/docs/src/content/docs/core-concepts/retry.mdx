@@ -17,12 +17,12 @@ again at the same time.
 
 ## Change the retries
 
-Set the options for one worker, or for all workers in the options of the scheduler:
+Set the options for all workers in the scheduler, or for one worker:
 
 ```typescript
-monque.register(sendEmail, handleEmail, { maxAttempts: 5, baseRetryInterval: 2000 });
-
 const monque = new Monque(db, { maxAttempts: 5, maxBackoffDelay: 60 * 60 * 1000 });
+
+monque.register(sendEmail, handleEmail, { maxAttempts: 3, baseRetryInterval: 2000 });
 ```
 
 | Option              | Default    | Meaning                                                               |

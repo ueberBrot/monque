@@ -41,6 +41,6 @@ Open `/monque` in your browser.
 | `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                                                                        |
 | `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](https://ueberBrot.github.io/monque/dashboard/configuration/#show-the-dashboard-in-a-frame). |
 
-See the [guide](https://ueberBrot.github.io/monque/dashboard/express/) for permissions, and the
+See the [guide](https://ueberBrot.github.io/monque/dashboard/setup/) for permissions, and the
 [configuration](https://ueberBrot.github.io/monque/dashboard/configuration/) for reverse proxies, caching
 and problems.

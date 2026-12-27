@@ -56,7 +56,7 @@ the scope closes.
 
 Without the setup argument, the scheduler does not start. Use this in applications that only add Jobs, or
 call `scheduler.start` yourself. `MonqueScheduler.make(db, options)` returns the scheduler in a scope without a
-Layer. The [Effect host example](/monque/integrations/effect-host/) shows a complete application.
+Layer.
 
 The scheduler uses the `Clock` and `Random` of the Effect that makes it, so a `TestClock` controls polls,
 retries and heartbeats in tests. It also uses its `Tracer` and metrics, see
@@ -133,7 +133,7 @@ After a temporary error, for example a write
 conflict, the MongoDB driver runs the Effect again. For this, an error of your own must have the error of the
 driver as its `cause`. Do not use `session.withTransaction()` of the driver: it does not recognize the typed
 errors of the scheduler and does not repeat the transaction. The
-[other rules for transactions](/monque/core-concepts/jobs/#enqueue-in-a-transaction) apply too.
+[other rules for transactions](/monque/core-concepts/jobs/#add-jobs-in-a-transaction) apply too.
 
 ## Events
 
@@ -178,3 +178,9 @@ after the one of the scheduler. Otherwise they miss the events of the shutdown.
 `dispose` waits in the same way. Then it interrupts the Workers that still run and waits for their
 finalizers. A Worker that you made uninterruptible delays the shutdown. An interruption does not undo writes
 or calls to other systems.
+
+## Complete example
+
+The [Effect host example](https://github.com/ueberBrot/monque/tree/main/examples/effect-host) is an application
+that you can run. One scheduler runs a Worker and serves the Management API and the Dashboard. The example
+also shows authentication with two roles, traces and the order of the shutdown.

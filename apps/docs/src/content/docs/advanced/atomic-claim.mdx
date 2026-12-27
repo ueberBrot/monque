@@ -16,12 +16,12 @@ with a limit of 5 run up to 10 jobs at the same time.
 
 An application that only adds jobs does not call `start()`:
 
-```typescript
-// Web server
+```typescript title="web-server.ts"
 const monque = new Monque(db);
 await monque.enqueue(sendEmail, { to: "ada@example.com" });
+```
 
-// Worker process
+```typescript title="worker.ts"
 const monque = new Monque(db, { instanceConcurrency: 20 });
 monque.register(sendEmail, handleEmail);
 await monque.start();

@@ -39,6 +39,8 @@ const apiReferences = [
   { package: "dashboard-effect", output: "api-dashboard-effect", label: "Dashboard Effect API" },
 ];
 
+const dashboardSetup = "/monque/dashboard/setup/";
+
 // https://astro.build/config
 export default defineConfig({
   compressHTML: true,
@@ -60,6 +62,11 @@ export default defineConfig({
   site: "https://ueberBrot.github.io",
   base: "/monque",
   redirects: {
+    "/getting-started/installation": "/monque/getting-started/quick-start/",
+    "/dashboard/express": dashboardSetup,
+    "/dashboard/effect": dashboardSetup,
+    "/dashboard/screenshots": dashboardSetup,
+    "/integrations/effect-host": "/monque/integrations/effect/",
     "/management/express": "/monque/management/surface/",
   },
   integrations: [
@@ -87,47 +94,41 @@ export default defineConfig({
       ],
       sidebar: [
         {
-          label: "Getting started",
+          label: "Start here",
           items: [
-            { label: "Installation", slug: "getting-started/installation" },
             { label: "Quick start", slug: "getting-started/quick-start" },
             { label: "Upgrade to 2.0", slug: "getting-started/upgrade-to-2" },
           ],
         },
         {
-          label: "Core concepts",
+          label: "Jobs and workers",
           items: [
             { label: "Jobs", slug: "core-concepts/jobs" },
             { label: "Workers", slug: "core-concepts/workers" },
-            { label: "Scheduling", slug: "core-concepts/scheduling" },
+            { label: "Recurring jobs", slug: "core-concepts/scheduling" },
             { label: "Retries", slug: "core-concepts/retry" },
-            { label: "Job management", slug: "core-concepts/management" },
+            { label: "Read and change jobs", slug: "core-concepts/management" },
+            { label: "Scheduler options", slug: "core-concepts/options" },
           ],
         },
         {
-          label: "Management",
+          label: "Production",
           items: [
+            { label: "Checklist", slug: "advanced/production-checklist" },
+            { label: "Several processes", slug: "advanced/atomic-claim" },
+            { label: "Crashes and leases", slug: "advanced/heartbeat" },
+            { label: "Change Streams", slug: "advanced/change-streams" },
+            { label: "Testing", slug: "advanced/testing" },
+          ],
+        },
+        {
+          label: "Dashboard and API",
+          items: [
+            { label: "Set up the Dashboard", slug: "dashboard/setup" },
+            { label: "Dashboard configuration", slug: "dashboard/configuration" },
+            { label: "Dashboard with Docker", slug: "dashboard/docker" },
             { label: "Management API", slug: "management/surface" },
             { label: "HTTP API", slug: "management/http-api" },
-          ],
-        },
-        {
-          label: "Dashboard",
-          items: [
-            { label: "Express", slug: "dashboard/express" },
-            { label: "Effect", slug: "dashboard/effect" },
-            { label: "Docker", slug: "dashboard/docker" },
-            { label: "Configuration", slug: "dashboard/configuration" },
-            { label: "Screenshots", slug: "dashboard/screenshots" },
-          ],
-        },
-        {
-          label: "Advanced",
-          items: [
-            { label: "Several schedulers", slug: "advanced/atomic-claim" },
-            { label: "Change Streams", slug: "advanced/change-streams" },
-            { label: "Leases and heartbeats", slug: "advanced/heartbeat" },
-            { label: "Production checklist", slug: "advanced/production-checklist" },
           ],
         },
         {
@@ -135,7 +136,6 @@ export default defineConfig({
           items: [
             { label: "Ts.ED", slug: "integrations/tsed" },
             { label: "Effect", slug: "integrations/effect" },
-            { label: "Effect host example", slug: "integrations/effect-host" },
             { label: "OpenTelemetry", slug: "integrations/opentelemetry" },
           ],
         },

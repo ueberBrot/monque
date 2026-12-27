@@ -3,30 +3,24 @@ title: Production checklist
 description: What to configure and check before you deploy Monque.
 ---
 
-- [ ] Every handler is safe to repeat.
-- [ ] MongoDB is a replica set or a sharded cluster.
-- [ ] The application calls `dispose()` when it gets `SIGTERM`, and has enough time to end.
-- [ ] The lease is longer than the longest time that a handler blocks the event loop.
-- [ ] The concurrency fits the CPU, the memory and the database connections.
-- [ ] Failed jobs create an alert.
-- [ ] Old jobs are deleted.
-- [ ] The database user can create indexes, or you created all of them.
-- [ ] The Dashboard, the Management API and the OpenAPI document are behind your authentication.
+- [ ] Every worker is [safe to repeat](/monque/core-concepts/jobs/#write-handlers-that-are-safe-to-repeat).
+- [ ] MongoDB is a replica set or a sharded cluster. On a standalone server, Monque
+      [polls every second](/monque/advanced/change-streams/), and you cannot add jobs in a transaction.
+- [ ] The application calls [`dispose()`](#shut-down-in-order) when it stops.
+- [ ] The [lease](/monque/advanced/heartbeat/#set-the-lease-duration) is longer than the longest time that a
+      worker blocks the event loop.
+- [ ] The [concurrency](/monque/core-concepts/workers/#limit-concurrency) fits the CPU, the memory and the
+      database connections.
+- [ ] Failed jobs [create an alert](#create-alerts).
+- [ ] Old jobs [are deleted](/monque/core-concepts/jobs/#delete-old-jobs).
+- [ ] The database user can create indexes, or you [created them](#create-the-indexes-yourself).
+- [ ] The Dashboard, the [Management API](/monque/management/surface/) and its OpenAPI document are behind your
+      authentication.
 
-## 1. Write handlers that are safe to repeat
+## Repeat database writes safely
 
-A job can run more than once: after a failed attempt, after a crash, or because the result did not reach
-MongoDB. Two handlers can also run the same job at the same time, if
-[a lease expires](/monque/advanced/heartbeat/#recovery) while the first one still works.
-
-### Idempotency patterns
-
-For a call to another system, send a key of the operation that stays the same for every attempt. See
-[the example for payments](/monque/core-concepts/jobs/#idempotent-operations). Make sure that the other
-system remembers the key for longer than your retries take.
-
-For writes to MongoDB, store the ID of the operation in the same transaction as its effect. Create the
-unique indexes before you start the workers:
+Store the ID of an operation in the same transaction as its effect. A second run then finds the ID and changes
+nothing. Create the unique indexes before you start the workers:
 
 ```typescript
 interface Transfer {
@@ -71,16 +65,10 @@ monque.register<Transfer>("transfer-funds", async (job) => {
 });
 ```
 
-If two handlers run this at the same time, one of them can fail because of the unique index. The job is
-then retried and finds the stored transfer. Keep the transfers as long as someone can submit the same one
-again.
+If two workers run this at the same time, the unique index makes one of them fail. The job is then retried and
+finds the stored transfer. Keep the transfers as long as someone can submit the same one again.
 
-## 2. Use a replica set
-
-On a standalone server, Monque polls every second instead of using
-[Change Streams](/monque/advanced/change-streams/), and you cannot add jobs in a transaction.
-
-## 3. Shut down in order
+## Shut down in order
 
 ```typescript
 const monque = new Monque(db, { shutdownTimeout: 30_000 });
@@ -91,11 +79,8 @@ process.once("SIGTERM", async () => {
 });
 ```
 
-`dispose()` waits up to `shutdownTimeout`, which can be at most 2,147,483,647 milliseconds. Then it aborts the
-[`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the handlers that still run and
-waits for them to end.
-
-On Kubernetes, make `terminationGracePeriodSeconds` longer than `shutdownTimeout`:
+[`dispose()`](/monque/core-concepts/workers/#stop-work-on-shutdown) waits up to `shutdownTimeout` for running
+jobs. On Kubernetes, set a longer `terminationGracePeriodSeconds`:
 
 ```yaml
 spec:
@@ -104,47 +89,9 @@ spec:
     - name: worker
 ```
 
-If the process is killed earlier, another scheduler recovers its jobs after the lease.
+If the process is killed earlier, another process runs its jobs again after the lease.
 
-## 4. Check the lease duration
-
-The default lease of 5 minutes fits most applications, also if jobs run for hours. Change `leaseDuration`
-if handlers block the event loop for minutes, or if crashed jobs must run again sooner. See
-[Leases and heartbeats](/monque/advanced/heartbeat/).
-
-## 5. Set the concurrency
-
-```typescript
-const monque = new Monque(db, {
-  defaultWorkerConcurrency: 5,
-  instanceConcurrency: 20,
-});
-```
-
-See [Concurrency strategy](/monque/core-concepts/workers/#concurrency-strategy) for values to start with.
-Each process has its own limits.
-
-Concurrency does not limit requests per second. If an API has such a limit, use a rate limiter that all
-your processes share.
-
-## 6. Separate web servers and workers
-
-An application that only adds jobs does not call `start()`:
-
-```typescript
-// Web server
-const producer = new Monque(db);
-
-// Worker process
-const consumer = new Monque(db, { instanceConcurrency: 20 });
-consumer.register("send-email", emailHandler);
-await consumer.start();
-```
-
-You can then deploy and scale both parts separately, and jobs do not take CPU time from your requests. For
-Ts.ED, see [Producer-only mode](/monque/integrations/tsed/#producer-only-mode).
-
-## 7. Watch the scheduler
+## Create alerts
 
 ```typescript
 monque.on("job:fail", ({ job, error, willRetry }) => {
@@ -156,27 +103,22 @@ monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error", error);
 });
 monque.on("stale:recovered", ({ count }) => {
-  console.warn(`Recovered ${count} jobs`);
+  console.warn(`Took over ${count} jobs`);
 });
 monque.on("changestream:fallback", ({ reason }) => {
   console.warn("Polling only", reason);
 });
 ```
 
-`scheduler:error` also reports a listener that throws or whose promise rejects. The other listeners still
-run, and the job or call that emitted the event does not fail. Without a listener for `scheduler:error`, this error becomes an uncaught exception.
+`scheduler:error` also reports a listener that throws. Without a listener for `scheduler:error`, such an error
+becomes an uncaught exception.
 
 For traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/).
 
-## 8. Delete old jobs
+## Create the indexes yourself
 
-Without [`jobRetention`](/monque/core-concepts/jobs/#job-retention), finished jobs stay in the collection
-forever.
-
-## 9. Ensure index permissions
-
-The scheduler creates its indexes, so its database user needs that permission. To create them yourself,
-set `skipIndexCreation: true` and run this in `mongosh` with your collection name:
+The scheduler creates its indexes when it starts. If its database user does not have this permission, set
+`skipIndexCreation: true`. Then run this in `mongosh` with your collection name:
 
 ```javascript
 db.monque_jobs.createIndexes([
@@ -204,8 +146,9 @@ db.monque_jobs.createIndex(
 );
 ```
 
-Keep the default name of the unique index, `name_1_uniqueKey_1`. `enqueueMany()` finds this name in the
-error text of MongoDB to recognize a duplicate job.
+Keep the default name of the unique index, `name_1_uniqueKey_1`. `enqueueMany()` finds this name in the error
+text of MongoDB to recognize a duplicate job. Without this index, two processes can add a job with the same
+`uniqueKey` at the same moment.
 
 If you use `jobRetention`, add these too. The second one is only for `jobRetention.cancelled`:
 
@@ -224,12 +167,3 @@ db.monque_jobs.createIndex(
   { name: "monque_cancelled_retention", partialFilterExpression: { status: "cancelled" } },
 );
 ```
-
-Without the unique index, two processes can add a job with the same `uniqueKey` at the same moment.
-
-## 10. Protect the Dashboard and the Management API
-
-They do not authenticate requests. Put your authentication middleware before both. Limit the actions with
-`authorize` or `readOnly`, and remove secrets from payloads with a
-[payload serializer](/monque/management/surface/#hide-payloads). If the API runs in an internal network
-without authentication, set [`allowedHosts`](/monque/management/surface/#allowed-hosts).
