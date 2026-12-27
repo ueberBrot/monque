@@ -20,7 +20,7 @@
 }
 .start .needs > div {
   display: grid;
-  grid-template-columns: minmax(0, 11rem) minmax(0, 1fr);
+  grid-template-columns: min(11rem, 40%) minmax(0, 1fr);
   column-gap: 1.5rem;
   padding-block: 0.65rem;
   border-bottom: 1px solid var(--rule);

@@ -134,7 +134,8 @@ header.header {
 }
 /* The header has one line, also if the reader makes the text larger. */
 @container (max-width: 32rem) {
-  .bar .wide {
+  .bar .github,
+  .bar kbd {
     display: none;
   }
 }

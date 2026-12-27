@@ -53,8 +53,14 @@ const banner = prereleaseNotice(import.meta.env.BASE_URL, true);
     <Close />
   </div>
   <script is:inline define:vars={{ moved }}>
-    if (Object.hasOwn(moved, location.hash)) {
-      location.replace(moved[location.hash]);
-    }
+    const forward = () => {
+      if (Object.hasOwn(moved, location.hash)) {
+        location.replace(moved[location.hash]);
+      }
+    };
+
+    forward();
+
+    addEventListener("hashchange", forward);
   </script>
 </StarlightPage>
