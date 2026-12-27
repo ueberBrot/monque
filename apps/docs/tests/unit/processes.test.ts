@@ -110,6 +110,20 @@ describe(newsOf, () => {
     );
   });
 
+  it("does not count the jobs that a full process takes later", () => {
+    const processes = create();
+    const [a, b, c] = processes.all;
+    processes.crash(b);
+    processes.crash(c);
+    pass(processes, LEASE + 1.5, true);
+
+    const later = processes.taken.get(a);
+    pass(processes, 8, true);
+
+    expect(processes.taken.get(a)).toBe(later);
+    expect(later).toBeLessThanOrEqual(5);
+  });
+
   it("counts the jobs that have no place", () => {
     const processes = create();
     const [, b, c] = processes.all;

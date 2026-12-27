@@ -10,7 +10,9 @@
 }
 .dashboard .frame {
   grid-column: 1 / -1;
-  overflow: hidden;
+}
+.dashboard .frame a {
+  display: block;
 }
 .dashboard img {
   display: block;
@@ -23,20 +25,15 @@
   border-bottom: 0;
   border-radius: 8px 8px 0 0;
 }
-[data-theme="light"] .for-dark,
-[data-theme="dark"] .for-light {
+[data-theme="light"] .frame .for-dark,
+[data-theme="dark"] .frame .for-light {
   display: none;
 }
 /* A phone shows only a part of the picture, so that its text is readable. */
 @media (max-width: 40rem) {
   .dashboard .frame a {
-    display: block;
     overflow: hidden;
     height: 24rem;
-  }
-  [data-theme="light"] .frame .for-dark,
-  [data-theme="dark"] .frame .for-light {
-    display: none;
   }
   .dashboard img {
     width: 62rem;

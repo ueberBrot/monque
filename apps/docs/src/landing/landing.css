@@ -90,12 +90,6 @@ main:has(.landing) footer {
 .room .floor-line {
   border-bottom: 2px solid var(--ground);
 }
-.room figcaption {
-  margin-top: 0.8rem;
-  color: var(--muted);
-  font-size: 0.9375rem;
-  line-height: 1.45;
-}
 
 /* Code starts on the same line as the text, and its fill is wider. */
 .listing {

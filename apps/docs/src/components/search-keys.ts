@@ -7,9 +7,10 @@ const queryOf = () => search?.querySelector("input")?.value.trim() ?? "";
 
 /** The search waits a moment before it runs, so the list can still show the results of an earlier query. */
 const openFirstResult = () => {
-  const message = search?.querySelector(".pagefind-ui__message")?.textContent.trim();
+  const message = search?.querySelector(".pagefind-ui__message")?.textContent ?? "";
+  const shown = message.slice(message.indexOf(" for ") + 5).trim();
 
-  if (wanted === null || wanted !== queryOf() || message?.endsWith(` for ${wanted}`) !== true) {
+  if (wanted === null || wanted !== queryOf() || wanted !== shown) {
     return;
   }
 

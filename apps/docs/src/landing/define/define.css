@@ -128,7 +128,7 @@
   }
   .define figure {
     order: 1;
-    margin-top: 1rem;
+    margin-top: 2.5rem;
     border-bottom: 2px solid var(--ground);
   }
   .define .drawing {
@@ -137,16 +137,21 @@
   .define .caption {
     order: 1;
   }
-  .define .listing,
+  .define .listing {
+    margin-block: 0;
+  }
   .define .after {
     order: 2;
-  }
-  .define .listing {
-    margin-block: 1.5rem 0;
   }
 }
 @media (min-width: 56.0625rem) and (max-width: 75rem) {
   .define pre {
     font-size: 0.84rem;
+  }
+}
+/* The longest message needs four lines. */
+@media (max-width: 30rem) {
+  .verdict {
+    min-height: 8em;
   }
 }

@@ -6,11 +6,8 @@ description: Configure how often and when a failed job runs again.
 If a worker throws an error, Monque runs the job again later. Each failure doubles the delay. After the last
 attempt the job gets the status `failed`.
 
-You configure nothing for this. With the default values, a job runs up to ten times within about 17 minutes:
-
-| Failures so far | 1   | 2   | 3   | 4    | 5    | 6    | 7     | 8     | 9     | 10     |
-| --------------- | --- | --- | --- | ---- | ---- | ---- | ----- | ----- | ----- | ------ |
-| Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
+You configure nothing for this. With the default values, a job runs up to ten times within about 17 minutes.
+The delays are 2, 4, 8, 16, 32, 64, 128, 256 and 512 seconds.
 
 Monque makes each delay up to 25% shorter or longer at random. Jobs that failed together then do not all run
 again at the same time.

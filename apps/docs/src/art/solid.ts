@@ -37,7 +37,7 @@ export const svg = <Name extends keyof SVGElementTagNameMap>(
 };
 
 /** The height of a point in the world that is drawn at `y` on the screen, where y points down. */
-export const heightOf = (y: number, z = 0): number => (z * SIN - y) / COS;
+export const heightOf = (y: number): number => -y / COS;
 
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);

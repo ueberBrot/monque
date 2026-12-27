@@ -103,8 +103,8 @@ export const unique = (root: HTMLElement): void => {
 
       for (const solid of leaving) {
         const [x, y, z] = solid.position;
-        solid.position = [x, y + seconds * 420, z];
-        solid.opacity -= seconds * 1.4;
+        solid.position = [x, y + seconds * 120, z];
+        solid.opacity -= seconds * 3.5;
 
         if (solid.opacity <= 0) {
           leaving.delete(solid);

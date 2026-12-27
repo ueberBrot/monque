@@ -177,7 +177,6 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
     }
   };
 
-  /** Shows a job of the highest step, because low screens show that process first. */
   const choose = () => {
     shown = processes.all.flatMap(({ jobs }) => jobs).findLast((job) => job !== null) ?? null;
 

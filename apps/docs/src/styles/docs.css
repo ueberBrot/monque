@@ -342,7 +342,7 @@ site-search .pagefind-ui .pagefind-ui__message {
 }
 
 /* A drawing stands on a line below the title. */
-.title {
+.page-title {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   /* A drawing that is higher than the text adds its space above the title. */
@@ -350,17 +350,17 @@ site-search .pagefind-ui .pagefind-ui__message {
   align-items: end;
   column-gap: 2rem;
 }
-.title:has(svg) {
+.page-title:has(svg) {
   border-bottom: 2px solid var(--ground);
 }
-.title h1 {
+.page-title h1 {
   grid-column: 1;
-  font: 750 clamp(2.25rem, 1.5rem + 2.4vw, 3.5rem) / 1.02 var(--text);
+  font: 750 min(clamp(2.25rem, 1.5rem + 2.4vw, 3.5rem), 12vw) / 1.02 var(--text);
   letter-spacing: -0.03em;
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.title p {
+.page-title p {
   grid-column: 1;
   max-width: 30rem;
   margin-top: 0.9rem;
@@ -369,10 +369,10 @@ site-search .pagefind-ui .pagefind-ui__message {
   line-height: 1.45;
   text-wrap: pretty;
 }
-.title:has(svg) p {
+.page-title:has(svg) p {
   padding-bottom: 1.25rem;
 }
-.title svg {
+.page-title svg {
   --line: 3.6px;
   grid-column: 2;
   grid-row: 1 / span 2;
@@ -380,30 +380,36 @@ site-search .pagefind-ui .pagefind-ui__message {
   height: auto;
   overflow: visible;
 }
-.title .icon {
+.page-title .icon {
   --line: 50px;
 }
-.title .beam {
+.page-title .beam {
   stroke: var(--ground);
   stroke-width: 6;
 }
-.content-panel:has(.title) .sl-container {
+.content-panel:has(.page-title) .sl-container {
   container-type: inline-size;
 }
 /* A long title needs the full width, so the drawing is beside the description. */
 @container (max-width: 34rem) {
-  .title {
+  .page-title {
     column-gap: 1rem;
   }
-  .title h1 {
+  .page-title h1 {
     grid-column: 1 / -1;
   }
-  .title svg {
+  .page-title svg {
     grid-row: 2;
     width: 34cqi;
   }
 }
-.content-panel:has(.title) {
+/* Large text needs the width of the drawing. */
+@container (max-width: 12rem) {
+  .page-title svg {
+    display: none;
+  }
+}
+.content-panel:has(.page-title) {
   padding-bottom: 0.5rem;
 }
 
@@ -482,10 +488,10 @@ site-search .pagefind-ui .pagefind-ui__message {
     width: 100%;
   }
   .columns th:nth-child(1) {
-    width: 45%;
+    width: 38%;
   }
   .columns th:nth-child(2) {
-    width: 17%;
+    width: 24%;
   }
 }
 /* A shadow at the side shows that a table scrolls. */
@@ -536,41 +542,6 @@ site-search .pagefind-ui .pagefind-ui__message {
 }
 .expressive-code .ec-line:first-child .code {
   padding-inline-end: 3.2rem;
-}
-
-/* A note has a small cube beside it, in the colors of the job states. */
-.starlight-aside {
-  position: relative;
-  border: 0;
-  border-block: 1px solid var(--rule);
-  padding: 1rem 0 1rem 2.25rem;
-  background: none;
-}
-.starlight-aside::before {
-  content: "";
-  position: absolute;
-  inset-inline-start: 0.1rem;
-  top: 1.15rem;
-  width: 1.35rem;
-  height: 1.47rem;
-  background: url("../assets/cube-claimed.svg") center / contain no-repeat;
-}
-.starlight-aside--tip::before {
-  background-image: url("../assets/cube-done.svg");
-}
-.starlight-aside--caution::before {
-  background-image: url("../assets/cube-wrong.svg");
-}
-.starlight-aside--danger::before {
-  background-image: url("../assets/cube-failed.svg");
-}
-.starlight-aside__title {
-  color: var(--fg);
-  font-size: 1rem;
-  font-weight: 700;
-}
-.starlight-aside__icon {
-  display: none;
 }
 
 .pagination-links a {

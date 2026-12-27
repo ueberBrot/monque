@@ -50,6 +50,9 @@
   .retry .row {
     margin-top: 1.5rem;
   }
+  .retry .outcome {
+    min-height: 8rem;
+  }
   .retry .after {
     order: 2;
     margin-top: 1rem;

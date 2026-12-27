@@ -3,7 +3,7 @@ import { calm, Loop } from "../../art/loop";
 import { heightOf, Solid } from "../../art/solid";
 import type { Vector } from "../../art/vector";
 import { Dates } from "./dates";
-import { HEIGHT, JOB, RAIL, Row } from "./row";
+import { HEIGHT, JOB, REST, Row } from "./row";
 
 const DAY = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
 
@@ -28,7 +28,7 @@ export const schedule = (root: HTMLElement): void => {
   const outcome = find(root, ".outcome", HTMLElement);
   const next = find(root, "[data-next]", HTMLButtonElement);
   const power = find(root, "[data-power]", HTMLButtonElement);
-  const height = heightOf(RAIL - JOB * 0.82);
+  const height = heightOf(REST);
   jobLayer.replaceChildren();
   const solid = new Solid(jobLayer, { size: JOB });
   solid.still = true;

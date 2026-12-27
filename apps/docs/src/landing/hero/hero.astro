@@ -90,12 +90,12 @@ const leases = page("advanced/heartbeat");
         </div>
       ))}
     </div>
+    <p class="note">
+      The incense stick is the lease of the jobs. A process renews it while it runs, so it burns
+      down only after a crash. <a href={leases}>Crashes and leases</a>
+    </p>
     <svg class="stage" aria-hidden="true"></svg>
   </div>
-  <p class="note">
-    The incense stick is the lease of the jobs. A process renews it while it runs, so it burns down
-    only after a crash. <a href={leases}>Crashes and leases</a>
-  </p>
   <p class="sr-only" role="status" data-live></p>
 </section>
 

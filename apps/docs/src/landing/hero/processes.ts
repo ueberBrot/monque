@@ -54,8 +54,9 @@ export class Processes {
   readonly jobs = new Set<Job>();
   /** The process that crashed or started last. */
   latest: Process | null = null;
-  /** How many jobs each process took since the last crash or start. */
+  /** How many jobs each process took after the last crash or start, until it had no more places. */
   readonly taken = new Map<Process, number>();
+  #counts = false;
   readonly #load: readonly number[];
   readonly #react: Reactions;
   #nextClaim = 0;
@@ -112,7 +113,7 @@ export class Processes {
     process.up = false;
     process.jobs.fill(null);
     this.latest = process;
-    this.taken.clear();
+    this.#count();
 
     for (const job of lost) {
       job.lease = lease;
@@ -123,7 +124,7 @@ export class Processes {
 
   /** A process that starts again has a new ID, so its old leases still have to end. */
   start(process: Process): void {
-    this.taken.clear();
+    this.#count();
     process.up = true;
     this.latest = process;
     this.#nextJob = 0.2;
@@ -138,6 +139,9 @@ export class Processes {
       this.#claim();
     }
 
+    // A place that becomes free later is part of the normal work.
+    this.#counts &&= !this.settled;
+
     if (busy) {
       this.#work(seconds);
       this.#nextJob -= seconds;
@@ -147,6 +151,11 @@ export class Processes {
         this.#refill();
       }
     }
+  }
+
+  #count(): void {
+    this.taken.clear();
+    this.#counts = true;
   }
 
   #burn(seconds: number): void {
@@ -179,7 +188,11 @@ export class Processes {
 
     if (job && process) {
       this.#nextClaim = 0.16;
-      this.taken.set(process, (this.taken.get(process) ?? 0) + 1);
+
+      if (this.#counts) {
+        this.taken.set(process, (this.taken.get(process) ?? 0) + 1);
+      }
+
       this.#react.claimed(job, process, give(job, process));
     }
   }

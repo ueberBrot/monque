@@ -182,9 +182,15 @@
   background: #ffffff1f;
   color: inherit;
 }
-.process.down .button {
+.process .button.plain:hover {
+  background: #ffffff38;
+}
+.process.down .button.plain {
   background: var(--job);
   color: var(--ink);
+}
+.process.down .button.plain:hover {
+  background: var(--job-light);
 }
 
 .stage {
@@ -213,22 +219,27 @@
   font-size: 0.9375rem;
 }
 
-/* The document moves below the text. */
+/* The monks stay near the button that crashes them, and the document moves to the end. */
 @media (max-width: 62rem) {
-  .intro {
-    grid-template-columns: minmax(0, 1fr);
+  .scene {
+    display: flex;
+    flex-direction: column;
+    padding-top: clamp(1.75rem, 4vw, 3rem);
   }
-  .hero .copy,
+  .intro {
+    display: contents;
+  }
+  .hero .copy {
+    margin-top: 1.5rem;
+  }
   .document {
-    grid-column: 1 / -1;
+    order: 1;
+    margin-top: 2rem;
   }
   .document dl {
     display: grid;
     grid-template-columns: 1fr 1fr;
     column-gap: 1.5rem;
-  }
-  .processes {
-    margin-top: 2rem;
   }
 }
 @media (max-width: 44.99rem) {

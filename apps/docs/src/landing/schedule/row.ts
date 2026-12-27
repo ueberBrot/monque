@@ -7,6 +7,9 @@ export const RAIL = 322;
 /** The size of the cube. */
 export const JOB = 44;
 
+/** The middle of the cube when it stands on the rail. */
+export const REST = RAIL - JOB * 0.82;
+
 const GAP = 180;
 
 /** A row of calendar sheets. Wide rows have a monk at the start. */

@@ -2,7 +2,7 @@
 import "./schedule.css";
 import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
-import { HEIGHT, JOB, RAIL, Row } from "./row";
+import { HEIGHT, JOB, REST, Row } from "./row";
 
 const recurring = page("core-concepts/scheduling");
 const row = new Row(1200);
@@ -43,7 +43,7 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
     >
       <g data-layer="row" set:html={row.markup()} />
       <g data-layer="job">
-        <Fragment set:html={cube(row.start, RAIL - JOB * 0.82, JOB)} />
+        <Fragment set:html={cube(row.start, REST, JOB)} />
       </g>
     </svg>
     <div class="controls">

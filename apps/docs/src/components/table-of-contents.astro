@@ -59,5 +59,9 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
 
   if (pages) {
     reveal(pages);
+    // On phones, the list is a menu that has no size until it opens.
+    pages.addEventListener("toggle", () => {
+      reveal(pages);
+    });
   }
 </script>
