@@ -69,10 +69,11 @@ export class JobQueryService {
       return null;
     }
 
+    const _id = new ObjectId(id);
     await this.ctx.ensureReady();
 
     try {
-      const doc = await this.ctx.collection.findOne({ _id: new ObjectId(id) });
+      const doc = await this.ctx.collection.findOne({ _id });
 
       return doc ? documentToJob<T>(doc) : null;
     } catch (error) {

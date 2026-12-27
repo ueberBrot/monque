@@ -249,9 +249,13 @@ export class JobManager {
     jobId: ObjectId | string,
     change: (_id: ObjectId) => Promise<T>,
   ): Promise<T | null> {
-    return ObjectId.isValid(jobId)
-      ? await this.write(action, async () => await change(new ObjectId(jobId)))
-      : null;
+    if (!ObjectId.isValid(jobId)) {
+      return null;
+    }
+
+    const _id = new ObjectId(jobId);
+
+    return await this.write(action, async () => await change(_id));
   }
   /** A write that fails can have changed jobs, so cached statistics expire in both cases. */
   private async write<T>(action: string, run: () => Promise<T>): Promise<T> {

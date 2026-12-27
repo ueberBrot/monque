@@ -207,6 +207,7 @@ export class Monque extends EventEmitter {
    *
    * @template T - Type of the payload, which can be any value that MongoDB stores
    * @param job - A definition or a name. It selects the worker that runs the job
+   * @param data - The payload. Do not change it before the promise resolves
    * @returns The stored job, or the one that holds the unique key
    * @throws {InvalidJobIdentifierError} If the name or the `uniqueKey` is not valid
    * @throws {InvalidJobPriorityError} If `priority` is not a safe integer
@@ -238,7 +239,8 @@ export class Monque extends EventEmitter {
   }
   /**
    * Store many jobs with one command. Each job can have its own `runAt`, `priority` and
-   * `uniqueKey`. An invalid job rejects the whole batch before anything is written.
+   * `uniqueKey`. An invalid job rejects the whole batch before anything is written. Do not change
+   * a payload before the promise resolves.
    *
    * A write that fails can leave some of the jobs stored, and `ConnectionError.cause` then has the
    * partial result of the driver. Use unique keys if you repeat a batch, or pass a session to write

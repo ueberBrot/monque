@@ -4,7 +4,7 @@ import { SchedulerStateError, toConnectionError } from "@/shared";
 
 /**
  * Resolves when the scheduler can use the database. Every operation calls this before its first
- * command, after it read its arguments, so the caller can change them in the meantime.
+ * command, after it read its arguments. Only a payload is not copied.
  */
 export type EnsureReady = (session?: ClientSession) => Promise<void>;
 
@@ -45,20 +45,15 @@ export class Initialization {
     }
 
     // Every call waits for the same promise, so the calls continue in their order.
-    await (this.attempt ?? this.begin());
+    this.attempt ??= this.initialize();
+    await this.attempt;
     // `dispose()` can come between the end of the attempt and this line.
     this.ctx.assertLive();
   }
-  // oxlint-disable-next-line typescript/promise-function-async -- An async method would wrap the shared promise, and the first call would continue last.
-  private begin(): Promise<void> {
-    const completion: PromiseWithResolvers<void> = Promise.withResolvers();
-    this.attempt = completion.promise;
-    // Publish it before the instrumentation can call `dispose()`, which waits for it.
-    completion.resolve(this.initialize());
-
-    return completion.promise;
-  }
   private async initialize(): Promise<void> {
+    // The instrumentation can call the scheduler. The call that started this must wait first.
+    await Promise.resolve();
+
     try {
       await this.ctx.run();
       this.ctx.assertLive();

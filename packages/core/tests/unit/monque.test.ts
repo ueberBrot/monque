@@ -5,7 +5,7 @@ import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { EnqueueOptions, JobSelector } from "@/jobs";
+import type { EnqueueOptions, Job, JobSelector } from "@/jobs";
 import { defineJob } from "@/scheduler/define-job.js";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueOptions } from "@/scheduler/types.js";
@@ -182,22 +182,61 @@ describe(Monque, () => {
     it("uses the arguments that the first calls got, in the order of the calls", async () => {
       mockCollection.deleteMany.mockResolvedValueOnce({ acknowledged: true, deletedCount: 0 });
       const filter: JobSelector = { name: "mail" };
-      const options: EnqueueOptions = { priority: 1 };
+      const runAt = new Date(1);
+      const options: EnqueueOptions = { priority: 1, runAt };
+      const jobId = new ObjectId();
+      const _id = new ObjectId(jobId);
+      mockCollection.deleteOne.mockResolvedValueOnce({ acknowledged: true, deletedCount: 1 });
 
       const calls = [
         monque.enqueue("first", {}, options),
         monque.enqueue("second", {}),
         monque.deleteJobs(filter),
+        monque.deleteJob(jobId),
+        monque.getJob(jobId),
       ];
 
       delete filter.name;
       options.priority = 2;
+      runAt.setTime(2);
+      jobId.id = new ObjectId().id;
       await Promise.all(calls);
       expect(mockCollection.insertOne.mock.calls.map(([job]) => job)).toMatchObject([
-        { name: "first", priority: 1 },
+        { name: "first", priority: 1, nextRunAt: new Date(1) },
         { name: "second" },
       ]);
+      expect(mockCollection.deleteOne.mock.calls[0]?.[0]).toStrictEqual({ _id });
+      expect(mockCollection.findOne).toHaveBeenLastCalledWith({ _id });
       expect(mockCollection.deleteMany.mock.calls[0]?.[0]).toStrictEqual({ name: "mail" });
+    });
+
+    it("runs the call that started it before a call of the instrumentation", async () => {
+      const inner: Promise<Job>[] = [];
+
+      const scheduler = createMonque({
+        skipIndexCreation: true,
+        instrumentation: {
+          start: (operation) => {
+            if (operation === "recovery") {
+              inner.push(scheduler.enqueue("inner", {}));
+            }
+
+            return {
+              run: (work) => {
+                work();
+              },
+              end: () => {},
+            };
+          },
+        },
+      });
+
+      await scheduler.enqueue("outer", {});
+      await Promise.all(inner);
+      expect(mockCollection.insertOne.mock.calls.map(([job]) => job)).toMatchObject([
+        { name: "outer" },
+        { name: "inner" },
+      ]);
     });
 
     it.each(["createIndexes", "updateMany"] as const)(

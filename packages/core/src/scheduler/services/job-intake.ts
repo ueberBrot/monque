@@ -148,7 +148,10 @@ export class JobIntake {
 
     const now = this.currentDate();
 
-    return { ...newJob(name, data, options, now), nextRunAt: runAt ?? now };
+    return {
+      ...newJob(name, data, options, now),
+      nextRunAt: runAt === undefined ? now : new Date(runAt),
+    };
   }
   private validate(name: string, data: Job["data"], options: EnqueueOptions): void {
     validateJobName(name);
