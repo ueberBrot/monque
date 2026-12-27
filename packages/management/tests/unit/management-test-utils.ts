@@ -2,7 +2,7 @@ import type { CursorPage, Job } from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, expect } from "vite-plus/test";
 
-import type { ManagementHandler, ManagementMonque } from "@/index";
+import type { ManagementMonque } from "@/index";
 
 interface CreateManagementMonqueOptions {
   mutations?: boolean;
@@ -90,8 +90,14 @@ export const expectJsonResponse = async function expectJsonResponse(
   expect(await response.json()).toStrictEqual(expectedBody);
 };
 
+/** A handler for each type of context. */
+type AnyManagementHandler = (
+  request: Request,
+  options: { context: never },
+) => Promise<Response | undefined>;
+
 const handleManagementRequest = async function handleManagementRequest(
-  handle: ManagementHandler,
+  handle: AnyManagementHandler,
   path: string,
   options: { method: string; body?: unknown; context?: unknown },
 ): Promise<Response> {
@@ -103,7 +109,9 @@ const handleManagementRequest = async function handleManagementRequest(
   }
 
   const response = await handle(new Request(`https://management.example${path}`, init), {
-    context: options.context,
+    // SAFETY: Each test passes the context that the hooks of its handler expect.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The helper accepts handlers with different contexts.
+    context: options.context as never,
   });
 
   if (!response) {
@@ -114,7 +122,7 @@ const handleManagementRequest = async function handleManagementRequest(
 };
 
 export const handleManagementGet = async function handleManagementGet(
-  handle: ManagementHandler,
+  handle: AnyManagementHandler,
   path: string,
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- An application can use any value as the context.
   context?: unknown,
@@ -123,7 +131,7 @@ export const handleManagementGet = async function handleManagementGet(
 };
 
 export const handleManagementPost = async function handleManagementPost(
-  handle: ManagementHandler,
+  handle: AnyManagementHandler,
   path: string,
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- HTTP fixtures deliberately include malformed request values to exercise validation.
   body?: unknown,
@@ -134,7 +142,7 @@ export const handleManagementPost = async function handleManagementPost(
 };
 
 export const handleManagementDelete = async function handleManagementDelete(
-  handle: ManagementHandler,
+  handle: AnyManagementHandler,
   path: string,
 ): Promise<Response> {
   return await handleManagementRequest(handle, path, { method: "DELETE" });

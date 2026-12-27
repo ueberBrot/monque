@@ -11,9 +11,15 @@ export const reportError = async function reportError<TContext>(
     return;
   }
 
-  if (options.onError) {
-    await options.onError(error);
-  } else {
+  if (!options.onError) {
     console.error(error);
+
+    return;
+  }
+
+  try {
+    await options.onError(error);
+  } catch (reportingError) {
+    console.error(error, reportingError);
   }
 };

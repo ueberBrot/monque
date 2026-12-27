@@ -1,6 +1,6 @@
 import { InvalidJobQueryError } from "@monque/core";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementHandler, ManagementError } from "@/index";
 import type { ManagementOptions } from "@/index";
@@ -12,7 +12,8 @@ import {
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
-const jobId = createManagementJob()._id.toHexString();
+const jobId = "507f1f77bcf86cd799439011";
+const otherJobId = "507f1f77bcf86cd799439012";
 
 const postJson = (body: string): RequestInit => ({
   method: "POST",
@@ -136,11 +137,43 @@ describe("failures of host code", () => {
     expect(reported).toStrictEqual([failure]);
   });
 
+  it("keeps the result of the other jobs if onError fails", async () => {
+    const failure = new Error("Connection lost");
+    const reportingFailure = new Error("Log service is down");
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque({
+        getJob: async (id) =>
+          await (id === jobId ? Promise.reject(failure) : Promise.resolve(createManagementJob())),
+        retryJob: async () => await Promise.resolve(createManagementJob()),
+        retryJobs: async () => await Promise.resolve({ count: 0, errors: [] }),
+      }),
+      onError: async () => {
+        await Promise.reject(reportingFailure);
+      },
+    });
+
+    const response = await handle(
+      new Request(
+        "https://ops.example.com/api/v1/jobs/actions/selected",
+        postJson(JSON.stringify({ action: "retry", ids: [jobId, otherJobId] })),
+      ),
+    );
+
+    await expect(response?.json()).resolves.toStrictEqual({
+      count: 1,
+      errors: [{ jobId, status: 500, error: "Job action failed" }],
+    });
+    expect(log).toHaveBeenCalledExactlyOnceWith(failure, reportingFailure);
+    log.mockRestore();
+  });
+
   it("does not report an error for the client or of a client that is gone", async () => {
     const client = new AbortController();
     const reported: unknown[] = [];
 
-    const handle = createManagementHandler({
+    const handle = createManagementHandler<string>({
       monque: createManagementMonque({
         getJob: async () => {
           client.abort();

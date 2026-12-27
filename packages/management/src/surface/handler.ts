@@ -15,13 +15,15 @@ import { createRequestCheck } from "./request-check.js";
  *
  * @template TContext - Type of the `context` that the hooks receive.
  */
-export interface ManagementHandlerOptions<TContext = unknown> extends ManagementOptions<TContext> {
+export interface ManagementHandlerOptions<
+  TContext = undefined,
+> extends ManagementOptions<TContext> {
   /** Path below which the application serves the API, for example `/monque`. Defaults to the root. */
   basePath?: string;
 }
 
 /** Data about one request. */
-export interface ManagementRequestOptions<TContext = unknown> {
+export interface ManagementRequestOptions<TContext = undefined> {
   /** Value that the hooks receive as `context`, for example the signed-in user. */
   context: TContext;
   /** Replaces `basePath` of the handler for this request. */
@@ -34,7 +36,7 @@ export interface ManagementRequestOptions<TContext = unknown> {
  *
  * `context` is optional if its type includes `undefined`.
  */
-export type ManagementHandler<TContext = unknown> = (
+export type ManagementHandler<TContext = undefined> = (
   request: Request,
   ...options: undefined extends TContext
     ? [options?: Partial<ManagementRequestOptions<TContext>>]
@@ -95,7 +97,7 @@ const serveDocument = async (serverUrl: string, denial?: string): Promise<Respon
  * return response ?? new Response("Not found", { status: 404 });
  * ```
  */
-export const createManagementHandler = function createManagementHandler<TContext = unknown>(
+export const createManagementHandler = function createManagementHandler<TContext = undefined>(
   options: ManagementHandlerOptions<TContext>,
 ): ManagementHandler<TContext> {
   rejectNullOptions(options);
