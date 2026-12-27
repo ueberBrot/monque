@@ -1,22 +1,13 @@
 name: Deploy Docs to GitHub Pages
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/docs/**"
   workflow_dispatch:
     inputs:
-      force:
-        description: Deploy without looking at changesets and the prerelease mode.
-        type: boolean
-        default: true
+      ref:
+        description: Branch or tag with the documentation to publish, for example release/1.x.
+        type: string
+        required: true
   workflow_call:
-    inputs:
-      force:
-        description: Deploy without looking at changesets and the prerelease mode.
-        type: boolean
-        default: false
 
 permissions: {}
 
@@ -31,50 +22,30 @@ jobs:
     permissions:
       contents: read
     timeout-minutes: 10
-    outputs:
-      should_deploy: ${{ steps.decide.outputs.should_deploy }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
           # Starlight reads each page's last commit; shallow history dates every page at HEAD.
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Decide whether to deploy
-        id: decide
-        env:
-          FORCE: ${{ inputs.force }}
-        run: |
-          should_deploy=true
-          if [[ "$FORCE" != "true" && -f .changeset/pre.json ]]; then
-            echo "Prerelease mode. The site keeps the documentation of the latest stable release."
-            should_deploy=false
-          elif [[ "$FORCE" != "true" && -n $(find .changeset -name "*.md" ! -name "README.md") ]]; then
-            echo "Pending changesets found. Documentation will be updated on release."
-            should_deploy=false
-          fi
-          echo "should_deploy=$should_deploy" >> "$GITHUB_OUTPUT"
-
       - name: Setup Vite+
-        if: steps.decide.outputs.should_deploy == 'true'
         uses: ./.github/actions/setup-vite-plus
         with:
           task-cache: "true"
 
       - name: Build packages
-        if: steps.decide.outputs.should_deploy == 'true'
         run: vp run @monque/docs#build
 
       - name: Upload docs
-        if: steps.decide.outputs.should_deploy == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: apps/docs/dist
 
   deploy:
     needs: build
-    if: needs.build.outputs.should_deploy == 'true'
     runs-on: ubuntu-26.04
     permissions:
       pages: write

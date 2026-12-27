@@ -134,6 +134,14 @@ choose updates in Taze and refresh `bun.lock`.
 
 The documentation site is in [apps/docs](./apps/docs). `vp run @monque/docs#dev` starts it on your computer.
 
+The public site describes the latest stable release. Each stable release from `main` publishes it. A prerelease
+does not. To publish it at another time, for example after a 1.x release, run the workflow on `main` and name the
+branch with the documentation:
+
+```bash
+gh workflow run deploy-docs.yml --ref main -f ref=release/1.x
+```
+
 ## Inspired by
 
 - [Agenda](https://github.com/agenda/agenda) and [Pulse](https://github.com/pulsecron/pulse): MongoDB job scheduling.
