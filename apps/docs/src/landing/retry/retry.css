@@ -20,14 +20,18 @@
   top: calc(var(--sl-nav-height) + 2rem);
   padding-bottom: clamp(2rem, 6vw, 6rem);
 }
+.retry .row {
+  margin-top: 1.5rem;
+}
 .retry .outcome {
-  margin: 1.5rem 0 1.1rem;
+  min-height: 5.6rem;
+  margin-top: 1.3rem;
   font-size: 1.15rem;
 }
 .retry .outcome b {
   display: block;
   margin-bottom: 0.35rem;
-  font: 400 clamp(1.5rem, 1rem + 1.6vw, 2.3rem) / 1.15 var(--display);
+  font: 400 clamp(min(1.5rem, 6.6vw), 1rem + 1.6vw, 2.3rem) / 1.15 var(--display);
 }
 .retry .button.plain {
   background: #fff3e0;

@@ -7,17 +7,25 @@ export const clock = (minutes: number): string =>
 
 /** The sentence below the buttons. `note` is the text for the time when nothing happens. */
 export const newsOf = (processes: Processes, note: string): string => {
-  const { alive, lost, settled, taken, waiting } = processes;
+  const { alive, latest, lost, settled, taken, waiting } = processes;
 
   if (alive.length === 0) {
     return "No process runs. The jobs wait in MongoDB until you start one.";
   }
 
-  if (lost.length > 0) {
-    const [{ lease, owner }] = lost;
+  const next = lost.findLast(({ owner }) => owner === latest) ?? lost.at(0);
+
+  if (next) {
+    const { lease, owner } = next;
+    const time = clock(lease ?? 0);
+
+    if (owner?.up === true) {
+      return `Process ${owner.letter} runs again with a new ID. Its old lease ends in ${time}.`;
+    }
+
     const count = lost.filter((job) => job.lease === lease).length;
 
-    return `Process ${owner?.letter} crashed. Its lease ends in ${clock(lease ?? 0)}. Then another process takes its ${countOf(count)}.`;
+    return `Process ${owner?.letter} crashed. Its lease ends in ${time}. Then another process takes its ${countOf(count)}.`;
   }
 
   const parts = [...taken].map(

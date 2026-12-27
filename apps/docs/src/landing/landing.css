@@ -34,7 +34,7 @@ main {
   padding: 0;
 }
 .content-panel:not(:has(.landing)),
-.sl-markdown-content + footer {
+main:has(.landing) footer {
   display: none;
 }
 .content-panel .sl-container {

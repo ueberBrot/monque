@@ -5,7 +5,7 @@ export const LEASE = 5;
 const LIMIT = 5;
 
 /** How many jobs each process has at the start. After one crash, the others have a place for all of them. */
-const LOADS = { 2: [3, 2], 3: [5, 3, 2] };
+const LOADS = [2, 3, 5];
 
 export interface Process {
   readonly index: number;
@@ -48,6 +48,8 @@ const give = (job: Job, process: Process): number => {
 export class Processes {
   readonly all: readonly Process[];
   readonly jobs = new Set<Job>();
+  /** The process that crashed or started last. */
+  latest: Process | null = null;
   /** How many jobs each process took since the last crash or start. */
   readonly taken = new Map<Process, number>();
   readonly #load: readonly number[];
@@ -55,9 +57,9 @@ export class Processes {
   #nextClaim = 0;
   #nextJob = 2;
 
-  constructor(count: keyof typeof LOADS, react: Reactions) {
+  constructor(count: 2 | 3, react: Reactions) {
     this.#react = react;
-    this.#load = LOADS[count];
+    this.#load = LOADS.slice(0, count);
     this.all = this.#load.map((_, index) => ({
       index,
       letter: "ABC".charAt(index),
@@ -88,13 +90,14 @@ export class Processes {
     return [...this.jobs].filter(({ owner }) => owner === null);
   }
 
+  /** True while a process has a place for a job that waits. */
+  get claims(): boolean {
+    return this.waiting.length > 0 && this.alive.some((process) => placeIn(process) !== -1);
+  }
+
   /** True when a crash is over: all leases ended, and no process can take another job. */
   get settled(): boolean {
-    return (
-      this.lost.length === 0 &&
-      this.taken.size + this.waiting.length > 0 &&
-      (this.waiting.length === 0 || this.alive.every((process) => placeIn(process) === -1))
-    );
+    return this.lost.length === 0 && this.taken.size + this.waiting.length > 0 && !this.claims;
   }
 
   /** Stops a process. Its jobs keep their lease, but nobody renews it. */
@@ -103,6 +106,7 @@ export class Processes {
     const lease = LEASE - Math.random() * 0.4;
     process.up = false;
     process.jobs.fill(null);
+    this.latest = process;
     this.taken.clear();
 
     for (const job of lost) {
@@ -116,6 +120,7 @@ export class Processes {
   start(process: Process): void {
     this.taken.clear();
     process.up = true;
+    this.latest = process;
     this.#nextJob = 0.2;
   }
 

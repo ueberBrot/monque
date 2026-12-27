@@ -2,7 +2,7 @@ import { find } from "../../art/find";
 import { calm, Loop } from "../../art/loop";
 import { heightOf, Solid } from "../../art/solid";
 import type { Vector } from "../../art/vector";
-import { nextDates } from "./cron";
+import { Dates } from "./dates";
 import { HEIGHT, JOB, RAIL, Row } from "./row";
 
 const DAY = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
@@ -34,27 +34,39 @@ export const schedule = (root: HTMLElement): void => {
   const solid = new Solid(jobLayer, { size: JOB });
   solid.still = true;
 
+  const cron = () => find(root, "input[name=cron]:checked", HTMLInputElement).value;
+
   let row = new Row(drawing.clientWidth);
-  let dates: Date[] = [];
-  /** The number of the last bell, or -1 before the first date. */
-  let current = -1;
+  let dates = new Dates(cron(), new Date());
   let runs = true;
-  let missed = 0;
   /** What happens when the cube is at the bell. */
   let arrival: { timer: number; land: () => void } | null = null;
-
-  const cron = () => find(root, "input[name=cron]:checked", HTMLInputElement).value;
 
   const setMonk = (state: string, on: boolean) => {
     layer.querySelector(".monk")?.classList.toggle(state, on);
   };
 
-  const mark = (index: number, text = "") => {
-    const label = [...layer.querySelectorAll(".mark")][index];
-    label.textContent = `${TIME.format(dates[index])} ${text}`.trim();
+  const bells = () => [...layer.querySelectorAll(".bell")];
+
+  /** Writes the dates below the bells. */
+  const write = () => {
+    const marks = [...layer.querySelectorAll(".mark")];
+    const shown = [...dates.passed, ...dates.next(row.bells - dates.passed.length)];
+
+    for (const [index, label] of layer.querySelectorAll(".date").entries()) {
+      const entry = shown[index];
+      const date = entry instanceof Date ? entry : entry.date;
+      const state = entry instanceof Date ? "" : ` ${entry.state}`;
+      label.textContent = DAY.format(date).replace(",", "");
+      marks[index].textContent = `${TIME.format(date)}${state}`;
+    }
   };
 
-  const bellAt = (index: number) => [...layer.querySelectorAll(".bell")][index];
+  const showMissed = () => {
+    for (const [index, bell] of bells().entries()) {
+      bell.classList.toggle("missed", dates.passed.at(index)?.state === "missed");
+    }
+  };
 
   const loop = new Loop(root, {
     step(seconds, time) {
@@ -77,34 +89,36 @@ export const schedule = (root: HTMLElement): void => {
     }
   };
 
-  /** Shows the next dates after `from`. */
-  const fill = (from: Date) => {
-    arrive(false);
-    dates = nextDates(cron(), from, row.bells);
-    current = -1;
+  /** The place of the cube: the bell of the last date, or the start of the rail. */
+  const place = (): Vector => {
+    const index = dates.passed.length - 1;
 
-    for (const [index, label] of layer.querySelectorAll(".date").entries()) {
-      label.textContent = DAY.format(dates[index]).replace(",", "");
-      mark(index);
-      bellAt(index).classList.remove("missed");
-    }
+    return [index < 0 ? row.start : row.x(index), height, 0];
+  };
+
+  const show = () => {
+    const at = place();
+    arrive(false);
+    write();
+    showMissed();
+    solid.hold(() => at);
+    solid.draw();
   };
 
   const reset = () => {
-    const place: Vector = [row.start, height, 0];
-    missed = 0;
-    fill(new Date());
-    solid.hold(() => place);
-    solid.draw();
-    outcome.textContent = `The next date is ${nameOf(dates[0])}.`;
+    dates = new Dates(cron(), new Date());
+    show();
+    outcome.textContent = `The next date is ${nameOf(dates.next(1)[0])}.`;
   };
 
+  /** Draws as many bells as fit. The dates that passed stay the same. */
   const build = () => {
     row = new Row(drawing.clientWidth);
     drawing.setAttribute("viewBox", `0 0 ${row.width} ${HEIGHT}`);
     layer.innerHTML = row.markup();
     setMonk("off", !runs);
-    reset();
+    dates.keep(row.bells);
+    show();
   };
 
   const ring = (index: number) => {
@@ -114,7 +128,7 @@ export const schedule = (root: HTMLElement): void => {
     }, 900);
 
     if (!calm()) {
-      const bell = bellAt(index);
+      const bell = bells()[index];
 
       for (const animation of bell.getAnimations()) {
         animation.cancel();
@@ -124,12 +138,21 @@ export const schedule = (root: HTMLElement): void => {
     }
   };
 
-  const jump = (index: number, arc: number, land: () => void) => {
-    const place: Vector = [row.x(index), height, 0];
-    solid.fly(() => place, { arc, duration: 0.75 });
+  /** Moves the cube to the bell of the last date. */
+  const jump = (arc: number) => {
+    const at = place();
+    const index = dates.passed.length - 1;
+    const rings = runs;
     arrive(true);
+    solid.fly(() => at, { arc, duration: 0.75 });
     arrival = {
-      land,
+      land() {
+        showMissed();
+
+        if (rings) {
+          ring(index);
+        }
+      },
       timer: window.setTimeout(
         () => {
           arrive(true);
@@ -137,32 +160,25 @@ export const schedule = (root: HTMLElement): void => {
         calm() ? 0 : 390,
       ),
     };
+    write();
     loop.start(2);
   };
 
   next.addEventListener("click", () => {
-    if (current === row.bells - 1) {
-      fill(dates[current]);
+    if (dates.passed.length === row.bells) {
+      arrive(false);
+      dates.turn();
+      showMissed();
     }
 
-    current += 1;
-    const index = current;
-    const date = dates[index];
+    const name = nameOf(dates.pass(runs));
 
     if (runs) {
-      const [following] = nextDates(cron(), date, 1);
-      mark(index, "ran");
-      outcome.textContent = `The job ran on ${nameOf(date)}. Its next date is ${nameOf(following)}.`;
-      jump(index, 84, () => {
-        ring(index);
-      });
+      outcome.textContent = `The job ran on ${name}. Its next date is ${nameOf(dates.next(1)[0])}.`;
+      jump(84);
     } else {
-      missed += 1;
-      mark(index, "missed");
-      outcome.textContent = `${nameOf(date)} passed. The application did not run, so nothing happened.`;
-      jump(index, 40, () => {
-        bellAt(index).classList.add("missed");
-      });
+      outcome.textContent = `${name} passed. The application did not run, so nothing happened.`;
+      jump(40);
     }
   });
 
@@ -172,20 +188,22 @@ export const schedule = (root: HTMLElement): void => {
     power.textContent = runs ? "Stop the application" : "Start the application";
 
     if (!runs) {
-      missed = 0;
       outcome.textContent = "The application is stopped. Go on to the next dates.";
-    } else if (missed > 0) {
-      const index = current;
-      const passed = missed === 1 ? "one date" : `${missed} dates`;
-      outcome.textContent = `The job ran once, although ${passed} passed.`;
-      mark(index, "ran late");
-      jump(index, 84, () => {
-        bellAt(index).classList.remove("missed");
-        ring(index);
-      });
-    } else {
-      outcome.textContent = "The application runs again. No date passed in the meantime.";
+
+      return;
     }
+
+    const missed = dates.catchUp();
+
+    if (missed === 0) {
+      outcome.textContent = "The application runs again. No date passed in the meantime.";
+
+      return;
+    }
+
+    const passed = missed === 1 ? "one date" : `${missed} dates`;
+    outcome.textContent = `The job ran once, although ${passed} passed.`;
+    jump(84);
   });
 
   for (const input of root.querySelectorAll("input[name=cron]")) {
@@ -193,6 +211,7 @@ export const schedule = (root: HTMLElement): void => {
   }
 
   build();
+  reset();
   new ResizeObserver(() => {
     if (new Row(drawing.clientWidth).bells !== row.bells) {
       build();

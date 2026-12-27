@@ -25,7 +25,7 @@ describe(Processes, () => {
   it("gives the jobs of a crashed process to the others after its lease ended", () => {
     const processes = create();
     const [a, b, c] = processes.all;
-    processes.crash(a);
+    processes.crash(c);
     pass(processes, LEASE - 1);
 
     expect(processes.lost).toHaveLength(5);
@@ -33,7 +33,7 @@ describe(Processes, () => {
     pass(processes, 3);
 
     expect(processes.lost).toHaveLength(0);
-    expect([a, b, c].map(load)).toStrictEqual([0, 5, 5]);
+    expect([a, b, c].map(load)).toStrictEqual([5, 5, 0]);
   });
 
   it("keeps an old lease when the process starts and crashes again", () => {
@@ -79,40 +79,54 @@ describe(Processes, () => {
 });
 
 describe(newsOf, () => {
-  it.each([2, 3] as const)("explains a crash with %s processes from start to end", (count) => {
+  it.each([
+    [2, "Process B", "Process A took 3 jobs."],
+    [3, "Process C", "Process A took 3 jobs. Process B took 2 jobs."],
+  ] as const)("explains a crash with %s processes from start to end", (count, name, result) => {
     const processes = create(count);
-    const [a] = processes.all;
-    processes.crash(a);
+    processes.crash(processes.all[count - 1]);
 
-    expect(newsOf(processes, "")).toMatch(/^Process A crashed\. Its lease ends in 4:/u);
+    expect(newsOf(processes, "")).toContain(`${name} crashed. Its lease ends in 4:`);
 
     pass(processes, LEASE + 1.5);
 
     expect(processes.settled).toBe(true);
+    expect(newsOf(processes, "")).toBe(`The lease ended. ${result}`);
+  });
+
+  it("tells about the last process that crashed or started", () => {
+    const processes = create();
+    const [a, b] = processes.all;
+    processes.crash(a);
+    pass(processes, 1);
+    processes.crash(b);
+
+    expect(newsOf(processes, "")).toMatch(/^Process B crashed\. .* takes its 3 jobs\.$/u);
+
+    processes.start(a);
+
     expect(newsOf(processes, "")).toMatch(
-      count === 2
-        ? /^The lease ended\. Process B took 3 jobs\.$/u
-        : /^The lease ended\. Process C took 3 jobs\. Process B took 2 jobs\.$/u,
+      /^Process A runs again with a new ID\. Its old lease ends in 3:/u,
     );
   });
 
   it("counts the jobs that have no place", () => {
     const processes = create();
-    const [a, b] = processes.all;
-    processes.crash(a);
+    const [, b, c] = processes.all;
+    processes.crash(c);
     processes.crash(b);
     pass(processes, LEASE + 1.5);
 
     expect(processes.settled).toBe(true);
     expect(newsOf(processes, "")).toBe(
-      "The lease ended. Process C took 3 jobs. 5 jobs wait for a free place.",
+      "The lease ended. Process A took 3 jobs. 5 jobs wait for a free place.",
     );
   });
 
   it("does not repeat an old result after the next crash", () => {
     const processes = create();
-    const [a, b] = processes.all;
-    processes.crash(a);
+    const [, b, c] = processes.all;
+    processes.crash(c);
     pass(processes, LEASE + 1.5);
     processes.crash(b);
 

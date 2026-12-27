@@ -172,16 +172,23 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
     write(expiry, owner ? time : "not set");
   };
 
-  const say = (message: string) => {
-    write(live, message);
-  };
-
   const rest = () => {
     if ([...processes.jobs].every(({ lease, owner }) => owner !== null && lease === null)) {
       for (const post of posts) {
         post.set("alert", false);
         post.glance(0);
       }
+    }
+  };
+
+  /** Shows a job of the highest step, because low screens show that process first. */
+  const choose = () => {
+    shown = processes.all.flatMap(({ jobs }) => jobs).findLast((job) => job !== null) ?? null;
+
+    if (shown) {
+      shown.work = 14;
+      solids.get(shown)?.mark("shown");
+      describe();
     }
   };
 
@@ -199,13 +206,6 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
 
       if (ready) {
         solid.appear();
-      }
-
-      if (shown === null) {
-        shown = job;
-        job.work = 14;
-        solid.mark("shown");
-        describe();
       }
     },
 
@@ -280,7 +280,7 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
     write(news, sentence);
 
     if (processes.settled) {
-      say(sentence);
+      write(live, sentence);
     }
 
     if (alive.length === 0) {
@@ -317,14 +317,7 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
       }
 
       if (shown === null && leaving.size === 0) {
-        shown =
-          [...processes.jobs].find(({ lease, owner }) => owner !== null && lease === null) ?? null;
-
-        if (shown) {
-          shown.work = 14;
-          solids.get(shown)?.mark("shown");
-          describe();
-        }
+        choose();
       }
     },
     draw() {
@@ -356,9 +349,17 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
   );
 
   /** With reduced motion, the lease stays visible until the reader lets it end. */
-  const go = (seconds: number) => {
+  const go = (seconds: number, message: () => string) => {
     setPaused(false);
     loop.start(seconds);
+
+    while (calm() && processes.claims) {
+      loop.start(1);
+    }
+
+    if (!processes.settled) {
+      write(live, message());
+    }
   };
 
   const stop = (process: Process) => {
@@ -379,16 +380,18 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
       posts[index].glance(index > process.index ? -46 : 46);
     }
 
-    say(newsOf(processes, note));
-    go(3);
+    go(3, () => (lost.length > 0 ? newsOf(processes, note) : note));
   };
 
-  const start = (process: Process) => {
-    processes.start(process);
-    posts[process.index].set("off", false);
-    note = `Process ${process.letter} started.`;
-    say(note);
-    go(3);
+  const start = (...stopped: Process[]) => {
+    for (const process of stopped) {
+      processes.start(process);
+      posts[process.index].set("off", false);
+    }
+
+    note =
+      stopped.length === 1 ? `Process ${stopped[0].letter} started.` : "All processes started.";
+    go(3, () => note);
   };
 
   for (const process of processes.all) {
@@ -409,20 +412,18 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
   /** Crashes the process of the job in the panel, because the panel then shows what happens. */
   const crashNext = () => {
     if (calm() && processes.lost.length > 0 && processes.alive.length > 0) {
-      go(8);
+      go(8, () => newsOf(processes, note));
 
       return;
     }
 
     const owner = shown?.owner;
-    const process = owner?.up === true ? owner : processes.alive.at(0);
+    const process = owner?.up === true ? owner : processes.alive.at(-1);
 
     if (process) {
       stop(process);
     } else {
-      for (const stopped of processes.all) {
-        start(stopped);
-      }
+      start(...processes.all);
     }
   };
 
@@ -430,7 +431,8 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
 
   ready = true;
   root.classList.add("live");
-  say("");
+  write(live, "");
+  choose();
   setPaused(paused);
 
   const resize = new ResizeObserver(() => {

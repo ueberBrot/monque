@@ -17,10 +17,6 @@ const retries = page("core-concepts/retry");
         If a worker throws an error, Monque runs the job again later. The tower has a floor for each
         delay. With the default values, a job runs up to ten times within about 17 minutes.
       </p>
-      <p class="outcome" role="status">
-        <b>Attempt 1 runs</b>
-        <span>Decide how it ends.</span>
-      </p>
       <div class="row">
         <button class="button" type="button" data-fail>
           Let it fail
@@ -32,6 +28,10 @@ const retries = page("core-concepts/retry");
           Run another job
         </button>
       </div>
+      <p class="outcome" role="status">
+        <b>Attempt 1 runs</b>
+        <span>Decide how it ends.</span>
+      </p>
       <p class="after">
         Each delay is up to 25% shorter or longer at random, so jobs that failed together do not all
         run again at the same time. If another attempt cannot help, throw a{" "}

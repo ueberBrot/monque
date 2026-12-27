@@ -10,3 +10,20 @@ const weight = Astro.locals.starlightRoute.id.startsWith("api") ? 0.2 : 1;
     <slot />
   </Default>
 </div>
+
+<script>
+  // The keyboard scrolls a table only if the table can have the focus.
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth) {
+        target.setAttribute("tabindex", "0");
+      } else {
+        target.removeAttribute("tabindex");
+      }
+    }
+  });
+
+  for (const table of document.querySelectorAll(".sl-markdown-content table")) {
+    observer.observe(table);
+  }
+</script>

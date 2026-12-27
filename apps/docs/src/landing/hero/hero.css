@@ -205,8 +205,7 @@
 }
 .wall strong {
   display: block;
-  font: 400 1.05rem/1.25 var(--display);
-  white-space: nowrap;
+  font: 400 min(1.05rem, 6.7vw) / 1.25 var(--display);
 }
 .wall [data-status] {
   display: block;
@@ -358,9 +357,7 @@
   .hero .copy .news {
     min-height: 4.35em;
   }
-  .sky .monastery,
-  .process-a .cubes > :nth-child(n + 4),
-  .process-b .cubes > :nth-child(n + 3) {
+  .sky .monastery {
     display: none;
   }
   .scene {

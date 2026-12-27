@@ -6,9 +6,9 @@ import { FIGURE, figure } from "./figure";
 import Sky from "./sky.astro";
 
 const processes = [
-  { letter: "A", kind: "a", jobs: 5 },
+  { letter: "A", kind: "a", jobs: 2 },
   { letter: "B", kind: "b", jobs: 3 },
-  { letter: "C", kind: "c", jobs: 2 },
+  { letter: "C", kind: "c", jobs: 5 },
 ] as const;
 
 const quickStart = page("getting-started/quick-start");
@@ -83,7 +83,7 @@ const leases = page("advanced/heartbeat");
         </div>
         <div>
           <dt>claimedBy</dt>
-          <dd data-field="claimedBy">process-a</dd>
+          <dd data-field="claimedBy">process-b</dd>
         </div>
         <div>
           <dt>leaseExpiresAt</dt>

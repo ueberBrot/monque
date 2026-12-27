@@ -170,6 +170,9 @@ site-search .pagefind-ui :is(div, li) {
 site-search .pagefind-ui :is(a, p, mark) {
   overflow-wrap: anywhere;
 }
+site-search .pagefind-ui .pagefind-ui__message {
+  height: auto;
+}
 @media (max-width: 49.99rem) {
   .bar {
     gap: min(0.25rem, 1vw);
@@ -294,6 +297,7 @@ site-search .pagefind-ui :is(a, p, mark) {
 }
 
 .sl-banner {
+  overflow-wrap: anywhere;
   padding: 0.55rem 1rem;
   border-bottom: 1px solid light-dark(#e2b878, #5a3a10);
   background: light-dark(#ffe9c8, #2a1c09);
@@ -414,6 +418,12 @@ site-search .pagefind-ui :is(a, p, mark) {
 }
 .sl-markdown-content :is(th, td):not(.not-content *) {
   line-height: 1.5;
+}
+@media (max-width: 22.5rem) {
+  .sl-markdown-content td code:not(.not-content *) {
+    padding-inline: 0.2rem;
+    font-size: 0.8125rem;
+  }
 }
 .sl-markdown-content .contains-task-list {
   padding: 0;

@@ -32,7 +32,7 @@ export const figure = (kind: MonkKind, jobs: number): string => {
   const { x, y } = FIGURE.seat;
 
   const cubes = PLACES.slice(0, jobs).map(([dx, dy], index) =>
-    cube(x + dx, y + dy, CUBE, kind === "a" && index === 0 ? "claimed shown" : "claimed"),
+    cube(x + dx, y + dy, CUBE, kind === "b" && index === 0 ? "claimed shown" : "claimed"),
   );
 
   return `${incense()}${monk(kind, x, y, 1)}<g class="cubes">${cubes.join("")}</g>`;
