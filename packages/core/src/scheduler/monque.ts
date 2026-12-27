@@ -11,7 +11,9 @@ import type {
   EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
+  JobDefinition,
   JobHandler,
+  JobInput,
   JobPayload,
   JobReference,
   JobSelector,
@@ -290,7 +292,7 @@ export class Monque extends EventEmitter {
    * ]);
    * ```
    */
-  async enqueueMany<References extends readonly unknown[]>(
+  async enqueueMany<References extends readonly JobReference[]>(
     jobs: EnqueueBatch<References>,
     options: JobWriteOptions = {},
   ): Promise<EnqueueManyResult> {
@@ -493,7 +495,9 @@ export class Monque extends EventEmitter {
    * }
    * ```
    */
-  async listJobs<T>(options: DefinedCursorOptions<T>): Promise<CursorPage<T>>;
+  async listJobs<Definition extends JobDefinition>(
+    options: DefinedCursorOptions<Definition>,
+  ): Promise<CursorPage<JobInput<Definition>>>;
   async listJobs<T = unknown>(options?: CursorOptions): Promise<CursorPage<T>>;
   async listJobs<T>(options: CursorOptions = {}): Promise<CursorPage<T>> {
     return await this.#run(async ({ listing }) => await listing.listJobs<T>(options));

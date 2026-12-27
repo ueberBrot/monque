@@ -4,7 +4,7 @@ import { documentToJob } from "@/jobs";
 import type { CursorOptions, CursorPage, JobCursorSort, JobSummaryPage } from "@/jobs";
 import { InvalidJobQueryError, toConnectionError } from "@/shared";
 
-import { buildCursorFilterQuery } from "../job-filter.js";
+import { buildCursorFilterQuery, EXACT_NAMES } from "../job-filter.js";
 import { cursorDate, encodeCursor, seek } from "./job-cursor.js";
 
 type ListedDocument = WithId<Document> & { readonly cursorDate: string | null };
@@ -105,7 +105,7 @@ export class CursorListing {
             ...projection,
             { $set: { cursorDate: cursorDate(sort.by) } },
           ],
-          { maxTimeMS: 30_000 },
+          { maxTimeMS: 30_000, ...("name" in query && EXACT_NAMES) },
         )
         .toArray();
     } catch (error) {

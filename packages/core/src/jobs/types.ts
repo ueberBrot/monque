@@ -156,6 +156,10 @@ export type JobPayload<T> = NoInfer<T> | NonNullable<T>;
 export type JobOf<Definition extends JobDefinition> =
   Definition extends JobDefinition<unknown, infer Output> ? Job<Output> : never;
 
+/** The payload that you enqueue for a definition. */
+export type JobInput<Definition extends JobDefinition> =
+  Definition extends JobDefinition<infer Input, unknown> ? Input : never;
+
 /** One job of `enqueueMany()`. */
 export interface EnqueueJob<Reference = JobReference, Input = unknown> extends Omit<
   EnqueueOptions,
@@ -167,14 +171,16 @@ export interface EnqueueJob<Reference = JobReference, Input = unknown> extends O
 
 /** Combines each definition of a union only with its own payload. */
 type EnqueueJobOf<Reference> =
-  Reference extends JobDefinition<infer Input, unknown> ? EnqueueJob<Reference, Input> : EnqueueJob;
+  Reference extends JobDefinition<infer Input, unknown>
+    ? EnqueueJob<Reference, Input>
+    : EnqueueJob<Reference>;
 
 /**
  * The jobs of one `enqueueMany()`.
  *
  * @template References - The name or the definition of each job, in order
  */
-export type EnqueueBatch<References extends readonly unknown[]> = {
+export type EnqueueBatch<References extends readonly JobReference[]> = {
   readonly [Index in keyof References]: { job: References[Index] } & EnqueueJobOf<
     References[Index]
   >;
@@ -300,10 +306,10 @@ export interface CursorOptions {
 /**
  * Options of `listJobs()` with the definition of a job, from which TypeScript knows the payload.
  *
- * @template T - The payload that you enqueue
+ * @template Definition - The definition in the filter
  */
-export interface DefinedCursorOptions<T> extends CursorOptions {
-  filter: JobCursorFilter & { name: JobDefinition<T, unknown> };
+export interface DefinedCursorOptions<Definition extends JobDefinition> extends CursorOptions {
+  filter: JobCursorFilter & { name: Definition };
 }
 
 /**

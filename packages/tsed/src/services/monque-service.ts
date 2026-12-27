@@ -6,6 +6,8 @@ import type {
   EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
+  JobDefinition,
+  JobInput,
   JobPayload,
   JobReference,
   JobSelector,
@@ -79,7 +81,7 @@ export class MonqueService {
   }
 
   /** Add several jobs with one write. */
-  async enqueueMany<References extends readonly unknown[]>(
+  async enqueueMany<References extends readonly JobReference[]>(
     jobs: EnqueueBatch<References>,
     options?: JobWriteOptions,
   ): Promise<EnqueueManyResult> {
@@ -152,7 +154,9 @@ export class MonqueService {
   }
 
   /** Read one page of jobs. Pass its `cursor` to read the next page. */
-  async listJobs<T>(options: DefinedCursorOptions<T>): Promise<CursorPage<T>>;
+  async listJobs<Definition extends JobDefinition>(
+    options: DefinedCursorOptions<Definition>,
+  ): Promise<CursorPage<JobInput<Definition>>>;
   async listJobs<T = unknown>(options?: CursorOptions): Promise<CursorPage<T>>;
   async listJobs<T>(options?: CursorOptions): Promise<CursorPage<T>> {
     return await this.monque.listJobs(options);

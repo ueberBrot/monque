@@ -1,7 +1,7 @@
 import type { StandardSchemaV1 } from "@standard-schema/spec";
 
 import type { JobDefinition, JobReference } from "@/jobs";
-import { InvalidJobIdentifierError, validateJobName } from "@/shared";
+import { InvalidJobIdentifierError, isNonEmptyName, validateJobName } from "@/shared";
 
 /**
  * Define a job once, and use the definition instead of its name. TypeScript then knows the payload
@@ -53,8 +53,13 @@ export function defineJob(
 }
 
 /** Whether a value, for example the name in a filter, is a definition. */
-export const isDefinition = (value: unknown): value is JobDefinition =>
-  typeof value === "object" && value !== null && "kind" in value && value.kind === "job";
+export const isDefinition = (value: unknown): value is JobDefinition => {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  return "kind" in value && value.kind === "job" && "name" in value && isNonEmptyName(value.name);
+};
 
 export const toDefinition = <Input, Output>(
   job: JobReference<Input, Output>,

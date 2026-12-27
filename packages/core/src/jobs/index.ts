@@ -1,6 +1,6 @@
 export { documentToJob } from "./document-to-job.js";
 
-export { isJobOf, isRecurringJob, isValidJobStatus } from "./guards.js";
+export { isJobOf, isRecurringJob, isValidJobStatus, type MatchedJob } from "./guards.js";
 
 export {
   type BulkOperationResult,
@@ -17,6 +17,7 @@ export {
   type JobDefinition,
   type JobHandler,
   type JobHandlerContext,
+  type JobInput,
   type JobOf,
   type JobPayload,
   type JobReference,

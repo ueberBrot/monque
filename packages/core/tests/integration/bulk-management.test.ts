@@ -82,7 +82,7 @@ describe("management of many jobs", () => {
     },
   );
 
-  it("changes only jobs with the exact name in a collection with a collation", async () => {
+  it("lists and changes only jobs with the exact name in a collection with a collation", async () => {
     const collectionName = uniqueCollectionName("exact_names");
     const collation = { locale: "en", strength: 2 };
     const collection = await suite.db.createCollection(collectionName, { collation });
@@ -97,6 +97,8 @@ describe("management of many jobs", () => {
     await collection.insertMany(jobs);
     const others = jobs.filter(({ name }) => name === "mail");
 
+    const { jobs: listed } = await monque.listJobs({ filter: { name: "MAIL" } });
+    expect(listed.map(({ name }) => name)).toStrictEqual(["MAIL", "MAIL", "MAIL"]);
     await expect(monque.cancelJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 1 });
     await expect(monque.retryJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 3 });
     await expect(monque.deleteJobs({ name: "MAIL" })).resolves.toMatchObject({ count: 3 });

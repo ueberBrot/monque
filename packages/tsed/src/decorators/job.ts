@@ -1,16 +1,7 @@
-import type { JobDefinition, JobHandler, JobReference, WorkerOptions } from "@monque/core";
+import type { JobReference, WorkerOptions } from "@monque/core";
 
 import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
-import type { JobDecoratorTarget } from "./types.js";
-
-type MethodOf<Definition> =
-  Definition extends JobDefinition<unknown, infer Output>
-    ? <Method extends JobHandler<Output>>(
-        target: JobDecoratorTarget,
-        propertyKey: string | symbol,
-        descriptor: TypedPropertyDescriptor<Method>,
-      ) => void
-    : MethodDecorator;
+import type { JobDecoratorTarget, MethodOf } from "./types.js";
 
 /**
  * Registers a method as a worker. The method gets the job and `{ signal }`.

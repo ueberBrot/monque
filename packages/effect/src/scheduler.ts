@@ -4,6 +4,8 @@ import type {
   DefinedCursorOptions,
   EnqueueBatch,
   EnqueueOptions,
+  JobDefinition,
+  JobInput,
   JobPayload,
   JobReference,
   JobSelector,
@@ -48,7 +50,9 @@ export const makeScheduler = (
   type ListFailure = ReturnType<typeof failure.cursor>;
 
   /** Read one page of jobs. If you filter by a definition, TypeScript knows their payload. */
-  function listJobs<T>(options: DefinedCursorOptions<T>): Effect.Effect<CursorPage<T>, ListFailure>;
+  function listJobs<Definition extends JobDefinition>(
+    options: DefinedCursorOptions<Definition>,
+  ): Effect.Effect<CursorPage<JobInput<Definition>>, ListFailure>;
   function listJobs<T = unknown>(
     options?: CursorOptions,
   ): Effect.Effect<CursorPage<T>, ListFailure>;
@@ -80,7 +84,7 @@ export const makeScheduler = (
       data: JobPayload<T>,
       options?: ScheduleOptions,
     ) => call(async () => await monque.schedule(cron, job, data, options), failure.schedule),
-    enqueueMany: <References extends readonly unknown[]>(
+    enqueueMany: <References extends readonly JobReference[]>(
       jobs: EnqueueBatch<References>,
       options?: JobWriteOptions,
     ) => call(async () => await monque.enqueueMany(jobs, options), failure.enqueue),

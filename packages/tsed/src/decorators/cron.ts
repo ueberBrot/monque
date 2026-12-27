@@ -1,6 +1,7 @@
-import type { CronDecoratorOptions } from "@/decorators/types.js";
+import type { JobReference } from "@monque/core";
 
 import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
+import type { CronDecoratorOptions, JobDecoratorTarget, MethodOf } from "./types.js";
 
 /**
  * Registers a method as a worker, and adds its recurring job when the application starts.
@@ -21,11 +22,12 @@ import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
  * }
  * ```
  */
-export const Cron = function Cron(
+export function Cron<Name extends JobReference<null> = string>(
   pattern: string,
-  options: CronDecoratorOptions = {},
-): MethodDecorator {
-  return (target, method) => {
+  options?: CronDecoratorOptions<Name>,
+): MethodOf<Name>;
+export function Cron(pattern: string, options: CronDecoratorOptions = {}) {
+  return (target: JobDecoratorTarget, method: string | symbol): void => {
     appendJobMetadata(target, {
       pattern,
       method,
@@ -33,4 +35,4 @@ export const Cron = function Cron(
       opts: options,
     });
   };
-};
+}
