@@ -1,0 +1,67 @@
+---
+import { monk } from "../art/monk";
+import Arrow from "./arrow.astro";
+import Diagram from "./diagram.astro";
+
+const A = 75;
+const DATABASE = 220;
+const B = 365;
+---
+
+<Diagram
+  width={440}
+  height={560}
+  label="Process A claims a job for 5 minutes and renews the lease every 30 seconds. Process A crashes. The lease ends in MongoDB. Process B takes the job and runs it again."
+>
+  <path class="life" d={`M${A} 140V318`}></path>
+  <path class="life off" d={`M${A} 340V550`}></path>
+  <path class="life" d={`M${DATABASE} 140V550M${B} 140V550`}></path>
+  <Fragment set:html={monk("a", A, 112, 0.041) + monk("b", B, 112, 0.041)} />
+  {[36, 62, 88].map((y) => (
+    <rect class="slab" x={DATABASE - 42} y={y} width="84" height="24" rx="3" />
+  ))}
+  <text class="name middle" x={A} y="134">
+    Process A
+  </text>
+  <text class="name middle" x={DATABASE} y="134">
+    MongoDB
+  </text>
+  <text class="name middle" x={B} y="134">
+    Process B
+  </text>
+
+  <rect class="lease" x={DATABASE - 8} y="184" width="16" height="230"></rect>
+  <rect class="lease" x={DATABASE - 8} y="466" width="16" height="90"></rect>
+  <text x={DATABASE + 20} y="200">
+    The lease
+  </text>
+
+  <Arrow d={`M${A} 190H${DATABASE - 12}`} />
+  <text class="middle" x={(A + DATABASE) / 2} y="180">
+    Claims the job
+  </text>
+  <text class="middle" x={(A + DATABASE) / 2} y="210">
+    for 5 minutes
+  </text>
+  <Arrow d={`M${A} 262H${DATABASE - 12}`} />
+  <text class="middle" x={(A + DATABASE) / 2} y="252">
+    Renews it every
+  </text>
+  <text class="middle" x={(A + DATABASE) / 2} y="282">
+    30 seconds
+  </text>
+  <path class="crash" d={`M${A - 11} 318l22 22m0 -22l-22 22`}></path>
+  <text x={A + 22} y="335">
+    Crashes
+  </text>
+  <text x={DATABASE + 20} y="418">
+    The lease ends
+  </text>
+  <Arrow d={`M${B} 474H${DATABASE + 12}`} />
+  <text class="middle" x={(DATABASE + B) / 2} y="464">
+    Takes the job
+  </text>
+  <text class="middle" x={(DATABASE + B) / 2} y="494">
+    and runs it
+  </text>
+</Diagram>

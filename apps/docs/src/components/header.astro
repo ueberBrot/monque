@@ -1,0 +1,30 @@
+---
+import Search from "@astrojs/starlight/components/Search.astro";
+
+import { page } from "../links";
+import { versionOne } from "../versions";
+import SiteTitle from "./site-title.astro";
+import ThemeSelect from "./theme-select.astro";
+
+const quickStart = page("getting-started/quick-start");
+const { label, href } = versionOne(import.meta.env.BASE_URL);
+---
+
+<div class="bar">
+  <SiteTitle />
+  <Search />
+  <div class="links print:hidden">
+    <a href={quickStart}>Docs</a>
+    <a class="wide" href={href}>
+      {label}
+    </a>
+    <a class="wide github" href="https://github.com/ueberBrot/monque">
+      GitHub
+    </a>
+    <ThemeSelect />
+  </div>
+</div>
+
+<script>
+  import "./search-keys";
+</script>

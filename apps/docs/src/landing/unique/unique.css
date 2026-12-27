@@ -1,0 +1,88 @@
+/* The blocks stand on the line of the text, in the right half of the page. */
+.unique .inner {
+  align-items: end;
+}
+.unique .text {
+  grid-column: 1 / 7;
+  padding-bottom: 1.25rem;
+}
+.unique .drawing {
+  --line: 13px;
+  grid-column: 7 / -1;
+}
+.unique .block {
+  fill: var(--stone);
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.unique .top {
+  fill: light-dark(#6bbd93, #2f8f65);
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.unique .drawing text {
+  fill: #fff;
+  font: 600 21px var(--mono);
+  text-anchor: middle;
+}
+.unique .lead {
+  margin-top: 1.25rem;
+}
+.unique .row {
+  margin-top: 1.5rem;
+}
+.calls {
+  min-height: 10.6rem;
+  margin: 1.5rem 0 1rem;
+  padding: 0;
+  border-top: 2px solid var(--ground);
+  list-style: none;
+  font: 500 0.9rem/1.4 var(--mono);
+}
+.calls li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.1rem 1rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--rule);
+}
+.calls .same {
+  color: light-dark(#8a4a00, #ffc27a);
+}
+.calls .new {
+  color: var(--brand);
+}
+
+@media (max-width: 56rem) {
+  .unique .text {
+    display: contents;
+  }
+  .unique .inner {
+    border-bottom: 0;
+  }
+  .unique h2 {
+    margin-bottom: 0;
+  }
+  .unique .row {
+    margin-bottom: 2.5rem;
+  }
+  .unique .drawing {
+    order: 1;
+    max-width: 28rem;
+    border-bottom: 2px solid var(--ground);
+  }
+  .unique :is(.calls, .after) {
+    order: 2;
+  }
+  /* The last two calls, on two lines each. */
+  .unique .calls {
+    min-height: 8rem;
+  }
+  .unique .calls li:nth-child(n + 3) {
+    display: none;
+  }
+  .unique .drawing text {
+    font-size: 27px;
+  }
+}

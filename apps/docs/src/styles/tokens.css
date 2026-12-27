@@ -1,0 +1,363 @@
+/* The page is neutral. Only the drawings have color and outlines. */
+:root {
+  --text: var(--font-text);
+  --mono: var(--font-code);
+
+  --bg: light-dark(#fff, oklch(0.18 0.004 160));
+  --fg: light-dark(oklch(0.21 0.008 160), oklch(0.95 0.003 160));
+  --muted: light-dark(oklch(0.47 0.008 160), oklch(0.74 0.006 160));
+  --soft: light-dark(oklch(0.963 0.002 160), oklch(0.228 0.005 160));
+  --soft-hover: light-dark(oklch(0.93 0.003 160), oklch(0.28 0.006 160));
+  --rule: light-dark(oklch(0.89 0.003 160), oklch(0.31 0.006 160));
+  --edge: light-dark(oklch(0.6 0.006 160), oklch(0.58 0.008 160));
+  /* The line that drawings stand on. */
+  --ground: light-dark(#125239, #2f8f65);
+  --brand: light-dark(oklch(0.43 0.12 153), oklch(0.8 0.2 153));
+  --on-brand: light-dark(#fff, #0b2419);
+  /* The ground of the first drawing and of the end of the page. */
+  --earth: light-dark(#125239, #0c2a1f);
+  --on-earth: #f3fbf6;
+  --focus: light-dark(#0d6b43, #8df5bb);
+  --radius: 4px;
+
+  --outline: light-dark(#26221c, #0b0d0c);
+  --stone: light-dark(#125239, #1d6e4c);
+  --job-light: #3ce584;
+  --job: #16d768;
+  --job-dark: #0fb455;
+  --orange: #fc991b;
+  --ink: #26221c;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+/* Figures: flat faces with one dark outline, like the icon. */
+.monk {
+  --robe: var(--orange);
+  --gray1: #d0d2d2;
+  --gray2: #909c9d;
+  --gray3: #748080;
+  stroke: var(--outline);
+  stroke-width: 50;
+  stroke-linejoin: round;
+}
+.monk-b {
+  --robe: #f5b32e;
+}
+.monk-c {
+  --robe: #ee7f22;
+}
+.monk .g1 {
+  fill: var(--gray1);
+}
+.monk .g2 {
+  fill: var(--gray2);
+}
+.monk .g3 {
+  fill: var(--gray3);
+}
+.monk .n {
+  fill: none;
+}
+.monk .round {
+  stroke-linecap: round;
+}
+.monk .hi {
+  fill: none;
+  stroke: var(--gray1);
+}
+.monk .r {
+  fill: var(--robe);
+}
+.monk :is(path, rect, circle) {
+  transition: fill 500ms ease;
+}
+.monk .eye {
+  fill: var(--outline);
+  stroke: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 220ms var(--ease-out);
+}
+.monk .look {
+  transition: transform 320ms var(--ease-out);
+}
+.monk .head {
+  transform-origin: 2048px 1900px;
+  transition: transform 620ms var(--ease-out);
+}
+.monk .body {
+  transform-origin: 2048px 3000px;
+  transition: transform 620ms var(--ease-out);
+}
+.monk :is(.left, .right) {
+  transform-origin: 1635px 2144px;
+  transition: transform 520ms var(--ease-out);
+}
+.monk .fore {
+  transform-origin: 1520px 2590px;
+  transition: transform 520ms var(--ease-out);
+}
+.monk.alert .eye {
+  transform: scale(0.72, 2.3);
+}
+.monk.reach :is(.left, .right) {
+  transform: rotate(24deg);
+}
+.monk.reach .fore {
+  transform: rotate(62deg);
+}
+.monk.off {
+  --robe: #a9762f;
+  --gray1: #a5abab;
+  --gray2: #7d8787;
+  --gray3: #626c6c;
+}
+.monk.off .head {
+  transform: translateY(64px) rotate(15deg);
+}
+.monk.off .body {
+  transform: translateY(26px) rotate(2.5deg);
+}
+.monk.off :is(.left, .right) {
+  transform: rotate(-9deg);
+}
+.monk.off .fore {
+  transform: rotate(-26deg);
+}
+.monk.off .eye {
+  transform: scale(0.55, 0.8);
+}
+
+.solid {
+  pointer-events: none;
+}
+.solid path {
+  stroke: var(--outline);
+  stroke-width: var(--line, 7px);
+  stroke-linejoin: round;
+}
+.solid .light {
+  fill: var(--job-light);
+}
+.solid .middle {
+  fill: var(--job);
+}
+.solid .dark {
+  fill: var(--job-dark);
+}
+.solid .band {
+  display: none;
+  fill: var(--orange);
+  stroke-width: calc(var(--line, 7px) * 0.45);
+}
+.solid.claimed .band {
+  display: inline;
+}
+.solid.shown .band {
+  fill: #fff;
+}
+.solid.done {
+  --job-light: #fff;
+  --job: #dff8e9;
+  --job-dark: #bfe9d0;
+}
+.solid.failed {
+  --job-light: #b9bfbf;
+  --job: #909c9d;
+  --job-dark: #748080;
+}
+.solid.cancelled {
+  --job-light: light-dark(#fff, #4d5956);
+  --job: light-dark(#fff, #3c4744);
+  --job-dark: light-dark(#fff, #323c39);
+}
+.solid.cancelled path {
+  stroke-dasharray: 7 5;
+}
+.solid.wrong {
+  --job-light: #ffbe6b;
+  --job: #fc991b;
+  --job-dark: #d97a0c;
+}
+.shadow {
+  fill: #04150d;
+  r: 1px;
+  rx: 1px;
+  ry: 1px;
+}
+
+.incense {
+  --line: 50px;
+}
+.incense path {
+  fill: none;
+  stroke-linecap: round;
+}
+.incense .outline {
+  stroke: var(--outline);
+  stroke-width: 100;
+}
+.incense .wood {
+  stroke: #e9c79a;
+  stroke-width: 38;
+}
+.incense .ember {
+  fill: #ff7a1a;
+  stroke: var(--outline);
+  stroke-width: 35;
+}
+.incense .bowl {
+  fill: #909c9d;
+  stroke: var(--outline);
+  stroke-width: 50;
+  stroke-linejoin: round;
+}
+.incense .smoke {
+  stroke: light-dark(#5c8f76, #a9d8c1);
+  stroke-width: 30;
+  transition: opacity 300ms ease;
+}
+.incense .stick {
+  transform: scaleY(var(--left, 1));
+}
+.incense :is(.smoke, .ember) {
+  transform: translateY(calc((1 - var(--left, 1)) * 1000px));
+}
+.incense.out :is(.smoke, .ember, .stick) {
+  opacity: 0;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 1.15rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--brand);
+  color: var(--on-brand);
+  font: 600 1rem/1.25 var(--text);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 140ms ease;
+}
+.button:active {
+  transform: scale(0.97);
+}
+.button.plain {
+  background: var(--soft);
+  color: var(--fg);
+}
+.button.act {
+  background: var(--orange);
+  color: var(--ink);
+}
+.button[hidden] {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .button:hover {
+    background: color-mix(in oklab, var(--brand), var(--fg) 22%);
+  }
+  .button.plain:hover {
+    background: var(--soft-hover);
+  }
+  .button.act:hover {
+    background: #ffb04d;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+::selection {
+  background: light-dark(#bdf2d3, #1d6b47);
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 1ms !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.roof {
+  fill: var(--stone);
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.roof-edge {
+  fill: #16d768;
+  stroke: var(--outline);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.tower .wall {
+  fill: #d0d2d2;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.tower .window {
+  fill: #59625f;
+  stroke: var(--outline);
+  stroke-width: 6;
+  transition: fill 250ms ease;
+}
+.tower text {
+  fill: var(--ink);
+  font: 700 26px var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.tower .lit .window {
+  fill: #fff3c9;
+}
+.tower .lit .wall {
+  fill: #f3f4f2;
+}
+.sheet .hook {
+  stroke: light-dark(#26221c, oklch(0.58 0.008 160));
+  stroke-width: 9;
+}
+.sheet .paper {
+  fill: #f3f4f2;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.sheet .head {
+  fill: #16845a;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.sheet text {
+  fill: var(--ink);
+  text-anchor: middle;
+}
+.sheet .weekday {
+  fill: #fff;
+  font: 700 24px var(--text);
+}
+.sheet .day {
+  font: 700 62px var(--text);
+  letter-spacing: -0.02em;
+}
+.sheet .time {
+  font: 600 22px var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sheet .check {
+  fill: none;
+  stroke: none;
+}

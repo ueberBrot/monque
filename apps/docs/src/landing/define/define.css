@@ -1,0 +1,157 @@
+/* The code and the drawing stand on one line. The notes are below it. */
+.define h2 {
+  grid-column: 1 / 7;
+  align-self: baseline;
+}
+.define .lead {
+  grid-column: 7 / -1;
+  align-self: baseline;
+}
+.define .bench {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: end;
+  margin-top: 2.5rem;
+}
+.define .try {
+  grid-column: 1 / 7;
+  min-width: 0;
+}
+.define .listing {
+  margin-bottom: 1.25rem;
+}
+.define figure {
+  grid-column: 7 / -1;
+  margin: 0;
+}
+.define .drawing {
+  --line: 7px;
+}
+.define .expected path {
+  fill: none;
+  stroke: var(--edge);
+  stroke-width: 3px;
+  stroke-dasharray: 8 7;
+}
+.define .expected {
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+.define .expected.open {
+  opacity: 1;
+}
+.define .caption {
+  grid-column: 7 / -1;
+  margin-top: 0.8rem;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+.define .after {
+  grid-column: 1 / 7;
+  max-width: 34rem;
+  margin-top: 2rem;
+}
+.define .after ~ .after {
+  grid-column: 7 / -1;
+}
+.choices {
+  min-width: 0;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  border: 0;
+}
+.choices legend {
+  margin-bottom: 0.4rem;
+  padding: 0;
+  font-weight: 700;
+}
+.choices label {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+  border-bottom: 1px solid var(--rule);
+  cursor: pointer;
+}
+.choices label:first-of-type {
+  border-top: 2px solid var(--ground);
+}
+.choices label:has(:checked) {
+  font-weight: 700;
+}
+.choices label:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.choices code {
+  overflow-wrap: anywhere;
+}
+.choices input {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  outline: 0;
+  accent-color: var(--brand);
+}
+.define pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.verdict {
+  min-height: 5.6em;
+  padding: 0.8rem 1rem;
+  border-top: 1px solid var(--rule);
+  font: 500 0.9rem/1.5 var(--mono);
+  color: light-dark(#0d5f3c, #3fe089);
+  overflow-wrap: anywhere;
+}
+.verdict.bad {
+  color: light-dark(#a02718, #ff9d8c);
+}
+.mistake {
+  text-decoration: underline wavy light-dark(#c2331f, #ff8a76) 1.5px;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 56rem) {
+  .define :is(.bench, .try) {
+    display: contents;
+  }
+  .define .lead {
+    margin-top: 1.25rem;
+  }
+  .define .choices {
+    margin-top: 1.75rem;
+  }
+  .define figure {
+    order: 1;
+    margin-top: 2.5rem;
+    border-bottom: 2px solid var(--ground);
+  }
+  .define .drawing {
+    max-width: 28rem;
+  }
+  .define .caption {
+    order: 1;
+  }
+  .define .listing {
+    margin-block: 0;
+  }
+  .define .after {
+    order: 2;
+  }
+}
+@media (min-width: 56.0625rem) and (max-width: 75rem) {
+  .define pre {
+    font-size: 0.84rem;
+  }
+}
+/* The longest message needs four lines. */
+@media (max-width: 30rem) {
+  .verdict {
+    min-height: 8em;
+  }
+}

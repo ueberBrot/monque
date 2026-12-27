@@ -1,0 +1,67 @@
+---
+import Default from "@astrojs/starlight/components/TableOfContents.astro";
+---
+
+<Default />
+
+<script>
+  interface Contents extends HTMLElement {
+    current: HTMLAnchorElement;
+  }
+
+  // The last sections cannot scroll to the top, so Starlight marks the section above them.
+  const markTarget = () => {
+    const { clientHeight, scrollHeight } = document.documentElement;
+
+    if (scrollY + clientHeight <= scrollHeight - 2) {
+      return;
+    }
+
+    for (const contents of document.querySelectorAll<Contents>(
+      "starlight-toc, mobile-starlight-toc",
+    )) {
+      const link = [...contents.querySelectorAll("a")].find(({ hash }) => hash === location.hash);
+
+      if (link) {
+        contents.current = link;
+      }
+    }
+  };
+
+  const markLater = () => {
+    requestAnimationFrame(() => setTimeout(markTarget, 60));
+  };
+
+  addEventListener("hashchange", markLater);
+
+  addEventListener("load", markLater);
+
+  /** Scrolls a list until its current link is visible. A link in a closed group has no height. */
+  const reveal = (list: Element) => {
+    const link = list.querySelector("[aria-current]")?.getBoundingClientRect();
+    const view = list.getBoundingClientRect();
+
+    if (link?.height && (link.top < view.top || link.bottom > view.bottom)) {
+      list.scrollTop += link.top - view.top - view.height / 2;
+    }
+  };
+
+  const contents = document.querySelector(".right-sidebar");
+
+  // A long list scrolls with the page.
+  if (contents) {
+    new MutationObserver(() => {
+      reveal(contents);
+    }).observe(contents, { subtree: true, attributeFilter: ["aria-current"] });
+  }
+
+  const pages = document.querySelector(".sidebar-pane");
+
+  if (pages) {
+    reveal(pages);
+    // On phones, the list is a menu that has no size until it opens.
+    pages.addEventListener("toggle", () => {
+      reveal(pages);
+    });
+  }
+</script>

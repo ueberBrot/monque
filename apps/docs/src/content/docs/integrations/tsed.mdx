@@ -3,43 +3,14 @@ title: Ts.ED
 description: Register workers with decorators in a Ts.ED application.
 ---
 
-import { Tabs, TabItem } from "@astrojs/starlight/components";
+import Install from "../../../components/install.astro";
 
 `@monque/tsed` adds a scheduler to a Ts.ED application. Decorators register the workers, and you inject
 `MonqueService` to add and read jobs. The scheduler starts and stops with the application.
 
 ## Installation
 
-<Tabs syncKey="package-manager">
-  <TabItem label="bun">
-
-    ```bash
-    bun add @monque/tsed @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="npm">
-
-    ```bash
-    npm install @monque/tsed @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="pnpm">
-
-    ```bash
-    pnpm add @monque/tsed @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="yarn">
-
-    ```bash
-    yarn add @monque/tsed @monque/core mongodb@7
-    ```
-
-  </TabItem>
-</Tabs>
+<Install packages="@monque/tsed @monque/core mongodb@7" />
 
 Install the same version of `@monque/tsed` and `@monque/core`. These packages must fit too:
 
@@ -78,7 +49,7 @@ export class Server {}
 `db` takes a database that is already connected. `dbToken` takes the token of a provider that returns the
 database.
 
-Monque does not close the client. Close it after the application stopped, because the module calls
+Monque does not close the client. Close it after the application stops, because the module calls
 `dispose()` in `$onDestroy`.
 
 ### Mongoose
@@ -236,8 +207,8 @@ If you change the cron expression or the options in the code, the next start of 
 [changes the job](/monque/core-concepts/scheduling/#what-a-later-call-changes).
 
 `@Cron` accepts `timezone`, `priority`, `uniqueKey`, the worker options and `name`. The default of `name` is
-the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you
-change the full name or the `uniqueKey`, cancel the old job.
+the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here
+`cron:report.daily`. If you change the full name or the `uniqueKey`, cancel the old job.
 
 ## Add and read jobs
 

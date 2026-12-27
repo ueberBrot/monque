@@ -1,0 +1,60 @@
+---
+import { page } from "../links";
+import { versionOne } from "../versions";
+
+const older = versionOne(import.meta.env.BASE_URL);
+
+const groups = [
+  {
+    title: "Learn",
+    links: [
+      ["Jobs", page("core-concepts/jobs")],
+      ["Workers", page("core-concepts/workers")],
+      ["Production checklist", page("advanced/production-checklist")],
+    ],
+  },
+  {
+    title: "Connect",
+    links: [
+      ["Ts.ED", page("integrations/tsed")],
+      ["Effect", page("integrations/effect")],
+      ["OpenTelemetry", page("integrations/opentelemetry")],
+    ],
+  },
+  {
+    title: "Operate",
+    links: [
+      ["Dashboard", page("dashboard/setup")],
+      ["Management API", page("management/surface")],
+      ["Several processes", page("advanced/atomic-claim")],
+    ],
+  },
+  {
+    title: "Project",
+    links: [
+      ["GitHub", "https://github.com/ueberBrot/monque"],
+      ["Packages", page("getting-started/packages")],
+      [older.label, older.href],
+      ["ISC license", "https://github.com/ueberBrot/monque/blob/main/LICENSE"],
+    ],
+  },
+];
+---
+
+<section class="close" aria-label="More pages">
+  <div class="links">
+    {groups.map(({ title, links }) => (
+      <div>
+        <h2>{title}</h2>
+        <ul>
+          {links.map(([label, href]) => (
+            <li>
+              <a href={href}>{label}</a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ))}
+  </div>
+  <small>Monque is open source. © Maurice de Bruyn</small>
+</section>

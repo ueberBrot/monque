@@ -1,0 +1,78 @@
+/* The tower stands on the line of the text, and is the left half of the page. */
+.retry .inner {
+  align-items: end;
+}
+.retry .text {
+  grid-column: 8 / -1;
+  grid-row: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: end;
+  gap: 1.5rem;
+  padding-bottom: 1.25rem;
+}
+.retry .drawing {
+  grid-column: 1 / 8;
+  grid-row: 1;
+  justify-self: start;
+  max-width: max(22rem, min(100%, (100svh - 7rem) * 0.762));
+}
+.retry .lead {
+  margin-top: 1.25rem;
+}
+.retry .outcome {
+  min-height: 7.2rem;
+  margin-top: 1.5rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+.retry .outcome b {
+  display: block;
+  margin-bottom: 0.25rem;
+  font: 750 clamp(1.5rem, 1rem + 1.4vw, 2.25rem) / 1.1 var(--text);
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 56rem) {
+  .retry .text {
+    display: contents;
+  }
+  .retry .drawing {
+    order: 1;
+    max-width: max(17rem, min(30rem, (100svh - 20rem) * 0.762));
+    margin-top: 0.5rem;
+  }
+  .retry :is(.about, .demo) {
+    display: contents;
+  }
+  .retry .row {
+    margin-top: 1.5rem;
+  }
+  .retry .outcome {
+    min-height: 8rem;
+  }
+  .retry .after {
+    order: 2;
+    margin-top: 1rem;
+  }
+  .retry .inner {
+    border-bottom: 0;
+  }
+  .retry .drawing {
+    border-bottom: 2px solid var(--ground);
+  }
+  .retry .drawing text {
+    font-size: 31px;
+  }
+}
+/* The heading needs more columns on a small laptop. */
+@media (min-width: 56.0625rem) and (max-width: 75rem) {
+  .retry .text {
+    grid-column: 7 / -1;
+  }
+  .retry .drawing {
+    grid-column: 1 / 7;
+  }
+}

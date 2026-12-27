@@ -1,0 +1,77 @@
+---
+import "./start.css";
+import { Code } from "@astrojs/starlight/components";
+
+import Install from "../../components/install.astro";
+import { page } from "../../links";
+
+const quickStart = page("getting-started/quick-start");
+const packages = page("getting-started/packages");
+
+const example = `import { defineJob, Monque } from "@monque/core";
+import { MongoClient } from "mongodb";
+
+const client = await MongoClient.connect("mongodb://localhost:27017");
+const monque = new Monque(client.db("my-app"));
+
+const sendEmail = defineJob<{ to: string }>("send-email");
+
+monque.register(sendEmail, async (job) => {
+  console.log(\`Sending an email to \${job.data.to}\`);
+});
+
+await monque.start();
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
+`;
+---
+
+<section class="room start" aria-labelledby="start-title">
+  <div class="inner">
+    <h2 id="start-title">Run your first job</h2>
+
+    <h3>You need</h3>
+    <dl class="needs">
+      <div>
+        <dt>Node.js</dt>
+        <dd>22.24 or later</dd>
+      </div>
+      <div>
+        <dt>MongoDB</dt>
+        <dd>
+          6.0 or later. A standalone server works. Change Streams and transactions need a replica
+          set or a sharded cluster.
+        </dd>
+      </div>
+      <div>
+        <dt>MongoDB driver</dt>
+        <dd>7.8 or a later 7.x release, or 6.22 or a later 6.x release</dd>
+      </div>
+    </dl>
+
+    <h3>Install</h3>
+    <div class="step">
+      <Install packages="@monque/core mongodb@7" />
+    </div>
+
+    <h3>Save as worker.mts</h3>
+    <div class="step">
+      <Code code={example} lang="ts" />
+    </div>
+
+    <h3>Run it</h3>
+    <div class="step">
+      <Code code="node worker.mts" lang="sh" />
+      <p>
+        It prints <code>Sending an email to ada@example.com</code> and waits for more jobs.
+      </p>
+      <div class="row">
+        <a class="button" href={quickStart}>
+          Open the quick start
+        </a>
+        <a class="button plain" href={packages}>
+          See all packages
+        </a>
+      </div>
+    </div>
+  </div>
+</section>

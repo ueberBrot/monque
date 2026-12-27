@@ -1,0 +1,31 @@
+---
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+
+const { id } = Astro.locals.starlightRoute;
+
+// The upgrade guide and the API reference name every option, but the other guides explain them.
+const weight = id.startsWith("api") || id === "getting-started/upgrade-to-2" ? 0.2 : 1;
+---
+
+<div class:list={{ reference: id.startsWith("api") }} data-pagefind-weight={weight}>
+  <Default>
+    <slot />
+  </Default>
+</div>
+
+<script>
+  // The keyboard scrolls a table only if the table can have the focus.
+  const observer = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      if (target.scrollWidth > target.clientWidth) {
+        target.setAttribute("tabindex", "0");
+      } else {
+        target.removeAttribute("tabindex");
+      }
+    }
+  });
+
+  for (const table of document.querySelectorAll(".sl-markdown-content table")) {
+    observer.observe(table);
+  }
+</script>

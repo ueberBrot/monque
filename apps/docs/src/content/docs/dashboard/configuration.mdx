@@ -11,7 +11,7 @@ Pass the options to `createDashboardExpressRouter()` or `createDashboardEffectLa
 | `apiBaseUrl`        | Path or URL of the Management API, without `/api/v1`. In Express, the default is the path of the Dashboard. |
 | `basePath`          | Only for Effect, and required there: the path of the Dashboard. The Management API needs another path.      |
 | `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                     |
-| `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame).         |
+| `frameAncestors`    | Origins of other websites that can [show the Dashboard in a frame](#show-the-dashboard-in-a-frame).         |
 
 The browser sends requests to `apiBaseUrl`, so the browser must be able to reach it. Everybody who can open
 the Dashboard can read the options. Do not put secrets in them.
@@ -44,7 +44,7 @@ Do not build the URL from input that the client controls.
 
 ## Show the Dashboard in a frame
 
-A page on another website could show the Dashboard in a hidden frame and trick a user into clicking its
+A page on another website can show the Dashboard in a hidden frame and trick a user into clicking its
 buttons. The adapters therefore send this header with the HTML:
 
 ```text

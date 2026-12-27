@@ -1,0 +1,66 @@
+---
+import "../landing/landing.css";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+
+import Close from "../landing/close.astro";
+import Dashboard from "../landing/dashboard/dashboard.astro";
+import Define from "../landing/define/define.astro";
+import Hero from "../landing/hero/hero.astro";
+import Retry from "../landing/retry/retry.astro";
+import Schedule from "../landing/schedule/schedule.astro";
+import Start from "../landing/start/start.astro";
+import Unique from "../landing/unique/unique.astro";
+import { page } from "../links";
+import { prereleaseNotice } from "../versions";
+
+/** These parts of the start page moved to a guide. */
+const moved = {
+  "#packages": page("getting-started/packages"),
+  "#inspired-by": page("getting-started/packages", "Inspired by"),
+};
+
+const title = "Monque: background jobs for Node.js and MongoDB";
+const banner = prereleaseNotice(import.meta.env.BASE_URL, true);
+---
+
+<StarlightPage
+  frontmatter={{
+    ...(banner && { banner }),
+    // The search shows the guides, which say the same in more detail.
+    pagefind: false,
+    title: "Monque",
+    description: "Run background jobs in Node.js and store them in MongoDB.",
+    template: "splash",
+    lastUpdated: false,
+    editUrl: false,
+    prev: false,
+    next: false,
+    head: [
+      { tag: "title", content: title },
+      { tag: "meta", attrs: { property: "og:title", content: title } },
+      { tag: "meta", attrs: { property: "og:type", content: "website" } },
+    ],
+  }}
+>
+  <div class="landing not-content">
+    <Hero />
+    <Start />
+    <Define />
+    <Retry />
+    <Schedule />
+    <Unique />
+    <Dashboard />
+    <Close />
+  </div>
+  <script is:inline define:vars={{ moved }}>
+    const forward = () => {
+      if (Object.hasOwn(moved, location.hash)) {
+        location.replace(moved[location.hash]);
+      }
+    };
+
+    forward();
+
+    addEventListener("hashchange", forward);
+  </script>
+</StarlightPage>

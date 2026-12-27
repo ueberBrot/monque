@@ -1,0 +1,43 @@
+.dashboard .inner {
+  row-gap: 2.5rem;
+  align-items: baseline;
+}
+.dashboard h2 {
+  grid-column: 1 / 7;
+}
+.dashboard .lead {
+  grid-column: 7 / -1;
+}
+.dashboard .frame {
+  grid-column: 1 / -1;
+}
+.dashboard .frame a {
+  display: block;
+}
+.dashboard img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1.6;
+  object-fit: cover;
+  object-position: top;
+  border: 1px solid var(--rule);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+[data-theme="light"] .frame .for-dark,
+[data-theme="dark"] .frame .for-light {
+  display: none;
+}
+/* A phone shows only a part of the picture, so that its text is readable. */
+@media (max-width: 40rem) {
+  .dashboard .frame a {
+    overflow: hidden;
+    height: 24rem;
+  }
+  .dashboard img {
+    width: 62rem;
+    max-width: none;
+    margin: -5.5rem 0 0 -9.6rem;
+  }
+}

@@ -1,0 +1,76 @@
+---
+import "./retry.css";
+import { DELAYS, tower } from "../../art/buildings";
+import { CUBE, monk, PLACES } from "../../art/monk";
+import { cube } from "../../art/polyhedron";
+import { page } from "../../links";
+import { GROUND, MONK, TOWER } from "./place";
+
+const retries = page("core-concepts/retry", "Change the retries");
+---
+
+<section class="room retry" aria-labelledby="retry-title">
+  <div class="inner floor-line">
+    <div class="text">
+      <div class="about">
+        <h2 id="retry-title">Each failure doubles the wait</h2>
+        <p class="lead">
+          If a worker throws an error, Monque runs the job again later. The tower has a floor for
+          each delay. With the default values, a job runs up to ten times within about 17 minutes.
+        </p>
+      </div>
+      <div class="demo">
+        <div class="row">
+          <button class="button" type="button" data-fail>
+            Let it fail
+          </button>
+          <button class="button plain" type="button" data-succeed>
+            Let it succeed
+          </button>
+          <button class="button" type="button" data-again hidden>
+            Run another job
+          </button>
+        </div>
+        <p class="outcome" role="status">
+          <b>Attempt 1 runs</b>
+          <span>Decide how it ends.</span>
+        </p>
+        <p class="after">
+          Each delay is up to 25% shorter or longer at random, so jobs that failed together do not
+          all run again at the same time. If another attempt cannot help, throw a{" "}
+          <code>NonRetryableError</code>. <a href={retries}>Set the number of attempts</a>
+        </p>
+      </div>
+    </div>
+    <svg
+      class="drawing"
+      viewBox={`0 80 800 ${GROUND - 80}`}
+      role="img"
+      aria-label="A monk sits beside a tower with nine floors. The floors have the delays 2, 4, 8, 16, 32, 64, 128, 256 and 512 seconds."
+    >
+      <g transform={`translate(${TOWER} ${GROUND})`} set:html={tower(DELAYS)} />
+      <Fragment set:html={monk("b", MONK.x, MONK.y, MONK.scale)} />
+      <g data-layer="shadows"></g>
+      <g data-layer="solids">
+        <Fragment
+          set:html={cube(
+            MONK.x,
+            MONK.y + PLACES[0][1] * MONK.scale,
+            CUBE * MONK.scale * 0.78,
+            "claimed",
+          )}
+        />
+      </g>
+    </svg>
+  </div>
+</section>
+
+<script>
+  import { retry } from "./retry";
+
+  const root = document.querySelector<HTMLElement>(".retry");
+
+  if (root) {
+    retry(root);
+  }
+</script>

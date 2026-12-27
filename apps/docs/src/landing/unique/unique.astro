@@ -1,0 +1,69 @@
+---
+import "./unique.css";
+import { cube } from "../../art/polyhedron";
+import { page } from "../../links";
+import { BAYS, FLOOR } from "./shelf";
+
+const duplicates = page("core-concepts/jobs", "Prevent duplicates");
+---
+
+<section class="room unique" aria-labelledby="unique-title">
+  <div class="inner floor-line">
+    <div class="text">
+      <h2 id="unique-title">Prevent duplicate jobs</h2>
+      <p class="lead">
+        Set a <code>uniqueKey</code>. While a job with this name and key waits or runs,
+        <code>enqueue()</code> returns that job. Add the same user twice.
+      </p>
+      <div class="row">
+        {BAYS.map(({ key }) => (
+          <button class="button" type="button" data-key={key}>
+            Add {key}
+          </button>
+        ))}
+        <button class="button plain" type="button" data-finish>
+          Finish the jobs
+        </button>
+      </div>
+      <ol class="calls" reversed aria-label="Example calls, newest first" aria-live="polite">
+        <li>
+          <span>{`enqueue(…, { uniqueKey: "${BAYS[0].key}" })`}</span>
+          <span class="new">new job …3ad0</span>
+        </li>
+      </ol>
+      <p class="after">
+        After the job ends, you can use the key again. <a href={duplicates}>Prevent duplicates</a>
+      </p>
+    </div>
+    <svg
+      class="drawing"
+      viewBox="0 60 640 540"
+      role="img"
+      aria-label="Two stone blocks, one for each unique key. A second cube with the same key joins the first one."
+    >
+      {BAYS.map(({ key, x }) => (
+        <>
+          <path class="top" d={`M${x - 130} 440H${x + 130}V516H${x - 130}Z`} />
+          <path class="block" d={`M${x - 130} 516H${x + 130}V600H${x - 130}Z`} />
+          <text x={x} y="566">
+            {key}
+          </text>
+        </>
+      ))}
+      <g data-layer="shadows"></g>
+      <g data-layer="solids">
+        <Fragment set:html={cube(BAYS[0].x, FLOOR - 40, 82)} />
+      </g>
+    </svg>
+  </div>
+</section>
+
+<script>
+  import { unique } from "./unique";
+
+  const root = document.querySelector<HTMLElement>(".unique");
+
+  if (root) {
+    unique(root);
+  }
+</script>

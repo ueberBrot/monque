@@ -6,23 +6,27 @@ description: Configure how often and when a failed job runs again.
 If a worker throws an error, Monque runs the job again later. Each failure doubles the delay. After the last
 attempt the job gets the status `failed`.
 
-You configure nothing for this. With the default values, a job runs up to ten times within about 17 minutes:
-
-| Failures so far | 1   | 2   | 3   | 4    | 5    | 6    | 7     | 8     | 9     | 10     |
-| --------------- | --- | --- | --- | ---- | ---- | ---- | ----- | ----- | ----- | ------ |
-| Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
+You configure nothing for this. With the default values, a job runs up to ten times within about 17 minutes.
+The delays are 2, 4, 8, 16, 32, 64, 128, 256 and 512 seconds.
 
 Monque makes each delay up to 25% shorter or longer at random. Jobs that failed together then do not all run
 again at the same time.
 
 ## Change the retries
 
-Set the options for all workers in the scheduler, or for one worker:
+To stop after a number of attempts, set `maxAttempts`. The first run counts as an attempt. Set the options for
+all workers in the scheduler, or for one worker:
 
 ```typescript
-const monque = new Monque(db, { maxAttempts: 5, maxBackoffDelay: 60 * 60 * 1000 });
+const monque = new Monque(db, {
+  maxAttempts: 5,
+  maxBackoffDelay: 60 * 60 * 1000,
+});
 
-monque.register(sendEmail, handleEmail, { maxAttempts: 3, baseRetryInterval: 2000 });
+monque.register(sendEmail, handleEmail, {
+  maxAttempts: 3,
+  baseRetryInterval: 2000,
+});
 ```
 
 | Option              | Default    | Meaning                                                               |
@@ -68,6 +72,7 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
 
 The job stores the number of failures in `failCount` and the last error message in `failReason`.
 
-After you fixed the cause, run the failed jobs again with
-[`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the
+After you fix the cause, run the failed jobs again with
+[`retryJob()`](/monque/core-concepts/management/#change-one-job) or
+[`retryJobs()`](/monque/core-concepts/management/#change-many-jobs), or use the
 [Dashboard](/monque/dashboard/setup/).

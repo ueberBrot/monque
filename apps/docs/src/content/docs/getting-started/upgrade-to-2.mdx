@@ -3,6 +3,8 @@ title: Upgrade to 2.0
 description: Upgrade your application from Monque 1.x to 2.0.
 ---
 
+import Install from "../../../components/install.astro";
+
 In 2.0, `@monque/core` is plain TypeScript and no longer installs Effect. Effect applications
 use the new `@monque/effect` package. Each section below tells you when it applies.
 
@@ -10,9 +12,9 @@ use the new `@monque/effect` package. Each section below tells you when it appli
 
 1. Upgrade `@monque/core` and `@monque/tsed` to their last 1.x versions (`@1`), and the other Monque
    packages to their last 0.x versions (`@0`). When no process runs a core version below 1.18 anymore,
-   start your application once more. Core 1.22 then adds a priority to old jobs. 2.0 no longer does.
-2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, set
-   `leaseDuration: 300_000` on every 1.x scheduler and remove `heartbeatInterval` there. Then wait
+   start your application once more. Core 1.22 then adds a priority to old jobs. 2.0 does not do this.
+2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, change every
+   1.x scheduler: set `leaseDuration: 300_000` and remove `heartbeatInterval`. Then wait
    until the jobs that run now are finished. Otherwise 2.0 can start them a second time.
 3. Replace `getJobs()`. See [Read jobs](#read-jobs).
 
@@ -20,13 +22,11 @@ use the new `@monque/effect` package. Each section below tells you when it appli
 
 All Monque packages have the same version now. Upgrade them together, for example:
 
-```sh
-bun add @monque/core@next mongodb@7
-```
+<Install packages="@monque/core mongodb@7" />
 
-The `next` tag holds the prereleases of 2.0. You need Node.js 22.24 or later. Monque works with version 7 of the MongoDB driver from
-7.8, and with version 6 from 6.22. To stay on version 6, leave out `mongodb@7`. Stored jobs keep
-their format.
+The `next` tag holds the prereleases of 2.0. You need Node.js 22.24 or later. Monque supports the
+MongoDB driver 7.8 and later 7.x releases, and 6.22 and later 6.x releases. To stay on version 6, leave out
+`mongodb@7`. Stored jobs keep their format.
 
 You can upgrade one process after the other, if all of them run at least core 1.18. With an older
 core, a job can run a second time or wait behind all other jobs.
@@ -298,9 +298,7 @@ A custom `instrumentation` is an object with a `start` method and no Effect type
 
 Install `@monque/effect` and Effect 4.2.1 or a later 4.2 release. Effect 4.1 is no longer supported.
 
-```sh
-bun add @monque/effect@next @monque/core@next effect@~4.2.1 mongodb@7
-```
+<Install packages="@monque/effect @monque/core effect@~4.2.1 mongodb@7" />
 
 ```ts
 // 1.x
@@ -476,8 +474,7 @@ With `@monque/management-effect`:
 - Job methods receive `{ signal }` as a second argument. If a method already has an optional second
   parameter, remove it.
 - `context().get("MONQUE_JOB")` returns `undefined`. The job is the first argument of the job method, so pass it
-  on to the services that need it.
-  A constructor runs before the job method. It can read the job ID from `context().id`.
+  on to the services that need it. A constructor runs before the job method. It can read the job ID from `context().id`.
 - Jobs start in the `$afterInit` hook, when all `$onInit` hooks are finished. If your application uses only
   `@tsed/di`, run `await $asyncEmit("$afterInit")` after `injector().load()`. In a test that waits for a job,
   run it after `PlatformTest.create()`. See

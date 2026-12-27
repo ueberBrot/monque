@@ -3,6 +3,8 @@ title: Jobs
 description: Add jobs, avoid duplicates and delete old jobs.
 ---
 
+import Status from "../../../diagrams/status.astro";
+
 A job is a document in MongoDB. It has a name, which selects the worker, and a payload in `data`.
 
 ## Add a job
@@ -41,8 +43,10 @@ second one:
 ```typescript
 const syncUser = defineJob<{ userId: string }>("sync-user");
 
-const first = await monque.enqueue(syncUser, { userId: "123" }, { uniqueKey: "user-123" });
-const second = await monque.enqueue(syncUser, { userId: "123" }, { uniqueKey: "user-123" });
+const options = { uniqueKey: "user-123" };
+
+const first = await monque.enqueue(syncUser, { userId: "123" }, options);
+const second = await monque.enqueue(syncUser, { userId: "123" }, options);
 
 console.log(first._id.equals(second._id)); // true
 ```
@@ -114,8 +118,7 @@ A job can run more than once:
 - If a process hangs, two handlers can run the same job at the same time.
 
 Every handler must therefore give the same result if it runs twice. Such a handler is called idempotent. For
-a call to another system, send a key that stays the same for every attempt. Many payment providers support
-one:
+a call to another system, send a key that stays the same for every attempt. Many payment providers accept such a key:
 
 ```typescript
 monque.register(chargePayment, async (job) => {
@@ -148,7 +151,7 @@ const monque = new Monque(db, {
 });
 ```
 
-The time starts at the last change of the job. Jobs with a status that you leave out stay. The scheduler
+The time starts at the last change of the job. If you leave out a status, its jobs stay. The scheduler
 deletes old jobs when it starts, and then every hour. To change this, set `interval` in milliseconds.
 
 To delete jobs by other rules, call
@@ -156,24 +159,14 @@ To delete jobs by other rules, call
 
 ## Status
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: enqueue()
-    pending --> processing: a worker claims the job
-    pending --> cancelled: cancelJob()
-    processing --> completed: success
-    processing --> pending: retry, next cron run or crash
-    processing --> failed: last attempt failed
-    failed --> pending: retryJob()
-    cancelled --> pending: retryJob()
-```
+<Status />
 
-| Status       | Meaning                                     |
-| ------------ | ------------------------------------------- |
-| `pending`    | The job waits for its time or for a worker. |
-| `processing` | A worker runs the job.                      |
-| `completed`  | The job succeeded.                          |
-| `failed`     | The last attempt failed.                    |
-| `cancelled`  | You cancelled the job.                      |
+| Status       | Meaning                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `pending`    | The job waits for its time or for a worker. `cancelJob()` makes it `cancelled`.                                              |
+| `processing` | A worker runs the job. It becomes `completed`, `failed`, or `pending` again for a retry, the next cron run or after a crash. |
+| `completed`  | The job succeeded.                                                                                                           |
+| `failed`     | The last attempt failed. `retryJob()` makes it `pending` again.                                                              |
+| `cancelled`  | You cancelled the job. `retryJob()` makes it `pending` again.                                                                |
 
-`JobStatus` from `@monque/core` has a constant for each status, and is also their type.
+`JobStatus` from `@monque/core` has a constant for each status. It is also the type of a status.

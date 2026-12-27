@@ -1,0 +1,101 @@
+.schedule .inner {
+  display: block;
+  container-type: inline-size;
+}
+.schedule .head {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 1.5rem clamp(1rem, 2.5vw, 2rem);
+  align-items: end;
+}
+.schedule h2 {
+  grid-column: 1 / -1;
+}
+.schedule .lead {
+  grid-column: 1 / 7;
+}
+.schedule .segments {
+  grid-column: 8 / -1;
+}
+.schedule .drawing {
+  margin-top: 2.5rem;
+  aspect-ratio: 1342 / 384;
+}
+@container (max-width: 1080px) {
+  .schedule .drawing {
+    aspect-ratio: 982 / 384;
+  }
+}
+@container (max-width: 640px) {
+  .schedule .drawing {
+    aspect-ratio: 540 / 384;
+  }
+}
+.schedule .controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9rem 2rem;
+  margin-top: 1rem;
+}
+.schedule .outcome {
+  display: flex;
+  flex: 1 1 22rem;
+  align-items: center;
+  min-height: 3.2em;
+  font-weight: 700;
+}
+.schedule .after {
+  margin-top: 1rem;
+  color: var(--muted);
+}
+.schedule .rail {
+  stroke: var(--ground);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.schedule .sheet .check {
+  stroke: #0fae59;
+  stroke-width: 15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.schedule .sheet.ran .check {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.schedule .sheet.missed :is(.paper, .head) {
+  fill: var(--bg);
+  stroke: var(--edge);
+  stroke-dasharray: 14 10;
+}
+.schedule .sheet.missed text {
+  fill: var(--fg);
+}
+.schedule .mark {
+  fill: var(--fg);
+  font: 600 22px var(--text);
+  text-anchor: middle;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .schedule .sheet.ran .check {
+    transition: stroke-dashoffset 220ms var(--ease-out);
+  }
+}
+@media (max-width: 30rem) {
+  .schedule .outcome {
+    min-height: 4.8em;
+  }
+}
+@media (max-width: 62rem) {
+  .schedule .head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .schedule .lead,
+  .schedule .segments {
+    grid-column: 1 / -1;
+  }
+}

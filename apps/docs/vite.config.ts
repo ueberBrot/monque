@@ -40,6 +40,18 @@ export default defineConfig({
           output: [".astro/**"],
         },
       },
+      "test:unit": {
+        command: "vp test run",
+        cache: { env: ["TZ"], output: [] },
+      },
+      "test:unit:incremental": {
+        command: "vp test run --since-last-run",
+        cache: false,
+      },
     },
+  },
+  test: {
+    name: "@monque/docs",
+    include: ["tests/unit/**/*.test.ts"],
   },
 });

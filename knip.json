@@ -1,20 +1,15 @@
 {
   "$schema": "./node_modules/knip/schema.json",
   "ignore": [".agents/**"],
-  "ignoreDependencies": [
-    "@arethetypeswrong/cli",
-    "@fontsource/quicksand",
-    "publint",
-    "vite",
-    "vitest",
-    "unplugin-unused"
-  ],
+  "ignoreDependencies": ["@arethetypeswrong/cli", "publint", "vite", "vitest", "unplugin-unused"],
   "workspaces": {
     "apps/docs": {
       "entry": [],
       "project": [],
       "ignoreDependencies": [
         "@astrojs/check",
+        "@fontsource-variable/schibsted-grotesk",
+        "@fontsource-variable/source-code-pro",
         "@monque/core",
         "@monque/management",
         "@monque/management-express",

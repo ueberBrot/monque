@@ -22,6 +22,13 @@ slow.
 - The guides are Markdown and MDX files in `src/content/docs/`.
 - The navigation is in `astro.config.mjs`.
 - To change the API reference, change the comments of the exported TypeScript declarations.
-- The styles are in `src/styles/`, the images in `src/assets/`.
+- The start page is `src/pages/index.astro`. Each of its sections has a folder in `src/landing/`.
+- `src/art/` draws the monks, cubes and buildings as SVG. The start page, the page titles and the diagrams
+  in `src/diagrams/` use them.
+- The colors are in `src/styles/tokens.css`. `src/styles/docs.css` applies them to Starlight.
+- For an install command, use `<Install packages="@monque/core" />` from `src/components/install.astro`. It shows
+  the command for each package manager. In the docs of a prerelease, it adds `@next` to each Monque package.
+- To give a page its own drawing beside the title, add it to `src/components/figures.ts`.
 
-Before you open a pull request, build the site. The build fails if a link inside the site is broken.
+`vp run @monque/docs#test:unit` tests the logic of the demos on the start page. Before you open a pull
+request, build the site. The build fails if a link inside the site is broken.

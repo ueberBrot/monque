@@ -3,6 +3,8 @@ title: Crashes and leases
 description: How another process runs the jobs of a process that crashed.
 ---
 
+import Lease from "../../../diagrams/lease.astro";
+
 If a process crashes, another process runs its jobs again after about 5 minutes. You configure nothing for
 this.
 
@@ -10,19 +12,7 @@ While a worker runs a job, its process holds a lease on the job. The process ren
 seconds with a heartbeat. After a crash the heartbeats stop, the lease expires, and another process takes the
 job.
 
-```mermaid
-sequenceDiagram
-    participant A as Process A
-    participant DB as MongoDB
-    participant B as Process B
-    A->>DB: Claim job for 5 minutes
-    loop Every 30 seconds
-        A->>DB: Renew the lease
-    end
-    Note over A: Process crashes
-    Note over DB: Lease expires
-    B->>DB: Take over the job
-```
+<Lease />
 
 A job can run much longer than its lease, because the process renews it.
 

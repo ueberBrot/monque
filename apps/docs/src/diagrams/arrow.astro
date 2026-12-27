@@ -1,0 +1,10 @@
+---
+interface Props {
+  /** The path of the arrow. Its last command is a line. */
+  d: string;
+}
+
+const { d } = Astro.props;
+---
+
+<path class="arrow" d={d} marker-end="url(#arrow)"></path>

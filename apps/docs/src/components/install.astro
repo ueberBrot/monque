@@ -1,0 +1,21 @@
+---
+import { Code, TabItem, Tabs } from "@astrojs/starlight/components";
+
+import { withTag } from "../install-tag";
+
+interface Props {
+  /** The names of the packages, separated by spaces. */
+  packages: string;
+}
+
+const packages = withTag(Astro.props.packages, import.meta.env.BASE_URL);
+const commands = ["npm install", "pnpm add", "yarn add", "bun add"];
+---
+
+<Tabs syncKey="package-manager">
+  {commands.map((command) => (
+    <TabItem label={command.split(" ")[0]}>
+      <Code code={`${command} ${packages}`} lang="sh" />
+    </TabItem>
+  ))}
+</Tabs>
