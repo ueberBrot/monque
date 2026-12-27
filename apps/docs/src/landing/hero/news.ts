@@ -25,7 +25,7 @@ export const newsOf = (processes: Processes, note: string): string => {
 
     const count = lost.filter((job) => job.lease === lease).length;
 
-    return `Process ${owner?.letter} crashed. Its lease ends in ${time}. Then another process takes its ${countOf(count)}.`;
+    return `Process ${owner?.letter} crashed. Its lease ends in ${time}. Then other processes can take its ${countOf(count)}.`;
   }
 
   const takes = [...taken].map(([{ letter }, count], index) =>

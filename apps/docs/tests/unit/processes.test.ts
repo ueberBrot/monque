@@ -101,7 +101,7 @@ describe(newsOf, () => {
     pass(processes, 1);
     processes.crash(b);
 
-    expect(newsOf(processes, "")).toMatch(/^Process B crashed\. .* takes its 3 jobs\.$/u);
+    expect(newsOf(processes, "")).toMatch(/^Process B crashed\. .* can take its 3 jobs\.$/u);
 
     processes.start(a);
 

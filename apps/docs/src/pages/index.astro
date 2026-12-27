@@ -12,6 +12,7 @@ import Start from "../landing/start/start.astro";
 import Unique from "../landing/unique/unique.astro";
 import { prereleaseNotice } from "../versions";
 
+const title = "Monque: background jobs for Node.js and MongoDB";
 const banner = prereleaseNotice(import.meta.env.BASE_URL, true);
 ---
 
@@ -27,7 +28,11 @@ const banner = prereleaseNotice(import.meta.env.BASE_URL, true);
     editUrl: false,
     prev: false,
     next: false,
-    head: [{ tag: "title", content: "Monque: background jobs for Node.js and MongoDB" }],
+    head: [
+      { tag: "title", content: title },
+      { tag: "meta", attrs: { property: "og:title", content: title } },
+      { tag: "meta", attrs: { property: "og:type", content: "website" } },
+    ],
   }}
 >
   <div class="landing not-content">

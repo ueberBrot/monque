@@ -1,19 +1,22 @@
 ---
+import { moduleOf } from "../api-references";
 import { FIGURES, GROUND, WIDTH } from "./figures";
 
 const { entry, id } = Astro.locals.starlightRoute;
 const { title, description, template } = entry.data;
 const drawing = FIGURES.get(id);
+const module = moduleOf(id);
+const summary = module ?? description;
 ---
 
 {
   // A splash page has its own title. The pages of the API reference have long names and no drawing.
   template === "splash" ? null : (
     <div class="title">
-      <h1 id="_top" data-pagefind-weight={id.startsWith("api") ? "0.2" : undefined}>
+      <h1 id="_top" data-pagefind-weight={module ? "0.2" : undefined}>
         {title}
       </h1>
-      {!id.startsWith("api") && <p>{description}</p>}
+      {summary !== title && <p>{summary}</p>}
       {drawing && <svg viewBox={`0 0 ${WIDTH} ${GROUND}`} aria-hidden="true" set:html={drawing} />}
     </div>
   )

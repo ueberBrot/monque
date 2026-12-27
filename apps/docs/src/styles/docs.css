@@ -57,6 +57,13 @@
   --sl-color-purple-high: var(--sl-color-green-high);
 }
 
+/* The fill of the code blocks needs space at both sides. */
+@media (min-width: 50rem) {
+  :root {
+    --sl-content-pad-x: 2rem;
+  }
+}
+
 .sl-markdown-content .sl-heading-wrapper.level-h2:not(:first-child, .not-content *) {
   margin-top: 3rem;
 }
@@ -495,8 +502,22 @@ site-search .pagefind-ui .pagefind-ui__message {
   padding: 0;
   list-style: none;
 }
+.sl-markdown-content .task-list-item {
+  margin-top: 0.4rem;
+  padding-inline-start: 1.6rem;
+}
 .sl-markdown-content .task-list-item input {
-  margin-inline-end: 0.5rem;
+  width: 1rem;
+  margin-inline: -1.6rem 0.34rem;
+  vertical-align: -0.1em;
+}
+/* A type in the API reference has many parts, and TypeDoc puts each member on its own line. */
+.reference .sl-markdown-content :not(pre) > code {
+  padding: 0;
+  background: none;
+}
+.reference .sl-markdown-content li:not(:has(ul, p)) {
+  white-space: pre-line;
 }
 
 /* The fill of a code block is wider than the text, so that code and prose start on one line. */

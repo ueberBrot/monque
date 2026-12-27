@@ -36,17 +36,28 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
 
   addEventListener("load", markLater);
 
-  const panel = document.querySelector(".right-sidebar");
+  /** Scrolls a list until its current link is visible. */
+  const reveal = (list: Element) => {
+    const link = list.querySelector("[aria-current]")?.getBoundingClientRect();
+    const view = list.getBoundingClientRect();
+
+    if (link && (link.top < view.top || link.bottom > view.bottom)) {
+      list.scrollTop += link.top - view.top - view.height / 2;
+    }
+  };
+
+  const contents = document.querySelector(".right-sidebar");
 
   // A long list scrolls with the page.
-  if (panel) {
+  if (contents) {
     new MutationObserver(() => {
-      const link = panel.querySelector("[aria-current]")?.getBoundingClientRect();
-      const view = panel.getBoundingClientRect();
+      reveal(contents);
+    }).observe(contents, { subtree: true, attributeFilter: ["aria-current"] });
+  }
 
-      if (link && (link.top < view.top || link.bottom > view.bottom)) {
-        panel.scrollTop += link.top - view.top - view.height / 2;
-      }
-    }).observe(panel, { subtree: true, attributeFilter: ["aria-current"] });
+  const pages = document.querySelector(".sidebar-pane");
+
+  if (pages) {
+    reveal(pages);
   }
 </script>

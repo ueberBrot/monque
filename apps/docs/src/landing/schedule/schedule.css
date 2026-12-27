@@ -91,6 +91,9 @@
   }
 }
 @media (max-width: 62rem) {
+  .schedule .head {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .schedule .lead,
   .schedule .segments {
     grid-column: 1 / -1;

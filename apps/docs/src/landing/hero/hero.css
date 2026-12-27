@@ -28,7 +28,7 @@
 }
 .hero h1 {
   grid-column: 1 / -1;
-  font-size: clamp(2.75rem, 0.5rem + 6vw, 5.75rem);
+  font-size: min(clamp(2.75rem, 0.5rem + 6vw, 5.75rem), 20vw);
   line-height: 0.98;
 }
 .hero .copy {
@@ -215,6 +215,9 @@
 
 /* The document moves below the text. */
 @media (max-width: 62rem) {
+  .intro {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .hero .copy,
   .document {
     grid-column: 1 / -1;
@@ -243,7 +246,13 @@
     margin-inline: calc((var(--column) - 2900 * var(--unit)) / 2);
   }
   .process .label {
-    padding-inline-end: 0.5rem;
+    padding-inline-end: min(0.5rem, 2vw);
+  }
+  .process strong {
+    font-size: min(1em, 9vw);
+  }
+  .process .button {
+    padding-inline: min(1.1rem, 4vw);
   }
   .document dl {
     display: block;

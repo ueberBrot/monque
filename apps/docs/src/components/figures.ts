@@ -37,7 +37,7 @@ const sheets = `<path class="beam" d="M30 23H270"/><g transform="translate(24 23
 
 const floors = `<g transform="translate(160 ${GROUND}) scale(0.5)">${tower([2, 4])}</g>`;
 
-const team = worker("c", 1, 58, 0.05) + worker("a", 1, 158, 0.05) + worker("b", 1, 258, 0.05);
+const team = worker("c", 1, 58, 0.044) + worker("b", 1, 242, 0.044) + worker("a", 1, 150, 0.044);
 
 /** The drawings for the pages whose topic one can draw. */
 export const FIGURES = new Map([

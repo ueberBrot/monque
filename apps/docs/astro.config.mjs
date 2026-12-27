@@ -9,6 +9,7 @@ import starlightLlmsTxt from "starlight-llms-txt";
 import starlightTypeDoc from "starlight-typedoc";
 import { z } from "zod";
 
+import { apiReferences } from "./src/api-references.ts";
 import { rehypeBaseLinks } from "./src/base-links.ts";
 import { codeThemes } from "./src/code-theme.ts";
 import { versionOne } from "./src/versions.ts";
@@ -18,28 +19,6 @@ const corePackageJsonUrl = new URL("../../packages/core/package.json", import.me
 const { version: coreVersion } = z
   .object({ version: z.string() })
   .parse(JSON.parse(readFileSync(corePackageJsonUrl, "utf-8")));
-
-const apiReferences = [
-  { package: "core", output: "api", label: "Core API" },
-  { package: "effect", output: "api-effect", label: "Effect API" },
-  { package: "tsed", output: "api-tsed", label: "Ts.ED API" },
-  { package: "management", output: "api-management", label: "Management API" },
-  {
-    package: "management",
-    entry: "contract",
-    output: "api-management-contract",
-    label: "Management Contract API",
-  },
-  {
-    package: "management-express",
-    output: "api-management-express",
-    label: "Management Express API",
-  },
-  { package: "management-effect", output: "api-management-effect", label: "Management Effect API" },
-  { package: "dashboard", output: "api-dashboard", label: "Dashboard API" },
-  { package: "dashboard-express", output: "api-dashboard-express", label: "Dashboard Express API" },
-  { package: "dashboard-effect", output: "api-dashboard-effect", label: "Dashboard Effect API" },
-];
 
 // The workflow `deploy-docs.yml` sets the base path of each version.
 const base = process.env.DOCS_BASE ?? "/monque";

@@ -75,8 +75,12 @@
   .unique :is(.calls, .after) {
     order: 2;
   }
+  /* The last two calls, on two lines each. */
   .unique .calls {
-    min-height: 0;
+    min-height: 8rem;
+  }
+  .unique .calls li:nth-child(n + 3) {
+    display: none;
   }
   .unique .drawing text {
     font-size: 27px;

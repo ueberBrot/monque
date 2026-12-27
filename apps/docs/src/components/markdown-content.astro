@@ -7,7 +7,7 @@ const { id } = Astro.locals.starlightRoute;
 const weight = id.startsWith("api") || id === "getting-started/upgrade-to-2" ? 0.2 : 1;
 ---
 
-<div data-pagefind-weight={weight}>
+<div class:list={{ reference: id.startsWith("api") }} data-pagefind-weight={weight}>
   <Default>
     <slot />
   </Default>

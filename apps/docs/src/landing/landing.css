@@ -63,7 +63,7 @@ main:has(.landing) footer {
   margin-inline: auto;
 }
 .room h2 {
-  font-size: clamp(2.125rem, 1.2rem + 3vw, 3.75rem);
+  font-size: min(clamp(2.125rem, 1.2rem + 3vw, 3.75rem), 15vw);
   line-height: 1.02;
 }
 .room .lead {
@@ -195,7 +195,7 @@ main:has(.landing) footer {
 }
 .close .links {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 45%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
   gap: 2rem clamp(1rem, 2.5vw, 2rem);
   max-width: var(--page-width);
   margin-inline: auto;
