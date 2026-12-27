@@ -1,5 +1,6 @@
 ---
 title: Installation
+prev: false
 description: Install the Monque packages and connect to MongoDB.
 ---
 
@@ -31,28 +32,28 @@ For a local deployment with Atlas features, MongoDB also provides the Atlas Loca
   <TabItem label="bun">
 
     ```bash
-    bun add @monque/core mongodb
+    bun add @monque/core@1 mongodb@7
     ```
 
   </TabItem>
   <TabItem label="npm">
 
     ```bash
-    npm install @monque/core mongodb
+    npm install @monque/core@1 mongodb@7
     ```
 
   </TabItem>
   <TabItem label="pnpm">
 
     ```bash
-    pnpm add @monque/core mongodb
+    pnpm add @monque/core@1 mongodb@7
     ```
 
   </TabItem>
   <TabItem label="yarn">
 
     ```bash
-    yarn add @monque/core mongodb
+    yarn add @monque/core@1 mongodb@7
     ```
 
   </TabItem>
@@ -78,7 +79,7 @@ that supported range.
 For an Express application with the dashboard:
 
 ```bash
-bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express mongodb
+bun add @monque/dashboard-express@0 @monque/management-express@0 @monque/management@0 @monque/core@1 express mongodb@7
 ```
 
 Follow [Dashboard setup](/monque/dashboard/express/) for the server configuration. You do not need to
