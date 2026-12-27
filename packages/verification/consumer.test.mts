@@ -28,6 +28,7 @@ describe("isolated package consumption", () => {
     });
 
     const effectConsumer = "effect-consumer.test.mts";
+    const entries = "consumer-entries.mts";
     const esmTypes = "consumer-types.mts";
     const cjsTypes = "consumer-types.cts";
 
@@ -261,7 +262,7 @@ describe("isolated package consumption", () => {
               dependencies.entries().filter(([name]) => name.startsWith("@monque/")),
             ),
           },
-          ["consumer-app.test.mts", "consumer-mongodb.mts", effectConsumer, esmTypes],
+          ["consumer-app.test.mts", "consumer-mongodb.mts", effectConsumer, entries, esmTypes],
         );
 
         await copyFile(
@@ -308,6 +309,7 @@ describe("isolated package consumption", () => {
           MONQUE_VERIFY_URI: mongoContainer.getConnectionString(),
         });
         await checkTypes(directory, esmTypes, cjsTypes);
+        await run("node", [entries], directory);
 
         await run(
           "node",

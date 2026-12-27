@@ -272,14 +272,6 @@ describe("isolated package consumption", () => {
       );
 
       const require = createRequire(import.meta.url);
-      const callable: unknown = expect.any(Function);
-      expect(require("@monque/core")).toMatchObject({ Monque: callable });
-      expect(require("@monque/management-express")).toMatchObject({
-        createManagementExpressRouter: callable,
-      });
-      expect(require("@monque/dashboard-express")).toMatchObject({
-        createDashboardExpressRouter: callable,
-      });
 
       const driverManifest: unknown = require("mongodb/package.json");
       assert.ok(isVersionedPackage(driverManifest));

@@ -398,6 +398,7 @@
       "devDependencies": {
         "@effect/vitest": "catalog:",
         "@monque/core": "workspace:*",
+        "@monque/dashboard": "workspace:*",
         "@monque/dashboard-effect": "workspace:*",
         "@monque/dashboard-express": "workspace:*",
         "@monque/effect": "workspace:*",
