@@ -21,6 +21,7 @@ export const retry = (root: HTMLElement): void => {
   const ground = heightOf(GROUND + 24);
   let failures = 0;
   let nextAttempt: number | undefined;
+  let waits = false;
 
   const create = () => {
     const created = new Solid(layer, { size: CUBE * MONK.scale * 0.78, shadows });
@@ -62,18 +63,23 @@ export const retry = (root: HTMLElement): void => {
     }
   };
 
-  const showButtons = (ended: boolean) => {
+  const showButtons = (stopped: boolean) => {
     const focused = root.contains(document.activeElement);
-    fail.hidden = ended;
-    succeed.hidden = ended;
-    again.hidden = !ended;
+    fail.hidden = stopped;
+    succeed.hidden = stopped;
+    again.hidden = !stopped;
 
     if (focused) {
-      (ended ? again : fail).focus({ preventScroll: true });
+      (stopped ? again : fail).focus({ preventScroll: true });
     }
   };
 
+  const ready = () => {
+    say(`Attempt ${failures + 1} runs`, "Decide how it ends.");
+  };
+
   const comeBack = () => {
+    waits = false;
     light(-1);
     solid.still = false;
     solid.fly(() => HANDS, {
@@ -82,9 +88,10 @@ export const retry = (root: HTMLElement): void => {
       land() {
         solid.mark("claimed");
         monk.classList.remove("alert");
+        ready();
       },
     });
-    loop.start();
+    loop.start(2);
   };
 
   const wait = () => {
@@ -105,7 +112,12 @@ export const retry = (root: HTMLElement): void => {
       `${failures} ${failures === 1 ? "failure" : "failures"} so far. Then attempt ${failures + 1} runs.`,
     );
 
-    if (!calm()) {
+    // With reduced motion, the reader starts the next attempt.
+    if (calm()) {
+      waits = true;
+      again.textContent = `Start attempt ${failures + 1}`;
+      showButtons(true);
+    } else {
       nextAttempt = window.setTimeout(comeBack, 1500 + level * 130);
     }
   };
@@ -156,11 +168,18 @@ export const retry = (root: HTMLElement): void => {
   });
 
   again.addEventListener("click", () => {
+    showButtons(false);
+
+    if (waits) {
+      comeBack();
+
+      return;
+    }
+
     solid.remove();
     solid = create();
     failures = 0;
-    say("Attempt 1 runs", "Decide how it ends.");
-    showButtons(false);
+    ready();
     loop.start(1);
   });
 };

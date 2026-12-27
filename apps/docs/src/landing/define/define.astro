@@ -6,10 +6,11 @@ import { page } from "../../links";
 import { HEIGHT, SLAB } from "./slab";
 
 const { top, front, bottom, hole } = SLAB;
-const checkPayload = await page("core-concepts/workers", "check-the-payload");
+const transactions = page("core-concepts/jobs", "Add jobs in a transaction");
+const checkPayload = page("core-concepts/workers", "Check the payload");
 ---
 
-<section class="room define" aria-labelledby="define-title">
+<section class="room define" id="what-monque-does" aria-labelledby="define-title">
   <div class="inner">
     <div class="text">
       <h2 id="define-title">Define a job once</h2>
@@ -44,6 +45,10 @@ const checkPayload = await page("core-concepts/workers", "check-the-payload");
         TypeScript cannot check jobs that are already stored. Pass a schema, for example from Zod,
         and Monque checks each payload before the worker gets it.{" "}
         <a href={checkPayload}>Check the payload</a>
+      </p>
+      <p class="after">
+        A job can be part of your own MongoDB transaction. MongoDB then stores the job and your
+        other data together, or not at all. <a href={transactions}>Add jobs in a transaction</a>
       </p>
     </div>
     <svg

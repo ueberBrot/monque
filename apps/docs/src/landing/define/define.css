@@ -86,10 +86,10 @@
     align-items: stretch;
   }
   .define .drawing {
-    max-width: 24rem;
-    margin-bottom: 1.5rem;
+    max-width: min(24rem, (100svh - 7rem) * 0.634);
+    margin-block: 0.5rem;
   }
-  .define :is(.sheet, .after) {
+  .define .after {
     order: 2;
   }
 }

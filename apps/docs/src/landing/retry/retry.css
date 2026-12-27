@@ -49,13 +49,18 @@
     align-items: stretch;
   }
   .retry .drawing {
-    order: 2;
-    max-width: 30rem;
-    margin: 1.75rem 0 0;
+    max-width: max(17rem, min(30rem, (100svh - 20rem) * 0.672));
+    margin-top: 1.5rem;
   }
+  /* The text is on the ground of the drawing. */
   .retry .after {
-    order: 1;
-    margin-top: 1.25rem;
+    position: relative;
+    order: 2;
+    margin: 0 calc(var(--gutter) * -1);
+    padding: 1rem var(--gutter) 2rem;
+    background: #125239;
+    color: var(--on-stone);
+    --focus: #fff;
   }
   .retry .drawing text {
     font-size: 29px;

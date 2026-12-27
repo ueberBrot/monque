@@ -1,4 +1,4 @@
-/** The lease of a claimed job. One second on the page is one minute in production. */
+/** The minutes of a lease. One second on the page is one minute in production. */
 export const LEASE = 5;
 
 /** How many jobs a process runs at most, and how many each one has at the start. */
@@ -11,15 +11,13 @@ export interface Process {
   /** The jobs that the process runs. The index is the place of the cube. */
   readonly jobs: (Job | null)[];
   up: boolean;
-  /** Minutes until the leases of the lost jobs end. */
-  lease: number;
 }
 
 export interface Job {
-  /** The process that holds the lease. */
+  /** The process that claimed the job. */
   owner: Process | null;
-  /** The owner crashed, and its lease did not end yet. */
-  lost: boolean;
+  /** Minutes until the lease ends, after the owner crashed. A running owner renews it. */
+  lease: number | null;
   /** Seconds until the job is completed. */
   work: number;
 }
@@ -28,7 +26,8 @@ export interface Reactions {
   added: (job: Job, process: Process, place: number) => void;
   claimed: (job: Job, process: Process, place: number) => void;
   completed: (job: Job) => void;
-  expired: (process: Process) => void;
+  /** A running process found jobs with an old lease and made them pending. */
+  recovered: () => void;
 }
 
 const running = (process: Process) => process.jobs.filter((job) => job !== null).length;
@@ -43,15 +42,15 @@ const give = (job: Job, process: Process): number => {
   return place;
 };
 
-/** Stops a process. Its jobs are lost until their lease ends. */
+/** Stops a process. Its jobs keep their lease, but nobody renews it. */
 export const crash = (process: Process): Job[] => {
   const lost = process.jobs.filter((job) => job !== null);
+  const lease = LEASE - Math.random() * 0.4;
   process.up = false;
-  process.lease = lost.length > 0 ? LEASE - Math.random() * 0.4 : 0;
   process.jobs.fill(null);
 
   for (const job of lost) {
-    job.lost = true;
+    job.lease = lease;
   }
 
   return lost;
@@ -72,7 +71,6 @@ export class Processes {
       letter: "ABC".charAt(index),
       jobs: Array.from({ length: LIMIT }, () => null),
       up: true,
-      lease: LEASE,
     }));
 
     for (const process of this.all) {
@@ -86,26 +84,22 @@ export class Processes {
     return this.all.filter(({ up }) => up);
   }
 
-  lostBy(process: Process): Job[] {
-    return [...this.jobs].filter(({ lost, owner }) => lost && owner === process);
+  /** The jobs of crashed processes. The one with the lease that ends first is the first. */
+  get lost(): Job[] {
+    return [...this.jobs]
+      .filter(({ lease }) => lease !== null)
+      .toSorted((a, b) => (a.lease ?? 0) - (b.lease ?? 0));
   }
 
   /** A process that starts again has a new ID, so its old leases still have to end. */
   start(process: Process): void {
     process.up = true;
     this.#nextJob = 0.2;
-
-    if (this.lostBy(process).length === 0) {
-      process.lease = LEASE;
-    }
   }
 
   /** `busy` adds and completes jobs. Without it, only a crash changes something. */
   step(seconds: number, busy: boolean): void {
-    for (const process of this.all) {
-      this.#burn(process, seconds);
-    }
-
+    this.#burn(seconds);
     this.#nextClaim -= seconds;
 
     if (this.#nextClaim < 0) {
@@ -123,28 +117,24 @@ export class Processes {
     }
   }
 
-  #burn(process: Process, seconds: number): void {
-    const lost = this.lostBy(process);
+  #burn(seconds: number): void {
+    for (const job of this.lost) {
+      job.lease = Math.max(0, (job.lease ?? 0) - seconds);
+    }
 
-    if (lost.length === 0) {
+    const ended = this.lost.filter(({ lease }) => lease === 0);
+
+    if (ended.length === 0 || this.alive.length === 0) {
       return;
     }
 
-    process.lease = Math.max(0, process.lease - seconds);
-
-    if (process.lease === 0) {
-      for (const job of lost) {
-        job.owner = null;
-        job.lost = false;
-      }
-
-      if (process.up) {
-        process.lease = LEASE;
-      }
-
-      this.#nextClaim = 0.55;
-      this.#react.expired(process);
+    for (const job of ended) {
+      job.owner = null;
+      job.lease = null;
     }
+
+    this.#nextClaim = 0.55;
+    this.#react.recovered();
   }
 
   #claim(): void {
@@ -163,7 +153,7 @@ export class Processes {
 
   #work(seconds: number): void {
     for (const job of this.jobs) {
-      if (job.owner !== null && !job.lost) {
+      if (job.owner !== null && job.lease === null) {
         job.work -= seconds;
 
         if (job.work < 0) {
@@ -189,7 +179,7 @@ export class Processes {
   }
 
   #add(process: Process): void {
-    const job: Job = { owner: null, lost: false, work: 7 + Math.random() * 9 };
+    const job: Job = { owner: null, lease: null, work: 7 + Math.random() * 9 };
     this.jobs.add(job);
     this.#react.added(job, process, give(job, process));
   }

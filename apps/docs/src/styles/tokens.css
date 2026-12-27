@@ -136,6 +136,9 @@
   transform: scale(0.55, 0.8);
 }
 
+.solid {
+  pointer-events: none;
+}
 .solid path {
   stroke: var(--outline);
   stroke-width: var(--line, 7px);
@@ -255,6 +258,7 @@
   transform: scale(0.97);
 }
 .button.plain {
+  border-color: light-dark(var(--outline), var(--edge));
   background: var(--card);
   color: var(--fg);
 }

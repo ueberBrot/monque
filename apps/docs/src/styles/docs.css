@@ -116,6 +116,9 @@ header.header {
   color: inherit;
   cursor: pointer;
 }
+.theme-button > span {
+  display: grid;
+}
 .theme-button svg {
   transition: transform 260ms var(--ease-out);
 }
@@ -280,7 +283,9 @@ site-search dialog {
   background: var(--lip);
 }
 .mast > div {
+  flex: 1;
   align-self: center;
+  min-width: 0;
   padding: 1.2rem 0 1.2rem 1.6rem;
 }
 .mast h1,
@@ -311,12 +316,32 @@ site-search dialog {
   color: var(--fg);
   font-size: clamp(1.5rem, 1.1rem + 1.4vw, 2.1rem);
 }
-@media (max-width: 36rem) {
+/* A long title needs the full width, so the drawing is beside the description. */
+.content-panel:has(.mast) .sl-container {
+  container-type: inline-size;
+}
+@container (max-width: 34rem) {
+  .mast {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 30%;
+    gap: 0.5rem 1rem;
+  }
   .mast > div {
-    padding-inline-start: 1rem;
+    display: contents;
+  }
+  .mast h1 {
+    grid-column: 1 / -1;
+    padding: 1.1rem 1rem 0;
+    font-size: min(var(--sl-text-h1), 8.6cqi);
+  }
+  .mast p {
+    align-self: start;
+    margin-top: 0;
+    padding: 0 0 1.2rem 1rem;
   }
   .mast svg {
-    flex-basis: 30%;
+    align-self: end;
+    width: 100%;
   }
 }
 .content-panel:has(.mast, .plain-title) {

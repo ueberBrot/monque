@@ -1,6 +1,8 @@
 /* The start page. Every section is one floor of a building, with a beam as its ceiling. */
 .landing {
   --gutter: clamp(1rem, 4.5vw, 4.5rem);
+  /* The space beside the text, which has the same width in every section. */
+  --side: max(var(--gutter), 50% - 42rem);
   font: 400 1.0625rem/1.6 var(--text);
   color: var(--fg);
 }
@@ -84,6 +86,7 @@ main {
   width: 100%;
   height: auto;
   overflow: visible;
+  pointer-events: none;
 }
 
 .sheet {
@@ -171,6 +174,13 @@ main {
   .room .drawing {
     order: 1;
     align-self: center;
+  }
+}
+
+/* The demos need the script. The text explains the same without them. */
+@media (scripting: none) {
+  .landing :is(.button:not([href]), .outcome, .choices, .segments, .calls) {
+    display: none;
   }
 }
 

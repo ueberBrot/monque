@@ -70,7 +70,7 @@ export const unique = (root: HTMLElement): void => {
 
     const id = (bay.job?.id ?? 0).toString(16);
     report(
-      `enqueue(…, "${bay.key}")`,
+      `enqueue(…, { uniqueKey: "${bay.key}" })`,
       `${stored ? "same" : "new"} job …${id}`,
       stored ? "same" : "new",
     );
@@ -149,4 +149,6 @@ export const unique = (root: HTMLElement): void => {
     report("The jobs ended", "The keys are free again", "");
     loop.start(2);
   });
+
+  loop.start(2);
 };

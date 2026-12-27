@@ -21,6 +21,20 @@
   font-family: var(--mono);
   font-size: 14px;
 }
+/* The drawing shrinks on phones, so the text grows. */
+@media (max-width: 30rem) {
+  .diagram {
+    width: calc(100% + 2rem);
+    max-width: none;
+    margin-inline: -1rem;
+  }
+  .diagram text {
+    font-size: 17px;
+  }
+  .diagram :is(.name, .code) {
+    font-size: 16.5px;
+  }
+}
 .diagram .middle {
   text-anchor: middle;
 }

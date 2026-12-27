@@ -4,7 +4,7 @@ import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
 import { HEIGHT, JOB, RAIL, Row } from "./row";
 
-const recurring = await page("core-concepts/scheduling");
+const recurring = page("core-concepts/scheduling");
 const row = new Row(1200);
 const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
 ---

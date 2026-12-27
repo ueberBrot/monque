@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { rehypeBaseLinks } from "./src/base-links.ts";
 import { codeThemes } from "./src/code-theme.ts";
+import { remarkInstallTag } from "./src/install-tag.ts";
 import { versionOne } from "./src/versions.ts";
 
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
@@ -66,7 +67,10 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified({ rehypePlugins: [[rehypeBaseLinks, base]] }),
+    processor: unified({
+      rehypePlugins: [[rehypeBaseLinks, base]],
+      remarkPlugins: [[remarkInstallTag, base]],
+    }),
   },
   site: "https://ueberBrot.github.io",
   fonts: [
@@ -224,9 +228,11 @@ export default defineConfig({
           tag: "meta",
           attrs: {
             property: "og:image",
-            content: "https://ueberBrot.github.io/monque/favicon.svg",
+            content: `https://ueberBrot.github.io${base}/social-card.png`,
           },
         },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
       ],
       plugins: [
         starlightLlmsTxt(),

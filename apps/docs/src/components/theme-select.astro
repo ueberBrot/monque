@@ -2,27 +2,40 @@
 import { Icon } from "@astrojs/starlight/components";
 ---
 
-<button class="theme-button" type="button" aria-label="Change between the light and the dark theme">
-  <Icon name="moon" class="for-light" size="1.35rem" />
-  <Icon name="sun" class="for-dark" size="1.35rem" />
+<button class="theme-button" type="button">
+  <span class="for-light">
+    <Icon name="moon" size="1.35rem" />
+    <span class="sr-only">Use the dark theme</span>
+  </span>
+  <span class="for-dark">
+    <Icon name="sun" size="1.35rem" />
+    <span class="sr-only">Use the light theme</span>
+  </span>
 </button>
 
 <script>
   // Starlight reads this value before it shows the page.
   const KEY = "starlight-theme";
   const system = matchMedia("(prefers-color-scheme: light)");
+  const systemTheme = () => (system.matches ? "light" : "dark");
   const { dataset } = document.documentElement;
 
   for (const button of document.querySelectorAll(".theme-button")) {
     button.addEventListener("click", () => {
       dataset.theme = dataset.theme === "light" ? "dark" : "light";
-      localStorage.setItem(KEY, dataset.theme);
+
+      // The site follows the system again after the reader chose the same theme.
+      if (dataset.theme === systemTheme()) {
+        localStorage.removeItem(KEY);
+      } else {
+        localStorage.setItem(KEY, dataset.theme);
+      }
     });
   }
 
   system.addEventListener("change", () => {
     if (!localStorage.getItem(KEY)) {
-      dataset.theme = system.matches ? "light" : "dark";
+      dataset.theme = systemTheme();
     }
   });
 </script>

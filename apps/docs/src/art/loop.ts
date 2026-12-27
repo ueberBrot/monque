@@ -20,9 +20,11 @@ export class Loop {
   #last = 0;
   #frame: number | undefined;
   #visible = false;
+  #paused = false;
   readonly #observer: IntersectionObserver;
+  /** Long enough for every scene to end, if the reader turns motion off in the middle of it. */
   readonly #change = () => {
-    this.start();
+    this.start(9);
   };
 
   constructor(node: Element, scene: Scene) {
@@ -48,10 +50,23 @@ export class Loop {
       }
 
       this.#scene.draw();
-    } else if (this.#visible && this.#frame === undefined) {
+    } else if (this.#runs && this.#frame === undefined) {
       this.#last = performance.now();
       this.#frame = requestAnimationFrame(this.#run);
     }
+  }
+
+  get #runs(): boolean {
+    return this.#visible && !this.#paused && !calm();
+  }
+
+  get paused(): boolean {
+    return this.#paused;
+  }
+
+  set paused(paused: boolean) {
+    this.#paused = paused;
+    this.start();
   }
 
   /** Ends the scene for good. */
@@ -71,9 +86,6 @@ export class Loop {
     this.#time += seconds;
     this.#scene.step(seconds, this.#time);
     this.#scene.draw();
-    this.#frame =
-      this.#visible && !calm() && this.#scene.moves()
-        ? requestAnimationFrame(this.#run)
-        : undefined;
+    this.#frame = this.#runs && this.#scene.moves() ? requestAnimationFrame(this.#run) : undefined;
   };
 }

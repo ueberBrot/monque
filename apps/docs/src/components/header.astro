@@ -6,7 +6,7 @@ import { versionOne } from "../versions";
 import SiteTitle from "./site-title.astro";
 import ThemeSelect from "./theme-select.astro";
 
-const quickStart = await page("getting-started/quick-start");
+const quickStart = page("getting-started/quick-start");
 const { label, href } = versionOne(import.meta.env.BASE_URL);
 ---
 

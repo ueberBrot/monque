@@ -1,26 +1,30 @@
-import { getEntry, render } from "astro:content";
-
 import { withBase } from "./base-links";
 
-/** The link to a page of the docs. The build stops if the page or the heading does not exist. */
-export const page = async (id: string, heading?: string): Promise<string> => {
-  const entry = await getEntry("docs", id);
+const base = import.meta.env.BASE_URL.replace(/\/$/u, "");
 
-  if (!entry) {
+const sources = import.meta.glob<string>("./content/docs/**/*.mdx", {
+  eager: true,
+  import: "default",
+  query: "?raw",
+});
+
+/** The link to a guide, or to one of its headings. The build stops if one of them does not exist. */
+export const page = (id: string, heading?: string): string => {
+  const source = sources[`./content/docs/${id}.mdx`];
+
+  if (source === undefined) {
     throw new Error(`The docs have no page ${id}`);
   }
 
-  const link = withBase(`/monque/${id}/`, import.meta.env.BASE_URL.replace(/\/$/u, ""));
+  const link = withBase(`/monque/${id}/`, base);
 
   if (heading === undefined) {
     return link;
   }
 
-  const { headings } = await render(entry);
-
-  if (!headings.some(({ slug }) => slug === heading)) {
+  if (!source.includes(`# ${heading}\n`)) {
     throw new Error(`The page ${id} has no heading ${heading}`);
   }
 
-  return `${link}#${heading}`;
+  return `${link}#${heading.toLowerCase().replaceAll(" ", "-")}`;
 };

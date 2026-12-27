@@ -40,6 +40,8 @@ export const schedule = (root: HTMLElement): void => {
   let current = -1;
   let runs = true;
   let missed = 0;
+  /** What happens when the cube is at the bell. */
+  let arrival: { timer: number; land: () => void } | null = null;
 
   const cron = () => find(root, "input[name=cron]:checked", HTMLInputElement).value;
 
@@ -64,8 +66,20 @@ export const schedule = (root: HTMLElement): void => {
     moves: () => solid.moves,
   });
 
+  /** Ends the last jump at once. Without `land`, the jump has no effect. */
+  const arrive = (land: boolean) => {
+    const ended = arrival;
+    arrival = null;
+    clearTimeout(ended?.timer);
+
+    if (land) {
+      ended?.land();
+    }
+  };
+
   /** Shows the next dates after `from`. */
   const fill = (from: Date) => {
+    arrive(false);
     dates = nextDates(cron(), from, row.bells);
     current = -1;
 
@@ -113,7 +127,16 @@ export const schedule = (root: HTMLElement): void => {
   const jump = (index: number, arc: number, land: () => void) => {
     const place: Vector = [row.x(index), height, 0];
     solid.fly(() => place, { arc, duration: 0.75 });
-    setTimeout(land, calm() ? 0 : 390);
+    arrive(true);
+    arrival = {
+      land,
+      timer: window.setTimeout(
+        () => {
+          arrive(true);
+        },
+        calm() ? 0 : 390,
+      ),
+    };
     loop.start(2);
   };
 

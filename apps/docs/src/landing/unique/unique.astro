@@ -4,7 +4,7 @@ import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
 import { BAYS, FLOOR } from "./shelf";
 
-const duplicates = await page("core-concepts/jobs", "prevent-duplicates");
+const duplicates = page("core-concepts/jobs", "Prevent duplicates");
 ---
 
 <section class="room unique" aria-labelledby="unique-title">
@@ -49,7 +49,7 @@ const duplicates = await page("core-concepts/jobs", "prevent-duplicates");
       </div>
       <ol class="calls" reversed aria-label="Example calls, newest first" aria-live="polite">
         <li>
-          <span>enqueue(…, "user-123")</span>
+          <span>{`enqueue(…, { uniqueKey: "${BAYS[0].key}" })`}</span>
           <span class="new">new job …3ad0</span>
         </li>
       </ol>

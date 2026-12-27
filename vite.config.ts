@@ -246,7 +246,7 @@ export default defineConfig({
   test: {
     projects: [
       "packages/*/vite.config.ts",
-      "apps/dashboard-dev/vite.config.ts",
+      "apps/*/vite.config.ts",
       "examples/effect-host/vite.config.ts",
       { test: { name: "ci", include: ["scripts/ci/tests/**/*.test.ts"] } },
     ],

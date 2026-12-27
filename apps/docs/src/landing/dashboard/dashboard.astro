@@ -6,7 +6,7 @@ import jobsDark from "../../../../../assets/dashboard/jobs-dark.png";
 import jobsLight from "../../../../../assets/dashboard/jobs-light.png";
 import { page } from "../../links";
 
-const setup = await page("dashboard/setup");
+const setup = page("dashboard/setup");
 
 const picture = {
   alt: "The list of jobs in the Dashboard, with filters, status and actions",
@@ -15,7 +15,7 @@ const picture = {
 };
 ---
 
-<section class="room dashboard" aria-labelledby="dashboard-title">
+<section class="room dashboard" id="dashboard" aria-labelledby="dashboard-title">
   <div class="inner">
     <div class="head">
       <h2 id="dashboard-title">Look inside with the Dashboard</h2>

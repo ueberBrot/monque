@@ -1,5 +1,6 @@
 ---
 import "./hero.css";
+import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
 import { FIGURE, figure } from "./figure";
 import Sky from "./sky.astro";
@@ -10,8 +11,8 @@ const processes = [
   { letter: "C", kind: "c", jobs: 2 },
 ] as const;
 
-const quickStart = await page("getting-started/quick-start");
-const leases = await page("advanced/heartbeat");
+const quickStart = page("getting-started/quick-start");
+const leases = page("advanced/heartbeat");
 ---
 
 <section class="hero" aria-labelledby="_top">
@@ -30,7 +31,16 @@ const leases = await page("advanced/heartbeat");
         <button class="button act" type="button" data-crash>
           Crash a process
         </button>
+        <button class="button plain pause" type="button" data-pause aria-label="Pause the scene">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="bars" d="M7 5v14M17 5v14"></path>
+            <path class="play" d="M7 4v16l13-8z"></path>
+          </svg>
+        </button>
       </div>
+      <p class="news" data-news>
+        These processes share the jobs of one collection.
+      </p>
     </div>
     <div class="steps">
       {processes.map(({ letter, kind, jobs }) => (
@@ -56,7 +66,10 @@ const leases = await page("advanced/heartbeat");
     </div>
     <svg class="stage" aria-hidden="true"></svg>
     <div class="document">
-      <h2>The job with the white band, in MongoDB</h2>
+      <h2>
+        <svg viewBox="0 0 24 24" aria-hidden="true" set:html={cube(12, 12, 13, "shown claimed")} />
+        This job in MongoDB
+      </h2>
       <dl>
         <div>
           <dt>name</dt>
@@ -73,16 +86,16 @@ const leases = await page("advanced/heartbeat");
           <dd data-field="claimedBy">process-a</dd>
         </div>
         <div>
-          <dt>lease</dt>
-          <dd data-field="lease">renewed every 30 s</dd>
+          <dt>leaseExpiresAt</dt>
+          <dd data-field="leaseExpiresAt">in 5:00 min</dd>
         </div>
       </dl>
     </div>
   </div>
   <p class="note">
-    An example. One second here is one minute in production. The incense stick is the lease: a
-    process renews it while it works. After a crash it burns down in about 5 minutes, and then
-    another process takes the jobs. <a href={leases}>Crashes and leases</a>
+    This scene is an example. One second here is one minute in production. The incense stick is the
+    lease of the jobs. A process renews it while it runs, so it burns down only after a crash.{" "}
+    <a href={leases}>Crashes and leases</a>
   </p>
   <p class="sr-only" role="status" data-live></p>
 </section>

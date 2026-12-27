@@ -15,7 +15,9 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
   const contents = document.querySelector<HTMLElement>(".contents");
   const stick = contents?.querySelector<HTMLElement>(".stick");
 
-  if (contents && stick) {
+  const panel = contents?.closest(".right-sidebar");
+
+  if (contents && stick && panel) {
     const burn = () => {
       const current = contents.querySelector("[aria-current]");
 
@@ -25,6 +27,13 @@ import Default from "@astrojs/starlight/components/TableOfContents.astro";
         const burned = Math.max(0, link.top + link.height / 2 - box.top);
         stick.style.setProperty("--burned", `${burned}px`);
         stick.style.setProperty("--left", String(1 - burned / box.height));
+
+        // A long list scrolls with the page, so the current link stays in the middle.
+        const view = panel.getBoundingClientRect();
+
+        if (link.top < view.top || link.bottom > view.bottom) {
+          panel.scrollTop += link.top - view.top - view.height / 2;
+        }
       }
     };
 

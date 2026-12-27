@@ -2,20 +2,17 @@
 import "./start.css";
 import { Code, Tabs, TabItem } from "@astrojs/starlight/components";
 
+import { withTag } from "../../install-tag";
 import { page } from "../../links";
 
-const quickStart = await page("getting-started/quick-start");
-const packages = await page("getting-started/packages");
+const quickStart = page("getting-started/quick-start");
+const packages = page("getting-started/packages");
+const inspiredBy = page("getting-started/packages", "Inspired by");
 
-const tag = import.meta.env.BASE_URL.startsWith("/monque/next") ? "@next" : "";
-const names = `@monque/core${tag} mongodb@7`;
-
-const installs = [
-  { manager: "bun", command: `bun add ${names}` },
-  { manager: "npm", command: `npm install ${names}` },
-  { manager: "pnpm", command: `pnpm add ${names}` },
-  { manager: "yarn", command: `yarn add ${names}` },
-];
+const installs = ["bun add", "npm install", "pnpm add", "yarn add"].map((install) => ({
+  manager: install.split(" ")[0],
+  command: withTag(`${install} @monque/core mongodb@7`, import.meta.env.BASE_URL),
+}));
 
 const example = `import { defineJob, Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
@@ -34,7 +31,7 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
 `;
 ---
 
-<section class="room start" aria-labelledby="start-title">
+<section class="room start" id="packages" aria-labelledby="start-title">
   <div class="inner">
     <div class="text">
       <h2 id="start-title">Run your first job</h2>
@@ -54,6 +51,9 @@ await monque.enqueue(sendEmail, { to: "ada@example.com" });
           See all packages
         </a>
       </div>
+      <p class="after" id="inspired-by">
+        Monque learned from <a href={inspiredBy}>other job queues</a>.
+      </p>
     </div>
     <div class="snippets">
       <Tabs syncKey="package-manager">

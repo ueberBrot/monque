@@ -88,6 +88,9 @@ jobs:
       - name: Check documentation types
         run: vp run --filter @monque/docs --ignore-depends-on type-check
 
+      - name: Test documentation code
+        run: vp run @monque/docs#test:unit
+
       - name: Build apps
         env:
           RUNTIME_CHECKS: ${{ needs.quality.outputs.runtime }}

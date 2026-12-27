@@ -26,6 +26,9 @@ slow.
 - `src/art/` draws the monks, cubes and buildings as SVG. The start page, the page titles and the diagrams
   in `src/diagrams/` use them.
 - The colors are in `src/styles/tokens.css`. `src/styles/docs.css` applies them to Starlight.
+- Write install commands without a tag. In the docs of a prerelease, `src/install-tag.ts` adds `@next` to each
+  Monque package.
 - To give a page its own drawing beside the title, add it to `src/components/figures.ts`.
 
-Before you open a pull request, build the site. The build fails if a link inside the site is broken.
+`vp run @monque/docs#test:unit` tests the logic of the demos on the start page. Before you open a pull
+request, build the site. The build fails if a link inside the site is broken.

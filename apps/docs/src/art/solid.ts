@@ -82,7 +82,6 @@ export class Solid {
   spin: Vector = ORIGIN;
   rotation: Quaternion = UPRIGHT;
   opacity = 1;
-  scale = 1;
   /** Without this, a held solid moves up and down a little. */
   still = false;
   motion: Motion = { kind: "resting" };
@@ -92,6 +91,8 @@ export class Solid {
   readonly #bands: SVGPathElement[];
   readonly #shadow: SVGEllipseElement | undefined;
   readonly #phase = Math.random() * 2 * Math.PI;
+  /** From 0 to 1 while the solid appears. */
+  #grown = 1;
   #drawn = "";
 
   constructor(layer: Element, { size, form = POLYHEDRA.cube, shadows }: Options) {
@@ -116,6 +117,20 @@ export class Solid {
     this.#shadow?.remove();
   }
 
+  /** Lets the solid appear at its place. */
+  appear(): void {
+    this.#grown = 0;
+  }
+
+  /** Puts a held or flying solid at its place, for example after the place moved. */
+  settle(): void {
+    if (this.motion.kind === "held" || this.motion.kind === "flying") {
+      this.hold(this.motion.place);
+      this.rotation = UPRIGHT;
+      this.#grown = 1;
+    }
+  }
+
   hold(place: Place): void {
     this.motion = { kind: "held", place };
     this.position = place();
@@ -135,6 +150,7 @@ export class Solid {
 
   step(seconds: number, time: number, world: World): void {
     const { motion } = this;
+    this.#grown = Math.min(1, this.#grown + seconds / 0.4);
 
     if (motion.kind === "flying") {
       this.#fly(motion, seconds);
@@ -272,11 +288,13 @@ export class Solid {
   draw(floor?: number): void {
     const [x, height, z] = this.position;
     const y = z * SIN - height * COS;
+    const grown = easeOut(this.#grown);
+    const opacity = this.opacity * grown;
     this.node.setAttribute(
       "transform",
-      `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${this.scale.toFixed(3)})`,
+      `translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${(0.6 + 0.4 * grown).toFixed(3)})`,
     );
-    this.node.style.opacity = this.opacity.toFixed(2);
+    this.node.style.opacity = opacity.toFixed(2);
 
     if (this.#shadow && floor !== undefined) {
       const near = clamp(1 - (height - floor) / (this.size * 9), 0, 1);
@@ -284,7 +302,7 @@ export class Solid {
         "transform",
         `translate(${x.toFixed(1)} ${(z * SIN - floor * COS).toFixed(1)}) scale(${(this.size * (0.95 - near * 0.1)).toFixed(1)} ${(this.size * 0.5).toFixed(1)})`,
       );
-      this.#shadow.style.opacity = (near ** 2 * 0.34 * this.opacity).toFixed(2);
+      this.#shadow.style.opacity = (near ** 2 * 0.34 * opacity).toFixed(2);
     }
 
     const key = [...this.rotation, this.size].map((value) => value.toFixed(3)).join(" ");

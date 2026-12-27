@@ -9,32 +9,32 @@ const groups = [
   {
     title: "Learn",
     links: [
-      ["Jobs", await page("core-concepts/jobs")],
-      ["Workers", await page("core-concepts/workers")],
-      ["Production checklist", await page("advanced/production-checklist")],
+      ["Jobs", page("core-concepts/jobs")],
+      ["Workers", page("core-concepts/workers")],
+      ["Production checklist", page("advanced/production-checklist")],
     ],
   },
   {
     title: "Connect",
     links: [
-      ["Ts.ED", await page("integrations/tsed")],
-      ["Effect", await page("integrations/effect")],
-      ["OpenTelemetry", await page("integrations/opentelemetry")],
+      ["Ts.ED", page("integrations/tsed")],
+      ["Effect", page("integrations/effect")],
+      ["OpenTelemetry", page("integrations/opentelemetry")],
     ],
   },
   {
     title: "Operate",
     links: [
-      ["Dashboard", await page("dashboard/setup")],
-      ["Management API", await page("management/surface")],
-      ["Several processes", await page("advanced/atomic-claim")],
+      ["Dashboard", page("dashboard/setup")],
+      ["Management API", page("management/surface")],
+      ["Several processes", page("advanced/atomic-claim")],
     ],
   },
   {
     title: "Project",
     links: [
       ["GitHub", "https://github.com/ueberBrot/monque"],
-      ["Packages", await page("getting-started/packages")],
+      ["Packages", page("getting-started/packages")],
       [older.label, older.href],
       ["ISC license", "https://github.com/ueberBrot/monque/blob/main/LICENSE"],
     ],
