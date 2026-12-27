@@ -8,12 +8,12 @@ import type { BulkOperationResult, JobSelector } from "@monque/core";
 import type { ManagementAuthorizationInput, ManagementMonque } from "@monque/management";
 import { fromPartial } from "@total-typescript/shoehorn";
 import express from "express";
-import type { ErrorRequestHandler, Express, RequestHandler } from "express";
+import type { Express, RequestHandler } from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createManagementExpressRouter } from "@/index";
-import type { ManagementExpressOpenApiOptions, ManagementExpressRouterOptions } from "@/index";
+import type { ManagementExpressContext, ManagementExpressRouterOptions } from "@/index";
 
 const createManagementMonque = (overrides: Partial<ManagementMonque> = {}) =>
   fromPartial<ManagementMonque>({
@@ -28,22 +28,14 @@ const createBulkAction = () =>
     .fn<(selector: JobSelector) => Promise<BulkOperationResult>>()
     .mockResolvedValue({ count: 2, errors: [] });
 
-const createManagementApp = function createManagementApp<TContext>(
-  options: ManagementExpressRouterOptions<TContext>,
+const createManagementApp = function createManagementApp(
+  options: ManagementExpressRouterOptions,
 ): Express {
   const app = express();
 
   app.use("/monque", createManagementExpressRouter(options));
 
   return app;
-};
-
-const failHostCallback = (): never => {
-  throw new Error("Host callback failed");
-};
-
-const sendErrorJson: ErrorRequestHandler = (error, _req, res, _next) => {
-  res.status(500).json({ error: error instanceof Error ? error.message : String(error) });
 };
 
 const listen = async (app: Express) => {
@@ -63,7 +55,7 @@ const listen = async (app: Express) => {
 
 describe("Express Management Adapter", () => {
   it.each(["HTTP", "RPC"] as const)(
-    "applies host authentication and request context to %s",
+    "applies host authentication and gives the Express request to the hooks for %s",
     async (transport) => {
       const app = express();
       app.use(
@@ -79,8 +71,7 @@ describe("Express Management Adapter", () => {
         },
         createManagementExpressRouter({
           monque: createManagementMonque(),
-          context: ({ req }) => req.get("x-session"),
-          authorize: ({ context }) => context === "operator",
+          authorize: ({ context: { req } }) => req.get("x-session") === "operator",
         }),
       );
 
@@ -149,17 +140,13 @@ describe("Express Management Adapter", () => {
   it("uses the options that a class instance inherits", async () => {
     const deleteJobs = createBulkAction();
 
-    class Options implements ManagementExpressRouterOptions<string> {
+    class Options implements ManagementExpressRouterOptions {
       public readonly monque = createManagementMonque({ deleteJobs });
 
-      private readonly role = "operator";
+      private readonly allowed = "read";
 
-      context() {
-        return this.role;
-      }
-
-      authorize({ action, context }: ManagementAuthorizationInput<string>) {
-        return action === "read" && context === this.role;
+      authorize({ action }: ManagementAuthorizationInput<ManagementExpressContext>) {
+        return action === this.allowed;
       }
     }
 
@@ -436,7 +423,7 @@ describe("Express Management Adapter", () => {
     const app = createManagementApp({
       monque: createManagementMonque(),
       openApi: {
-        path: "docs/openapi.json",
+        path: "/docs/openapi.json",
         serverUrl: "https://ops.example.test/monque",
       },
     });
@@ -447,46 +434,6 @@ describe("Express Management Adapter", () => {
     await request(app).get("/monque/openapi.json").expect(404);
   });
 
-  it("resolves the server of the OpenAPI document from the request", async () => {
-    const app = createManagementApp({
-      monque: createManagementMonque(),
-      openApi: {
-        serverUrl: async ({ req, res }) => {
-          res.setHeader("x-openapi-server-source", "resolver");
-
-          return await Promise.resolve(
-            `https://${req.get("x-forwarded-host") ?? req.get("host")}${req.baseUrl}`,
-          );
-        },
-      },
-    });
-
-    const response = await request(app)
-      .get("/monque/openapi.json")
-      .set("x-forwarded-host", "ops.example.test")
-      .expect(200)
-      .expect("x-openapi-server-source", "resolver");
-
-    expect(response.body).toHaveProperty("servers", [{ url: "https://ops.example.test/monque" }]);
-  });
-
-  it("calls the server URL resolver as a method of its options", async () => {
-    const openApi: ManagementExpressOpenApiOptions = {
-      path: "/docs.json",
-      serverUrl() {
-        return `https://ops.example.test${this.path ?? ""}`;
-      },
-    };
-
-    const app = createManagementApp({ monque: createManagementMonque(), openApi });
-
-    const response = await request(app).get("/monque/docs.json").expect(200);
-
-    expect(response.body).toHaveProperty("servers", [
-      { url: "https://ops.example.test/docs.json" },
-    ]);
-  });
-
   it("serves no OpenAPI document when it is disabled", async () => {
     const app = createManagementApp({ monque: createManagementMonque(), openApi: false });
 
@@ -494,22 +441,5 @@ describe("Express Management Adapter", () => {
     const health = await request(app).get("/monque/api/v1/health");
 
     expect([document.status, health.status]).toStrictEqual([404, 200]);
-  });
-
-  it.each([
-    ["server URL resolver", "/monque/openapi.json"],
-    ["context factory", "/monque/api/v1/health"],
-  ])("passes an error of the %s to the Express error handler", async (_, path) => {
-    const app = createManagementApp({
-      monque: createManagementMonque(),
-      context: failHostCallback,
-      openApi: { serverUrl: failHostCallback },
-    });
-
-    app.use(sendErrorJson);
-
-    const response = await request(app).get(path);
-
-    expect(response).toMatchObject({ status: 500, body: { error: "Host callback failed" } });
   });
 });

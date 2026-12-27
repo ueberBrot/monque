@@ -1,13 +1,12 @@
 /* oxlint-disable sonarjs/no-redundant-optional -- With `exactOptionalPropertyTypes`, `?` alone rejects a value that is explicitly undefined. */
 import type {
   ManagementAuthorizationInput,
+  ManagementHandlerOptions,
   ManagementMonque,
-  ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementTextSerializationInput,
 } from "@monque/management";
 import type * as Effect from "effect/Effect";
-import type { HttpServerRequest } from "effect/http";
 
 type EffectMethod<F> = F extends (...args: infer A) => infer B
   ? (...args: A) => Effect.Effect<Awaited<B>, unknown>
@@ -24,58 +23,50 @@ export type ManagementEffects = {
       | (undefined extends ManagementMonque[K] ? undefined : never);
 };
 
-type PayloadSerializer<TContext, R> = (
-  input: ManagementPayloadSerializationInput<TContext>,
+type PayloadSerializer<R> = (
+  input: Omit<ManagementPayloadSerializationInput, "context">,
 ) => Effect.Effect<unknown, unknown, R>;
 
 /** The scheduler and the hooks as Effects. */
-interface ManagementHostEffects<TContext, R> {
-  /** Scheduler or facade behind the management endpoints. Its Effects need no services. */
+interface ManagementHostEffects<R> {
+  /** Scheduler or facade behind the endpoints. Its Effects need no services. */
   monque: ManagementEffects;
-  /** Called before every read and mutation, except the health check. `false` responds with `403`. */
+  /**
+   * Called before every read and action, except the health check. `false` responds with `403`. Fail with
+   * a `ManagementError` to choose another status.
+   */
   authorize?:
-    | ((input: ManagementAuthorizationInput<TContext>) => Effect.Effect<boolean, unknown, R>)
+    | ((input: Omit<ManagementAuthorizationInput, "context">) => Effect.Effect<boolean, unknown, R>)
     | undefined;
-  /** Default payload serializer for returned jobs. */
-  serializePayload?: PayloadSerializer<TContext, R> | undefined;
+  /** Payload serializer for all jobs. Without it, the API returns the stored payload. */
+  serializePayload?: PayloadSerializer<R> | undefined;
   /** Payload serializers by job name. They take precedence over `serializePayload`. */
-  serializePayloadByJobName?: Record<string, PayloadSerializer<TContext, R>> | undefined;
+  serializePayloadByJobName?: Record<string, PayloadSerializer<R>> | undefined;
   /**
    * Serializer for `failureReason` and `uniqueKey`, also in summaries. These texts can repeat values
    * of the payload, and the payload serializers do not change them. `null` leaves the text out.
    */
   serializeText?:
     | ((
-        input: ManagementTextSerializationInput<TContext>,
+        input: Omit<ManagementTextSerializationInput, "context">,
       ) => Effect.Effect<string | null, unknown, R>)
     | undefined;
 }
 
 /**
- * The hooks run with the services, the scope and the span of the request. `E` is the error of
- * `context`. The handler can fail with it.
+ * Options of the handler and the Layer.
+ *
+ * The hooks run with the services, the scope and the span of the request.
+ *
+ * @template R - Services that the hooks use, for example the signed-in user.
  */
-export interface ManagementEffectOptions<TContext = unknown, R = never, E = never>
+export interface ManagementEffectOptions<R = never>
   extends
-    Omit<ManagementOptions<TContext>, keyof ManagementHostEffects<TContext, R>>,
-    ManagementHostEffects<TContext, R> {
-  /** Mount path. The adapter removes trailing slashes. Defaults to the root. */
-  basePath?: `/${string}`;
-  /** Creates the `context` that `authorize` and the serializers receive. */
-  context?: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<TContext, E, R>;
-  /**
-   * Path of the OpenAPI document below `basePath`, and the server URL that it names. The defaults are
-   * `/openapi.json` and `basePath`. `false` disables the route.
-   */
-  openApi?: false | { path?: `/${string}`; serverUrl?: string };
-}
+    Omit<ManagementHandlerOptions, keyof ManagementHostEffects<R>>,
+    ManagementHostEffects<R> {}
 
-export const normalizeBasePath = (basePath: `/${string}` | undefined): `/${string}` | undefined => {
-  let normalized = basePath?.replace(/^\//u, "");
+export const normalizeBasePath = (basePath = ""): `/${string}` | "" => {
+  const path = basePath.split("/").filter(Boolean).join("/");
 
-  while (normalized?.endsWith("/") === true) {
-    normalized = normalized.slice(0, -1);
-  }
-
-  return normalized === undefined || normalized === "" ? undefined : `/${normalized}`;
+  return path === "" ? "" : `/${path}`;
 };

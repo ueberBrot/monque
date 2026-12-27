@@ -1,10 +1,10 @@
 import { Monque } from "@monque/core";
-import type { ManagementSurface } from "@monque/management";
-import { createManagementSurface } from "@monque/management";
+import { createManagementHandler } from "@monque/management";
+import type { ManagementHandler } from "@monque/management";
 import { MongoClient } from "mongodb";
 import type { Collection } from "mongodb";
 
-import { createManagementMiddleware } from "../management-middleware.js";
+import { createManagementMiddleware, MANAGEMENT_MOUNT_PATH } from "../management-middleware.js";
 import { startDemoWorkload } from "./demo-workload.js";
 import { createScenario, registerScenarioWorkers } from "./scenarios.js";
 
@@ -35,7 +35,7 @@ interface LocalDbManagementServer {
 interface LocalDbRuntime {
   readonly client: MongoClient;
   readonly monque: Monque;
-  readonly management: ManagementSurface;
+  readonly handleManagement: ManagementHandler;
 }
 
 const createSeedJobs = () =>
@@ -123,9 +123,7 @@ const createLocalDbRuntime = async (options: {
   return {
     client,
     monque,
-    management: createManagementSurface({
-      monque,
-    }),
+    handleManagement: createManagementHandler({ monque, basePath: MANAGEMENT_MOUNT_PATH }),
   };
 };
 
@@ -161,17 +159,9 @@ const createLocalDbManagementServer = (options: {
     },
     middleware: createManagementMiddleware(async (request) => {
       try {
-        const runtime = await getRuntime();
+        const { handleManagement } = await getRuntime();
 
-        const rpc = new URL(request.url).pathname.startsWith("/api/rpc/");
-        const handler = rpc ? runtime.management.rpcHandler : runtime.management.openApiHandler;
-
-        const result = await handler.handle(request, {
-          prefix: rpc ? "/api/rpc" : undefined,
-          context: { managementContext: { source: "dashboard-dev-db" } },
-        });
-
-        return result.matched ? result.response : undefined;
+        return await handleManagement(request);
       } catch (error) {
         if (error instanceof LocalDbConnectionError) {
           return Response.json(

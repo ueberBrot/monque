@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import { JobCursorPageDtoSchema, JobDtoSchema, JobStatusDtoSchema } from "@/schemas";
 import {
   createManagementJob,
@@ -74,7 +74,7 @@ const persistedJobs: fc.Arbitrary<Job> = fc
 const createSurface = (job: Job) => {
   const page = createPage([job]);
 
-  return createManagementSurface({
+  return createManagementHandler({
     monque: createManagementMonque({
       getJob: async () => await Promise.resolve(job),
       listJobs: async () => await Promise.resolve(page),
@@ -87,10 +87,10 @@ describe("job DTO", () => {
   it("returns every persisted job as the same DTO, without its payload in a summary", async () => {
     await fc.assert(
       fc.property(persistedJobs, async (job) => {
-        const surface = createSurface(job);
-        const detail = await handleManagementGet(surface, `/api/v1/jobs/${job._id.toHexString()}`);
-        const list = await handleManagementGet(surface, "/api/v1/jobs");
-        const summary = await handleManagementGet(surface, "/api/v1/jobs?view=summary");
+        const handle = createSurface(job);
+        const detail = await handleManagementGet(handle, `/api/v1/jobs/${job._id.toHexString()}`);
+        const list = await handleManagementGet(handle, "/api/v1/jobs");
+        const summary = await handleManagementGet(handle, "/api/v1/jobs?view=summary");
         const { _id, data, failReason = null, ...metadata } = job;
 
         const dto = JobDtoSchema.parse({

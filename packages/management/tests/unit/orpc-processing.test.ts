@@ -2,7 +2,7 @@ import { Monque } from "@monque/core";
 import { MongoClient } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementAuthorize } from "@/index";
 
 import {
@@ -19,7 +19,7 @@ const createScheduler = function createScheduler(): Monque {
 
 describe("local processing controls", () => {
   it("returns only public processing fields from a custom facade", async () => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         getProcessingState: () => ({
           instanceId: "custom",
@@ -30,7 +30,7 @@ describe("local processing controls", () => {
       }),
     });
 
-    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/processing"), 200, {
+    await expectJsonResponse(await handleManagementGet(handle, "/api/v1/processing"), 200, {
       instanceId: "custom",
       paused: false,
       globallyPaused: false,
@@ -40,27 +40,27 @@ describe("local processing controls", () => {
   it("pauses and resumes one worker and reports its state", async () => {
     const monque = createScheduler();
     const { instanceId } = monque.getProcessingState();
-    const surface = createManagementSurface({ monque });
+    const handle = createManagementHandler({ monque });
     const worker = { instanceId, name: "email" };
     const processing = "/api/v1/processing";
 
     await expectJsonResponse(
-      await handleManagementPost(surface, `${processing}/actions/pause`, worker),
+      await handleManagementPost(handle, `${processing}/actions/pause`, worker),
       200,
       { ...worker, paused: true, globallyPaused: false },
     );
-    await expectJsonResponse(await handleManagementGet(surface, processing), 200, {
+    await expectJsonResponse(await handleManagementGet(handle, processing), 200, {
       instanceId,
       paused: false,
       globallyPaused: false,
     });
-    await expectJsonResponse(await handleManagementGet(surface, `${processing}?name=email`), 200, {
+    await expectJsonResponse(await handleManagementGet(handle, `${processing}?name=email`), 200, {
       ...worker,
       paused: true,
       globallyPaused: false,
     });
     await expectJsonResponse(
-      await handleManagementPost(surface, `${processing}/actions/resume`, worker),
+      await handleManagementPost(handle, `${processing}/actions/resume`, worker),
       200,
       { ...worker, paused: false, globallyPaused: false },
     );
@@ -68,9 +68,9 @@ describe("local processing controls", () => {
 
   it("rejects a different scheduler identity without changing processing", async () => {
     const monque = createScheduler();
-    const surface = createManagementSurface({ monque });
+    const handle = createManagementHandler({ monque });
     await expectJsonResponse(
-      await handleManagementPost(surface, "/api/v1/processing/actions/pause", {
+      await handleManagementPost(handle, "/api/v1/processing/actions/pause", {
         instanceId: createScheduler().getProcessingState().instanceId,
       }),
       409,
@@ -83,20 +83,20 @@ describe("local processing controls", () => {
     const monque = createScheduler();
     const { instanceId } = monque.getProcessingState();
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque,
       authorize: ({ action, name, instanceId: target }) =>
         action === "read" || (name === "email" && target === instanceId),
     });
 
-    const scoped = await handleManagementGet(surface, "/api/v1/capabilities?name=email");
+    const scoped = await handleManagementGet(handle, "/api/v1/capabilities?name=email");
     await expect(scoped.json()).resolves.toMatchObject({ actions: { pause: true, resume: true } });
-    const global = await handleManagementGet(surface, "/api/v1/capabilities");
+    const global = await handleManagementGet(handle, "/api/v1/capabilities");
     await expect(global.json()).resolves.toMatchObject({
       actions: { pause: false, resume: false },
     });
 
-    const response = await handleManagementPost(surface, "/api/v1/processing/actions/pause", {
+    const response = await handleManagementPost(handle, "/api/v1/processing/actions/pause", {
       instanceId,
       name: "email",
     });
@@ -104,7 +104,7 @@ describe("local processing controls", () => {
     expect(response.status).toBe(200);
     const workerPaused = monque.isPaused("email");
 
-    const globalPause = await handleManagementPost(surface, "/api/v1/processing/actions/pause", {
+    const globalPause = await handleManagementPost(handle, "/api/v1/processing/actions/pause", {
       instanceId,
     });
 
@@ -119,23 +119,23 @@ describe("local processing controls", () => {
     const monque = createScheduler();
     const { instanceId } = monque.getProcessingState();
     const authorize = vi.fn<ManagementAuthorize>(() => true);
-    const surface = createManagementSurface({ monque, authorize });
-    await handleManagementPost(surface, "/api/v1/processing/actions/pause", { instanceId });
-    await handleManagementGet(surface, "/api/v1/capabilities");
+    const handle = createManagementHandler({ monque, authorize });
+    await handleManagementPost(handle, "/api/v1/processing/actions/pause", { instanceId });
+    await handleManagementGet(handle, "/api/v1/capabilities");
 
     const inputs = authorize.mock.calls.flatMap(([input]) =>
       input.action === "pause" ? [input] : [],
     );
 
     expect(inputs).toStrictEqual([
-      { action: "pause", context: {}, instanceId },
-      { action: "pause", context: {}, instanceId },
+      { action: "pause", context: undefined, instanceId },
+      { action: "pause", context: undefined, instanceId },
     ]);
   });
 
   it("rejects a read of the state without scheduler support", async () => {
-    const surface = createManagementSurface({ monque: createManagementMonque() });
-    await expectJsonResponse(await handleManagementGet(surface, "/api/v1/processing"), 403, {
+    const handle = createManagementHandler({ monque: createManagementMonque() });
+    await expectJsonResponse(await handleManagementGet(handle, "/api/v1/processing"), 403, {
       error: "Processing state is unsupported",
     });
   });
@@ -147,8 +147,8 @@ describe("local processing controls", () => {
     { instanceId: "test", name: "   " },
   ])("rejects malformed control requests %j", async (body) => {
     const monque = createScheduler();
-    const surface = createManagementSurface({ monque });
-    const response = await handleManagementPost(surface, "/api/v1/processing/actions/pause", body);
+    const handle = createManagementHandler({ monque });
+    const response = await handleManagementPost(handle, "/api/v1/processing/actions/pause", body);
     expect(response.status).toBe(400);
     expect(monque.isPaused()).toBe(false);
   });

@@ -39,12 +39,12 @@ describe("isolated package consumption", () => {
       createManagementEffectLayer({
         monque,
         basePath: "/ops",
-        context: () => Identity,
-        authorize: ({ context }) =>
+        authorize: () =>
           Effect.gen(function* authorize() {
+            const identity = yield* Identity;
             yield* Effect.yieldNow;
 
-            return context === (yield* Identity);
+            return identity === (yield* Identity);
           }),
       }),
     );

@@ -7,6 +7,7 @@ export type {
   ManagementCursorOptions,
   ManagementJobSelector,
   ManagementMonque,
+  ManagementOpenApiOptions,
   ManagementOptions,
   ManagementPayloadSerializationInput,
   ManagementPayloadSerializer,

@@ -106,15 +106,15 @@ const acquireHost = (options: HostOptions) =>
     const routes = Layer.mergeAll(
       createManagementEffectLayer({
         monque: scheduler,
-        // SAFETY: `validateOptions` made sure that the path starts with a slash.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- See above.
-        basePath: options.managementPath as `/${string}`,
+        basePath: options.managementPath,
         readOnly: options.readOnly,
-        context: () => Identity,
-        authorize: ({ action, context }) =>
-          Effect.succeed(
-            action === "read" ||
-              (context.role === "operator" && action !== "delete" && action !== "deleteBulk"),
+        authorize: ({ action }) =>
+          Identity.pipe(
+            Effect.map(
+              ({ role }) =>
+                action === "read" ||
+                (role === "operator" && action !== "delete" && action !== "deleteBulk"),
+            ),
           ),
       }),
       createDashboardEffectLayer({

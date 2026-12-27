@@ -5,10 +5,9 @@ import {
   JobStateError,
 } from "@monque/core";
 import type { CursorPage, JobSummary, Job } from "@monque/core";
-import { COMMON_ERROR_STATUSES } from "@orpc/openapi";
-import { ORPCError } from "@orpc/server";
 
 import { mapConcurrently } from "../concurrency.js";
+import { ManagementError } from "../errors.js";
 import {
   toBulkActionResultDto,
   toJobSummaryDto,
@@ -26,6 +25,7 @@ import type {
   JobSelectorDto,
   JobStatsQueryDto,
   ProcessingActionDto,
+  ProcessingQueryDto,
   ProcessingStateDto,
   QueueStatsDto,
   QueueViewQueryDto,
@@ -50,7 +50,7 @@ type SingleJobMutationInput =
   | { action: "reschedule"; nextRunAt: string }
   | { action: "setJobPriority"; priority: number };
 
-const jobNotFound = () => new ORPCError("NOT_FOUND", { message: "Job not found" });
+const jobNotFound = () => new ManagementError(404, "Job not found");
 
 const INPUT_ERRORS = [InvalidCursorError, InvalidJobIdentifierError, InvalidJobQueryError];
 
@@ -60,13 +60,13 @@ const exposeError = async <A>(operation: () => Promise<A>): Promise<A> => {
     return await operation();
   } catch (error) {
     if (error instanceof JobStateError) {
-      throw new ORPCError("CONFLICT", { message: error.message });
+      throw new ManagementError(409, error.message, { cause: error });
     }
 
     const rejected = INPUT_ERRORS.some((expected) => error instanceof expected);
 
     throw rejected && error instanceof Error
-      ? new ORPCError("BAD_REQUEST", { message: error.message })
+      ? new ManagementError(400, error.message, { cause: error })
       : error;
   }
 };
@@ -95,9 +95,7 @@ const serializePage = async <Listed>(
   hasPreviousPage,
 });
 
-const DENIAL_CODES: ReadonlySet<unknown> = new Set(["FORBIDDEN", "UNAUTHORIZED"]);
-
-/** What the management API does, without its transport. Rejects with an `ORPCError` for clients. */
+/** What the Management API does, without its transport. Rejects with a `ManagementError` for clients. */
 export const createManagementOperations = function createManagementOperations<TContext>(
   options: ManagementOptions<TContext>,
 ) {
@@ -107,7 +105,7 @@ export const createManagementOperations = function createManagementOperations<TC
     const getProcessingState = options.monque.getProcessingState?.bind(options.monque);
 
     if (!getProcessingState) {
-      throw new ORPCError("FORBIDDEN", { message: "Processing state is unsupported" });
+      throw new ManagementError(403, "Processing state is unsupported");
     }
 
     const state = await exposeError(async () => await getProcessingState(name));
@@ -121,12 +119,12 @@ export const createManagementOperations = function createManagementOperations<TC
   };
 
   const processingState = async (
-    name: string | undefined,
+    query: ProcessingQueryDto | undefined,
     context: TContext,
   ): Promise<ProcessingStateDto> => {
     await policy.requireAction("read", context);
 
-    return await readProcessingState(name);
+    return await readProcessingState(query?.name);
   };
 
   const processingAction = async (
@@ -141,9 +139,7 @@ export const createManagementOperations = function createManagementOperations<TC
     const state = await readProcessingState(input.name);
 
     if (state.instanceId !== input.instanceId) {
-      throw new ORPCError("CONFLICT", {
-        message: "Scheduler instance changed; refresh before retrying",
-      });
+      throw new ManagementError(409, "Scheduler instance changed; refresh before retrying");
     }
 
     await exposeError(async () => {
@@ -154,10 +150,12 @@ export const createManagementOperations = function createManagementOperations<TC
   };
 
   const capabilities = async (
-    name: string | undefined,
+    query: ProcessingQueryDto | undefined,
     context: TContext,
   ): Promise<CapabilitiesDto> => {
-    const state = options.monque.getProcessingState ? await readProcessingState(name) : undefined;
+    const state = options.monque.getProcessingState
+      ? await readProcessingState(query?.name)
+      : undefined;
 
     return await policy.getCapabilities(context, state && toProcessingTarget(state));
   };
@@ -354,7 +352,7 @@ export const createManagementOperations = function createManagementOperations<TC
 
       return true;
     } catch (error) {
-      if (error instanceof ORPCError && DENIAL_CODES.has(error.code)) {
+      if (error instanceof ManagementError && [401, 403].includes(error.status)) {
         return false;
       }
 
@@ -460,13 +458,9 @@ export const createManagementOperations = function createManagementOperations<TC
 
         return null;
       } catch (error) {
-        if (!(error instanceof ORPCError)) {
-          return { jobId, status: 500, error: "Job action failed" };
-        }
-
-        const known = Object.entries(COMMON_ERROR_STATUSES).find(([code]) => code === error.code);
-
-        return { jobId, status: known?.[1] ?? 400, error: error.message };
+        return error instanceof ManagementError
+          ? { jobId, status: error.status, error: error.message }
+          : { jobId, status: 500, error: "Job action failed" };
       }
     });
 

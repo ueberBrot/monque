@@ -15,11 +15,20 @@ import type { DashboardExpressRouterOptions } from "./types.js";
 /**
  * Creates an Express router that serves the Dashboard.
  *
- * It does not serve the Management API and does not authenticate requests. Mount your authentication
- * middleware before it.
+ * It does not authenticate requests. Mount your authentication middleware before it.
+ *
+ * @example
+ * ```typescript
+ * app.use(
+ *   "/monque",
+ *   requireOperator,
+ *   createManagementExpressRouter({ monque }),
+ *   createDashboardExpressRouter(),
+ * );
+ * ```
  */
 export const createDashboardExpressRouter = function createDashboardExpressRouter(
-  options: DashboardExpressRouterOptions,
+  options: DashboardExpressRouterOptions = {},
 ): Router {
   const router = Router();
   const assetDirectory = getDashboardAssetDirectory();
@@ -41,14 +50,15 @@ export const createDashboardExpressRouter = function createDashboardExpressRoute
       return;
     }
 
-    const { apiBaseUrl } = options;
+    const basePath = req.baseUrl || "/";
+    const { apiBaseUrl = basePath } = options;
 
     const runtimeConfig = parseDashboardRuntimeConfig({
+      basePath,
       // oxlint-disable-next-line anti-slop/no-runtime-typeof -- The option is a typed string or resolver, not unparsed input.
       apiBaseUrl: await (typeof apiBaseUrl === "string"
         ? apiBaseUrl
         : apiBaseUrl.call(options, { req, res })),
-      basePath: req.baseUrl || "/",
       pollingIntervalMs: options.pollingIntervalMs,
     });
 

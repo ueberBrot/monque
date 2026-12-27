@@ -34,7 +34,11 @@ vi.mock(import("@monque/core"), () =>
 );
 
 vi.mock(import("@monque/management"), () =>
-  fromPartial<typeof ManagementModule>({ createManagementSurface: () => ({}) }),
+  fromPartial<typeof ManagementModule>({
+    createManagementHandler: () => async () => {
+      await Promise.resolve(undefined);
+    },
+  }),
 );
 
 vi.mock(import("../../src/local-db/scenarios.js"), () =>

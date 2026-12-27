@@ -1,15 +1,14 @@
 import { InvalidJobQueryError } from "@monque/core";
 import { createRouterClient, ORPCError } from "@orpc/server";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { createManagementRouter, createManagementSurface } from "@/index";
-import type { ManagementOptions, ManagementPayloadSerializer } from "@/index";
+import { createManagementHandler, ManagementError } from "@/index";
+import type { ManagementOptions } from "@/index";
+import { createManagementRouter } from "@/orpc";
 import {
   createManagementJob,
   createManagementMonque,
   createPage,
-  expectJsonResponse,
-  getManagementJobById,
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
@@ -34,7 +33,7 @@ const readJobWithFailure = async (seam: (typeof seams)[number], failure: unknown
       authorize: async () => await failAt("authorize", true),
       serializePayload: async ({ payload }) => await failAt("serializePayload", payload),
     }),
-    { context: { managementContext: {} } },
+    { context: { hookContext: {} } },
   );
 
   return await client.job({ params: { id: job._id.toHexString() } });
@@ -49,20 +48,23 @@ describe("failures of host code", () => {
       },
     );
 
-    it("passes on an ORPCError as a defined error", async () => {
-      const details = {
-        message: "Access revoked",
-        data: { team: "billing" },
-        cause: new Error("Session expired"),
-      };
-
-      const failure = new ORPCError("FORBIDDEN", details);
+    it("passes on a ManagementError as a defined error", async () => {
+      const failure = new ManagementError(403, "Access revoked");
 
       await expect(readJobWithFailure(seam, failure)).rejects.toMatchObject({
         code: "FORBIDDEN",
         defined: true,
-        ...details,
+        message: "Access revoked",
+        cause: failure,
       });
+    });
+
+    it("hides the error of another oRPC API", async () => {
+      const failure = new ORPCError("FORBIDDEN", { message: "secret policy" });
+
+      await expect(readJobWithFailure(seam, failure)).rejects.toStrictEqual(
+        new Error("A hook or the scheduler failed", { cause: failure }),
+      );
     });
   });
 
@@ -77,35 +79,13 @@ describe("failures of host code", () => {
     const options: ManagementOptions = { monque: createManagementMonque() };
     Object.defineProperty(options, name, { value: null });
 
-    expect(() => createManagementSurface(options)).toThrow(
+    expect(() => createManagementHandler(options)).toThrow(
       new TypeError(`${name} must not be null`),
     );
   });
 
-  it("answers 500 without a managementContext for a job name serializer that is not enumerable", async () => {
-    const job = createManagementJob();
-    const serializer = vi.fn<ManagementPayloadSerializer>();
-
-    const surface = createManagementSurface({
-      monque: createManagementMonque({ getJob: getManagementJobById(job) }),
-      serializePayloadByJobName: Object.defineProperty({}, job.name, { value: serializer }),
-    });
-
-    const response = await handleManagementGet(
-      surface,
-      `/api/v1/jobs/${job._id.toHexString()}`,
-      {},
-    );
-
-    await expectJsonResponse(response, 500, {
-      error:
-        "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
-    });
-    expect(serializer).not.toHaveBeenCalled();
-  });
-
   it("does not blame the client for an error of a serializer", async () => {
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({
         listJobs: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
@@ -114,7 +94,7 @@ describe("failures of host code", () => {
       },
     });
 
-    const response = await handleManagementGet(surface, "/api/v1/jobs");
+    const response = await handleManagementGet(handle, "/api/v1/jobs");
     expect(response.status).toBe(500);
   });
 
@@ -144,7 +124,7 @@ describe("failures of host code", () => {
           return payload;
         },
       }),
-      { context: { managementContext: {} } },
+      { context: { hookContext: {} } },
     );
 
     try {

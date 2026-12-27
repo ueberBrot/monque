@@ -2,7 +2,7 @@ import type { UnderlyingSource } from "node:stream/web";
 import * as fc from "fast-check";
 import { describe, expect, vi, it } from "vite-plus/test";
 
-import { createManagementSurface } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementMonque } from "@/index";
 import { createManagementMonque } from "@tests/unit/management-test-utils";
 
@@ -48,19 +48,14 @@ describe("Management request body limits", () => {
       { highWaterMark: 0 },
     );
 
-    const surface = createManagementSurface({
+    const handle = createManagementHandler({
       monque: createManagementMonque({ getJob, cancelJob }),
       authorize,
     });
 
-    const result = await surface.openApiHandler.handle(streamedRequest(body), {
-      context: { managementContext: {} },
-    });
+    const response = await handle(streamedRequest(body));
 
-    expect({ matched: result.matched, status: result.response?.status }).toStrictEqual({
-      matched: true,
-      status: 413,
-    });
+    expect(response?.status).toBe(413);
     expect(bytesRead).toBe(65 * 1024);
     expect(cancel).toHaveBeenCalledOnce();
     expect(body.locked).toBe(false);
@@ -85,12 +80,12 @@ describe("Management request body limits", () => {
       { highWaterMark: 0 },
     );
 
-    const surface = createManagementSurface({ monque: createManagementMonque() });
+    const handle = createManagementHandler({ monque: createManagementMonque() });
     const request = new Request(streamedRequest(body), { signal: controller.signal });
 
-    const result = await surface.openApiHandler.handle(request);
+    const response = await handle(request);
 
-    expect(result.response?.status).toBe(400);
+    expect(response?.status).toBe(400);
     expect(cancel).toHaveBeenCalledOnce();
     expect(body.locked).toBe(false);
   }, 1000);
@@ -106,13 +101,11 @@ describe("Management request body limits", () => {
       });
 
       const getJob = vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null);
-      const surface = createManagementSurface({ monque: createManagementMonque({ getJob }) });
+      const handle = createManagementHandler({ monque: createManagementMonque({ getJob }) });
 
-      const result = await surface.openApiHandler.handle(
-        streamedRequest(body, { "content-length": contentLength }),
-      );
+      const response = await handle(streamedRequest(body, { "content-length": contentLength }));
 
-      expect(result.response?.status).toBe(413);
+      expect(response?.status).toBe(413);
       expect(getJob).not.toHaveBeenCalled();
     },
   );
@@ -121,13 +114,11 @@ describe("Management request body limits", () => {
     const pull = vi.fn<NonNullable<UnderlyingSource<Uint8Array>["pull"]>>();
     const cancel = vi.fn<NonNullable<UnderlyingSource<Uint8Array>["cancel"]>>();
     const body = new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 });
-    const surface = createManagementSurface({ monque: createManagementMonque() });
+    const handle = createManagementHandler({ monque: createManagementMonque() });
 
-    const result = await surface.openApiHandler.handle(
-      streamedRequest(body, { "content-length": "65537" }),
-    );
+    const response = await handle(streamedRequest(body, { "content-length": "65537" }));
 
-    expect(result.response?.status).toBe(413);
+    expect(response?.status).toBe(413);
     expect(pull).not.toHaveBeenCalled();
     expect(cancel).toHaveBeenCalledOnce();
     expect(body.locked).toBe(false);
@@ -144,11 +135,11 @@ describe("Management request body limits", () => {
       const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
       const headers = { origin: "https://evil.example", ...declared };
       const request = streamedRequest(body, headers, "/other");
-      const surface = createManagementSurface({ monque: createManagementMonque() });
+      const handle = createManagementHandler({ monque: createManagementMonque() });
 
-      const result = await surface.openApiHandler.handle(request);
+      const response = await handle(request);
 
-      expect(result.matched).toBe(false);
+      expect(response).toBeUndefined();
       expect(pull).not.toHaveBeenCalled();
       expect(body.locked).toBe(false);
       expect(request.bodyUsed).toBe(false);
@@ -164,12 +155,12 @@ describe("Management request body limits", () => {
 
         const statuses = await Promise.all(
           [bytes, bytes - 1].map(async (maxBodySize) => {
-            const surface = createManagementSurface({
+            const handle = createManagementHandler({
               monque: createManagementMonque({}, { mutations: true }),
               maxBodySize,
             });
 
-            const result = await surface.openApiHandler.handle(
+            const response = await handle(
               new Request("https://management.example/api/v1/jobs/actions/delete", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
@@ -177,7 +168,7 @@ describe("Management request body limits", () => {
               }),
             );
 
-            return result.response?.status;
+            return response?.status;
           }),
         );
 
@@ -189,13 +180,13 @@ describe("Management request body limits", () => {
   it("rejects an untrusted origin before it reads an oversized body", async () => {
     const pull = vi.fn<NonNullable<UnderlyingSource<Uint8Array>["pull"]>>();
     const body = new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 });
-    const surface = createManagementSurface({ monque: createManagementMonque() });
+    const handle = createManagementHandler({ monque: createManagementMonque() });
 
-    const result = await surface.openApiHandler.handle(
+    const response = await handle(
       streamedRequest(body, { origin: "https://evil.example", "content-length": "100000" }),
     );
 
-    expect(result.response?.status).toBe(403);
+    expect(response?.status).toBe(403);
     expect(pull).not.toHaveBeenCalled();
     expect(body.locked).toBe(false);
   });
@@ -213,11 +204,11 @@ describe("Management request body limits", () => {
       { highWaterMark: 0 },
     );
 
-    const surface = createManagementSurface({ monque: createManagementMonque() });
+    const handle = createManagementHandler({ monque: createManagementMonque() });
 
-    const result = await surface.openApiHandler.handle(streamedRequest(body));
+    const response = await handle(streamedRequest(body));
 
-    expect(result.response?.status).toBe(413);
+    expect(response?.status).toBe(413);
     expect(body.locked).toBe(false);
   });
 
@@ -231,11 +222,11 @@ describe("Management request body limits", () => {
       { highWaterMark: 0 },
     );
 
-    const surface = createManagementSurface({ monque: createManagementMonque() });
+    const handle = createManagementHandler({ monque: createManagementMonque() });
 
-    const result = await surface.openApiHandler.handle(streamedRequest(body));
+    const response = await handle(streamedRequest(body));
 
-    expect(result.response?.status).toBe(400);
+    expect(response?.status).toBe(400);
     expect(body.locked).toBe(false);
   });
 
@@ -243,7 +234,7 @@ describe("Management request body limits", () => {
     "rejects invalid byte limits %s at construction",
     (maxBodySize) => {
       expect(() =>
-        createManagementSurface({ monque: createManagementMonque(), maxBodySize }),
+        createManagementHandler({ monque: createManagementMonque(), maxBodySize }),
       ).toThrow("maxBodySize must be a nonnegative safe integer");
     },
   );

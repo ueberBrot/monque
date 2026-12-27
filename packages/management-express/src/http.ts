@@ -37,9 +37,10 @@ export const createUrl = function createUrl(origin: string, req: Request): URL |
   // As a relative URL, a path that starts with `//` would replace the host.
   const url = new URL(origin);
   const query = req.url.indexOf("?");
-  url.pathname = req.path;
+  const path = `${req.baseUrl}${req.path}`;
+  url.pathname = path;
 
-  if (url.pathname !== req.path) {
+  if (url.pathname !== path) {
     return undefined;
   }
 

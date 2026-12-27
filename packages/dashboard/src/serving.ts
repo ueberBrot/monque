@@ -4,15 +4,11 @@ import {
 } from "./asset-metadata.js";
 import type { DashboardRuntimeConfig } from "./runtime-config.js";
 
+/** The Management API can have the same base path. */
 export const shouldServeDashboardHtml = function shouldServeDashboardHtml(
   pathname: string,
 ): boolean {
-  if (
-    pathname === "/api" ||
-    pathname.startsWith("/api/") ||
-    pathname === "/assets" ||
-    pathname.startsWith("/assets/")
-  ) {
+  if (/^\/(?:api|rpc|assets)(?:\/|$)/u.test(pathname)) {
     return false;
   }
 

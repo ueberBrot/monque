@@ -109,6 +109,16 @@ describe("Dashboard Express Adapter", () => {
     });
   });
 
+  it.each(["/", "/monque"])("uses its mount path %s as the API base URL", async (mountPath) => {
+    const app = express().use(mountPath, createDashboardExpressRouter());
+    const response = await request(app).get(mountPath).expect(200);
+
+    expect(readRuntimeConfig(response.text)).toStrictEqual({
+      apiBaseUrl: mountPath,
+      basePath: mountPath,
+    });
+  });
+
   it("keeps `this` of a resolver that is a method", async () => {
     class Options implements DashboardExpressRouterOptions {
       private readonly prefix = "/tenant";
@@ -124,7 +134,7 @@ describe("Dashboard Express Adapter", () => {
     expect(readRuntimeConfig(response.text).apiBaseUrl).toBe("/tenant");
   });
 
-  it.each<[string, DashboardExpressRouterOptions["apiBaseUrl"], string]>([
+  it.each<[string, NonNullable<DashboardExpressRouterOptions["apiBaseUrl"]>, string]>([
     ["an invalid API base URL", () => "https://[", "apiBaseUrl must be"],
     [
       "a resolver failure",

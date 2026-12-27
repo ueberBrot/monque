@@ -2,8 +2,9 @@
 import { createServer } from "node:http";
 import { NodeHttpServer } from "@effect/platform-node";
 import { MonqueScheduler } from "@monque/effect";
+import { ManagementError } from "@monque/management";
 import type { ManagementContract } from "@monque/management/contract";
-import { ORPCError, createORPCClient } from "@orpc/client";
+import { createORPCClient } from "@orpc/client";
 import { RPCLink } from "@orpc/client/fetch";
 import type { RouterContractClient } from "@orpc/contract";
 import * as Context from "effect/Context";
@@ -24,7 +25,7 @@ export class Identity extends Context.Service<Identity, string>()(
 interface HostOptions {
   /** MongoDB of the scheduler. Without it, the scheduler stores no jobs. */
   uri?: string;
-  management?: Partial<ManagementEffectOptions<string, Identity | Scope.Scope>>;
+  management?: Partial<ManagementEffectOptions<Identity | Scope.Scope>>;
   beforeAuthorize?: (identity: string) => Effect.Effect<void>;
   onRunnerFinalize?: () => Effect.Effect<void>;
   onFinalized?: () => Effect.Effect<void>;
@@ -63,7 +64,7 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
     resumedIdentities.push(yield* Identity);
 
     if (identity === "denied") {
-      return yield* Effect.fail(new ORPCError("FORBIDDEN", { message: "Denied" }));
+      return yield* Effect.fail(new ManagementError(403, "Denied"));
     }
 
     return true;
@@ -83,9 +84,8 @@ export const startHost = Effect.fnUntraced(function* startHost(options: HostOpti
         });
       });
 
-      return yield* createManagementEffectHandler<string, Identity | Scope.Scope>({
+      return yield* createManagementEffectHandler<Identity | Scope.Scope>({
         monque: scheduler,
-        context: () => Effect.succeed(identity),
         authorize: () =>
           Effect.andThen(recordTrace, authorizeIdentity).pipe(Effect.withSpan("orpc.operation")),
         ...options.management,

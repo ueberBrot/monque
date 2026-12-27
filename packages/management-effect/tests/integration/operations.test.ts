@@ -24,10 +24,7 @@ describe("scheduler of @monque/effect", () => {
         management: {
           serializePayload: () => Effect.die("mail has its own serializer"),
           serializePayloadByJobName: {
-            mail: ({ context }) =>
-              Effect.gen(function* redact() {
-                return { service: yield* Identity, viewer: context };
-              }),
+            mail: () => Identity.pipe(Effect.map((viewer) => ({ viewer }))),
           },
           serializeText: ({ text }) =>
             Identity.pipe(Effect.map((service) => `${text} for ${service}`)),
@@ -41,7 +38,7 @@ describe("scheduler of @monque/effect", () => {
       const mail = { name: "mail" };
       const instance = { instanceId: "proof-686" };
       const nextRunAt = "2030-01-01T00:00:00.000Z";
-      const payload = { service: "alice", viewer: "alice" };
+      const payload = { viewer: "alice" };
 
       const reads = yield* Effect.promise(async () => ({
         health: await client.health(),

@@ -1,15 +1,8 @@
 /* The hooks and the facade of an application can fail with any error. */
 // @effect-diagnostics anyUnknownInErrorContext:off
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createManagementSurface } from "@monque/management";
-import type {
-  ManagementAuthorizationInput,
-  ManagementMonque,
-  ManagementOptions,
-  ManagementPayloadSerializationInput,
-  ManagementSurface,
-  ManagementTextSerializationInput,
-} from "@monque/management";
+import { createManagementHandler } from "@monque/management";
+import type { ManagementHandlerOptions, ManagementMonque } from "@monque/management";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";
@@ -18,17 +11,9 @@ import type * as Scope from "effect/Scope";
 import { ManagementTransportError } from "./errors.js";
 import type { ManagementEffectOptions, ManagementEffects } from "./options.js";
 
-type TransportOptions<TContext> = Parameters<
-  ManagementSurface<TContext>["rpcHandler"]["handle"]
->[1];
-
-interface EffectSurface<TContext, R> {
-  handle: (
-    transport: "openApiHandler" | "rpcHandler",
-    request: Request,
-    handleOptions: TransportOptions<TContext>,
-  ) => Effect.Effect<Response | undefined, ManagementTransportError, R | Scope.Scope>;
-}
+type HandleRequest<R> = (
+  request: Request,
+) => Effect.Effect<Response | undefined, ManagementTransportError, R | Scope.Scope>;
 
 type RunEffect<R> = <A, E>(start: () => Effect.Effect<A, E, R>) => Promise<A>;
 
@@ -106,27 +91,18 @@ const toPromiseScheduler = (monque: ManagementEffects, run: RunEffect<never>): M
 };
 
 /** The application can change its options while the handler runs, so every read is a new one. */
-const toPromiseOptions = <TContext, R>(
-  options: Omit<ManagementEffectOptions<TContext, R>, "context">,
+const toPromiseOptions = <R>(
+  options: ManagementEffectOptions<R>,
   run: RunEffect<R>,
-): ManagementOptions<TContext> => {
-  const serializePayload = async (input: ManagementPayloadSerializationInput<TContext>) =>
-    await run(() => {
-      const { name } = input.job;
-      const byName = options.serializePayloadByJobName ?? {};
-      const named = Object.hasOwn(byName, name) ? byName[name]?.bind(byName) : undefined;
-      const serializer = named ?? options.serializePayload?.bind(options);
-
-      return serializer ? serializer(input) : Effect.succeed(input.payload);
-    });
-
-  const { allowedHosts, maxBodySize, trustedOrigins } = options;
-  let hasSerializer = false;
+): ManagementHandlerOptions => {
+  const { allowedHosts, basePath, maxBodySize, openApi, trustedOrigins } = options;
 
   return {
-    ...(maxBodySize !== undefined && { maxBodySize }),
-    ...(trustedOrigins !== undefined && { trustedOrigins }),
     ...(allowedHosts !== undefined && { allowedHosts }),
+    ...(basePath !== undefined && { basePath }),
+    ...(maxBodySize !== undefined && { maxBodySize }),
+    ...(openApi !== undefined && { openApi }),
+    ...(trustedOrigins !== undefined && { trustedOrigins }),
     get monque() {
       return readOption(() => toPromiseScheduler(options.monque, run));
     },
@@ -136,33 +112,25 @@ const toPromiseOptions = <TContext, R>(
     get parallelCapabilityChecks() {
       return readOption(() => options.parallelCapabilityChecks ?? false);
     },
-    get authorize() {
-      const authorize = readOption(() => options.authorize);
+    authorize: async ({ context: _context, ...input }) =>
+      await run(() =>
+        options.authorize === undefined ? Effect.succeed(true) : options.authorize(input),
+      ),
+    serializeText: async ({ context: _context, ...input }) =>
+      await run(() =>
+        options.serializeText === undefined
+          ? Effect.succeed(input.text)
+          : options.serializeText(input),
+      ),
+    serializePayload: async ({ context: _context, ...input }) =>
+      await run(() => {
+        const { name } = input.job;
+        const byName = options.serializePayloadByJobName ?? {};
+        const named = Object.hasOwn(byName, name) ? byName[name]?.bind(byName) : undefined;
+        const serializer = named ?? options.serializePayload?.bind(options);
 
-      return (
-        authorize &&
-        (async (input: ManagementAuthorizationInput<TContext>) =>
-          await run(() => authorize.call(options, input)))
-      );
-    },
-    get serializeText() {
-      const serializeText = readOption(() => options.serializeText);
-
-      return (
-        serializeText &&
-        (async (input: ManagementTextSerializationInput<TContext>) =>
-          await run(() => serializeText.call(options, input)))
-      );
-    },
-    get serializePayload() {
-      hasSerializer ||= readOption(
-        () =>
-          Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0 ||
-          options.serializePayload !== undefined,
-      );
-
-      return hasSerializer ? serializePayload : undefined;
-    },
+        return serializer ? serializer(input) : Effect.succeed(input.payload);
+      }),
   };
 };
 
@@ -193,12 +161,16 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
         await runFiber(Effect.provideContext(Effect.suspend(start), context), { signal }),
   );
 
-/** One Management Surface for all requests. Its Effects run in the context of each request. */
-export const createEffectSurface = <TContext, R>(
-  options: Omit<ManagementEffectOptions<TContext, R>, "context">,
-): EffectSurface<TContext, R> => {
-  // `createManagementSurface()` checks the other options, but it does not see the value of these.
-  for (const name of ["readOnly", "serializePayload", "serializePayloadByJobName"] as const) {
+/** One Management handler for all requests. Its Effects run in the context of each request. */
+export const createEffectSurface = <R>(options: ManagementEffectOptions<R>): HandleRequest<R> => {
+  // `createManagementHandler()` checks the other options, but it does not see the value of these.
+  for (const name of [
+    "authorize",
+    "readOnly",
+    "serializePayload",
+    "serializePayloadByJobName",
+    "serializeText",
+  ] as const) {
     const option: unknown = options[name];
 
     if (option === null) {
@@ -208,50 +180,33 @@ export const createEffectSurface = <TContext, R>(
 
   const requests = new AsyncLocalStorage<RunEffect<R>>();
 
-  const surface = createManagementSurface(
+  const handle = createManagementHandler(
     toPromiseOptions(options, async (start) => {
       const run = requests.getStore();
 
       if (!run) {
-        throw new Error("An Effect of the Management Surface ran outside of a request");
+        throw new Error("An Effect of the Management API ran outside of a request");
       }
 
       return await run(() => hideDefects(Effect.suspend(start)));
     }),
   );
 
-  const dispatch = async (
-    transport: "openApiHandler" | "rpcHandler",
-    request: Request,
-    handleOptions: TransportOptions<TContext>,
-    run: RunEffect<R>,
-  ) => await requests.run(run, async () => await surface[transport].handle(request, handleOptions));
+  const answer = async (request: Request, run: RunEffect<R>) =>
+    await requests.run(run, async () => await handle(request));
 
-  /** Ends after every hook that it started, also when the request fails or is interrupted. */
-  const handle = Effect.fnUntraced(function* handleRequest(
-    transport: "openApiHandler" | "rpcHandler",
-    request: Request,
-    handleOptions: TransportOptions<TContext>,
-  ) {
+  // Ends after every hook that it started, also when the request fails or is interrupted.
+  return Effect.fnUntraced(function* handleRequest(request: Request) {
     const context = yield* Effect.context<R | Scope.Scope>();
 
-    const result = yield* Effect.scoped(
+    return yield* Effect.scoped(
       Effect.flatMap(makeRequestRunner(context), (makeRun) =>
         awaitTransport(async (interruption) => {
           const signal = AbortSignal.any([request.signal, interruption]);
 
-          return await dispatch(
-            transport,
-            new Request(request, { signal }),
-            handleOptions,
-            makeRun(signal),
-          );
+          return await answer(new Request(request, { signal }), makeRun(signal));
         }),
       ),
     );
-
-    return result.matched ? result.response : undefined;
   });
-
-  return { handle };
 };

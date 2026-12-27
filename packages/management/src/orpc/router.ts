@@ -1,154 +1,112 @@
 import { implement, ORPCError } from "@orpc/server";
-import type { ContractedRouter } from "@orpc/server";
 
+import { errorCodeOf, ManagementError } from "../errors.js";
 import { createManagementOperations } from "../operations/index.js";
 import type { ManagementOptions } from "../operations/index.js";
 import { managementContract } from "./contract.js";
-import type { ManagementContract } from "./contract.js";
 
-/** Context of a handler call. The hooks receive `managementContext` as `context`. */
-// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type -- The public oRPC context permits arbitrary framework-owned properties.
-export type ManagementOpenApiContext<TContext = unknown> = Record<string, unknown> & {
-  managementContext?: TContext;
-};
+/** What the handler passes to the router for each request. */
+export interface RequestContext<TContext> {
+  hookContext: TContext;
+  /** Why the API must reject the request, for example because of its origin. */
+  denial?: string | undefined;
+}
 
-/**
- * Type of the router that `createManagementRouter()` returns.
- *
- * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
- * change it.
- */
-export type ManagementRouter<TContext = unknown> = ContractedRouter<
-  ManagementContract,
-  ManagementOpenApiContext<TContext>
->;
+interface Call<TInput, TContext> {
+  input: TInput;
+  context: RequestContext<TContext>;
+  signal?: AbortSignal | undefined;
+}
 
-const usesManagementContext = <TContext>(options: ManagementOptions<TContext>): boolean =>
-  options.authorize !== undefined ||
-  options.serializePayload !== undefined ||
-  options.serializeText !== undefined ||
-  Object.getOwnPropertyNames(options.serializePayloadByJobName ?? {}).length > 0;
-
-/** `null` from an untyped caller must not turn off a check. */
-const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void => {
-  for (const name of [
-    "allowedHosts",
-    "authorize",
-    "readOnly",
-    "serializePayload",
-    "serializePayloadByJobName",
-    "serializeText",
-  ] as const) {
-    const option: unknown = options[name];
-
-    if (option === null) {
-      throw new TypeError(`${name} must not be null`);
-    }
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- A hook or a scheduler can throw any value.
+const toRouterError = (error: unknown) => {
+  if (error instanceof ManagementError) {
+    return new ORPCError(errorCodeOf(error), { message: error.message, cause: error });
   }
+
+  // oRPC shows its own errors to the client, also one from another API that a hook calls.
+  return error instanceof ORPCError
+    ? new Error("A hook or the scheduler failed", { cause: error })
+    : error;
 };
 
-/**
- * Creates an oRPC router for `managementContract`.
- *
- * The router does not check the request origin, `allowedHosts` or the body size.
- * `createManagementSurface()` does.
- *
- * This export is unstable. It uses types of oRPC 2, which is still in beta, so a minor release can
- * change it.
- */
-export const createManagementRouter = function createManagementRouter<TContext = unknown>(
-  options: ManagementOptions<TContext>,
-): ManagementRouter<TContext> {
-  rejectNullOptions(options);
-
-  const os = implement(managementContract).$context<ManagementOpenApiContext<TContext>>();
-  const operations = createManagementOperations(options);
-  const requireContext = usesManagementContext(options);
-
-  const contextOf = ({ managementContext }: ManagementOpenApiContext<TContext>): TContext => {
-    if (requireContext && managementContext === undefined) {
-      throw new ORPCError("INTERNAL_SERVER_ERROR", {
-        message:
-          "The request has no managementContext. Pass it to handle(), because a hook of the Management Surface reads it.",
-      });
+/** Creates the handler of a route from an operation. */
+const answer =
+  <TInput, TContext, TOutput>(
+    operation: (input: TInput, context: TContext, signal?: AbortSignal) => Promise<TOutput>,
+  ) =>
+  async ({ input, context, signal }: Call<TInput, TContext>): Promise<TOutput> => {
+    try {
+      return await operation(input, context.hookContext, signal);
+    } catch (error) {
+      throw toRouterError(error);
     }
-
-    // SAFETY: The context can only be missing when no hook reads it.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Keeps `TContext` free of `undefined` in the hooks.
-    return managementContext as TContext;
   };
 
+export const createManagementRouter = function createManagementRouter<TContext>(
+  options: ManagementOptions<TContext>,
+) {
+  const os = implement(managementContract).$context<RequestContext<TContext>>();
+  const operations = createManagementOperations(options);
+
   return os.router({
-    processingState: os.processingState.handler(
-      async ({ input, context }) =>
-        await operations.processingState(input?.name, contextOf(context)),
-    ),
+    processingState: os.processingState.handler(answer(operations.processingState)),
     pauseProcessing: os.pauseProcessing.handler(
-      async ({ input, context }) =>
-        await operations.processingAction("pause", input, contextOf(context)),
+      answer(async (input, context) => await operations.processingAction("pause", input, context)),
     ),
     resumeProcessing: os.resumeProcessing.handler(
-      async ({ input, context }) =>
-        await operations.processingAction("resume", input, contextOf(context)),
+      answer(async (input, context) => await operations.processingAction("resume", input, context)),
     ),
-    selectedJobActions: os.selectedJobActions.handler(
-      async ({ input, context, signal }) =>
-        await operations.selectedJobActions(input, contextOf(context), signal),
-    ),
-    health: os.health.handler(async () => await operations.health()),
-    capabilities: os.capabilities.handler(
-      async ({ input, context }) => await operations.capabilities(input?.name, contextOf(context)),
-    ),
-    queueViews: os.queueViews.handler(
-      async ({ input, context }) => await operations.queueViews(input, contextOf(context)),
-    ),
-    jobs: os.jobs.handler(
-      async ({ input, context }) => await operations.jobs(input, contextOf(context)),
-    ),
-    jobStats: os.jobStats.handler(
-      async ({ input, context }) => await operations.jobStats(input, contextOf(context)),
-    ),
+    selectedJobActions: os.selectedJobActions.handler(answer(operations.selectedJobActions)),
+    health: os.health.handler(answer(operations.health)),
+    capabilities: os.capabilities.handler(answer(operations.capabilities)),
+    queueViews: os.queueViews.handler(answer(operations.queueViews)),
+    jobs: os.jobs.handler(answer(operations.jobs)),
+    jobStats: os.jobStats.handler(answer(operations.jobStats)),
     job: os.job.handler(
-      async ({ input, context }) => await operations.job(input.params.id, contextOf(context)),
+      answer(async ({ params }, context) => await operations.job(params.id, context)),
     ),
     cancelJob: os.cancelJob.handler(
-      async ({ input, context }) =>
-        await operations.mutateJob({ action: "cancel" }, input.params.id, contextOf(context)),
+      answer(
+        async ({ params }, context) =>
+          await operations.mutateJob({ action: "cancel" }, params.id, context),
+      ),
     ),
     retryJob: os.retryJob.handler(
-      async ({ input, context }) =>
-        await operations.mutateJob({ action: "retry" }, input.params.id, contextOf(context)),
+      answer(
+        async ({ params }, context) =>
+          await operations.mutateJob({ action: "retry" }, params.id, context),
+      ),
     ),
     rescheduleJob: os.rescheduleJob.handler(
-      async ({ input: { body, params }, context }) =>
-        await operations.mutateJob(
-          { action: "reschedule", nextRunAt: body.nextRunAt },
-          params.id,
-          contextOf(context),
-        ),
+      answer(
+        async ({ body: { nextRunAt }, params }, context) =>
+          await operations.mutateJob({ action: "reschedule", nextRunAt }, params.id, context),
+      ),
     ),
     setJobPriority: os.setJobPriority.handler(
-      async ({ input: { body, params }, context }) =>
-        await operations.mutateJob(
-          { action: "setJobPriority", priority: body.priority },
-          params.id,
-          contextOf(context),
-        ),
+      answer(
+        async ({ body: { priority }, params }, context) =>
+          await operations.mutateJob({ action: "setJobPriority", priority }, params.id, context),
+      ),
     ),
     deleteJob: os.deleteJob.handler(
-      async ({ input, context }) => await operations.deleteJob(input.params.id, contextOf(context)),
+      answer(async ({ params }, context) => await operations.deleteJob(params.id, context)),
     ),
     cancelJobs: os.cancelJobs.handler(
-      async ({ input, context }) =>
-        await operations.bulkJobMutation("cancelBulk", input, contextOf(context)),
+      answer(
+        async (input, context) => await operations.bulkJobMutation("cancelBulk", input, context),
+      ),
     ),
     retryJobs: os.retryJobs.handler(
-      async ({ input, context }) =>
-        await operations.bulkJobMutation("retryBulk", input, contextOf(context)),
+      answer(
+        async (input, context) => await operations.bulkJobMutation("retryBulk", input, context),
+      ),
     ),
     deleteJobs: os.deleteJobs.handler(
-      async ({ input, context }) =>
-        await operations.bulkJobMutation("deleteBulk", input, contextOf(context)),
+      answer(
+        async (input, context) => await operations.bulkJobMutation("deleteBulk", input, context),
+      ),
     ),
   });
 };

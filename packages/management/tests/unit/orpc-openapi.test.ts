@@ -1,8 +1,9 @@
 import { JobStateError } from "@monque/core";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
-import { createManagementSurface, generateManagementOpenApiDocument } from "@/index";
+import { createManagementHandler } from "@/index";
 import type { ManagementMonque, ManagementOptions } from "@/index";
+import { generateManagementOpenApiDocument } from "@/orpc";
 import { createManagementJob, createManagementMonque } from "@tests/unit/management-test-utils";
 
 const reference = (schema: string) => ({
@@ -132,10 +133,10 @@ describe("OpenAPI document", () => {
     async (method, path, _id, _dto, errors, body) => {
       const responses = await Promise.all(
         failures.map(async ([options, change]) => {
-          const surface = createManagementSurface({ monque: createMonque(), ...options });
+          const handle = createManagementHandler({ monque: createMonque(), ...options });
           const url = `https://management.example/api/v1${path.replace("{id}", id)}${change.search ?? ""}`;
 
-          const { response } = await surface.openApiHandler.handle(
+          return await handle(
             new Request(url, {
               method: method.toUpperCase(),
               ...(method !== "get" && {
@@ -144,8 +145,6 @@ describe("OpenAPI document", () => {
               }),
             }),
           );
-
-          return response;
         }),
       );
 
