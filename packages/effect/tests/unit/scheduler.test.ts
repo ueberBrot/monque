@@ -315,7 +315,8 @@ describe("workers", () => {
     vi.spyOn(globalThis, "setTimeout").mockImplementation((callback, delay) => {
       const timer = startTimer(callback, delay);
 
-      if (delay === heartbeatInterval) {
+      // The delay is a difference of two fractional times, so it is not always exact.
+      if (Math.round(delay ?? 0) === heartbeatInterval) {
         heartbeats.push(timer);
       }
 
@@ -342,7 +343,7 @@ describe("workers", () => {
         }).pipe(Effect.andThen(Effect.never)),
       ),
     );
-    runtime.runSync(scheduler.start);
+    await runtime.runPromise(scheduler.start);
     await started.promise;
     await runtime.runPromise(scheduler.stop);
 
@@ -378,7 +379,7 @@ describe("workers", () => {
         }),
       ),
     );
-    runtime.runSync(scheduler.start);
+    await runtime.runPromise(scheduler.start);
     await expect(observed.promise).resolves.toBe(true);
     await runtime.dispose();
   });

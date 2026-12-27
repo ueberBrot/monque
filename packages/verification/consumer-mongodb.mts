@@ -99,7 +99,7 @@ export const verifyMongoDB = async (
     const closed = once(monque, "changestream:closed", { signal: AbortSignal.timeout(15_000) });
 
     try {
-      monque.start();
+      await monque.start();
       await connected;
       const completed = once(monque, "job:complete", { signal: AbortSignal.timeout(15_000) });
       const job = await monque.enqueue("compat.execute", {}, { priority: 9 });

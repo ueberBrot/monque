@@ -140,18 +140,16 @@ your processes share.
 
 ## 7. Separate web servers and workers
 
-An application that only adds jobs calls `initialize()` but not `start()`:
+An application that only adds jobs does not call `start()`:
 
 ```typescript
 // Web server
 const producer = new Monque(db);
-await producer.initialize();
 
 // Worker process
 const consumer = new Monque(db, { instanceConcurrency: 20 });
 consumer.register("send-email", emailHandler);
-await consumer.initialize();
-consumer.start();
+await consumer.start();
 ```
 
 You can then deploy and scale both parts separately, and jobs do not take CPU time from your requests. For
@@ -188,7 +186,7 @@ forever.
 
 ## 10. Ensure index permissions
 
-`initialize()` creates the indexes, so its database user needs that permission. To create them yourself,
+The scheduler creates its indexes, so its database user needs that permission. To create them yourself,
 set `skipIndexCreation: true` and run this in `mongosh` with your collection name:
 
 ```javascript

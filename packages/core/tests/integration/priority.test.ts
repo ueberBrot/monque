@@ -31,7 +31,7 @@ describe("job priority", () => {
     monque.register("work", (job) => {
       received.push(job);
     });
-    monque.start();
+    await monque.start();
     await waitFor(() => received.length === 16);
 
     expect(received.map(({ _id, priority }) => ({ _id, priority }))).toStrictEqual(

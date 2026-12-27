@@ -170,7 +170,7 @@ export interface MonqueOptions {
    */
   instanceConcurrency?: number | undefined;
   /**
-   * Do not create indexes in `initialize()`, for example because a migration does it. The production
+   * Do not create indexes, for example because a migration does it. The production
    * checklist lists the indexes that you then need.
    * @default false
    */

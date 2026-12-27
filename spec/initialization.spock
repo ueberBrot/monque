@@ -1,21 +1,44 @@
-// Initialization and disposal of one scheduler. `open` lasts from the call of `initialize()` until
-// its last database command ends. A `ready` scheduler accepts operations, and `closed` means that
-// every `dispose()` settled.
+// Initialization, start and disposal of one scheduler. `open` lasts from the first call that needs the
+// database until the last database command of the initialization ends. A `ready` scheduler accepts
+// operations. `starting` means that a `start()` waits for the initialization, `stopping` that a
+// `stop()` waits for it, and `closed` that every `dispose()` settled.
 struct Initialization {
     open: Bool,
     ready: Bool,
+    starting: Bool,
+    stopping: Bool,
+    running: Bool,
     disposed: Bool,
     closed: Bool,
 }
 
 impl Initialization {
     action init() -> Initialization {
-        Initialization { open: false, ready: false, disposed: false, closed: false }
+        Initialization {
+            open: false,
+            ready: false,
+            starting: false,
+            stopping: false,
+            running: false,
+            disposed: false,
+            closed: false,
+        }
     }
 
+    // The first operation takes this step too.
     action initialize(self) -> Initialization {
         require !self.disposed;
         Self { ..self, open: !self.ready }
+    }
+
+    action start(self) -> Initialization {
+        require !self.disposed;
+        Self { ..self, open: !self.ready, starting: !self.ready, running: self.ready }
+    }
+
+    // A later `start()` still counts.
+    action stop(self) -> Initialization {
+        Self { ..self, starting: false, stopping: self.open, running: false }
     }
 
     // The instrumentation disposes the scheduler before `initialize()` returns.
@@ -24,6 +47,7 @@ impl Initialization {
         Self { ..self, open: true, disposed: true }
     }
 
+    // `start()` and the first operation are rejected in the same way.
     action rejected_initialize(self) -> Initialization {
         require self.disposed;
         self
@@ -31,21 +55,31 @@ impl Initialization {
 
     action finish(self) -> Initialization {
         require self.open;
-        Self { ..self, open: false, ready: !self.disposed, closed: self.disposed }
+        Self {
+            ..self,
+            open: false,
+            ready: !self.disposed,
+            starting: false,
+            stopping: false,
+            running: self.starting && !self.disposed,
+            closed: self.disposed,
+        }
     }
 
     action fail(self) -> Initialization {
         require self.open;
-        Self { ..self, open: false, closed: self.disposed }
+        Self { ..self, open: false, starting: false, stopping: false, closed: self.disposed }
     }
 
     action dispose(self) -> Initialization {
-        Self { ..self, ready: false, disposed: true, closed: !self.open }
+        Self { ..self, ready: false, starting: false, running: false, disposed: true, closed: !self.open }
     }
 
     action next(self) -> Initialization {
         any {
             self.initialize(),
+            self.start(),
+            self.stop(),
             self.initialize_and_dispose(),
             self.rejected_initialize(),
             self.finish(),
@@ -59,6 +93,10 @@ impl Initialization {
     fn always_closes(self) -> Bool { (self.disposed && !self.open) ==> self.closed }
 
     fn initializes_once(self) -> Bool { !(self.ready && self.open) }
+
+    fn runs_only_when_ready(self) -> Bool { self.running ==> (self.ready && !self.disposed) }
+
+    fn waits_only_for_initialization(self) -> Bool { (self.starting || self.stopping) ==> self.open }
 }
 
 model initialization {
@@ -68,5 +106,7 @@ model initialization {
         Initialization::closes_after_initialization,
         Initialization::always_closes,
         Initialization::initializes_once,
+        Initialization::runs_only_when_ready,
+        Initialization::waits_only_for_initialization,
     ];
 }

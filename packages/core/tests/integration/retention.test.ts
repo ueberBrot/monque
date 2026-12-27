@@ -30,7 +30,7 @@ describe("job retention", () => {
 
     const isClean = async () => (await collection.countDocuments()) === kept.length;
     await collection.insertMany(jobs);
-    monque.start();
+    await monque.start();
     await waitFor(isClean);
     await collection.insertOne(JobFactory.build({ status: "completed", updatedAt: new Date(0) }));
     // A cleanup does nothing while the response of the previous one is on its way.

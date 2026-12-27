@@ -39,7 +39,7 @@ describe("schedule", () => {
       }
     });
     advance(14 * 3_600_000);
-    worker.start();
+    await worker.start();
     await failed;
     await expect(producer.getJob(_id)).resolves.toMatchObject({
       nextRunAt: new Date("2026-03-07T14:00:02.250Z"),

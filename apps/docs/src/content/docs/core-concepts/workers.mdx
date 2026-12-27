@@ -21,7 +21,7 @@ monque.register(
   { concurrency: 2 },
 );
 
-monque.start();
+await monque.start();
 
 await monque.enqueue(resizeImage, { url: "https://example.com/a.png", width: 200 });
 ```

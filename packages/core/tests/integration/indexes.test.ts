@@ -175,7 +175,7 @@ describe("indexes", () => {
         monque.pause();
         started.resolve();
       });
-      monque.start();
+      await monque.start();
       await started.promise;
       await monque.stop();
       const call: readonly unknown[] = requireValue(claim.mock.calls[0]);

@@ -24,9 +24,11 @@ describe("concurrency", () => {
 
     await first.monque.enqueueMany(ids.map((id) => ({ job: "parallel", data: { id } })));
 
-    for (const { monque } of schedulers) {
-      monque.start();
-    }
+    await Promise.all(
+      schedulers.map(async ({ monque }) => {
+        await monque.start();
+      }),
+    );
 
     await waitFor(
       async () =>

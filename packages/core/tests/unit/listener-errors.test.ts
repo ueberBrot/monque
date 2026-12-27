@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { Monque } from "@/index";
 import type { MonqueEventMap } from "@/index";
+import { createMockContext } from "@tests/factories";
 
 const event = { reason: "No replica set" };
 
@@ -19,7 +20,7 @@ describe("a listener that fails", () => {
   };
 
   beforeEach(() => {
-    monque = new Monque(fromPartial<Db>({}));
+    monque = new Monque(fromPartial<Db>({ collection: () => createMockContext().collection }));
     outerListeners = process.listeners("uncaughtException");
     process.removeAllListeners("uncaughtException");
     process.on("uncaughtException", uncaught.mockReset());

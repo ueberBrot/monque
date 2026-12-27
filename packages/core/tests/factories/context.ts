@@ -85,6 +85,9 @@ export const createMockContext = (
     clock: systemClock,
     random: systemRandom,
     observe: makeOperationObserver(undefined, systemClock),
+    ensureReady: async () => {
+      await Promise.resolve();
+    },
   };
 
   const ctx = {

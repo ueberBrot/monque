@@ -1,10 +1,11 @@
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fromPartial } from "@total-typescript/shoehorn";
-import type { AggregationCursor, Collection, Db, FindCursor } from "mongodb";
+import type { AggregationCursor, ClientSession, Collection, Db, FindCursor } from "mongodb";
 import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import type { EnqueueOptions, Job, JobSelector } from "@/jobs";
 import { defineJob } from "@/scheduler/define-job.js";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueOptions } from "@/scheduler/types.js";
@@ -145,17 +146,97 @@ describe(Monque, () => {
       expect(mockCollection.createIndexes).toHaveBeenCalledOnce();
     });
 
-    it("keeps public operations unavailable until it finishes", async () => {
+    it.each<{ operation: string; use: () => Promise<object | boolean> }>([
+      { operation: "enqueue", use: async () => await monque.enqueue("work", {}) },
+      { operation: "listJobs", use: async () => await monque.listJobs() },
+      {
+        operation: "start",
+        use: async () => {
+          await monque.start();
+
+          return monque.isRunning();
+        },
+      },
+    ])("runs before the first $operation", async ({ use }) => {
+      mockCollection.aggregate.mockReturnValue(fakeCursor([]));
       const indexing = Promise.withResolvers<string[]>();
       mockCollection.createIndexes.mockReturnValueOnce(indexing.promise);
-      const initializing = monque.initialize();
-      await expect(monque.enqueue("bad name", {})).rejects.toThrow(SchedulerStateError);
-      expect(() => {
-        monque.start();
-      }).toThrow(SchedulerStateError);
+      const first = use();
+      const second = use();
+      await nextTurn();
+      expect(mockCollection.insertOne).not.toHaveBeenCalled();
+      expect(monque.isRunning()).toBe(false);
       indexing.resolve([]);
-      await initializing;
-      await expect(monque.enqueue("work", {})).resolves.toMatchObject({ name: "work" });
+      await Promise.all([first, second]);
+      expect(mockCollection.createIndexes).toHaveBeenCalledOnce();
+    });
+
+    it("does not start by itself in a transaction, because it creates indexes", async () => {
+      const session = fromPartial<ClientSession>({ inTransaction: () => true });
+      await expect(monque.enqueue("work", {}, { session })).rejects.toThrow(SchedulerStateError);
+      expect(mockCollection.createIndexes).not.toHaveBeenCalled();
+      await monque.initialize();
+      await expect(monque.enqueue("work", {}, { session })).resolves.toHaveProperty("name", "work");
+    });
+
+    it("uses the arguments that the first calls got, in the order of the calls", async () => {
+      mockCollection.deleteMany.mockResolvedValueOnce({ acknowledged: true, deletedCount: 0 });
+      const filter: JobSelector = { name: "mail" };
+      const runAt = new Date(1);
+      const options: EnqueueOptions = { priority: 1, runAt };
+      const jobId = new ObjectId();
+      const _id = new ObjectId(jobId);
+      mockCollection.deleteOne.mockResolvedValueOnce({ acknowledged: true, deletedCount: 1 });
+
+      const calls = [
+        monque.enqueue("first", {}, options),
+        monque.enqueue("second", {}),
+        monque.deleteJobs(filter),
+        monque.deleteJob(jobId),
+        monque.getJob(jobId),
+      ];
+
+      delete filter.name;
+      options.priority = 2;
+      runAt.setTime(2);
+      jobId.id = new ObjectId().id;
+      await Promise.all(calls);
+      expect(mockCollection.insertOne.mock.calls.map(([job]) => job)).toMatchObject([
+        { name: "first", priority: 1, nextRunAt: new Date(1) },
+        { name: "second" },
+      ]);
+      expect(mockCollection.deleteOne.mock.calls[0]?.[0]).toStrictEqual({ _id });
+      expect(mockCollection.findOne).toHaveBeenLastCalledWith({ _id });
+      expect(mockCollection.deleteMany.mock.calls[0]?.[0]).toStrictEqual({ name: "mail" });
+    });
+
+    it("runs the call that started it before a call of the instrumentation", async () => {
+      const inner: Promise<Job>[] = [];
+
+      const scheduler = createMonque({
+        skipIndexCreation: true,
+        instrumentation: {
+          start: (operation) => {
+            if (operation === "recovery") {
+              inner.push(scheduler.enqueue("inner", {}));
+            }
+
+            return {
+              run: (work) => {
+                work();
+              },
+              end: () => {},
+            };
+          },
+        },
+      });
+
+      await scheduler.enqueue("outer", {});
+      await Promise.all(inner);
+      expect(mockCollection.insertOne.mock.calls.map(([job]) => job)).toMatchObject([
+        { name: "outer" },
+        { name: "inner" },
+      ]);
     });
 
     it.each(["createIndexes", "updateMany"] as const)(
@@ -164,7 +245,7 @@ describe(Monque, () => {
         const failure = new Error("DB unavailable");
         const write = Promise.withResolvers<never>();
         mockCollection[method].mockReturnValueOnce(write.promise);
-        const initializing = Promise.allSettled([monque.initialize(), monque.initialize()]);
+        const initializing = Promise.allSettled([monque.initialize(), monque.start()]);
         write.reject(failure);
 
         const reason = new ConnectionError("Failed to initialize Monque: DB unavailable", {
@@ -175,9 +256,7 @@ describe(Monque, () => {
           { status: "rejected", reason },
           { status: "rejected", reason },
         ]);
-        await expect(monque.getJob("invalid-id")).rejects.toThrow(SchedulerStateError);
-        await monque.initialize();
-        await expect(monque.getJob("invalid-id")).resolves.toBeNull();
+        await expect(monque.initialize()).resolves.toBeUndefined();
       },
     );
 
@@ -276,6 +355,37 @@ describe(Monque, () => {
     expect(connect(0)).toThrow(MonqueError);
   });
 
+  describe("stop", () => {
+    it.each([
+      { calls: "start and stop", again: false },
+      { calls: "start, stop and start", again: true },
+    ])("applies the last of $calls during the initialization", async ({ again }) => {
+      const indexing = Promise.withResolvers<string[]>();
+      mockCollection.createIndexes.mockReturnValueOnce(indexing.promise);
+      const starting = monque.start();
+      const stopped = vi.fn<() => void>();
+      const stopping = monque.stop().then(stopped);
+      const restarting = again ? monque.start() : Promise.resolve();
+      await nextTurn();
+      expect(stopped).not.toHaveBeenCalled();
+      indexing.resolve([]);
+      await Promise.all([starting, stopping, restarting]);
+      expect(monque.isRunning()).toBe(again);
+      await monque.stop();
+    });
+
+    it("waits for the initialization at most until the shutdown timeout", async () => {
+      monque = createMonque({ shutdownTimeout: 1 });
+      const indexing = Promise.withResolvers<string[]>();
+      mockCollection.createIndexes.mockReturnValueOnce(indexing.promise);
+      const starting = monque.start();
+      await monque.stop();
+      indexing.resolve([]);
+      await starting;
+      expect(monque.isRunning()).toBe(false);
+    });
+  });
+
   describe("dispose", () => {
     it("ends a scheduler that was never initialized", async () => {
       const disposing = monque.dispose();
@@ -283,16 +393,11 @@ describe(Monque, () => {
       await disposing;
       await expect(monque.initialize()).rejects.toThrow("disposed");
       await expect(monque.listJobs()).rejects.toThrow("disposed");
-      expect(openCollection).not.toHaveBeenCalled();
+      await expect(monque.start()).rejects.toThrow("disposed");
+      expect(mockCollection.createIndexes).not.toHaveBeenCalled();
     });
 
     it.each<{ control: string; operation: () => void }>([
-      {
-        control: "start",
-        operation: () => {
-          monque.start();
-        },
-      },
       {
         control: "pause",
         operation: () => {
@@ -319,7 +424,7 @@ describe(Monque, () => {
     it("ends a scheduler that runs", async () => {
       await monque.initialize();
       expect(monque.isRunning()).toBe(false);
-      monque.start();
+      await monque.start();
       expect(monque.isRunning()).toBe(true);
       await monque.dispose();
       expect(monque.isRunning()).toBe(false);
@@ -330,7 +435,7 @@ describe(Monque, () => {
     it.each([false, true])("waits for a running initialization (failure: %s)", async (fail) => {
       const indexing = Promise.withResolvers<string[]>();
       mockCollection.createIndexes.mockReturnValueOnce(indexing.promise);
-      const initializing = Promise.allSettled([monque.initialize()]);
+      const initializing = Promise.allSettled([monque.initialize(), monque.start()]);
       const disposed = vi.fn<() => void>();
       const disposing = monque.dispose().then(disposed);
       await nextTurn();
@@ -342,7 +447,10 @@ describe(Monque, () => {
         indexing.resolve([]);
       }
 
-      await expect(initializing).resolves.toMatchObject([{ status: "rejected" }]);
+      await expect(initializing).resolves.toMatchObject([
+        { status: "rejected" },
+        { status: "rejected" },
+      ]);
       await disposing;
       await expect(monque.initialize()).rejects.toThrow("disposed");
     });
@@ -401,7 +509,7 @@ describe(Monque, () => {
           onError(error.name);
         });
         await monque.initialize();
-        monque.start();
+        await monque.start();
         await vi.advanceTimersByTimeAsync(0);
       });
 

@@ -26,7 +26,6 @@ import { MongoClient } from "mongodb";
 
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("monque"));
-await monque.initialize();
 
 const management = createManagementSurface<{ role: string }>({
   monque,

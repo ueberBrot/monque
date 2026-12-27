@@ -105,7 +105,8 @@ await client.withSession(async (session) => {
 Workers see the job after the commit. If the transaction aborts, the job does not exist.
 
 - Transactions need a replica set or a sharded cluster.
-- Use the `MongoClient` that Monque uses, and call `initialize()` before the transaction starts.
+- Use the `MongoClient` that Monque uses.
+- Call `initialize()` before the transaction. It creates the indexes, which a transaction cannot do.
 - Start the transaction yourself. A session alone does not start one.
 - Await each operation before the next one.
 - Let errors leave the callback. `withTransaction()` can then repeat it. Monque passes MongoDB errors on
@@ -147,7 +148,6 @@ await monque.enqueue<ProcessOrder>("process-order", { orderId: "123" });
 import { Monque, PayloadTooLargeError } from "@monque/core";
 
 const monque = new Monque(db, { maxPayloadSize: 100_000 });
-await monque.initialize();
 
 try {
   await monque.enqueue("process-report", { text: "..." });
@@ -244,7 +244,7 @@ await monque.schedule("0 3 * * *", "delete-old-emails", {}, { uniqueKey: "delete
 
 ## Indexes
 
-`initialize()` creates the indexes for claims, unique keys, recovery, listings and cleanup. The database
+The first call that uses the database creates the indexes for claims, unique keys, recovery, listings and cleanup. The database
 user needs the permission to create indexes, also if they already exist.
 
 If you create the indexes yourself, set `skipIndexCreation: true`. The

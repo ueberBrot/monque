@@ -31,7 +31,7 @@ describe("OpenTelemetry", () => {
       throw new NonRetryableError("worker failed");
     });
     const { _id } = await first.enqueue("work", { secret: "excluded" });
-    first.start();
+    await first.start();
     await waitForStatus(first, _id, JobStatus.FAILED);
     await first.dispose();
     await second.enqueue("other", {});

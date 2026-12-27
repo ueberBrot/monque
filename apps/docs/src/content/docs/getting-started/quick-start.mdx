@@ -29,8 +29,7 @@ monque.on("scheduler:error", ({ error }) => {
   console.error("Scheduler error:", error.message);
 });
 
-await monque.initialize();
-monque.start();
+await monque.start();
 
 await monque.enqueue(printMessage, { message: "Hello from Monque" });
 
@@ -46,7 +45,7 @@ process.once("SIGTERM", shutdown);
 `defineJob()` connects a job name with the type of its payload, so TypeScript checks it in the handler and
 when you add a job.
 
-`initialize()` creates the indexes. `start()` begins to run jobs. The handler gets the stored
+`start()` creates the indexes and begins to run jobs. The handler gets the stored
 [job](/monque/api/interfaces/job/), with your payload in `data`.
 
 If a handler throws, Monque [runs the job again](/monque/core-concepts/retry/) after a delay. A job can

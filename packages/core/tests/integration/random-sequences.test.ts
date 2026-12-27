@@ -139,7 +139,7 @@ describe("random call sequences", () => {
       perform: {
         start: async () => {
           try {
-            monque.start();
+            await monque.start();
 
             return await Promise.resolve("start");
           } catch (error) {
@@ -288,18 +288,18 @@ describe("random call sequences", () => {
       },
       perform: {
         startFirst: async () => {
-          first.start();
+          await first.start();
 
           return await nextStep();
         },
         startSecond: async () => {
-          second.start();
+          await second.start();
 
           return await nextStep();
         },
         startBoth: async () => {
-          first.start();
-          second.start();
+          await first.start();
+          await second.start();
 
           return await nextStep();
         },
@@ -384,7 +384,7 @@ describe("random call sequences", () => {
           }
 
           await enqueue();
-          monque.start();
+          await monque.start();
           await waitUntil(heldJob.isRunning);
 
           return "enqueue";
@@ -472,7 +472,7 @@ describe("random call sequences", () => {
 
     const first = holdQueue("first");
     const second = holdQueue("second");
-    monque.start();
+    await monque.start();
 
     const replaceFirst = (slots: number) =>
       act("replace_first", () => {

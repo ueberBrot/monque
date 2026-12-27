@@ -112,8 +112,8 @@ export const makeScheduler = (
       call(async () => await monque.getQueueStats(filter), failure.stats),
     getQueueViewSummaries: (filter?: Pick<JobSelector, "name">) =>
       call(async () => await monque.getQueueViewSummaries(filter), failure.stats),
-    start: control(() => {
-      monque.start();
+    start: call(async () => {
+      await monque.start();
     }, failure.common),
     /** Wait for running jobs, at most `shutdownTimeout`. The scheduler can start again. */
     stop: Effect.promise(async () => {

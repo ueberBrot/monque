@@ -21,6 +21,7 @@ describe(JobQueryService, () => {
     return new JobQueryService({
       collection: ctx.collection,
       workerSummaries: ctx.workerSummaries,
+      ensureReady: ctx.ensureReady,
       options: { statsCacheTtl },
       clock: manual.clock,
     });

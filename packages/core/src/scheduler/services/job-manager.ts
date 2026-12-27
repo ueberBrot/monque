@@ -23,6 +23,7 @@ import { nameOf } from "../define-job.js";
 import { buildSelectorQuery, EXACT_NAMES } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import { BulkRetry, UNIQUE_KEY_IN_USE } from "./bulk-retry.js";
+import type { EnsureReady } from "./initialization.js";
 import { isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -58,6 +59,7 @@ export interface JobManagerDependencies {
   readonly emit: EmitEvent;
   readonly notifyPendingJob: NotifyPendingJob;
   readonly clearStatsCache: () => void;
+  readonly ensureReady: EnsureReady;
 }
 
 /** The jobs that match a filter and have one of the allowed statuses, or null if none can. */
@@ -155,11 +157,14 @@ export class JobManager {
     });
   }
   async rescheduleJob(jobId: ObjectId | string, runAt: Date): Promise<Job | null> {
-    return await this.changeJob("reschedule job", jobId, async (_id) => {
-      validateJobRunAt(runAt);
+    validateJobRunAt(runAt);
+    const nextRunAt = new Date(runAt);
 
-      return await this.editPendingJob("reschedule", _id, { nextRunAt: runAt });
-    });
+    return await this.changeJob(
+      "reschedule job",
+      jobId,
+      async (_id) => await this.editPendingJob("reschedule", _id, { nextRunAt }),
+    );
   }
   async setJobPriority(jobId: ObjectId | string, priority: number): Promise<Job | null> {
     if (priority === undefined) {
@@ -244,13 +249,19 @@ export class JobManager {
     jobId: ObjectId | string,
     change: (_id: ObjectId) => Promise<T>,
   ): Promise<T | null> {
-    return ObjectId.isValid(jobId)
-      ? await this.write(action, async () => await change(new ObjectId(jobId)))
-      : null;
+    if (!ObjectId.isValid(jobId)) {
+      return null;
+    }
+
+    const _id = new ObjectId(jobId);
+
+    return await this.write(action, async () => await change(_id));
   }
   /** A write that fails can have changed jobs, so cached statistics expire in both cases. */
   private async write<T>(action: string, run: () => Promise<T>): Promise<T> {
     try {
+      await this.ctx.ensureReady();
+
       return await run();
     } catch (error) {
       throw error instanceof MonqueError ? error : toConnectionError(action, error);
