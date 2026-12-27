@@ -7,6 +7,8 @@ import { HEIGHT, JOB, RAIL, Row } from "./row";
 
 const DAY = new Intl.DateTimeFormat("en", { weekday: "short", day: "numeric", month: "short" });
 
+const WEEKDAY = new Intl.DateTimeFormat("en", { weekday: "short" });
+
 const TIME = new Intl.DateTimeFormat("en", {
   hour: "2-digit",
   minute: "2-digit",
@@ -14,11 +16,6 @@ const TIME = new Intl.DateTimeFormat("en", {
 });
 
 const nameOf = (date: Date) => `${DAY.format(date)}, ${TIME.format(date)}`;
-
-const SWING = [0, 13, -10, 7, -4.5, 2, 0].map((angle) => ({
-  transform: `rotate(${angle}deg)`,
-  easing: "ease-in-out",
-}));
 
 const WORLD = { gravity: 0, floor: () => 0 };
 
@@ -39,32 +36,38 @@ export const schedule = (root: HTMLElement): void => {
   let row = new Row(drawing.clientWidth);
   let dates = new Dates(cron(), new Date());
   let runs = true;
-  /** What happens when the cube is at the bell. */
+  /** What happens when the cube is at the sheet. */
   let arrival: { timer: number; land: () => void } | null = null;
 
   const setMonk = (state: string, on: boolean) => {
     layer.querySelector(".monk")?.classList.toggle(state, on);
   };
 
-  const bells = () => [...layer.querySelectorAll(".bell")];
-
-  /** Writes the dates below the bells. */
+  /** Writes the dates on the sheets. */
   const write = () => {
-    const marks = [...layer.querySelectorAll(".mark")];
-    const shown = [...dates.passed, ...dates.next(row.bells - dates.passed.length)];
+    const shown = [
+      ...dates.passed,
+      ...dates.next(row.sheets - dates.passed.length).map((date) => ({ date, state: "" })),
+    ];
 
-    for (const [index, label] of layer.querySelectorAll(".date").entries()) {
-      const entry = shown[index];
-      const date = entry instanceof Date ? entry : entry.date;
-      const state = entry instanceof Date ? "" : ` ${entry.state}`;
-      label.textContent = DAY.format(date).replace(",", "");
-      marks[index].textContent = `${TIME.format(date)}${state}`;
-    }
+    const fill = (name: string, textOf: (entry: (typeof shown)[number]) => string) => {
+      for (const [index, node] of layer.querySelectorAll(`.${name}`).entries()) {
+        node.textContent = textOf(shown[index]);
+      }
+    };
+
+    fill("weekday", ({ date }) => WEEKDAY.format(date));
+    fill("day", ({ date }) => String(date.getDate()));
+    fill("time", ({ date }) => TIME.format(date));
+    fill("mark", ({ state }) => state);
   };
 
-  const showMissed = () => {
-    for (const [index, bell] of bells().entries()) {
-      bell.classList.toggle("missed", dates.passed.at(index)?.state === "missed");
+  /** Shows on each sheet if the job ran. */
+  const stamp = () => {
+    for (const [index, sheet] of layer.querySelectorAll(".sheet").entries()) {
+      const state = dates.passed.at(index)?.state;
+      sheet.classList.toggle("missed", state === "missed");
+      sheet.classList.toggle("ran", state === "ran" || state === "ran late");
     }
   };
 
@@ -89,7 +92,7 @@ export const schedule = (root: HTMLElement): void => {
     }
   };
 
-  /** The place of the cube: the bell of the last date, or the start of the rail. */
+  /** The place of the cube: the sheet of the last date, or the start of the rail. */
   const place = (): Vector => {
     const index = dates.passed.length - 1;
 
@@ -100,7 +103,7 @@ export const schedule = (root: HTMLElement): void => {
     const at = place();
     arrive(false);
     write();
-    showMissed();
+    stamp();
     solid.hold(() => at);
     solid.draw();
   };
@@ -111,46 +114,35 @@ export const schedule = (root: HTMLElement): void => {
     outcome.textContent = `The next date is ${nameOf(dates.next(1)[0])}.`;
   };
 
-  /** Draws as many bells as fit. The dates that passed stay the same. */
+  /** Draws as many sheets as fit. The dates that passed stay the same. */
   const build = () => {
     row = new Row(drawing.clientWidth);
     drawing.setAttribute("viewBox", `0 0 ${row.width} ${HEIGHT}`);
     layer.innerHTML = row.markup();
     setMonk("off", !runs);
-    dates.keep(row.bells);
+    dates.keep(row.sheets);
     show();
   };
 
-  const ring = (index: number) => {
+  const wake = () => {
     setMonk("alert", true);
     setTimeout(() => {
       setMonk("alert", false);
     }, 900);
-
-    if (!calm()) {
-      const bell = bells()[index];
-
-      for (const animation of bell.getAnimations()) {
-        animation.cancel();
-      }
-
-      bell.animate(SWING, 1500);
-    }
   };
 
-  /** Moves the cube to the bell of the last date. */
+  /** Moves the cube to the sheet of the last date. */
   const jump = (arc: number) => {
     const at = place();
-    const index = dates.passed.length - 1;
-    const rings = runs;
+    const wakes = runs;
     arrive(true);
     solid.fly(() => at, { arc, duration: 0.75 });
     arrival = {
       land() {
-        showMissed();
+        stamp();
 
-        if (rings) {
-          ring(index);
+        if (wakes) {
+          wake();
         }
       },
       timer: window.setTimeout(
@@ -165,10 +157,10 @@ export const schedule = (root: HTMLElement): void => {
   };
 
   next.addEventListener("click", () => {
-    if (dates.passed.length === row.bells) {
+    if (dates.passed.length === row.sheets) {
       arrive(false);
       dates.turn();
-      showMissed();
+      stamp();
     }
 
     const name = nameOf(dates.pass(runs));
@@ -213,7 +205,7 @@ export const schedule = (root: HTMLElement): void => {
   build();
   reset();
   new ResizeObserver(() => {
-    if (new Row(drawing.clientWidth).bells !== row.bells) {
+    if (new Row(drawing.clientWidth).sheets !== row.sheets) {
       build();
     }
   }).observe(drawing);

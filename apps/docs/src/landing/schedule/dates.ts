@@ -5,9 +5,9 @@ interface Passed {
   state: "missed" | "ran late" | "ran";
 }
 
-/** The dates of one schedule, and what happened at each of them. A bell shows one date. */
+/** The dates of one schedule, and what happened at each of them. A sheet of the calendar shows one date. */
 export class Dates {
-  /** The dates that passed. They are on the first bells. */
+  /** The dates that passed. They are on the first sheets. */
   passed: Passed[] = [];
   /** How many dates passed since the application stopped. */
   missed = 0;
@@ -46,12 +46,12 @@ export class Dates {
     return missed;
   }
 
-  /** Keeps the newest dates if there are fewer bells than before. */
-  keep(bells: number): void {
-    this.passed = this.passed.slice(-bells);
+  /** Keeps the newest dates if there are fewer sheets than before. */
+  keep(sheets: number): void {
+    this.passed = this.passed.slice(-sheets);
   }
 
-  /** All bells show new dates. */
+  /** All sheets show new dates. */
   turn(): void {
     this.passed = [];
   }

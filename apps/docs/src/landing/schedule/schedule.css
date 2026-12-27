@@ -15,16 +15,16 @@
 }
 .schedule .drawing {
   margin-top: 2.2rem;
-  aspect-ratio: 1342 / 412;
+  aspect-ratio: 1342 / 384;
 }
 @container (max-width: 1080px) {
   .schedule .drawing {
-    aspect-ratio: 982 / 412;
+    aspect-ratio: 982 / 384;
   }
 }
 @container (max-width: 640px) {
   .schedule .drawing {
-    aspect-ratio: 540 / 412;
+    aspect-ratio: 540 / 384;
   }
 }
 .schedule .controls {
@@ -51,20 +51,36 @@
   stroke: var(--outline);
   stroke-width: 7;
 }
-.schedule .missed path {
+.schedule .check {
+  stroke: #0fae59;
+  stroke-width: 15;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+}
+.schedule .ran .check {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.schedule .missed :is(.paper, .head) {
   fill: none;
   stroke: light-dark(#5a8d74, #86bfa3);
   stroke-dasharray: 14 10;
 }
-.schedule .drawing text {
+.schedule .missed text {
   fill: var(--on-sky);
-  font: 700 21px var(--text);
+}
+.schedule .mark {
+  fill: var(--on-sky);
+  font: 600 22px var(--text);
   text-anchor: middle;
 }
-.schedule .drawing .mark {
-  fill: light-dark(#2f4a3d, #cfe8db);
-  font-size: 19px;
-  font-weight: 500;
+@media (prefers-reduced-motion: no-preference) {
+  .schedule .ran .check {
+    transition: stroke-dashoffset 220ms var(--ease-out);
+  }
 }
 @media (max-width: 62rem) {
   .schedule .head {

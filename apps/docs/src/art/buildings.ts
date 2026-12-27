@@ -52,9 +52,3 @@ export const tower = (delays: readonly number[]): string => {
     `<path class="roof-edge" d="M-9 ${peak}V${peak - 84}H9V${peak}Z"/><circle class="roof-edge" cx="0" cy="${peak - 92}" r="17"/></g>`
   );
 };
-
-/** A bell that hangs from the point `x`, `y`. */
-export const bell = (x: number, y: number): string =>
-  `<path class="rope" d="M${x} ${y}V${y + 52}"/>` +
-  `<g class="bell" style="transform-origin:${x}px ${y + 4}px"><path d="M${x - 30} ${y + 52}H${x + 30}C${x + 42} ${y + 52} ${x + 44} ${y + 110} ${x + 56} ${y + 144}H${x - 56}C${x - 44} ${y + 110} ${x - 42} ${y + 52} ${x - 30} ${y + 52}Z"/>` +
-  `<path class="rim" d="M${x - 60} ${y + 144}H${x + 60}V${y + 162}H${x - 60}Z"/></g>`;

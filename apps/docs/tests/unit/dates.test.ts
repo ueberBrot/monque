@@ -5,7 +5,7 @@ import { Dates } from "../../src/landing/schedule/dates";
 const create = () => new Dates("0 9 * * 1", new Date(2026, 5, 22, 9, 0));
 
 describe(Dates, () => {
-  it("runs the job once after missed dates, also if the number of bells changed", () => {
+  it("runs the job once after missed dates, also if the number of sheets changed", () => {
     const dates = create();
     dates.pass(false);
     dates.pass(false);
@@ -17,7 +17,7 @@ describe(Dates, () => {
     expect(dates.catchUp()).toBe(0);
   });
 
-  it("goes on after the last date when all bells show new dates", () => {
+  it("goes on after the last date when all sheets show new dates", () => {
     const dates = create();
     dates.pass(true);
     const last = dates.pass(true);

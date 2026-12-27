@@ -334,16 +334,36 @@
 .tower .lit .wall {
   fill: #f3f4f2;
 }
-.rope {
+.sheet .hook {
   stroke: var(--outline);
   stroke-width: 9;
 }
-.bell path {
+.sheet .paper {
+  fill: #f3f4f2;
+  stroke: var(--outline);
+  stroke-width: 7;
+}
+.sheet .head {
   fill: #16845a;
   stroke: var(--outline);
   stroke-width: 7;
-  stroke-linejoin: round;
 }
-.bell .rim {
-  fill: #1da06d;
+.sheet text {
+  fill: var(--ink);
+  text-anchor: middle;
+}
+.sheet .weekday {
+  fill: #fff;
+  font: 700 24px var(--text);
+}
+.sheet .day {
+  font: 400 56px var(--display);
+}
+.sheet .time {
+  font: 600 22px var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.sheet .check {
+  fill: none;
+  stroke: none;
 }

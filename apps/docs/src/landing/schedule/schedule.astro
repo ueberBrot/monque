@@ -15,7 +15,7 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
       <div>
         <h2 id="schedule-title">A cron job comes back</h2>
         <p class="lead">
-          Give a job a cron expression and a timezone. Each bell is one date. Stop the application,
+          Give a job a cron expression and a timezone. Each sheet is one date. Stop the application,
           let some dates pass, and start it again.
         </p>
       </div>
@@ -41,7 +41,7 @@ const schedules = ["0 9 * * 1", "0 8 * * 1-5", "0 */6 * * *"];
       class="drawing"
       viewBox={`0 0 ${row.width} ${HEIGHT}`}
       role="img"
-      aria-label="A row of bells, one for each date of the schedule. A cube jumps from bell to bell."
+      aria-label="A row of calendar sheets, one for each date of the schedule. A cube jumps from sheet to sheet."
     >
       <g data-layer="row" set:html={row.markup()} />
       <g data-layer="job">
