@@ -47,7 +47,7 @@ export const retry = (root: HTMLElement): void => {
     },
     draw() {
       const down = solid.motion.kind === "falling" || solid.motion.kind === "resting";
-      solid.draw(down ? ground : -Infinity);
+      solid.draw(down ? ground : undefined);
     },
     moves: () => solid.moves,
   });
@@ -125,7 +125,14 @@ export const retry = (root: HTMLElement): void => {
   const giveUp = () => {
     solid.mark("claimed", false);
     solid.mark("failed");
-    solid.fall(260);
+    solid.fly(() => HANDS, {
+      duration: 0.45,
+      arc: 30,
+      turns: 0,
+      land() {
+        solid.fall(260);
+      },
+    });
     monk.classList.remove("alert");
     say(
       "The job failed",

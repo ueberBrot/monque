@@ -46,28 +46,31 @@ if (search) {
     subtree: true,
   });
   search.addEventListener("input", forget);
-  search.querySelector("dialog")?.addEventListener("close", forget);
+  const dialog = search.querySelector("dialog");
+  dialog?.addEventListener("close", forget);
 
   // Enter opens the first result, and the arrow keys move through the results.
-  search.addEventListener("keydown", (event) => {
-    if (!(event instanceof KeyboardEvent) || event.isComposing) {
+  dialog?.addEventListener("keydown", (event) => {
+    if (event.isComposing) {
       return;
     }
 
     const input = search.querySelector("input");
     const links = [...search.querySelectorAll<HTMLElement>(".pagefind-ui__result-link")];
-    const index = links.findIndex((link) => link.matches(":focus"));
+    const { activeElement } = document;
+    const index = activeElement instanceof HTMLElement ? links.indexOf(activeElement) : -1;
+    const isInput = activeElement === input;
 
     const targets = new Map([
       ["ArrowDown", links.at(Math.min(index + 1, links.length - 1))],
       ["ArrowUp", index > 0 ? links[index - 1] : input],
     ]);
 
-    if (event.key === "Enter" && document.activeElement === input) {
+    if (event.key === "Enter" && isInput) {
       event.preventDefault();
       wanted = queryOf();
       openFirstResult();
-    } else if (targets.has(event.key)) {
+    } else if (targets.has(event.key) && (isInput || index !== -1)) {
       event.preventDefault();
       targets.get(event.key)?.focus();
     }

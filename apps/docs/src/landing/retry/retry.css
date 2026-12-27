@@ -34,8 +34,8 @@
   font: 400 clamp(min(1.5rem, 6.6vw), 1rem + 1.6vw, 2.3rem) / 1.15 var(--display);
 }
 .retry .button.plain {
-  background: #fff3e0;
-  color: var(--ink);
+  --card: #fff3e0;
+  --fg: var(--ink);
 }
 .retry a {
   color: inherit;

@@ -3,14 +3,10 @@ import "./hero.css";
 import { FIGURE, figure } from "../../art/figure";
 import { cube } from "../../art/polyhedron";
 import { page } from "../../links";
+import { START } from "./processes";
 import Sky from "./sky.astro";
 
-const processes = [
-  { letter: "A", kind: "a", jobs: 2 },
-  { letter: "B", kind: "b", jobs: 3 },
-  { letter: "C", kind: "c", jobs: 5 },
-] as const;
-
+const shown = START.at(-1)?.kind;
 const quickStart = page("getting-started/quick-start");
 const leases = page("advanced/heartbeat");
 ---
@@ -43,12 +39,12 @@ const leases = page("advanced/heartbeat");
       </p>
     </div>
     <div class="steps">
-      {processes.map(({ letter, kind, jobs }) => (
+      {START.map(({ letter, kind, jobs }) => (
         <div class:list={["process", `process-${kind}`]}>
           <svg
             viewBox={`0 0 ${FIGURE.width} ${FIGURE.height}`}
             aria-hidden="true"
-            set:html={figure(kind, jobs)}
+            set:html={figure(kind, jobs, kind === shown)}
           />
           <div class="wall">
             <p class="label">
@@ -83,7 +79,7 @@ const leases = page("advanced/heartbeat");
         </div>
         <div>
           <dt>claimedBy</dt>
-          <dd data-field="claimedBy">process-b</dd>
+          <dd data-field="claimedBy">process-{shown}</dd>
         </div>
         <div>
           <dt>leaseExpiresAt</dt>

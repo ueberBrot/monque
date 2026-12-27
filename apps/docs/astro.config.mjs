@@ -259,10 +259,7 @@ export default defineConfig({
               useCodeBlocks: true,
               // Node.js documents the members that a class inherits from it.
               excludeExternals: true,
-              // The links to the source have paths from the repository root.
-              displayBasePath: "../..",
-              disableGit: true,
-              sourceLinkTemplate: "https://github.com/ueberBrot/monque/blob/main/{path}#L{line}",
+              gitRevision: "main",
             },
           }),
         ),

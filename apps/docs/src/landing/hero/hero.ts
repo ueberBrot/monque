@@ -132,12 +132,9 @@ const play = (root: HTMLElement, { text, paused, signal }: Options): Loop => {
   const shadows = svg("g", stage);
   const layer = svg("g", stage);
 
-  const posts = root
-    .querySelectorAll<HTMLElement>(".process")
-    .values()
-    .filter((node) => node.checkVisibility())
-    .map((node) => new Post(node))
-    .toArray();
+  const posts = [...root.querySelectorAll<HTMLElement>(".process")].flatMap((node) =>
+    node.checkVisibility() ? [new Post(node)] : [],
+  );
 
   const solids = new Map<Job, Solid>();
   const leaving = new Set<Solid>();

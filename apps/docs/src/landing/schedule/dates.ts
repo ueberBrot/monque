@@ -13,10 +13,17 @@ export class Dates {
   missed = 0;
   readonly #cron: string;
   #last: Date;
+  /** The date that the job waits for or ran for last. */
+  #current: Passed | null = null;
 
   constructor(cron: string, from: Date) {
     this.#cron = cron;
     this.#last = from;
+  }
+
+  /** The number of the sheet where the job is, or -1 if no sheet shows its date. */
+  get place(): number {
+    return this.#current ? this.passed.indexOf(this.#current) : -1;
   }
 
   next(count: number): Date[] {
@@ -25,25 +32,32 @@ export class Dates {
 
   pass(runs: boolean): Date {
     const [date] = this.next(1);
+    const passed: Passed = { date, state: runs ? "ran" : "missed" };
     this.#last = date;
-    this.passed.push({ date, state: runs ? "ran" : "missed" });
+    this.passed.push(passed);
+
+    if (runs || this.missed === 0) {
+      this.#current = passed;
+    }
+
     this.missed = runs ? 0 : this.missed + 1;
 
     return date;
   }
 
-  /** The application runs again, so the job runs once for all missed dates. */
-  catchUp(): number {
+  /** The application runs again, so the job runs once, for the first date that it missed. */
+  catchUp(): Date | null {
     const { missed } = this;
-    const last = this.passed.at(-1);
-
-    if (missed > 0 && last) {
-      last.state = "ran late";
-    }
-
+    const current = this.#current;
     this.missed = 0;
 
-    return missed;
+    if (missed === 0 || !current) {
+      return null;
+    }
+
+    current.state = "ran late";
+
+    return current.date;
   }
 
   /** Keeps the newest dates if there are fewer sheets than before. */

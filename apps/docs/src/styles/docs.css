@@ -88,10 +88,6 @@ header.header {
   color: var(--ink);
   font: 700 0.8125rem/1.2 var(--text);
 }
-.bar site-search {
-  flex: 0 1 20rem;
-  min-width: 0;
-}
 .bar .links {
   display: flex;
   align-items: center;
@@ -209,9 +205,6 @@ site-search .pagefind-ui .pagefind-ui__message {
   .bar .wide,
   [data-has-sidebar] .bar .links {
     display: none;
-  }
-  .bar site-search {
-    flex: none;
   }
   button[data-open-modal] {
     justify-content: center;
@@ -412,9 +405,6 @@ site-search .pagefind-ui .pagefind-ui__message {
 }
 .sl-markdown-content h3:not(.not-content *) {
   font-size: 1.25rem;
-}
-.sl-markdown-content :not(h1, h2, h3, h4) + h2:not(.not-content *) {
-  margin-top: 2.6rem;
 }
 .sl-markdown-content :is(p, li, td) {
   text-wrap: pretty;

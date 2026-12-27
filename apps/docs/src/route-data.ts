@@ -4,6 +4,7 @@ import { prereleaseNotice } from "./versions";
 
 interface SidebarEntry {
   label: string;
+  isCurrent?: boolean;
   entries?: SidebarEntry[];
 }
 
@@ -18,6 +19,7 @@ interface Page {
   };
   head: { tag: string; content?: string | undefined }[];
   sidebar: SidebarEntry[];
+  pagination: { prev?: SidebarEntry | undefined; next?: SidebarEntry | undefined };
 }
 
 const isError = ({ label }: SidebarEntry) => label.endsWith("Error");
@@ -31,6 +33,20 @@ const moveErrorsToTheEnd = (entries: SidebarEntry[]): void => {
   }
 };
 
+const linksOf = (entries: SidebarEntry[]): SidebarEntry[] =>
+  entries.flatMap((entry) => (entry.entries ? linksOf(entry.entries) : [entry]));
+
+/** Starlight sets these links before the errors move. */
+const updatePagination = ({ pagination, sidebar }: Page): void => {
+  const links = linksOf(sidebar);
+  const index = links.findIndex(({ isCurrent }) => isCurrent === true);
+
+  if (index !== -1) {
+    pagination.prev &&= links[index - 1];
+    pagination.next = links[index + 1];
+  }
+};
+
 export const onRequest = defineRouteMiddleware(({ locals }) => {
   const page: Page = locals.starlightRoute;
 
@@ -38,6 +54,7 @@ export const onRequest = defineRouteMiddleware(({ locals }) => {
   page.entry.data.banner ??= prereleaseNotice(import.meta.env.BASE_URL, installs);
 
   moveErrorsToTheEnd(page.sidebar);
+  updatePagination(page);
 
   if (page.id.startsWith("api")) {
     for (const element of page.head.filter(({ tag }) => tag === "title")) {

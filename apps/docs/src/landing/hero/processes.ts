@@ -4,8 +4,12 @@ export const LEASE = 5;
 /** How many jobs a process runs at most. */
 const LIMIT = 5;
 
-/** How many jobs each process has at the start. After one crash, the others have a place for all of them. */
-const LOADS = [2, 3, 5];
+/** The processes at the start. After one crash, the others have a place for all jobs. */
+export const START = [
+  { letter: "A", kind: "a", jobs: 2 },
+  { letter: "B", kind: "b", jobs: 3 },
+  { letter: "C", kind: "c", jobs: 5 },
+] as const;
 
 export interface Process {
   readonly index: number;
@@ -59,10 +63,11 @@ export class Processes {
 
   constructor(count: 2 | 3, react: Reactions) {
     this.#react = react;
-    this.#load = LOADS.slice(0, count);
-    this.all = this.#load.map((_, index) => ({
+    const start = START.slice(0, count);
+    this.#load = start.map(({ jobs }) => jobs);
+    this.all = start.map(({ letter }, index) => ({
       index,
-      letter: "ABC".charAt(index),
+      letter,
       jobs: Array.from({ length: LIMIT }, () => null),
       up: true,
     }));

@@ -45,7 +45,6 @@ export const schedule = (root: HTMLElement): void => {
     layer.querySelector(".monk")?.classList.toggle(state, on);
   };
 
-  /** Writes the dates on the sheets. */
   const write = () => {
     const shown = [
       ...dates.passed,
@@ -94,11 +93,11 @@ export const schedule = (root: HTMLElement): void => {
     }
   };
 
-  /** The place of the cube: the sheet of the last date, or the start of the rail. */
+  /** The place of the cube: the sheet of its date, or the start of the rail. */
   const place = (): Vector => {
-    const index = dates.passed.length - 1;
+    const index = dates.place;
 
-    return [index < 0 ? row.start : row.x(index), height, 0];
+    return [index === -1 ? row.start : row.x(index), height, 0];
   };
 
   const show = () => {
@@ -110,19 +109,20 @@ export const schedule = (root: HTMLElement): void => {
     solid.draw();
   };
 
-  const reset = () => {
-    dates = new Dates(cron(), new Date());
-    show();
+  const announce = () => {
     outcome.textContent = `The next date is ${nameOf(dates.next(1)[0])}.`;
   };
 
-  /** Draws as many sheets as fit. The dates that passed stay the same. */
+  const reset = () => {
+    dates = new Dates(cron(), new Date());
+    show();
+    announce();
+  };
+
   const build = () => {
-    row = new Row(drawing.clientWidth);
     drawing.setAttribute("viewBox", `0 0 ${row.width} ${HEIGHT}`);
     layer.innerHTML = row.markup();
     setMonk("off", !runs);
-    dates.keep(row.sheets);
     show();
   };
 
@@ -133,11 +133,10 @@ export const schedule = (root: HTMLElement): void => {
     }, 900);
   };
 
-  /** Moves the cube to the sheet of the last date. */
+  /** Moves the cube to the sheet of its date. */
   const jump = (arc: number) => {
     const at = place();
     const wakes = runs;
-    arrive(true);
     solid.fly(() => at, { arc, duration: 0.75 });
     arrival = {
       land() {
@@ -159,8 +158,9 @@ export const schedule = (root: HTMLElement): void => {
   };
 
   next.addEventListener("click", () => {
+    arrive(true);
+
     if (dates.passed.length === row.sheets) {
-      arrive(false);
       dates.turn();
       stamp();
     }
@@ -172,11 +172,12 @@ export const schedule = (root: HTMLElement): void => {
       jump(84);
     } else {
       outcome.textContent = `${name} passed. The application did not run, so nothing happened.`;
-      jump(40);
+      jump(dates.missed === 1 ? 40 : 0);
     }
   });
 
   power.addEventListener("click", () => {
+    arrive(true);
     runs = !runs;
     setMonk("off", !runs);
     power.textContent = runs ? "Stop the application" : "Start the application";
@@ -187,16 +188,17 @@ export const schedule = (root: HTMLElement): void => {
       return;
     }
 
-    const missed = dates.catchUp();
+    const { missed } = dates;
+    const late = dates.catchUp();
 
-    if (missed === 0) {
+    if (!late) {
       outcome.textContent = "The application runs again. No date passed in the meantime.";
 
       return;
     }
 
-    const passed = missed === 1 ? "one date" : `${missed} dates`;
-    outcome.textContent = `The job ran once, although ${passed} passed.`;
+    const once = missed === 1 ? "" : ` It ran once, although ${missed} dates passed.`;
+    outcome.textContent = `The job for ${nameOf(late)} ran late.${once}`;
     jump(84);
   });
 
@@ -205,9 +207,13 @@ export const schedule = (root: HTMLElement): void => {
   }
 
   build();
-  reset();
+  announce();
   new ResizeObserver(() => {
-    if (new Row(drawing.clientWidth).sheets !== row.sheets) {
+    const resized = new Row(drawing.clientWidth);
+
+    if (resized.sheets !== row.sheets) {
+      row = resized;
+      dates.keep(row.sheets);
       build();
     }
   }).observe(drawing);

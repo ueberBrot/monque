@@ -285,6 +285,7 @@ export class Solid {
     this.velocity = axis === 0 ? [speed, vy, vz] : [vx, vy, speed];
   }
 
+  /** Without a floor, the solid has no shadow. */
   draw(floor?: number): void {
     const [x, height, z] = this.position;
     const y = z * SIN - height * COS;
@@ -296,7 +297,9 @@ export class Solid {
     );
     this.node.style.opacity = opacity.toFixed(2);
 
-    if (this.#shadow && floor !== undefined) {
+    if (this.#shadow && floor === undefined) {
+      this.#shadow.style.opacity = "0";
+    } else if (this.#shadow && floor !== undefined) {
       const near = clamp(1 - (height - floor) / (this.size * 9), 0, 1);
       this.#shadow.setAttribute(
         "transform",

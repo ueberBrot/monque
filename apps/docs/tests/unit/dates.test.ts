@@ -5,16 +5,27 @@ import { Dates } from "../../src/landing/schedule/dates";
 const create = () => new Dates("0 9 * * 1", new Date(2026, 5, 22, 9, 0));
 
 describe(Dates, () => {
-  it("runs the job once after missed dates, also if the number of sheets changed", () => {
+  it("runs the job once, for the first date that it missed", () => {
     const dates = create();
+    dates.pass(true);
+    const first = dates.pass(false);
     dates.pass(false);
+
+    expect(dates.catchUp()).toStrictEqual(first);
+    expect(dates.passed.map(({ state }) => state)).toStrictEqual(["ran", "ran late", "missed"]);
+    expect(dates.place).toBe(1);
+    expect(dates.catchUp()).toBeNull();
+  });
+
+  it("finds the first missed date after its sheet is gone", () => {
+    const dates = create();
+    const first = dates.pass(false);
     dates.pass(false);
     dates.keep(1);
 
+    expect(dates.catchUp()).toStrictEqual(first);
     expect(dates.passed.map(({ state }) => state)).toStrictEqual(["missed"]);
-    expect(dates.catchUp()).toBe(2);
-    expect(dates.passed.map(({ state }) => state)).toStrictEqual(["ran late"]);
-    expect(dates.catchUp()).toBe(0);
+    expect(dates.place).toBe(-1);
   });
 
   it("goes on after the last date when all sheets show new dates", () => {

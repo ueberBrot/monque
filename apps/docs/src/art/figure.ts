@@ -27,12 +27,15 @@ const incense = () => {
   );
 };
 
-/** The cubes stand still here. The script of the page replaces them with cubes that move. */
-export const figure = (kind: MonkKind, jobs: number): string => {
+/**
+ * The cubes stand still here. The script of the page replaces them with cubes that move. With `shown`, the last
+ * cube is the job in the panel.
+ */
+export const figure = (kind: MonkKind, jobs: number, shown = false): string => {
   const { x, y } = FIGURE.seat;
 
   const cubes = PLACES.slice(0, jobs).map(([dx, dy], index) =>
-    cube(x + dx, y + dy, CUBE, kind === "b" && index === 0 ? "claimed shown" : "claimed"),
+    cube(x + dx, y + dy, CUBE, shown && index === jobs - 1 ? "claimed shown" : "claimed"),
   );
 
   return `${incense()}${monk(kind, x, y, 1)}<g class="cubes">${cubes.join("")}</g>`;
