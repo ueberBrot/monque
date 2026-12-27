@@ -8,7 +8,7 @@ const banner =
   base === "/monque/v1"
     ? {
         content:
-          'These docs describe version 1. <a href="/monque/">Read the docs of the latest version</a>',
+          'These docs describe version 1. <a href="/monque/" style="text-decoration: underline">Read the docs of the latest version</a>',
       }
     : undefined;
 
