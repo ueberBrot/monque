@@ -12,6 +12,14 @@ import {
   handleManagementGet,
 } from "@tests/unit/management-test-utils";
 
+const jobId = createManagementJob()._id.toHexString();
+
+const postJson = (body: string): RequestInit => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body,
+});
+
 const seams = ["authorize", "getJob", "serializePayload"] as const;
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Host code can reject with any value.
@@ -96,6 +104,61 @@ describe("failures of host code", () => {
 
     const response = await handleManagementGet(handle, "/api/v1/jobs");
     expect(response.status).toBe(500);
+  });
+
+  it.each<[string, string, RequestInit, number]>([
+    ["a read", `/api/v1/jobs/${jobId}`, {}, 500],
+    ["an RPC call", "/rpc/job", postJson(JSON.stringify({ json: { params: { id: jobId } } })), 500],
+    [
+      "a selected job",
+      "/api/v1/jobs/actions/selected",
+      postJson(JSON.stringify({ action: "retry", ids: [jobId] })),
+      200,
+    ],
+  ])("reports the failure of %s to onError", async (_request, path, init, status) => {
+    const failure = new Error("Connection lost");
+    const reported: unknown[] = [];
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque({
+        getJob: async () => await Promise.reject(failure),
+        retryJob: async () => await Promise.resolve(null),
+        retryJobs: async () => await Promise.resolve({ count: 0, errors: [] }),
+      }),
+      onError: (error) => {
+        reported.push(error);
+      },
+    });
+
+    const response = await handle(new Request(`https://ops.example.com${path}`, init));
+    expect(response?.status).toBe(status);
+    await expect(response?.text()).resolves.not.toContain("Connection lost");
+    expect(reported).toStrictEqual([failure]);
+  });
+
+  it("does not report an error for the client or of a client that is gone", async () => {
+    const client = new AbortController();
+    const reported: unknown[] = [];
+
+    const handle = createManagementHandler({
+      monque: createManagementMonque({
+        getJob: async () => {
+          client.abort();
+
+          return await Promise.reject(new Error("Aborted"));
+        },
+      }),
+      authorize: ({ context }) => context === "operator",
+      onError: (error) => {
+        reported.push(error);
+      },
+    });
+
+    const url = `https://ops.example.com/api/v1/jobs/${jobId}`;
+    const denied = await handle(new Request(url), { context: "viewer" });
+    expect(denied?.status).toBe(403);
+    await handle(new Request(url, { signal: client.signal }), { context: "operator" });
+    expect(reported).toStrictEqual([]);
   });
 
   it("starts every payload serializer of a page and fails without waiting for the others", async () => {

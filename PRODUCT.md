@@ -52,8 +52,8 @@ registered local workers. These controls affect only the attached scheduler inst
 running Jobs to finish, and respect Management permissions and read-only mode. Pauses do not
 survive process restarts. Resuming the instance preserves individual worker pauses.
 
-The Dashboard is served by host applications. Standalone serving and Docker distribution
-remain planned work.
+Host applications serve the Dashboard through an adapter. A Docker image serves it from its own
+container and uses the Management API of the application.
 
 Do not build a marketing-style analytics dashboard, synthetic KPI homepage, decorative SaaS
 surface, deep theme editor, or public React component library. Do not add job creation, worker
@@ -93,7 +93,7 @@ reduced-motion preferences.
 - Current Dashboard workflows:
   [Dashboard configuration](apps/docs/src/content/docs/dashboard/configuration.mdx)
 - Current processing and Job actions:
-  [Management Surface](apps/docs/src/content/docs/management/surface.mdx)
+  [Management API](apps/docs/src/content/docs/management/surface.mdx)
 - Available capabilities and planned additions:
   [Project Direction](apps/docs/src/content/docs/roadmap.mdx)
 - GitHub PRD: https://github.com/ueberBrot/monque/issues/455

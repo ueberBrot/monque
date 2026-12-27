@@ -68,7 +68,7 @@ describe("Management RPC transport", () => {
   it.each([
     [{}, 1, "NOT_FOUND", "Job not found"],
     [{}, 0.5, "BAD_REQUEST", "Input validation failed"],
-    [{ readOnly: true }, 1, "FORBIDDEN", "Management surface is read-only"],
+    [{ readOnly: true }, 1, "FORBIDDEN", "The Management API is read-only"],
     [{ maxBodySize: 2 }, 1, "PAYLOAD_TOO_LARGE", "Payload Too Large"],
   ])(
     "sends a declared error as defined (%j, priority %d, %s)",

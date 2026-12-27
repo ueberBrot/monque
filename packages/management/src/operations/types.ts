@@ -134,6 +134,10 @@ export type ManagementTextSerializer<TContext = unknown> = (
   input: ManagementTextSerializationInput<TContext>,
 ) => string | null | Promise<string | null>;
 
+/** Receives an error that the client does not see. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- A hook or a scheduler can throw any value.
+export type ManagementErrorHandler = (error: unknown) => void | Promise<void>;
+
 /** Where the API serves its OpenAPI document, and which server URL the document names. */
 export interface ManagementOpenApiOptions {
   /** Path below the base path. Defaults to `/openapi.json`. */
@@ -181,6 +185,11 @@ export interface ManagementOptions<TContext = unknown> {
    * of the payload, and the payload serializers do not change them.
    */
   serializeText?: ManagementTextSerializer<TContext> | undefined;
+  /**
+   * Called with every error that the client receives as `500`, for example an error of `authorize` or
+   * of the database. Without it, the API writes the error with `console.error`.
+   */
+  onError?: ManagementErrorHandler | undefined;
   /** Path and server URL of the OpenAPI document. `false` turns the document off. */
   openApi?: false | ManagementOpenApiOptions;
 }

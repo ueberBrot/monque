@@ -56,13 +56,14 @@ interface ManagementHostEffects<R> {
 /**
  * Options of the handler and the Layer.
  *
- * The hooks run with the services, the scope and the span of the request.
+ * The hooks run with the services, the scope and the span of the request. The API logs an error that
+ * the client receives as `500` with `Effect.logError`.
  *
  * @template R - Services that the hooks use, for example the signed-in user.
  */
 export interface ManagementEffectOptions<R = never>
   extends
-    Omit<ManagementHandlerOptions, keyof ManagementHostEffects<R>>,
+    Omit<ManagementHandlerOptions, keyof ManagementHostEffects<R> | "onError">,
     ManagementHostEffects<R> {}
 
 export const normalizeBasePath = (basePath = ""): `/${string}` | "" => {

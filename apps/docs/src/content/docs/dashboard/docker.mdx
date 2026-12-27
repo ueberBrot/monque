@@ -20,7 +20,7 @@ Replace the API URL with the URL of your Management API. Then open `http://local
 
 The browser sends its requests to the API directly, so it must be able to reach the URL. If the API has
 another origin than the container, trust the origin of the Dashboard and configure CORS. See
-[Browser mutation protection](/monque/management/surface/#browser-mutation-protection).
+[Requests from other websites](/monque/management/surface/#requests-from-other-websites).
 
 The container does not authenticate requests. Everybody who can reach it can load the pages and read its
 configuration, but the data comes from your API. Protect the API, and do not put secrets in the variables.

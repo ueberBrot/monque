@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { RPCHandler } from "@orpc/server/fetch";
 import type { StandardHandlerInterceptorOptions } from "@orpc/server/standard";
 
+import { reportError } from "../operations/index.js";
 import type { ManagementOptions } from "../operations/index.js";
 import { createManagementRouter, generateManagementOpenApiDocument } from "../orpc/index.js";
 import type { RequestContext } from "../orpc/index.js";
@@ -109,6 +110,23 @@ export const createManagementHandler = function createManagementHandler<TContext
   const checkRequest = createRequestCheck(options);
   const router = createManagementRouter(options);
 
+  const reportFailure = async <A>({
+    request: { signal },
+    next,
+  }: StandardHandlerInterceptorOptions<RequestContext<TContext>> & {
+    next: () => Promise<A>;
+  }): Promise<A> => {
+    try {
+      return await next();
+    } catch (error) {
+      if (!(error instanceof ORPCError) || error.code === "INTERNAL_SERVER_ERROR") {
+        await reportError(options, error, signal);
+      }
+
+      throw error;
+    }
+  };
+
   const rejectDenied = async <A>({
     context: { denial },
     next,
@@ -122,7 +140,7 @@ export const createManagementHandler = function createManagementHandler<TContext
     return await next();
   };
 
-  const rpcHandler = new RPCHandler(router, { interceptors: [rejectDenied] });
+  const rpcHandler = new RPCHandler(router, { interceptors: [reportFailure, rejectDenied] });
 
   const openApiHandler = new OpenAPIHandler(router, {
     errorResponseBodyEncoder: (error) => ({
@@ -131,7 +149,7 @@ export const createManagementHandler = function createManagementHandler<TContext
           ? "Internal server error"
           : error.message,
     }),
-    interceptors: [rejectDenied],
+    interceptors: [reportFailure, rejectDenied],
   });
 
   return async (

@@ -7,6 +7,7 @@ export type {
   ManagementAuthorizationInput,
   ManagementAuthorize,
   ManagementCursorOptions,
+  ManagementErrorHandler,
   ManagementJobSelector,
   ManagementMonque,
   ManagementOpenApiOptions,

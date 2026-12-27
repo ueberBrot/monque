@@ -188,7 +188,7 @@ describe("action policy", () => {
       [
         "in read-only mode",
         { monque: createFacade(), readOnly: true },
-        "Management surface is read-only",
+        "The Management API is read-only",
       ],
       ["without scheduler support", { monque: createFacade(method) }, "Unsupported action"],
       [
@@ -206,8 +206,8 @@ describe("action policy", () => {
   });
 
   it.each([
-    [`/jobs/${id}/actions/cancel`, undefined, "Management surface is read-only"],
-    ["/jobs/actions/cancel", { name: "mail" }, "Management surface is read-only"],
+    [`/jobs/${id}/actions/cancel`, undefined, "The Management API is read-only"],
+    ["/jobs/actions/cancel", { name: "mail" }, "The Management API is read-only"],
     [selected, { action: "cancel", ids }, "Unsupported action"],
     ["/processing/actions/pause", { instanceId }, "Unsupported action"],
   ])(
@@ -270,7 +270,7 @@ describe("action policy", () => {
     await expectJsonResponse(
       await handleManagementPost(handle, `/api/v1/jobs/${id}/actions/cancel`),
       403,
-      { error: "Management surface is read-only" },
+      { error: "The Management API is read-only" },
     );
   });
 });

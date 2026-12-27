@@ -62,7 +62,7 @@ export const createManagementActionPolicy = function createManagementActionPolic
     supported = true,
   ): string | undefined {
     if (action !== "read" && options.readOnly === true) {
-      return "Management surface is read-only";
+      return "The Management API is read-only";
     }
 
     return supported ? undefined : unsupportedActionReason;

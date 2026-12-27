@@ -34,6 +34,7 @@ import type {
   SelectedJobActionsDto,
 } from "../schemas/index.js";
 import { ACTION_METHODS, createManagementActionPolicy } from "./action-policy.js";
+import { reportError } from "./report-error.js";
 import { parseJobId, toJobCursorOptions, toJobSelector } from "./request-mapping.js";
 import type {
   ManagementAction,
@@ -458,9 +459,13 @@ export const createManagementOperations = function createManagementOperations<TC
 
         return null;
       } catch (error) {
-        return error instanceof ManagementError
-          ? { jobId, status: error.status, error: error.message }
-          : { jobId, status: 500, error: "Job action failed" };
+        if (error instanceof ManagementError) {
+          return { jobId, status: error.status, error: error.message };
+        }
+
+        await reportError(options, error, signal);
+
+        return { jobId, status: 500, error: "Job action failed" };
       }
     });
 

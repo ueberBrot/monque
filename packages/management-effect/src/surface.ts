@@ -112,6 +112,9 @@ const toPromiseOptions = <R>(
     get parallelCapabilityChecks() {
       return readOption(() => options.parallelCapabilityChecks ?? false);
     },
+    onError: async (error) => {
+      await run(() => Effect.logError("The Management API failed", error));
+    },
     authorize: async ({ context: _context, ...input }) =>
       await run(() =>
         options.authorize === undefined ? Effect.succeed(true) : options.authorize(input),

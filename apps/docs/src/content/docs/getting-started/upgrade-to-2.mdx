@@ -356,6 +356,42 @@ import { managementContract } from "@monque/management";
 import { managementContract } from "@monque/management/contract";
 ```
 
+`createManagementHandler()` replaces `createManagementSurface()` and `createManagementRouter()`:
+
+```ts
+// 1.x
+const management = createManagementSurface({ monque, authorize });
+
+const { matched, response } = await management.openApiHandler.handle(request, {
+  prefix: "/monque",
+  context: { managementContext: { role: "operator" } },
+});
+
+// 2.0
+const handleManagement = createManagementHandler<{ role: string }>({
+  monque,
+  basePath: "/monque",
+  authorize,
+});
+
+const response = await handleManagement(request, { context: { role: "operator" } });
+```
+
+The handler answers the HTTP API, the RPC API and the OpenAPI document, so remove your own routes for
+`rpcHandler` and `generateManagementOpenApiDocument()`. It returns `undefined` for a request that is not for
+the API.
+
+In `authorize` and the serializers, throw a `ManagementError` instead of an `ORPCError`, for example
+`throw new ManagementError(401, "Sign in first")`. The client gets `500` for an `ORPCError` now.
+
+With `@monque/management-express`:
+
+- Remove the `context` option. The hooks receive `{ req, res }` as `context`, so read the user there, for
+  example `context.res.locals["role"]`.
+- `openApi.serverUrl` is a string. It can no longer be a function. The default is the mount path of the
+  router.
+- `openApi.path` must start with a slash.
+
 If you pass your own scheduler object instead of a `Monque` instance:
 
 - Rename `getJobsWithCursor()` to `listJobs()`, and implement `listJobSummaries()`. The jobs list uses it.
@@ -395,10 +431,10 @@ With `@monque/management-effect`:
 - Install `effect` in your application. It is a peer dependency now.
 - Give a custom facade its services when you create it. Its Effects can no longer use the services of
   a request. The hooks can.
-- `createManagementEffectHandler` and `createManagementEffectLayer` keep the error type of your
-  `context` Effect. It was `unknown` in 1.x. If your `context` can fail and you write the type
-  arguments of these functions or of `ManagementEffectOptions` yourself, pass the error type as the
-  third one.
+- Remove the `context` option. The hooks are Effects that run in the request, so get the user from the
+  service that your middleware provides.
+- `ManagementEffectOptions`, `createManagementEffectHandler` and `createManagementEffectLayer` have one type
+  parameter, the services of the hooks.
 
 ## Dashboard
 
@@ -416,8 +452,10 @@ With `@monque/management-effect`:
   in the result of `getDashboardAssetMetadata()`. `manifestPath` is relative to
   `getDashboardAssetDirectory()`. `parseDashboardRuntimeConfig()` checks a
   configuration.
-- `DashboardExpressRouterOptions` and the argument of the `apiBaseUrl` callback are interfaces. If you
-  pass one to a parameter of type `Record<string, unknown>`, spread it first: `{ ...options }`.
+- `DashboardExpressRouterOptions` is an interface. If you pass it to a parameter of type
+  `Record<string, unknown>`, spread it first: `{ ...options }`.
+- `DashboardExpressApiBaseUrlResolver` and `DashboardExpressApiBaseUrlValue` are gone. Use
+  `DashboardExpressRouterOptions["apiBaseUrl"]`.
 
 ## Ts.ED
 

@@ -59,6 +59,9 @@ export default defineConfig({
   },
   site: "https://ueberBrot.github.io",
   base: "/monque",
+  redirects: {
+    "/management/express": "/monque/management/surface/",
+  },
   integrations: [
     astroMermaid(),
     starlight({
@@ -105,7 +108,7 @@ export default defineConfig({
           label: "Management",
           items: [
             { label: "Management API", slug: "management/surface" },
-            { label: "Express adapter", slug: "management/express" },
+            { label: "HTTP API", slug: "management/http-api" },
           ],
         },
         {

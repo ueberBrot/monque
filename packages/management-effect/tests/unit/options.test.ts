@@ -8,6 +8,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Logger from "effect/Logger";
 import * as Schema from "effect/Schema";
 import { ObjectId } from "mongodb";
 
@@ -212,6 +213,22 @@ describe("options", () => {
 const defect = new ManagementError(403, "secret policy");
 
 describe("defects", () => {
+  it.effect("log the cause of a 500 with the logger of the request", () => {
+    const messages: unknown[] = [];
+
+    const logger = Logger.make(({ message }) => {
+      messages.push(message);
+    });
+
+    return Effect.gen(function* logFailure() {
+      const failure = new Error("Policy failed");
+      const send = makeClient(yield* makeOptions({ authorize: () => Effect.fail(failure) }));
+      const response = yield* send(jobPath);
+      expect(response.status).toBe(500);
+      expect(messages).toStrictEqual([["The Management API failed", failure]]);
+    }).pipe(Effect.provide(Logger.layer([logger])));
+  });
+
   it.effect.each<[string, Partial<ManagementEffectOptions>]>([
     ["authorize returns a defect", { authorize: () => Effect.die(defect) }],
     [
