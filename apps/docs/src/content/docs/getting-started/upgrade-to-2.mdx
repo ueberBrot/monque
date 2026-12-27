@@ -202,8 +202,8 @@ If the recurring job exists, `schedule()` now changes its cron expression, timez
 code that cancels the old job first. If a job that runs once has the same name and `uniqueKey`,
 `schedule()` throws a `JobStateError`.
 
-While 1.x and 2.0 run at the same time, do not change a cron expression. A 1.x worker plans the next run
-with the expression from the start of the current run.
+While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
+worker plans the next run with the values from the start of the current run.
 
 Recurring jobs that 1.x stored without a `uniqueKey` continue to run next to the new job. When no 1.x
 process runs anymore, find them in `mongosh`:
@@ -211,13 +211,14 @@ process runs anymore, find them in `mongosh`:
 ```js
 const old = { repeatInterval: { $gt: "" }, uniqueKey: { $exists: false }, status: "pending" };
 
-db.monque_jobs.find(old, { name: 1, repeatInterval: 1 });
+db.monque_jobs.find(old, { name: 1, data: 1, repeatInterval: 1, timezone: 1 });
 ```
 
-Then delete them for each job name that your code schedules again:
+Then delete each job that your code now schedules with a `uniqueKey`. Select it by its ID, because other
+jobs with the same name can have another payload:
 
 ```js
-db.monque_jobs.deleteMany({ ...old, name: "report" });
+db.monque_jobs.deleteMany({ ...old, _id: { $in: [ObjectId("...")] } });
 ```
 
 A job that runs at that moment stays, so repeat both commands later.

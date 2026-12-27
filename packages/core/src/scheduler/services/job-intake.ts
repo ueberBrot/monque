@@ -118,19 +118,28 @@ const recurringUpdate = ({
     ],
   };
 
-  const fields = {
+  const definition = {
     repeatInterval,
     // With `ignoreUndefined`, the driver removes an undefined value and leaves an empty expression.
     data: { $literal: data ?? null },
     timezone: timezone ?? "$$REMOVE",
     priority: priority ?? { $ifNull: ["$priority", 0] },
+  };
+
+  const isChanged = {
+    $or: Object.entries(definition).map(([field, value]) => ({ $ne: [`$${field}`, value] })),
+  };
+
+  const fields = {
+    ...definition,
     nextRunAt: {
       $cond: [{ $or: [isNew, { $and: [hasOtherDates, waits] }] }, nextRunAt, "$nextRunAt"],
     },
     status: { $ifNull: ["$status", JobStatus.PENDING] },
     failCount: { $ifNull: ["$failCount", 0] },
     createdAt: { $ifNull: ["$createdAt", now] },
-    updatedAt: now,
+    // After a lost response, a worker finds its stored result by this date.
+    updatedAt: { $cond: [isChanged, now, "$updatedAt"] },
   };
 
   const changes = Object.entries(fields).map(([field, value]): [string, Document] => [

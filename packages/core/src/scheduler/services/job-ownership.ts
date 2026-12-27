@@ -203,9 +203,15 @@ export class JobOwnership {
     const document = await this.ctx.collection.findOne({ _id: job._id }, PRIMARY_READ);
     const current = document && documentToJob(document);
 
-    const isUnchanged = current?.repeatInterval === repeatInterval && current.timezone === timezone;
+    if (!current || !isRecurringJob(current)) {
+      return null;
+    }
 
-    return current && isRecurringJob(current) && !isUnchanged
+    const isChanged = current.repeatInterval !== repeatInterval || current.timezone !== timezone;
+    // The expression can change back before this reads it.
+    const isOwned = current.status === JobStatus.PROCESSING && current.claimId === job.claimId;
+
+    return isChanged || isOwned
       ? await this.completeRecurring(job, finishedAt, repeated, current)
       : null;
   }

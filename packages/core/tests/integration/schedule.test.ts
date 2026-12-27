@@ -114,6 +114,14 @@ describe("schedule", () => {
       expect(third).not.toHaveProperty("timezone");
     });
 
+    it("changes nothing if the options are the same", async () => {
+      const { monque, collection, first, options } = await prepare();
+      await expect(monque.schedule("report", { version: 1 }, options)).resolves.toStrictEqual(
+        first,
+      );
+      await expect(collection.find().toArray()).resolves.toStrictEqual([first]);
+    });
+
     it.each([
       { reason: "the cron expression is the same", fields: { nextRunAt: LATER }, same: true },
       { reason: "the job is due", fields: { nextRunAt: PAST }, same: false },
