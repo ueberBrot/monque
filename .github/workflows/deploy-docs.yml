@@ -19,16 +19,16 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        # The latest stable release is at `/monque`. In the prerelease mode of `main`, that is 1.x.
+        # The latest stable release is at `/monque`. Before 2.0.0, that is 1.x.
         include:
           - line: 2.x
             ref: ${{ github.sha }}
-            stable: /monque
-            prerelease: /monque/next
+            base: /monque
+            base-before-2: /monque/next
           - line: 1.x
             ref: release/1.x
-            stable: /monque/v1
-            prerelease: /monque
+            base: /monque/v1
+            base-before-2: /monque
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,14 +40,14 @@ jobs:
 
       - name: Select the base path
         env:
-          STABLE: ${{ matrix.stable }}
-          PRERELEASE: ${{ matrix.prerelease }}
+          BASE: ${{ matrix.base }}
+          BASE_BEFORE_2: ${{ matrix.base-before-2 }}
         run: |
-          base=$STABLE
-          if [[ -n $(git ls-tree "$GITHUB_SHA" .changeset/pre.json) ]]; then
-            base=$PRERELEASE
+          version=$(git show "$GITHUB_SHA:packages/core/package.json" | jq -r .version)
+          if [[ $version == 1.* || $version == 2.0.0-* ]]; then
+            BASE=$BASE_BEFORE_2
           fi
-          echo "DOCS_BASE=$base" >> "$GITHUB_ENV"
+          echo "DOCS_BASE=$BASE" >> "$GITHUB_ENV"
 
       - name: Setup Vite+
         uses: ./.github/actions/setup-vite-plus

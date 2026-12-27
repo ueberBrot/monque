@@ -16,8 +16,9 @@ collection, and workers in one or more processes run them. A Dashboard and a Man
 and let you retry, cancel or change them.
 
 This branch contains Monque 2.0, which is not released yet. The public documentation and the `latest` packages
-belong to `@monque/core` 1.22. Their source is on [release/1.x](https://github.com/ueberBrot/monque/tree/release/1.x), and the guides for
-2.0 are in [apps/docs](./apps/docs/src/content/docs).
+belong to `@monque/core` 1.22. Their source is on
+[release/1.x](https://github.com/ueberBrot/monque/tree/release/1.x). The guides for 2.0 are at
+[/monque/next/](https://ueberBrot.github.io/monque/next/).
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Quick start](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
