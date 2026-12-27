@@ -8,7 +8,10 @@ description: Test your workers without a database, and control time in integrati
 A worker is a function, so call it with a job. You need no scheduler and no database:
 
 ```typescript title="welcome.ts"
+import { defineJob } from "@monque/core";
 import type { JobOf } from "@monque/core";
+
+export const welcome = defineJob<{ name: string }>("welcome");
 
 export async function createGreeting({ data }: Pick<JobOf<typeof welcome>, "data">) {
   return `Hello ${data.name}`;
@@ -17,6 +20,7 @@ export async function createGreeting({ data }: Pick<JobOf<typeof welcome>, "data
 
 ```typescript title="welcome.test.ts"
 import { expect, test } from "vitest";
+import { createGreeting } from "./welcome.js";
 
 test("greets the user", async () => {
   await expect(createGreeting({ data: { name: "Ada" } })).resolves.toBe("Hello Ada");
