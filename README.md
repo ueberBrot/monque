@@ -138,12 +138,19 @@ choose updates in Taze and refresh `bun.lock`.
 
 The documentation site is in [apps/docs](./apps/docs). `vp run @monque/docs#dev` starts it on your computer.
 
-The public site describes the latest stable release. Each stable release from `main` publishes it. A prerelease
-does not. Until 2.0.0 is out, the documentation of the latest stable release is on `release/1.x`. To publish it
-again, run:
+The public site shows two versions:
+
+| Address         | Until `2.0.0` is out | After `2.0.0`      |
+| --------------- | -------------------- | ------------------ |
+| `/monque/`      | 1.x, `release/1.x`   | 2.x, `main`        |
+| `/monque/next/` | 2.0, `main`          | not used           |
+| `/monque/v1/`   | not used             | 1.x, `release/1.x` |
+
+Each release from `main` publishes both versions. After a 1.x release or a correction of the docs, publish them by
+hand:
 
 ```bash
-gh workflow run deploy-docs.yml --ref main -f ref=release/1.x
+gh workflow run deploy-docs.yml --ref main
 ```
 
 ## Inspired by

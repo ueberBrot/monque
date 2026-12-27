@@ -11,6 +11,8 @@ import starlightThemeNova from "starlight-theme-nova";
 import starlightTypeDoc from "starlight-typedoc";
 import { z } from "zod";
 
+import { rehypeBaseLinks } from "./src/base-links.ts";
+
 const corePackageJsonUrl = new URL("../../packages/core/package.json", import.meta.url);
 
 const { version: coreVersion } = z
@@ -39,10 +41,19 @@ const apiReferences = [
   { package: "dashboard-effect", output: "api-dashboard-effect", label: "Dashboard Effect API" },
 ];
 
-const dashboardSetup = "/monque/dashboard/setup/";
+// The workflow `deploy-docs.yml` sets the base path of each version.
+const base = process.env.DOCS_BASE ?? "/monque";
+
+const otherVersion = {
+  label: "Version 1",
+  href: base === "/monque/next" ? "/monque/" : "/monque/v1/",
+};
+
+const dashboardSetup = `${base}/dashboard/setup/`;
 
 // https://astro.build/config
 export default defineConfig({
+  base,
   compressHTML: true,
   vite: {
     environments: {
@@ -57,17 +68,16 @@ export default defineConfig({
     },
   },
   markdown: {
-    processor: unified(),
+    processor: unified({ rehypePlugins: [[rehypeBaseLinks, base]] }),
   },
   site: "https://ueberBrot.github.io",
-  base: "/monque",
   redirects: {
-    "/getting-started/installation": "/monque/getting-started/quick-start/",
+    "/getting-started/installation": `${base}/getting-started/quick-start/`,
     "/dashboard/express": dashboardSetup,
     "/dashboard/effect": dashboardSetup,
     "/dashboard/screenshots": dashboardSetup,
-    "/integrations/effect-host": "/monque/integrations/effect/",
-    "/management/express": "/monque/management/surface/",
+    "/integrations/effect-host": `${base}/integrations/effect/`,
+    "/management/express": `${base}/management/surface/`,
   },
   integrations: [
     astroMermaid(),
@@ -85,6 +95,7 @@ export default defineConfig({
         baseUrl: "https://github.com/ueberbrot/monque/edit/main/apps/docs/",
       },
       lastUpdated: true,
+      routeMiddleware: "./src/route-data.ts",
       customCss: [
         "@fontsource/quicksand/400.css",
         "@fontsource/quicksand/500.css",
@@ -93,6 +104,12 @@ export default defineConfig({
         "./src/styles/custom.css",
       ],
       sidebar: [
+        {
+          label: otherVersion.label,
+          link: `https://ueberBrot.github.io${otherVersion.href}`,
+          // The header shows this link on wide screens.
+          attrs: { class: "md:sl-hidden" },
+        },
         {
           label: "Start here",
           items: [
@@ -163,7 +180,7 @@ export default defineConfig({
       ],
       plugins: [
         starlightLlmsTxt(),
-        starlightThemeNova(),
+        starlightThemeNova({ nav: [otherVersion] }),
         starlightLinksValidator({
           errorOnRelativeLinks: true,
         }),
