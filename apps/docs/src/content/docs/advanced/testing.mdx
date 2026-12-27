@@ -1,0 +1,61 @@
+---
+title: Testing
+description: Test your workers without a database, and control time in integration tests.
+---
+
+## Test a worker
+
+A worker is a function, so call it with a job. You need no scheduler and no database:
+
+```typescript
+import type { JobOf } from "@monque/core";
+
+export async function handleResize({ data }: Pick<JobOf<typeof resizeImage>, "data">) {
+  return await resize(data.url, data.width);
+}
+
+test("resizes the image", async () => {
+  await handleResize({ data: { url: "https://example.com/a.png", width: 200 } });
+  expect(resize).toHaveBeenCalled();
+});
+```
+
+## Control time
+
+If you test with a real database, pass a `clock` to decide when timers fire. Pass `random` to get the same
+retry delays on every run:
+
+```typescript
+import { Monque } from "@monque/core";
+import type { MonqueClock } from "@monque/core";
+
+let time = Date.UTC(2030, 0, 1);
+const timers = new Set<{ dueAt: number; callback: () => void }>();
+
+const clock: MonqueClock = {
+  now: () => time,
+  monotonicNow: () => time,
+  setTimer: (callback, ms) => {
+    const timer = { callback, dueAt: time + ms };
+    timers.add(timer);
+    return () => timers.delete(timer);
+  },
+};
+
+const monque = new Monque(db, { clock, random: () => 0.5 });
+
+function advance(ms: number) {
+  time += ms;
+
+  for (const timer of timers) {
+    if (timer.dueAt <= time) {
+      timers.delete(timer);
+      timer.callback();
+    }
+  }
+}
+```
+
+The clock controls the dates of jobs, polls and the shutdown. Leases use the time of the MongoDB server.
+
+In Effect applications, the scheduler uses the `Clock` of the Effect that makes it, so a `TestClock` works.

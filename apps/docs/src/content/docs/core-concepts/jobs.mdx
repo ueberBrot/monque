@@ -3,20 +3,163 @@ title: Jobs
 description: Add jobs, avoid duplicates and delete old jobs.
 ---
 
-A job is a MongoDB document. Its name selects the worker that runs it, and `data` holds the payload.
-[`Job`](/monque/api/interfaces/job/) lists all fields.
+A job is a document in MongoDB. It has a name, which selects the worker, and a payload in `data`.
 
-The examples on this page use an initialized scheduler `monque` and its database `db`.
+## Add a job
+
+```typescript
+import { defineJob } from "@monque/core";
+
+export const sendEmail = defineJob<{ to: string }>("send-email");
+
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
+```
+
+`enqueue()` returns the stored [job](/monque/api/interfaces/job/). The worker can start later, or run in
+another process. If a job needs no payload, pass `null`.
+
+A name works in place of the definition, for example `enqueue("send-email", data)`. TypeScript then accepts
+every payload.
+
+### Run it later
+
+```typescript
+await monque.enqueue(
+  sendEmail,
+  { to: "ada@example.com" },
+  { runAt: new Date(Date.now() + 60 * 60 * 1000) },
+);
+```
+
+For jobs that repeat, see [Recurring jobs](/monque/core-concepts/scheduling/).
+
+### Prevent duplicates
+
+Set a `uniqueKey`. While a job with this name and key waits or runs, `enqueue()` returns that job and adds no
+second one:
+
+```typescript
+const syncUser = defineJob<{ userId: string }>("sync-user");
+
+const first = await monque.enqueue(syncUser, { userId: "123" }, { uniqueKey: "user-123" });
+const second = await monque.enqueue(syncUser, { userId: "123" }, { uniqueKey: "user-123" });
+
+console.log(first._id.equals(second._id)); // true
+```
+
+The second call does not change the stored job. After the job ends, you can use the key again.
+
+### Set a priority
+
+Among due jobs with the same name, a higher `priority` runs first. The default is `0`, and negative numbers
+are allowed:
+
+```typescript
+await monque.enqueue(sendEmail, { to: "ada@example.com" }, { priority: 10 });
+```
+
+A job keeps its priority when it is retried or repeated. Jobs with a low priority can wait forever if jobs
+with a higher priority arrive all the time.
+
+### Add many jobs
+
+`enqueueMany()` stores several jobs with one write:
+
+```typescript
+const result = await monque.enqueueMany([
+  { job: sendEmail, data: { to: "ada@example.com" }, uniqueKey: "welcome-ada" },
+  { job: syncUser, data: { userId: "123" }, priority: 10 },
+]);
+
+console.log(result.insertedCount, result.deduplicatedCount);
+```
+
+If one job is invalid, Monque stores none of them. If the database fails during the write, some jobs can
+already be stored. The method then throws a `ConnectionError`. To repeat such a call safely, give each job a
+`uniqueKey`.
+
+## Add jobs in a transaction
+
+Pass a MongoDB session to store a job together with your other data:
+
+```typescript
+await monque.initialize();
+
+await client.withSession(async (session) => {
+  await session.withTransaction(async () => {
+    await db.collection("orders").insertOne(order, { session });
+    await monque.enqueue(sendReceipt, { orderId: order._id }, { session });
+  });
+});
+```
+
+Workers see the job after the commit. If the transaction aborts, the job does not exist.
+
+- Transactions need a replica set or a sharded cluster.
+- Use the `MongoClient` that Monque uses.
+- Call `initialize()` before the first transaction. It creates the indexes, which a transaction cannot do.
+- Await each operation before the next one, and let errors leave the callback. The driver can then repeat it.
+
+In Effect applications, use [`withTransaction`](/monque/integrations/effect/#transactions).
+
+## Write handlers that are safe to repeat
+
+A job can run more than once:
+
+- A failed attempt runs again.
+- After a crash, another process runs the job again.
+- If a process hangs, two handlers can run the same job at the same time.
+
+Every handler must therefore give the same result if it runs twice. Such a handler is called idempotent. For
+a call to another system, send a key that stays the same for every attempt. Many payment providers support
+one:
+
+```typescript
+monque.register(chargePayment, async (job) => {
+  const { paymentId, amount } = job.data;
+
+  await paymentProvider.charge({ paymentId, amount }, { idempotencyKey: `charge:${paymentId}` });
+});
+```
+
+For writes to MongoDB, see the example in the
+[Production checklist](/monque/advanced/production-checklist/#repeat-database-writes-safely).
+
+## Keep payloads small
+
+Store IDs in the payload and load the data in the handler. Queries stay fast, and the handler sees current
+data.
+
+`maxPayloadSize` limits the size in bytes. A larger payload throws a `PayloadTooLargeError`. The default is
+also the maximum: 16,711,680 bytes, because MongoDB allows 16 MB for each document.
+
+## Delete old jobs
+
+Finished jobs stay in the collection until you delete them. Set `jobRetention` to delete them after a time:
+
+```typescript
+const DAY = 24 * 60 * 60 * 1000;
+
+const monque = new Monque(db, {
+  jobRetention: { completed: DAY, failed: 7 * DAY, cancelled: DAY },
+});
+```
+
+The time starts at the last change of the job. Jobs with a status that you leave out stay. The scheduler
+deletes old jobs when it starts, and then every hour. To change this, set `interval` in milliseconds.
+
+To delete jobs by other rules, call
+[`deleteJobs()`](/monque/core-concepts/management/#change-many-jobs).
 
 ## Status
 
 ```mermaid
 stateDiagram-v2
     [*] --> pending: enqueue()
-    pending --> processing: worker claims the job
+    pending --> processing: a worker claims the job
     pending --> cancelled: cancelJob()
     processing --> completed: success
-    processing --> pending: retry, next cron run, expired lease or handler not started
+    processing --> pending: retry, next cron run or crash
     processing --> failed: last attempt failed
     failed --> pending: retryJob()
     cancelled --> pending: retryJob()
@@ -28,229 +171,6 @@ stateDiagram-v2
 | `processing` | A worker runs the job.                      |
 | `completed`  | The job succeeded.                          |
 | `failed`     | The last attempt failed.                    |
-| `cancelled`  | `cancelJob()` or `cancelJobs()` stopped it. |
+| `cancelled`  | You cancelled the job.                      |
 
 `JobStatus` from `@monque/core` has a constant for each status, and is also their type.
-
-## Add a job
-
-[`enqueue()`](/monque/api/classes/monque/#enqueue) adds a job that is due at once, or later if you set
-`runAt`:
-
-```typescript
-import { defineJob } from "@monque/core";
-
-const sendEmail = defineJob<{ to: string }>("send-email");
-
-await monque.enqueue(sendEmail, { to: "ada@example.com" });
-
-await monque.enqueue(
-  sendEmail,
-  { to: "ada@example.com" },
-  { runAt: new Date(Date.now() + 60 * 60 * 1000) },
-);
-```
-
-`enqueue()` returns the stored job. You can add jobs before a worker for the name exists. If a job needs no payload,
-pass `null`, because MongoDB stores `undefined` as `null` too.
-
-TypeScript checks the payload against the [definition](/monque/core-concepts/workers/#register-a-worker). You can also
-pass the name, for example `enqueue("send-email", data)`. TypeScript then accepts every
-payload.
-
-`priority` decides which due job of a name runs first. See
-[Job priority](/monque/core-concepts/scheduling/#job-priority). For jobs that repeat, use
-[`schedule()`](/monque/core-concepts/scheduling/#recurring-jobs).
-
-### Enqueue a batch
-
-`enqueueMany()` adds several jobs with one write:
-
-```typescript
-const result = await monque.enqueueMany([
-  { job: sendEmail, data: { to: "ada@example.com" }, priority: 10, uniqueKey: "welcome-ada" },
-  { job: "send-reminder", data: { userId: "123" }, runAt: new Date(Date.now() + 3_600_000) },
-]);
-
-console.log(result.insertedCount, result.deduplicatedCount);
-```
-
-`job` is a definition or a name.
-
-Monque checks the whole batch first. If one job is invalid, it writes nothing. If two new jobs in the batch
-have the same name and `uniqueKey`, only one of them is stored, and it is not defined which one.
-
-If the database fails during the write, some jobs can already be stored. The method then throws a
-`ConnectionError`, and its `cause` contains the result of the driver. To repeat such a batch safely, give
-each job a `uniqueKey`, or write the batch in a transaction.
-
-### Enqueue in a transaction
-
-Pass a MongoDB session to store jobs together with your other data. `enqueue()`,
-`enqueueMany()` and `schedule()` accept it:
-
-```typescript
-await client.withSession(async (session) => {
-  await session.withTransaction(async () => {
-    await db.collection("orders").insertOne(order, { session });
-    await monque.enqueue(
-      "send-receipt",
-      { orderId: order._id },
-      { session, uniqueKey: order._id.toString() },
-    );
-  });
-});
-```
-
-Workers see the job after the commit. If the transaction aborts, the job does not exist.
-
-- Transactions need a replica set or a sharded cluster.
-- Use the `MongoClient` that Monque uses.
-- Call `initialize()` before the transaction. It creates the indexes, which a transaction cannot do.
-- Start the transaction yourself. A session alone does not start one.
-- Await each operation before the next one.
-- Let errors leave the callback. `withTransaction()` can then repeat it. Monque passes MongoDB errors on
-  unchanged, so the driver recognizes them. In Effect applications, use
-  [`withTransaction`](/monque/integrations/effect/#transactions).
-- Do not call other systems in the callback, because it can run more than once.
-- Do not use the returned job outside the callback before the commit.
-
-## Prevent duplicates
-
-While a job is pending or processing, no second job with the same name and `uniqueKey` can exist:
-
-```typescript
-const first = await monque.enqueue("sync-user", { userId: "123" }, { uniqueKey: "user-123" });
-const second = await monque.enqueue("sync-user", { userId: "123" }, { uniqueKey: "user-123" });
-
-console.log(first._id.equals(second._id)); // true
-```
-
-The second call returns the stored job. It does not change the payload, the priority or the date.
-Completed, failed and cancelled jobs do not block a new job.
-
-## Payloads
-
-Store IDs in the payload and load the data in the handler. Small payloads keep queries fast, and the
-handler sees current data.
-
-```typescript
-interface ProcessOrder {
-  orderId: string;
-}
-
-await monque.enqueue<ProcessOrder>("process-order", { orderId: "123" });
-```
-
-### Limit the payload size
-
-```typescript
-import { Monque, PayloadTooLargeError } from "@monque/core";
-
-const monque = new Monque(db, { maxPayloadSize: 100_000 });
-
-try {
-  await monque.enqueue("process-report", { text: "..." });
-} catch (error) {
-  if (error instanceof PayloadTooLargeError) {
-    console.error(`${error.actualSize} bytes, the limit is ${error.maxSize}`);
-  }
-}
-```
-
-The limit is an integer in bytes of BSON. The default is also the maximum: 16,711,680 bytes. MongoDB allows 16
-MB for each document, and Monque needs the rest for its own fields.
-
-## Idempotent operations
-
-A handler is idempotent if you can run it twice with the same result. Every handler must be, because a job
-can run more than once:
-
-- A failed attempt runs again.
-- After a crash, another scheduler runs the job again.
-- If a lease expires while the handler still works, two handlers can run the same job at the same time.
-
-For a call to another system, send a key that stays the same for every attempt. Many payment providers
-support such a key:
-
-```typescript
-interface Payment {
-  paymentId: string;
-  amount: number;
-}
-
-monque.register<Payment>("charge-payment", async (job) => {
-  const { paymentId, amount } = job.data;
-
-  await paymentProvider.charge({ paymentId, amount }, { idempotencyKey: `charge:${paymentId}` });
-});
-```
-
-The job ID also stays the same for retries of one job, but not if you add the job again. For writes to
-MongoDB, use a transaction with a unique ID of the operation. The
-[Production checklist](/monque/advanced/production-checklist/#idempotency-patterns) has an example.
-
-## Read jobs
-
-```typescript
-import { JobStatus } from "@monque/core";
-
-const job = await monque.getJob("507f1f77bcf86cd799439011");
-
-const { jobs } = await monque.listJobs({
-  filter: { name: "send-email", status: [JobStatus.PENDING, JobStatus.PROCESSING] },
-  sort: { by: "nextRunAt", direction: "asc" },
-  limit: 100,
-});
-```
-
-See [Job management](/monque/core-concepts/management/) for pages, counts and actions.
-
-## Job retention
-
-Finished jobs stay in the collection until you delete them. Set `jobRetention` to delete them after a
-time:
-
-```typescript
-const monque = new Monque(db, {
-  jobRetention: {
-    completed: 24 * 60 * 60 * 1000, // 1 day
-    failed: 7 * 24 * 60 * 60 * 1000, // 7 days
-    cancelled: 24 * 60 * 60 * 1000, // 1 day
-    interval: 60 * 60 * 1000, // Clean up every hour, which is the default
-  },
-});
-```
-
-The time starts at the last change of the job (`updatedAt`). Jobs with a status that you omit stay. Monque
-never deletes pending or processing jobs. The cleanup runs when the scheduler starts, and then at each
-`interval`. The interval must be between 1 and 2,147,483,647 milliseconds, which is about 24 days.
-
-To delete jobs by other rules, call `deleteJobs()` in a recurring job:
-
-```typescript
-import { JobStatus } from "@monque/core";
-
-monque.register("delete-old-emails", async () => {
-  await monque.deleteJobs({
-    name: "send-email",
-    status: JobStatus.COMPLETED,
-    createdBefore: new Date(Date.now() - 24 * 60 * 60 * 1000),
-  });
-});
-
-await monque.schedule(
-  "delete-old-emails",
-  {},
-  { cron: "0 3 * * *", uniqueKey: "delete-old-emails" },
-);
-```
-
-## Indexes
-
-The first call that uses the database creates the indexes for claims, unique keys, recovery, listings and cleanup. The database
-user needs the permission to create indexes, also if they already exist.
-
-If you create the indexes yourself, set `skipIndexCreation: true`. The
-[Production checklist](/monque/advanced/production-checklist/#9-ensure-index-permissions) lists all of
-them.

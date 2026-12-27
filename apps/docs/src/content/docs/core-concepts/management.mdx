@@ -1,122 +1,87 @@
 ---
-title: Job management
-description: Read, retry, cancel, reschedule and delete jobs in your code.
+title: Read and change jobs
+description: Read, count, retry, cancel, reschedule and delete jobs in your code.
 ---
 
-These methods belong to a `Monque` instance. To call them over HTTP, use the
-[Management API](/monque/management/surface/). To use them in a browser, add the
-[Dashboard](/monque/dashboard/express/).
+You can also do this in the browser with the [Dashboard](/monque/dashboard/setup/), or over HTTP with the
+[Management API](/monque/management/surface/).
 
-## Read a job
+## Read jobs
 
 ```typescript
 const job = await monque.getJob("507f1f77bcf86cd799439011");
 
-if (job) {
-  console.log(job.name, job.status, job.data);
-}
+const { jobs } = await monque.listJobs({
+  filter: { name: sendEmail, status: ["pending", "processing"] },
+  sort: { by: "nextRunAt", direction: "asc" },
+  limit: 100,
+});
 ```
 
-`getJob()` accepts an `ObjectId` or its string. If the job does not exist or the string is not a valid ID,
-it returns `null`.
+`getJob()` returns `null` if the job does not exist. If you filter by a job definition, TypeScript knows the
+payload of the jobs.
 
-## Pagination
+A filter has `name`, `status`, `createdAt`, `updatedAt` and `nextRunAt`. A date filter is a range with `from`
+and `to`. `limit` is at most 1,000, and the default is 50. See
+[`CursorOptions`](/monque/api/interfaces/cursoroptions/).
 
-[`listJobs()`](/monque/api/classes/monque/#listjobs) returns one page of jobs and a
-cursor for the next page:
+`listJobSummaries()` takes the same options and returns jobs without `data`. It is faster for long lists.
+
+### Read page by page
+
+Pass the `cursor` of a page to get the next one. Use the same filter and sort for each page:
 
 ```typescript
+import type { CursorOptions } from "@monque/core";
+
 const query = {
   filter: { name: "send-email", status: "failed" },
-  sort: { by: "createdAt", direction: "desc" },
   limit: 20,
-} as const;
+} satisfies CursorOptions;
 
 const firstPage = await monque.listJobs(query);
 
 if (firstPage.hasNextPage) {
   const nextPage = await monque.listJobs({ ...query, cursor: firstPage.cursor });
-  console.log(nextPage.jobs);
 }
 ```
 
-Use the same filter and sort for each page. If you change them, start without a cursor.
-
-- `limit` is a number from 1 to 1,000. The default is 50.
-- `filter` accepts an exact job name, one or more statuses, and ranges for `createdAt`, `updatedAt` and
-  `nextRunAt`.
-- `sort.by` is `identifier`, `createdAt`, `updatedAt` or `nextRunAt`. Without `sort`, the oldest ID comes
-  first.
-
-Jobs can change between two pages. A query stops with an error after 30 seconds. See
-[`CursorOptions`](/monque/api/interfaces/cursoroptions/) for all options.
-
-### Metadata-only listings
-
-[`listJobSummaries()`](/monque/api/classes/monque/#listjobsummaries) takes the same
-options and returns jobs without `data`. MongoDB does not send the payloads, so this is faster for long
-lists.
-
 ## Change one job
 
-| Method                                                                       | Works for           | Effect                                                                         |
-| ---------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------ |
-| [`cancelJob(id)`](/monque/api/classes/monque/#canceljob)                     | pending             | The job does not run.                                                          |
-| [`retryJob(id)`](/monque/api/classes/monque/#retryjob)                       | failed or cancelled | The job is due now, and its `failCount` starts at 0.                           |
-| [`rescheduleJob(id, date)`](/monque/api/classes/monque/#reschedulejob)       | pending             | The job runs at the new date.                                                  |
-| [`setJobPriority(id, priority)`](/monque/api/classes/monque/#setjobpriority) | pending             | The job gets a new [priority](/monque/core-concepts/scheduling/#job-priority). |
-| [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | The document is gone. A handler that runs is not stopped.                      |
+| Method                                                                       | Works for           | Effect                                                 |
+| ---------------------------------------------------------------------------- | ------------------- | ------------------------------------------------------ |
+| [`cancelJob(id)`](/monque/api/classes/monque/#canceljob)                     | pending             | The job does not run.                                  |
+| [`retryJob(id)`](/monque/api/classes/monque/#retryjob)                       | failed or cancelled | The job is due now, and its `failCount` starts at 0.   |
+| [`rescheduleJob(id, date)`](/monque/api/classes/monque/#reschedulejob)       | pending             | The job runs at the new date.                          |
+| [`setJobPriority(id, priority)`](/monque/api/classes/monque/#setjobpriority) | pending             | The job gets a new priority, also for its later runs.  |
+| [`deleteJob(id)`](/monque/api/classes/monque/#deletejob)                     | every status        | The job is gone. A worker that runs it is not stopped. |
 
-`deleteJob()` returns `true` if the job existed. The other methods return the changed job, or `null` if it
-does not exist.
+If the job does not exist, `deleteJob()` returns `false` and the other methods return `null`. If the job has
+another status, the method throws a `JobStateError`.
 
 `retryJob()` and `deleteJob()` accept the status that you expect, for example
-`retryJob(id, { status: "failed" })`. If the status changed in the meantime, the job stays as it is.
-
-If a method does not work for the status of the job, or you expected another status, it throws a
-`JobStateError`. `retryJob()` also throws it while another pending or processing job uses the same
-`uniqueKey`. To cancel a job twice is not an error.
-
-### Change priority
-
-```typescript
-await monque.setJobPriority(jobId, 10);
-```
-
-The date of the job does not change. A recurring job uses the new priority for all later runs too.
-
-Claims that start later use the new priority. A scheduler can already have selected up to 100 jobs, and
-these run first.
+`deleteJob(id, { status: "failed" })`. If the status changed in the meantime, they throw a `JobStateError` too.
 
 ## Change many jobs
 
-These methods change all jobs that match a selector, not only those of one page:
+These methods change every job that matches:
 
 ```typescript
-const cancelled = await monque.cancelJobs({ name: "send-email" });
-const retried = await monque.retryJobs({ name: "send-email", status: "failed" });
-const deleted = await monque.deleteJobs({
+await monque.cancelJobs({ name: "send-email" });
+await monque.retryJobs({ name: "send-email", status: "failed" });
+
+const { count } = await monque.deleteJobs({
   status: ["completed", "cancelled"],
   createdBefore: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000),
 });
-
-console.log(cancelled.count, retried.count, deleted.count);
 ```
 
-A selector has `name`, `status`, `createdBefore` and `createdAfter`. An empty
-selector matches every job.
+You can combine `name`, `status`, `createdBefore` and `createdAfter`. An empty object `{}` matches every job.
 
-- `cancelJobs()` changes only pending jobs.
-- `retryJobs()` changes only failed and cancelled jobs. It spreads their new dates over 30 seconds. If
-  another job uses the `uniqueKey` of a job, that job stays as it is, and `errors` reports it.
-- `deleteJobs()` deletes jobs with every status.
+`cancelJobs()` changes only pending jobs. `retryJobs()` changes only failed and cancelled jobs, and spreads
+them over 30 seconds. `deleteJobs()` deletes jobs with every status, also running ones.
 
-Invalid names, statuses and dates throw an `InvalidJobQueryError`. So do an unknown key and a key without a
-value, such as `{ name: undefined }`.
-
-## Queue statistics
-
-[`getQueueStats()`](/monque/api/classes/monque/#getqueuestats) counts the jobs of each status:
+## Count jobs
 
 ```typescript
 const all = await monque.getQueueStats();
@@ -126,25 +91,7 @@ console.log(all.pending, all.failed, emails.total);
 ```
 
 [`getQueueViewSummaries()`](/monque/api/classes/monque/#getqueueviewsummaries) returns the counts for each
-job name, together with the worker of this scheduler:
+job name, together with the worker of this process.
 
-```typescript
-for (const view of await monque.getQueueViewSummaries()) {
-  console.log(view.name, view.stats.pending, view.worker?.activeCount, view.worker?.paused);
-}
-```
-
-The list contains every name that has jobs or a worker. The counts include all jobs of the collection, but
-`worker` describes only this scheduler. Pass `{ name: "send-email" }` to get one name.
-
-### Stats caching
-
-Both methods keep their counts for `statsCacheTtl`, by default 5 seconds:
-
-```typescript
-const monque = new Monque(db, { statsCacheTtl: 10_000 });
-```
-
-Actions of this scheduler, for example `cancelJob()`, clear the cache. Jobs that run and changes of other
-processes do not, so their effect can appear later. The state of the worker is always current. Set `0` to
-turn the cache off.
+Both methods keep a result for 5 seconds, so a change can appear later. To change this time, set
+`statsCacheTtl` in milliseconds. `0` turns the cache off.

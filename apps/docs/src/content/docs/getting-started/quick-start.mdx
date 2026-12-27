@@ -1,10 +1,62 @@
 ---
 title: Quick start
-description: Register a worker, add a job and start the scheduler.
+description: Install Monque and run your first job.
 ---
 
-[Install Monque and start MongoDB](/monque/getting-started/installation/) first. This program registers a
-worker, starts the scheduler and adds one job:
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+You need Node.js 22.24 or later and MongoDB 6.0 or later.
+
+## 1. Start MongoDB
+
+If you have no MongoDB, start one with Docker:
+
+```bash
+docker run -d --name mongodb -p 27017:27017 mongo:8 --replSet rs0
+docker exec -it mongodb mongosh --eval "rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: 'localhost:27017' }] })"
+```
+
+If the second command cannot connect, wait a few seconds and run it again.
+
+The commands start a replica set, which Monque needs for [Change Streams](/monque/advanced/change-streams/)
+and transactions. A standalone server works too, but new jobs then start up to one second later.
+
+## 2. Install Monque
+
+<Tabs syncKey="package-manager">
+  <TabItem label="bun">
+
+```bash
+bun add @monque/core mongodb@7
+```
+
+  </TabItem>
+  <TabItem label="npm">
+
+```bash
+npm install @monque/core mongodb@7
+```
+
+  </TabItem>
+  <TabItem label="pnpm">
+
+```bash
+pnpm add @monque/core mongodb@7
+```
+
+  </TabItem>
+  <TabItem label="yarn">
+
+```bash
+yarn add @monque/core mongodb@7
+```
+
+  </TabItem>
+</Tabs>
+
+Monque works with version 7 of the MongoDB driver from 7.8, and with version 6 from 6.22.
+
+## 3. Run a job
 
 ```typescript
 import { defineJob, Monque } from "@monque/core";
@@ -13,99 +65,51 @@ import { MongoClient } from "mongodb";
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
 
-const printMessage = defineJob<{ message: string }>("print-message");
+const sendEmail = defineJob<{ to: string }>("send-email");
 
-monque.register(printMessage, async (job) => {
-  console.log(job.data.message);
-});
-
-monque.on("job:complete", ({ job, duration }) => {
-  console.log(`${job.name} completed in ${duration} ms`);
-});
-monque.on("job:fail", ({ job, error, willRetry }) => {
-  console.error(job.name, error.message, { willRetry });
-});
-monque.on("scheduler:error", ({ error }) => {
-  console.error("Scheduler error:", error.message);
+monque.register(sendEmail, async (job) => {
+  console.log(`Sending an email to ${job.data.to}`);
 });
 
 await monque.start();
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
+```
 
-await monque.enqueue(printMessage, { message: "Hello from Monque" });
+- `defineJob()` gives the job a name and a payload type. TypeScript checks the payload wherever you use the
+  definition.
+- `register()` adds a worker, which is the function that runs these jobs.
+- `start()` begins to run jobs. An application that only adds jobs does not call it.
+- `enqueue()` stores a job in MongoDB. Any process that shares the database can run it.
 
-async function shutdown() {
+If a worker throws an error, Monque [runs the job again](/monque/core-concepts/retry/) after a delay.
+
+## 4. Handle errors and shutdown
+
+Listen for jobs that fail and for errors of the scheduler:
+
+```typescript
+monque.on("job:fail", ({ job, error, willRetry }) => {
+  console.error(job.name, error.message, { willRetry });
+});
+
+monque.on("scheduler:error", ({ error }) => {
+  console.error("Scheduler error:", error.message);
+});
+```
+
+When your application stops, call `dispose()` before you close the MongoDB client. It waits up to 30 seconds
+for running jobs:
+
+```typescript
+process.once("SIGTERM", async () => {
   await monque.dispose();
   await client.close();
-}
-
-process.once("SIGINT", shutdown);
-process.once("SIGTERM", shutdown);
-```
-
-`defineJob()` connects a job name with the type of its payload, so TypeScript checks it in the handler and
-when you add a job.
-
-`start()` creates the indexes and begins to run jobs. The handler gets the stored
-[job](/monque/api/interfaces/job/), with your payload in `data`.
-
-If a handler throws, Monque [runs the job again](/monque/core-concepts/retry/) after a delay. A job can
-also run twice after a crash, so write handlers that are
-[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
-
-## Delay a job
-
-```typescript
-await monque.enqueue(
-  printMessage,
-  { message: "One minute later" },
-  { runAt: new Date(Date.now() + 60_000), uniqueKey: "delayed-message" },
-);
-```
-
-While a job with this name and `uniqueKey` is pending or processing, `enqueue()` returns that job and
-does not add a second one.
-
-## Repeat a job
-
-```typescript
-await monque.schedule(
-  printMessage,
-  { message: "Hourly message" },
-  { cron: "0 * * * *", uniqueKey: "hourly-message" },
-);
-```
-
-The same worker runs recurring jobs. The next start of the application finds the job by its `uniqueKey` and
-does not add a second one. See [Scheduling](/monque/core-concepts/scheduling/) for cron
-expressions and timezones.
-
-## Read jobs
-
-```typescript
-const page = await monque.listJobSummaries({
-  filter: { name: "print-message" },
-  limit: 20,
 });
-console.log(page.jobs);
 ```
 
-See [Job management](/monque/core-concepts/management/) for more queries and actions, or add the
-[Dashboard](/monque/dashboard/express/).
+## Next steps
 
-## Handle graceful shutdown
-
-Call `dispose()` before you close the MongoDB client. Monque does not close the client. After `dispose()`,
-you cannot start this instance again, and its operations throw a `SchedulerStateError`.
-
-1. The scheduler claims no more jobs.
-2. It waits up to `shutdownTimeout` (30 seconds by default) for running handlers and open claims.
-3. Then it aborts the [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown) of the
-   handlers that still run, and waits until they end.
-
-A handler that ignores its signal delays the shutdown. An abort does not undo writes or calls to other
-systems.
-
-To stop only for a time, call `stop()`. It waits in the same way but aborts nothing, and you can call
-`start()` again. Both methods report jobs that did not finish in time with a `scheduler:error` event.
-
-Read the [Production checklist](/monque/advanced/production-checklist/) before you deploy.
+- [Jobs](/monque/core-concepts/jobs/): add jobs later, in batches or in a transaction
+- [Recurring jobs](/monque/core-concepts/scheduling/): use cron expressions
+- [Dashboard](/monque/dashboard/setup/): see and change jobs in the browser
+- [Production checklist](/monque/advanced/production-checklist/): prepare your deployment

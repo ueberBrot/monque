@@ -3,78 +3,54 @@ title: Retries
 description: Configure how often and when a failed job runs again.
 ---
 
-If a handler throws, Monque runs the job again later. Each failure doubles the delay. After the last
+If a worker throws an error, Monque runs the job again later. Each failure doubles the delay. After the last
 attempt the job gets the status `failed`.
 
-## Configure retries
-
-```typescript
-const monque = new Monque(db, {
-  maxAttempts: 10,
-  baseRetryInterval: 1000,
-  maxBackoffDelay: 60 * 60 * 1000,
-});
-```
-
-| Option              | Default               | Meaning                                                       |
-| ------------------- | --------------------- | ------------------------------------------------------------- |
-| `maxAttempts`       | `10`                  | Failed attempts after which the job gets the status `failed`. |
-| `baseRetryInterval` | `1000` (1 second)     | Delay in milliseconds that doubles with each failure.         |
-| `maxBackoffDelay`   | `86400000` (24 hours) | Longest delay in milliseconds.                                |
-
-`maxAttempts` is an integer from 1. With `1`, a job is not retried after a failure. An attempt that
-ends because its process crashed does not count, so the job runs again.
-
-If a handler succeeds during an outage of MongoDB, the scheduler tries every second to store the
-result, for up to `leaseDuration`. If the lease ends before the result is stored or the claim is renewed,
-the job can run again.
-
-### Per-worker settings
-
-`register()` accepts the same options. Options that you omit come from the scheduler:
-
-```typescript
-monque.register("send-email", emailHandler, { maxAttempts: 5, baseRetryInterval: 2000 });
-```
-
-The options belong to the worker, not to the job. If several processes run the same job name, use the same
-options in all of them.
-
-## Delays
-
-```text
-delay = min(2^failCount × baseRetryInterval, maxBackoffDelay)
-```
-
-Monque makes each delay up to 25% shorter or longer at random, so jobs that failed together do not all run
-again at the same time. The result is never longer than `maxBackoffDelay`.
-
-With the default values, a job runs up to ten times within about 17 minutes. The delays before the random
-change are:
+You configure nothing for this. With the default values, a job runs up to ten times within about 17 minutes:
 
 | Failures so far | 1   | 2   | 3   | 4    | 5    | 6    | 7     | 8     | 9     | 10     |
 | --------------- | --- | --- | --- | ---- | ---- | ---- | ----- | ----- | ----- | ------ |
 | Delay           | 2 s | 4 s | 8 s | 16 s | 32 s | 64 s | 128 s | 256 s | 512 s | failed |
 
-## Errors that a retry cannot fix
+Monque makes each delay up to 25% shorter or longer at random. Jobs that failed together then do not all run
+again at the same time.
+
+## Change the retries
+
+Set the options for one worker, or for all workers in the options of the scheduler:
+
+```typescript
+monque.register(sendEmail, handleEmail, { maxAttempts: 5, baseRetryInterval: 2000 });
+
+const monque = new Monque(db, { maxAttempts: 5, maxBackoffDelay: 60 * 60 * 1000 });
+```
+
+| Option              | Default    | Meaning                                                               |
+| ------------------- | ---------- | --------------------------------------------------------------------- |
+| `maxAttempts`       | `10`       | Attempts after which the job fails. With `1`, the job is not retried. |
+| `baseRetryInterval` | `1000`     | Delay in milliseconds that doubles with each failure.                 |
+| `maxBackoffDelay`   | `86400000` | Longest delay in milliseconds. The default is 24 hours.               |
+
+If several processes run the same job name, use the same options in all of them. An attempt that ends because
+its process crashed does not count.
+
+## Fail without a retry
 
 Throw a `NonRetryableError` if another attempt cannot help. The job then fails at once:
 
 ```typescript
 import { NonRetryableError } from "@monque/core";
 
-monque.register<{ accountId: string }>("send-report", async (job) => {
+monque.register(sendReport, async (job) => {
   const account = await findAccount(job.data.accountId);
 
   if (!account) {
     throw new NonRetryableError("The account does not exist");
   }
 
-  await sendReport(account);
+  await send(account);
 });
 ```
-
-Classes that extend `NonRetryableError` work too. An error that only has the same `name` does not.
 
 If you catch an error and return, the job counts as completed.
 
@@ -90,23 +66,8 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
 });
 ```
 
-The job stores the number of failed attempts in `failCount` and the last error message in `failReason`. A
-handler can read both to find out if it runs again.
+The job stores the number of failures in `failCount` and the last error message in `failReason`.
 
-## Retry a failed job yourself
-
-After you fixed the cause, call
-[`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the Dashboard.
-The job runs again with a `failCount` of 0.
-
-## Recurring jobs
-
-A recurring job uses the same delays. After a successful attempt it waits for its next cron date:
-
-```text
-14:00:00  The hourly job runs and fails
-14:00:02  The retry succeeds, the next run is at 15:00:00
-```
-
-If the last attempt fails, the job stops repeating until you retry it. It keeps its cron expression and its
-timezone.
+After you fixed the cause, run the failed jobs again with
+[`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the
+[Dashboard](/monque/dashboard/setup/).
