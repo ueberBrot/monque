@@ -14,6 +14,7 @@ import { AggregationTimeoutError, toConnectionError, toError } from "@/shared";
 import { parseNameFilter } from "../job-filter.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { MonqueClock } from "../types.js";
+import type { EnsureReady } from "./initialization.js";
 import { QueryCache } from "./query-cache.js";
 
 export interface JobQueryDependencies {
@@ -22,6 +23,7 @@ export interface JobQueryDependencies {
   readonly clock: Pick<MonqueClock, "monotonicNow">;
   /** The local workers by job name, or only the one with this name. */
   readonly workerSummaries: (name?: string) => ReadonlyMap<string, QueueViewWorkerSummary>;
+  readonly ensureReady: EnsureReady;
 }
 
 type StatsByGroup = ReadonlyMap<string, QueueStats>;
@@ -66,6 +68,8 @@ export class JobQueryService {
     if (!ObjectId.isValid(id)) {
       return null;
     }
+
+    await this.ctx.ensureReady();
 
     try {
       const doc = await this.ctx.collection.findOne({ _id: new ObjectId(id) });
@@ -124,6 +128,8 @@ export class JobQueryService {
     group: "$name" | typeof ALL_JOBS,
     name: string | undefined,
   ): Promise<StatsByGroup> {
+    await this.ctx.ensureReady();
+
     try {
       const results = await this.ctx.collection
         .aggregate<StatsDocument>(

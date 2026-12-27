@@ -453,20 +453,6 @@ const afterTwoClaims = (jobs: number) => [
   "respondFirst" as const,
 ];
 
-/** Take a step that initializes the scheduler if nothing did it before. */
-const attempt = async (step: string, operation: () => Promise<void>) => {
-  const [result] = await Promise.race([
-    Promise.allSettled([operation()]),
-    yieldImmediate([{ status: "pending" } as const]),
-  ]);
-
-  if (result.status !== "rejected") {
-    return step;
-  }
-
-  return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
-};
-
 const prepareInitialization = async () => {
   const { collection, mockCollection } = createMockContext();
   let lastCommand: PromiseWithResolvers<null> | null = null;
@@ -475,6 +461,7 @@ const prepareInitialization = async () => {
   let disposed = false;
   let openDisposals = 0;
   let openStops = 0;
+  let openCalls = 0;
 
   mockCollection.insertOne.mockResolvedValue({ acknowledged: true, insertedId: new ObjectId() });
 
@@ -488,6 +475,23 @@ const prepareInitialization = async () => {
 
     return await lastCommand.promise;
   });
+
+  /** Take a step that initializes the scheduler if nothing did it before. */
+  const attempt = async (step: string, operation: () => Promise<void>) => {
+    openCalls += 1;
+
+    const call = Promise.allSettled([operation()]).finally(() => {
+      openCalls -= 1;
+    });
+
+    const [result] = await Promise.race([call, yieldImmediate([{ status: "pending" } as const])]);
+
+    if (result.status !== "rejected") {
+      return step;
+    }
+
+    return result.reason instanceof SchedulerStateError ? "rejected_initialize" : "unexpected";
+  };
 
   const track = async (disposal: Promise<void>) => {
     openDisposals += 1;
@@ -548,7 +552,8 @@ const prepareInitialization = async () => {
         disposed,
         running: monque.isRunning(),
         stopping: openStops > 0,
-        open: lastCommand !== null,
+        // Every call must settle when the initialization ends.
+        open: lastCommand !== null || openCalls > 0,
         closed: disposed && openDisposals === 0,
       };
     },

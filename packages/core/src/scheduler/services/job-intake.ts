@@ -33,6 +33,7 @@ import { toDefinition } from "../define-job.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import { boundPayloadSize, measurePayload } from "../payload-size.js";
 import type { MonqueClock } from "../types.js";
+import type { EnsureReady } from "./initialization.js";
 import { isUniqueJobBulkConflict, isUniqueJobConflict } from "./job-indexes.js";
 import type { ObserveOperation } from "./operation-telemetry.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -53,6 +54,7 @@ export interface JobIntakeDependencies {
   readonly clock: Pick<MonqueClock, "now">;
   readonly notifyPendingJob: NotifyPendingJob;
   readonly observe: ObserveOperation;
+  readonly ensureReady: EnsureReady;
 }
 
 const newJob = <T>(
@@ -194,6 +196,8 @@ export class JobIntake {
     job: NewJob<T>,
     session: ClientSession | undefined,
   ): Promise<Job<T>> {
+    await this.ctx.ensureReady(session);
+
     try {
       const persisted =
         job.uniqueKey === undefined
@@ -263,6 +267,7 @@ export class JobIntake {
     jobs: NewJob[],
     session: ClientSession | undefined,
   ): Promise<EnqueueManyResult> {
+    await this.ctx.ensureReady(session);
     let result: BulkWriteResult | undefined;
 
     try {

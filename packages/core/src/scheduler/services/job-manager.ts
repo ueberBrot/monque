@@ -3,7 +3,13 @@ import type { Collection, Document, Filter, WithId } from "mongodb";
 
 import type { EmitEvent } from "@/events";
 import { documentToJob, JobStatus } from "@/jobs";
-import type { BulkOperationResult, DeleteJobOptions, Job, RetryJobOptions } from "@/jobs";
+import type {
+  BulkOperationResult,
+  DeleteJobOptions,
+  JobSelector,
+  Job,
+  RetryJobOptions,
+} from "@/jobs";
 import {
   InvalidJobPriorityError,
   JobStateError,
@@ -13,10 +19,11 @@ import {
   validateJobRunAt,
 } from "@/shared";
 
-import { EXACT_NAMES } from "../job-filter.js";
-import type { ParsedSelector } from "../job-filter.js";
+import { nameOf } from "../define-job.js";
+import { buildSelectorQuery, EXACT_NAMES } from "../job-filter.js";
 import type { MonqueClock } from "../types.js";
 import { BulkRetry, UNIQUE_KEY_IN_USE } from "./bulk-retry.js";
+import type { EnsureReady } from "./initialization.js";
 import { isUniqueJobConflict } from "./job-indexes.js";
 import { CLAIM_CLEANUP_FIELDS } from "./job-ownership.js";
 import type { NotifyPendingJob } from "./pending-notification-router.js";
@@ -52,20 +59,25 @@ export interface JobManagerDependencies {
   readonly emit: EmitEvent;
   readonly notifyPendingJob: NotifyPendingJob;
   readonly clearStatsCache: () => void;
+  readonly ensureReady: EnsureReady;
 }
 
 /** The jobs that match a filter and have one of the allowed statuses, or null if none can. */
 const restrictStatus = (
-  { query, statuses: requested }: ParsedSelector,
+  filter: JobSelector,
   allowed: readonly JobStatus[],
 ): Filter<Document> | null => {
-  const statuses = allowed.filter((status) => requested?.includes(status) ?? true);
+  const query = buildSelectorQuery(filter);
+  const requested = filter.status === undefined ? allowed : [filter.status].flat();
+  const statuses = allowed.filter((status) => requested.includes(status));
 
   if (statuses.length === 0) {
     return null;
   }
 
-  return { ...query, status: statuses.length === 1 ? statuses[0] : { $in: statuses } };
+  query["status"] = statuses.length === 1 ? statuses[0] : { $in: statuses };
+
+  return query;
 };
 
 /**
@@ -145,11 +157,14 @@ export class JobManager {
     });
   }
   async rescheduleJob(jobId: ObjectId | string, runAt: Date): Promise<Job | null> {
-    return await this.changeJob("reschedule job", jobId, async (_id) => {
-      validateJobRunAt(runAt);
+    validateJobRunAt(runAt);
+    const nextRunAt = new Date(runAt);
 
-      return await this.editPendingJob("reschedule", _id, { nextRunAt: runAt });
-    });
+    return await this.changeJob(
+      "reschedule job",
+      jobId,
+      async (_id) => await this.editPendingJob("reschedule", _id, { nextRunAt }),
+    );
   }
   async setJobPriority(jobId: ObjectId | string, priority: number): Promise<Job | null> {
     if (priority === undefined) {
@@ -181,8 +196,8 @@ export class JobManager {
 
     return deleted === true;
   }
-  async cancelJobs(selector: ParsedSelector): Promise<BulkOperationResult> {
-    const query = restrictStatus(selector, [JobStatus.PENDING]);
+  async cancelJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = restrictStatus(filter, [JobStatus.PENDING]);
 
     return await this.write("cancel jobs", async () => {
       if (!query) {
@@ -202,21 +217,21 @@ export class JobManager {
       return { count, errors: [] };
     });
   }
-  async retryJobs(selector: ParsedSelector): Promise<BulkOperationResult> {
-    const query = restrictStatus(selector, RETRYABLE_STATUSES);
+  async retryJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = restrictStatus(filter, RETRYABLE_STATUSES);
+    const name = nameOf(filter.name);
 
     return await this.write("retry jobs", async () =>
       query
-        ? await new BulkRetry(this.ctx, { query, name: selector.name, now: this.now() }).run()
+        ? await new BulkRetry(this.ctx, { name, query, now: this.now() }).run()
         : { count: 0, errors: [] },
     );
   }
-  async deleteJobs(selector: ParsedSelector): Promise<BulkOperationResult> {
+  async deleteJobs(filter: JobSelector): Promise<BulkOperationResult> {
+    const query = buildSelectorQuery(filter);
+
     return await this.write("delete jobs", async () => {
-      const { deletedCount: count } = await this.ctx.collection.deleteMany(
-        selector.query,
-        EXACT_NAMES,
-      );
+      const { deletedCount: count } = await this.ctx.collection.deleteMany(query, EXACT_NAMES);
 
       if (count > 0) {
         this.ctx.emit("jobs:deleted", { count });
@@ -241,6 +256,8 @@ export class JobManager {
   /** A write that fails can have changed jobs, so cached statistics expire in both cases. */
   private async write<T>(action: string, run: () => Promise<T>): Promise<T> {
     try {
+      await this.ctx.ensureReady();
+
       return await run();
     } catch (error) {
       throw error instanceof MonqueError ? error : toConnectionError(action, error);

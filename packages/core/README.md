@@ -77,16 +77,16 @@ disposal finishes.
 
 ## Scheduling and execution
 
-| Need                              | Use                                                                                                 |
-| --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Immediate or delayed work         | `enqueue(name, data, { runAt?, uniqueKey?, priority? })`                                            |
-| Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                  |
-| Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                              |
-| Jobs committed with business data | Pass `{ session }` to `enqueue()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction |
-| Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()`                                         |
-| Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                |
-| Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                  |
-| Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                    |
+| Need                              | Use                                                                                                                                |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Immediate or delayed work         | `enqueue(name, data, { runAt?, uniqueKey?, priority? })`                                                                           |
+| Recurring work                    | `schedule(cron, name, data, { priority?, timezone?, uniqueKey? })`                                                                 |
+| Batch submission                  | `enqueueMany(jobs)` with per-job priority, scheduling, and unique keys                                                             |
+| Jobs committed with business data | Pass `{ session }` to `enqueue()`, `enqueueMany()`, or `schedule()` inside your MongoDB transaction. Call `initialize()` before it |
+| Payload validation                | Pass a Standard Schema compatible `schema` to `defineJob()`                                                                        |
+| Retry policy                      | Set `maxAttempts`, `baseRetryInterval`, and `maxBackoffDelay` globally or per worker                                               |
+| Concurrency limits                | Set `defaultWorkerConcurrency`, `instanceConcurrency`, or a worker's `concurrency`                                                 |
+| Local processing control          | `pause(name?)`, `resume(name?)`, and `getProcessingState(name?)`                                                                   |
 
 A unique key prevents duplicate pending or processing jobs with the same name. Once a
 job is terminal, that key can be used again. Batch submission returns inserted and

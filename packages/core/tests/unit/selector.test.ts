@@ -4,12 +4,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
 import type { JobSelector } from "@/jobs";
-import { buildCursorFilterQuery, parseSelector } from "@/scheduler/job-filter.js";
+import { buildCursorFilterQuery, buildSelectorQuery } from "@/scheduler/job-filter.js";
 
 const builders = [
   {
     name: "selector",
-    build: (selector: JobSelector) => parseSelector(selector).query,
+    build: buildSelectorQuery,
     limits: [
       { option: "createdBefore", field: "createdAt", operator: "$lt" },
       { option: "createdAfter", field: "createdAt", operator: "$gt" },
@@ -70,36 +70,30 @@ describe.each(builders)("query of a $name", ({ build, limits }) => {
   });
 });
 
-describe(parseSelector, () => {
+describe(buildSelectorQuery, () => {
   it.each(["name", "status", "createdBefore", "createdAfter"])(
     "rejects %s without a value instead of selecting every job",
     (key) => {
       const selector = fromAny<JobSelector, unknown>({ [key]: undefined });
-      expect(() => parseSelector(selector)).toThrow(`Job filter "${key}" has no value`);
+      expect(() => buildSelectorQuery(selector)).toThrow(`Job filter "${key}" has no value`);
     },
   );
 
   it("rejects the date limits of a listing instead of selecting every job", () => {
     const selector = fromAny<JobSelector, unknown>({ createdAtFrom: undefined });
-    expect(() => parseSelector(selector)).toThrow('Unknown job filter "createdAtFrom"');
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "createdAtFrom"');
   });
 
-  it("does not change when the caller changes the selector later", () => {
+  it("does not change when the caller changes a date later", () => {
     const createdBefore = new Date(1);
-    const status: JobStatus[] = ["failed"];
-    const parsed = parseSelector({ createdBefore, status });
+    const query = buildSelectorQuery({ createdBefore });
     createdBefore.setTime(2);
-    status.push("pending");
-    expect(parsed).toStrictEqual({
-      name: undefined,
-      statuses: ["failed"],
-      query: { status: { $in: ["failed"] }, createdAt: { $lt: new Date(1) } },
-    });
+    expect(query).toStrictEqual({ createdAt: { $lt: new Date(1) } });
   });
 
   it("rejects a built-in key", () => {
     const selector = fromAny<JobSelector, unknown>({ constructor: "work" });
-    expect(() => parseSelector(selector)).toThrow('Unknown job filter "constructor"');
+    expect(() => buildSelectorQuery(selector)).toThrow('Unknown job filter "constructor"');
   });
 
   it("rejects arrays, and objects that can hide a key in their prototype", () => {
@@ -114,7 +108,7 @@ describe(parseSelector, () => {
     const prototype: unknown = Object.create(null, { olderThan: { value: new Date(0) } });
 
     for (const selector of [[], new OldJobs(), Object.create(fromAny(prototype))]) {
-      expect(() => parseSelector(fromAny<JobSelector, unknown>(selector))).toThrow(
+      expect(() => buildSelectorQuery(fromAny<JobSelector, unknown>(selector))).toThrow(
         "Job filter must be a plain object",
       );
     }
@@ -122,6 +116,6 @@ describe(parseSelector, () => {
 
   it("accepts an object without a prototype", () => {
     const selector = fromAny<JobSelector, unknown>({ __proto__: null, name: "work" });
-    expect(parseSelector(selector)).toMatchObject({ name: "work", query: { name: "work" } });
+    expect(buildSelectorQuery(selector)).toStrictEqual({ name: "work" });
   });
 });

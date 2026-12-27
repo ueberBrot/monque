@@ -16,7 +16,7 @@ the `^5.2.1` range and `mongodb` in the `^6.22.0` or `^7.8.0` range.
 
 ## Mount the API
 
-`app` is your Express application, and `monque` is your initialized scheduler:
+`app` is your Express application, and `monque` is your scheduler:
 
 ```typescript
 import { createManagementExpressRouter } from "@monque/management-express";

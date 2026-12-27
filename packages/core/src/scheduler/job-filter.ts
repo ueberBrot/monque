@@ -127,20 +127,12 @@ const jobConditions = (
 /** Compares names exactly. With the collation of the collection, "mail" could also match "MAIL". */
 export const EXACT_NAMES = { collation: { locale: "simple" } } as const;
 
-/** A selector that its caller can no longer change. */
-export interface ParsedSelector {
-  readonly name: string | undefined;
-  /** Without statuses, the selector matches all of them. */
-  readonly statuses: readonly JobStatus[] | undefined;
-  readonly query: Filter<Document>;
-}
-
 /**
- * Read the selector of a bulk action.
+ * Build the MongoDB filter of a bulk action.
  *
  * A key without a value is an error, so `deleteJobs({ name: undefined })` cannot delete every job.
  */
-export const parseSelector = (selector: JobSelector): ParsedSelector => {
+export const buildSelectorQuery = (selector: JobSelector): Filter<Document> => {
   const name = parseFilter(selector, SELECTOR_KEYS);
 
   const { status, createdBefore, createdAfter } = selector;
@@ -160,11 +152,7 @@ export const parseSelector = (selector: JobSelector): ParsedSelector => {
     { operator: "$gt", option: "createdAfter", date: createdAfter },
   ]);
 
-  return {
-    name,
-    statuses: status === undefined ? undefined : [status].flat(),
-    query: Object.keys(createdAt).length > 0 ? { ...query, createdAt } : query,
-  };
+  return Object.keys(createdAt).length > 0 ? { ...query, createdAt } : query;
 };
 
 export const buildCursorFilterQuery = (filter: JobCursorFilter): Filter<Document> => {

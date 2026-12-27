@@ -5,7 +5,7 @@ import { MongoClient, MongoServerError, ObjectId } from "mongodb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import type { JobSelector } from "@/jobs";
+import type { EnqueueOptions, JobSelector } from "@/jobs";
 import { defineJob } from "@/scheduler/define-job.js";
 import { Monque } from "@/scheduler/monque.js";
 import type { MonqueOptions } from "@/scheduler/types.js";
@@ -179,12 +179,24 @@ describe(Monque, () => {
       await expect(monque.enqueue("work", {}, { session })).resolves.toHaveProperty("name", "work");
     });
 
-    it("keeps the filter that a bulk action got, also if the caller changes it", async () => {
+    it("uses the arguments that the first calls got, in the order of the calls", async () => {
       mockCollection.deleteMany.mockResolvedValueOnce({ acknowledged: true, deletedCount: 0 });
       const filter: JobSelector = { name: "mail" };
-      const deleting = monque.deleteJobs(filter);
+      const options: EnqueueOptions = { priority: 1 };
+
+      const calls = [
+        monque.enqueue("first", {}, options),
+        monque.enqueue("second", {}),
+        monque.deleteJobs(filter),
+      ];
+
       delete filter.name;
-      await deleting;
+      options.priority = 2;
+      await Promise.all(calls);
+      expect(mockCollection.insertOne.mock.calls.map(([job]) => job)).toMatchObject([
+        { name: "first", priority: 1 },
+        { name: "second" },
+      ]);
       expect(mockCollection.deleteMany.mock.calls[0]?.[0]).toStrictEqual({ name: "mail" });
     });
 
@@ -194,7 +206,7 @@ describe(Monque, () => {
         const failure = new Error("DB unavailable");
         const write = Promise.withResolvers<never>();
         mockCollection[method].mockReturnValueOnce(write.promise);
-        const initializing = Promise.allSettled([monque.initialize(), monque.initialize()]);
+        const initializing = Promise.allSettled([monque.initialize(), monque.start()]);
         write.reject(failure);
 
         const reason = new ConnectionError("Failed to initialize Monque: DB unavailable", {
@@ -205,7 +217,7 @@ describe(Monque, () => {
           { status: "rejected", reason },
           { status: "rejected", reason },
         ]);
-        await expect(monque.getJob("invalid-id")).resolves.toBeNull();
+        await expect(monque.initialize()).resolves.toBeUndefined();
       },
     );
 
@@ -322,6 +334,17 @@ describe(Monque, () => {
       expect(monque.isRunning()).toBe(again);
       await monque.stop();
     });
+
+    it("waits for the initialization at most until the shutdown timeout", async () => {
+      monque = createMonque({ shutdownTimeout: 1 });
+      const indexing = Promise.withResolvers<string[]>();
+      mockCollection.createIndexes.mockReturnValueOnce(indexing.promise);
+      const starting = monque.start();
+      await monque.stop();
+      indexing.resolve([]);
+      await starting;
+      expect(monque.isRunning()).toBe(false);
+    });
   });
 
   describe("dispose", () => {
@@ -332,7 +355,7 @@ describe(Monque, () => {
       await expect(monque.initialize()).rejects.toThrow("disposed");
       await expect(monque.listJobs()).rejects.toThrow("disposed");
       await expect(monque.start()).rejects.toThrow("disposed");
-      expect(openCollection).not.toHaveBeenCalled();
+      expect(mockCollection.createIndexes).not.toHaveBeenCalled();
     });
 
     it.each<{ control: string; operation: () => void }>([

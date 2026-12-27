@@ -35,7 +35,7 @@ describe(CursorListing, () => {
   let listing: CursorListing;
   beforeEach(() => {
     ctx = createMockContext();
-    listing = new CursorListing(ctx.collection);
+    listing = new CursorListing(ctx);
   });
 
   describe("cursors", () => {

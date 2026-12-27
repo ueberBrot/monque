@@ -5,6 +5,7 @@ import type { CursorOptions, CursorPage, JobCursorSort, JobSummaryPage } from "@
 import { InvalidJobQueryError, toConnectionError } from "@/shared";
 
 import { buildCursorFilterQuery, EXACT_NAMES } from "../job-filter.js";
+import type { EnsureReady } from "./initialization.js";
 import { cursorDate, encodeCursor, seek } from "./job-cursor.js";
 
 type ListedDocument = WithId<Document> & { readonly cursorDate: string | null };
@@ -72,11 +73,16 @@ const prepareRead = (options: CursorOptions) => {
   } as const;
 };
 
+interface ListingDependencies {
+  readonly collection: Collection;
+  readonly ensureReady: EnsureReady;
+}
+
 /** Lists jobs page by page. Full jobs and summaries use the same cursors. */
 export class CursorListing {
-  private readonly collection: Collection;
-  constructor(collection: Collection) {
-    this.collection = collection;
+  private readonly ctx: ListingDependencies;
+  constructor(ctx: ListingDependencies) {
+    this.ctx = ctx;
   }
   async listJobs<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
     return await this.readPage<T>(options);
@@ -93,9 +99,10 @@ export class CursorListing {
   ): Promise<CursorPage<T>> {
     const { limit, sort, isForward, hasStart, query, mongoSort } = prepareRead(options);
     let documents: ListedDocument[];
+    await this.ctx.ensureReady();
 
     try {
-      documents = await this.collection
+      documents = await this.ctx.collection
         .aggregate<ListedDocument>(
           [
             { $match: query },
