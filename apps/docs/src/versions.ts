@@ -9,11 +9,11 @@ export const versionOne = (base: string) => ({
   href: isPrerelease(base) ? "/monque/" : "/monque/v1/",
 });
 
-/** The notice on each page with an install command. */
-export const prereleaseNotice = (base: string) =>
-  isPrerelease(base)
-    ? {
-        content:
-          "Monque 2 is a prerelease. When it is on npm, install its packages with the tag <code>next</code>.",
-      }
-    : undefined;
+/** The notice on each page. A page with an install command explains the tag of the packages. */
+export const prereleaseNotice = (base: string, installs: boolean) => {
+  const content = installs
+    ? "Monque 2 is a prerelease. When it is on npm, install its packages with the tag <code>next</code>."
+    : `This page describes Monque 2, a prerelease. <a href="${versionOne(base).href}">Read the docs of version 1</a>`;
+
+  return isPrerelease(base) ? { content } : undefined;
+};

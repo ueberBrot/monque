@@ -1,0 +1,75 @@
+const search = document.querySelector("site-search");
+
+/** The query for which the first result opens as soon as it is there. */
+let wanted: string | null = null;
+
+const queryOf = () => search?.querySelector("input")?.value.trim() ?? "";
+
+/** The search waits a moment before it runs, so the list can still show the results of an earlier query. */
+const openFirstResult = () => {
+  const message = search?.querySelector(".pagefind-ui__message")?.textContent.trim();
+
+  if (wanted === null || wanted !== queryOf() || message?.endsWith(` for ${wanted}`) !== true) {
+    return;
+  }
+
+  const link = search?.querySelector<HTMLElement>(
+    ".pagefind-ui__result:first-child .pagefind-ui__result-link",
+  );
+
+  if (link) {
+    wanted = null;
+    link.click();
+  }
+};
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement && target.matches("input, textarea, select, [contenteditable]");
+
+addEventListener("keydown", (event) => {
+  const isSlash = event.key === "/" && !event.metaKey && !event.ctrlKey && !event.altKey;
+
+  if (isSlash && !isTyping(event.target)) {
+    event.preventDefault();
+    search?.querySelector<HTMLButtonElement>("button[data-open-modal]")?.click();
+  }
+});
+
+if (search) {
+  const forget = () => {
+    wanted = null;
+  };
+
+  new MutationObserver(openFirstResult).observe(search, {
+    characterData: true,
+    childList: true,
+    subtree: true,
+  });
+  search.addEventListener("input", forget);
+  search.querySelector("dialog")?.addEventListener("close", forget);
+
+  // Enter opens the first result, and the arrow keys move through the results.
+  search.addEventListener("keydown", (event) => {
+    if (!(event instanceof KeyboardEvent) || event.isComposing) {
+      return;
+    }
+
+    const input = search.querySelector("input");
+    const links = [...search.querySelectorAll<HTMLElement>(".pagefind-ui__result-link")];
+    const index = links.findIndex((link) => link.matches(":focus"));
+
+    const targets = new Map([
+      ["ArrowDown", links.at(Math.min(index + 1, links.length - 1))],
+      ["ArrowUp", index > 0 ? links[index - 1] : input],
+    ]);
+
+    if (event.key === "Enter" && document.activeElement === input) {
+      event.preventDefault();
+      wanted = queryOf();
+      openFirstResult();
+    } else if (targets.has(event.key)) {
+      event.preventDefault();
+      targets.get(event.key)?.focus();
+    }
+  });
+}

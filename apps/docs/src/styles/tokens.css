@@ -240,6 +240,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  max-width: 100%;
   min-height: 2.875rem;
   padding: 0.55rem 1.25rem;
   border: 3px solid var(--outline);
@@ -247,6 +248,7 @@
   background: var(--job);
   color: #10231a;
   font: 700 1.0625rem/1.2 var(--text);
+  text-align: center;
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;

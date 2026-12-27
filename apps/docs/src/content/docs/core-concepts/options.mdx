@@ -12,6 +12,8 @@ const monque = new Monque(db, {
 
 Every option is optional. Times are in milliseconds. The constructor throws an error for an invalid value.
 
+<div class="columns">
+
 ## Concurrency
 
 | Option                     | Default  | Meaning                                                                                |
@@ -32,7 +34,7 @@ Every option is optional. Times are in milliseconds. The constructor throws an e
 | Option                | Default     | Meaning                                                                                                 |
 | --------------------- | ----------- | ------------------------------------------------------------------------------------------------------- |
 | `leaseDuration`       | `300000`    | How long a job is [safe from other processes](/monque/advanced/heartbeat/) without a heartbeat          |
-| `shutdownTimeout`     | `30000`     | How long [`dispose()` and `stop()`](/monque/core-concepts/workers/#stop-work-on-shutdown) wait for jobs |
+| `shutdownTimeout`     | `30000`     | How long [`dispose()`](/monque/core-concepts/workers/#stop-work-on-shutdown) and `stop()` wait for jobs |
 | `schedulerInstanceId` | random UUID | [ID of the scheduler](/monque/advanced/atomic-claim/#find-the-process-of-a-job) in its running jobs     |
 
 ## Storage
@@ -58,3 +60,5 @@ Every option is optional. Times are in milliseconds. The constructor throws an e
 | ----------------- | ------- | ---------------------------------------------------------------------------- |
 | `instrumentation` | not set | Traces and metrics, see [OpenTelemetry](/monque/integrations/opentelemetry/) |
 | `clock`, `random` | Node.js | Control time and delays in [tests](/monque/advanced/testing/)                |
+
+</div>

@@ -9,12 +9,14 @@ interface SidebarEntry {
 
 /** The fields that change here. Astro generates the full type only when it builds the site. */
 interface Page {
+  id: string;
   entry: {
     body?: string | undefined;
     data: {
       banner?: { content: string } | undefined;
     };
   };
+  head: { tag: string; content?: string | undefined }[];
   sidebar: SidebarEntry[];
 }
 
@@ -32,9 +34,14 @@ const moveErrorsToTheEnd = (entries: SidebarEntry[]): void => {
 export const onRequest = defineRouteMiddleware(({ locals }) => {
   const page: Page = locals.starlightRoute;
 
-  if (page.entry.body?.includes("<Install ") === true) {
-    page.entry.data.banner ??= prereleaseNotice(import.meta.env.BASE_URL);
-  }
+  const installs = page.entry.body?.includes("<Install ") === true;
+  page.entry.data.banner ??= prereleaseNotice(import.meta.env.BASE_URL, installs);
 
   moveErrorsToTheEnd(page.sidebar);
+
+  if (page.id.startsWith("api")) {
+    for (const element of page.head.filter(({ tag }) => tag === "title")) {
+      element.content = `${element.content} API`;
+    }
+  }
 });

@@ -49,6 +49,10 @@
   outline: 0;
   accent-color: var(--primary);
 }
+.define pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .verdict {
   min-height: 5.6em;
   padding: 0.8rem 1.25rem;

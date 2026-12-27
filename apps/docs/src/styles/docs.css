@@ -308,6 +308,9 @@ site-search .pagefind-ui .pagefind-ui__message {
   font-size: 0.9688rem;
   line-height: 1.45;
 }
+.sl-banner a {
+  color: inherit;
+}
 
 /* The title of a page, on a sill. */
 .mast {
@@ -400,14 +403,14 @@ site-search .pagefind-ui .pagefind-ui__message {
   padding-bottom: 0.5rem;
 }
 
-.sl-markdown-content :is(h2, h3, h4) {
+.sl-markdown-content :is(h2, h3, h4):not(.not-content *) {
   font-weight: 700;
   letter-spacing: -0.01em;
 }
-.sl-markdown-content h2 {
+.sl-markdown-content h2:not(.not-content *) {
   font-size: 1.6rem;
 }
-.sl-markdown-content h3 {
+.sl-markdown-content h3:not(.not-content *) {
   font-size: 1.25rem;
 }
 .sl-markdown-content :not(h1, h2, h3, h4) + h2:not(.not-content *) {
@@ -416,7 +419,7 @@ site-search .pagefind-ui .pagefind-ui__message {
 .sl-markdown-content :is(p, li, td) {
   text-wrap: pretty;
 }
-.sl-markdown-content a {
+.sl-markdown-content a:not(.not-content *) {
   font-weight: 600;
   text-decoration-thickness: 0.09em;
   text-underline-offset: 0.2em;
@@ -458,6 +461,23 @@ site-search .pagefind-ui .pagefind-ui__message {
     :is(th, td):last-child {
       flex: 0 0 100%;
     }
+  }
+}
+/* Tables of one page that belong together have the same columns. */
+.columns {
+  margin-top: 2.6rem;
+}
+@media (min-width: 64rem) {
+  .columns table {
+    display: table;
+    table-layout: fixed;
+    width: 100%;
+  }
+  .columns th:nth-child(1) {
+    width: 38%;
+  }
+  .columns th:nth-child(2) {
+    width: 20%;
   }
 }
 .sl-markdown-content .contains-task-list {

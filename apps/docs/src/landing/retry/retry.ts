@@ -129,7 +129,7 @@ export const retry = (root: HTMLElement): void => {
     monk.classList.remove("alert");
     say(
       "The job failed",
-      "Attempt 10 was the last one. The job keeps its error, and you can retry it after you fixed the cause.",
+      "Attempt 10 was the last one. The job keeps its error, and you can retry it after you fix the cause.",
     );
     again.textContent = "Retry the failed job";
     showButtons(true);

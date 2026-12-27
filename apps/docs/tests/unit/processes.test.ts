@@ -81,7 +81,7 @@ describe(Processes, () => {
 describe(newsOf, () => {
   it.each([
     [2, "Process B", "Process A took 3 jobs."],
-    [3, "Process C", "Process A took 3 jobs. Process B took 2 jobs."],
+    [3, "Process C", "Process A took 3 jobs, B took 2."],
   ] as const)("explains a crash with %s processes from start to end", (count, name, result) => {
     const processes = create(count);
     processes.crash(processes.all[count - 1]);

@@ -64,6 +64,7 @@
   flex-wrap: wrap;
   gap: 0.75rem;
   width: fit-content;
+  max-width: 100%;
   margin-top: 1.35rem;
 }
 .hero .copy .news {
@@ -75,7 +76,7 @@
 }
 /* The longest label, so the pause button keeps its place. */
 .hero [data-crash] {
-  min-width: 12.6rem;
+  min-width: min(12.6rem, 100%);
 }
 .button.pause {
   width: 2.875rem;
@@ -223,6 +224,7 @@
   color: var(--on-stone);
 }
 .document h2 {
+  overflow-wrap: anywhere;
   display: flex;
   align-items: center;
   gap: 0.6rem;

@@ -76,5 +76,6 @@ monque.on("job:fail", ({ job, error, willRetry }) => {
 The job stores the number of failures in `failCount` and the last error message in `failReason`.
 
 After you fix the cause, run the failed jobs again with
-[`retryJob()` or `retryJobs()`](/monque/core-concepts/management/#change-one-job), or use the
+[`retryJob()`](/monque/core-concepts/management/#change-one-job) or
+[`retryJobs()`](/monque/core-concepts/management/#change-many-jobs), or use the
 [Dashboard](/monque/dashboard/setup/).

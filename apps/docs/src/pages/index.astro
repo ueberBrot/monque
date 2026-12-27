@@ -12,7 +12,7 @@ import Start from "../landing/start/start.astro";
 import Unique from "../landing/unique/unique.astro";
 import { prereleaseNotice } from "../versions";
 
-const banner = prereleaseNotice(import.meta.env.BASE_URL);
+const banner = prereleaseNotice(import.meta.env.BASE_URL, true);
 ---
 
 <StarlightPage

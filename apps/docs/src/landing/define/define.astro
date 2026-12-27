@@ -36,7 +36,9 @@ const checkPayload = page("core-concepts/workers", "Check the payload");
       <div class="sheet">
         <pre tabindex="0"><code><span class="t-word">const</span> sendEmail = <span class="t-call">defineJob</span>{"<{ "}to: <span class="t-word">string</span>{" }>("}<span class="t-text">"send-email"</span>);
 
-<span class="t-word">await</span> monque.<span class="t-call">enqueue</span>(sendEmail, <span data-payload>{"{ "}<span data-key>to</span>: <span class="t-text" data-value>"ada@example.com"</span>{" }"}</span>);</code></pre>
+<span class="t-word">await</span> monque.<span class="t-call">enqueue</span>(sendEmail, {"{"}
+  <span data-key>to</span>: <span class="t-text" data-value>"ada@example.com"</span>,
+{"}"});</code></pre>
         <p class="verdict" role="status">
           No errors. The worker gets job.data.to as a string.
         </p>

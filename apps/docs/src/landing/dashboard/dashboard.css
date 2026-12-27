@@ -31,6 +31,24 @@
 [data-theme="dark"] .for-light {
   display: none;
 }
+/* A phone shows only a part of the picture, so that its text is readable. */
+@media (max-width: 40rem) {
+  .dashboard .frame a {
+    display: block;
+    overflow: hidden;
+    height: 24rem;
+    border-radius: 8px;
+  }
+  [data-theme="light"] .frame .for-dark,
+  [data-theme="dark"] .frame .for-light {
+    display: none;
+  }
+  .dashboard img {
+    width: 62rem;
+    max-width: none;
+    margin: -5.5rem 0 0 -9.6rem;
+  }
+}
 @media (max-width: 62rem) {
   .dashboard .head {
     grid-template-columns: minmax(0, 1fr);

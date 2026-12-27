@@ -28,9 +28,11 @@ export const newsOf = (processes: Processes, note: string): string => {
     return `Process ${owner?.letter} crashed. Its lease ends in ${time}. Then another process takes its ${countOf(count)}.`;
   }
 
-  const parts = [...taken].map(
-    ([{ letter }, count]) => `Process ${letter} took ${countOf(count)}.`,
+  const takes = [...taken].map(([{ letter }, count], index) =>
+    index === 0 ? `Process ${letter} took ${countOf(count)}` : `${letter} took ${count}`,
   );
+
+  const parts = takes.length === 0 ? [] : [`${takes.join(", ")}.`];
 
   if (waiting.length > 0) {
     const verb = waiting.length === 1 ? "waits" : "wait";
