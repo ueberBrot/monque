@@ -8,7 +8,7 @@ hero:
     file: ../../../../../assets/logo.svg
   actions:
     - text: Get started
-      link: /monque/getting-started/installation/
+      link: /monque/getting-started/quick-start/
       icon: right-arrow
     - text: View on GitHub
       link: https://github.com/ueberbrot/monque
@@ -16,9 +16,9 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, Tabs, TabItem } from "@astrojs/starlight/components";
-
-## Example
+import { Image } from "astro:assets";
+import { Card, CardGrid } from "@astrojs/starlight/components";
+import queueViews from "../../../../../assets/dashboard/queue-views-dark.png";
 
 ```typescript
 import { defineJob, Monque } from "@monque/core";
@@ -27,90 +27,72 @@ import { MongoClient } from "mongodb";
 const client = await MongoClient.connect("mongodb://localhost:27017");
 const monque = new Monque(client.db("my-app"));
 
-const printMessage = defineJob<{ message: string }>("print-message");
+const sendEmail = defineJob<{ to: string }>("send-email");
 
-monque.register(printMessage, async (job) => {
-  console.log(job.data.message);
+monque.register(sendEmail, async (job) => {
+  console.log(`Sending an email to ${job.data.to}`);
 });
 
 await monque.start();
-await monque.enqueue(printMessage, { message: "Hello from Monque" });
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
 ```
-
-The [Quick start](/monque/getting-started/quick-start/) adds events, recurring jobs and shutdown.
-
-## Installation
-
-<Tabs>
-  <TabItem label="bun">
-
-    ```bash
-    bun add @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="npm">
-
-    ```bash
-    npm install @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="pnpm">
-
-    ```bash
-    pnpm add @monque/core mongodb@7
-    ```
-
-  </TabItem>
-  <TabItem label="yarn">
-
-    ```bash
-    yarn add @monque/core mongodb@7
-    ```
-
-  </TabItem>
-</Tabs>
 
 ## What Monque does
 
 <CardGrid>
-  <Card title="Many processes, one collection" icon="seti:lock">
-    Several schedulers can share one collection. Only one of them claims a job. [Atomic
-    claims](/monque/advanced/atomic-claim/)
+  <Card title="Types from one definition" icon="seti:typescript">
+    TypeScript checks the payload where you add a job and where you run it.
+    [Workers](/monque/core-concepts/workers/)
   </Card>
-  <Card title="Recovery after a crash" icon="heart">
-    A running job has a lease. After a crash the lease expires, and another scheduler runs the job.
-    [Leases and heartbeats](/monque/advanced/heartbeat/)
-  </Card>
-  <Card title="Retries" icon="seti:clock">
+  <Card title="Retries" icon="random">
     A failed job runs again after a delay that grows with each failure.
     [Retries](/monque/core-concepts/retry/)
   </Card>
   <Card title="Cron schedules" icon="seti:clock">
-    A recurring job uses a cron expression and a timezone.
-    [Scheduling](/monque/core-concepts/scheduling/)
-  </Card>
-  <Card title="Fast pickup" icon="rss">
-    MongoDB Change Streams report new jobs. Without them, the scheduler polls every second. [Change
-    Streams](/monque/advanced/change-streams/)
+    A recurring job uses a cron expression and a timezone. [Recurring
+    jobs](/monque/core-concepts/scheduling/)
   </Card>
   <Card title="Your own transactions" icon="document">
-    You can add jobs in the same MongoDB transaction as your other data.
-    [Transactions](/monque/core-concepts/jobs/#enqueue-in-a-transaction)
+    A job and your other data are stored together, or not at all.
+    [Transactions](/monque/core-concepts/jobs/#add-jobs-in-a-transaction)
+  </Card>
+  <Card title="Many processes" icon="puzzle">
+    Several processes share the work of one collection. [Several
+    processes](/monque/advanced/atomic-claim/)
+  </Card>
+  <Card title="Recovery after a crash" icon="heart">
+    If a process crashes, another one runs its jobs. [Crashes and
+    leases](/monque/advanced/heartbeat/)
   </Card>
 </CardGrid>
 
-A job can run more than once, for example after a crash. Write handlers that are
-[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
+## Dashboard
 
-## Dashboard and HTTP API
+The [Dashboard](/monque/dashboard/setup/) shows your jobs in the browser. You can retry, cancel, reschedule
+and delete them. The [Management API](/monque/management/surface/) offers the same over HTTP.
 
-The [Dashboard](/monque/dashboard/express/) shows jobs, queues and the state of the scheduler in a
-browser. You can retry, cancel, reschedule and delete jobs there.
+<Image
+  src={queueViews}
+  alt="The Dashboard with the number of jobs for each job name"
+  widths={[640, 1280, 1920]}
+  sizes="(max-width: 1100px) 100vw, 1100px"
+/>
 
-The [Management API](/monque/management/surface/) offers the same operations over HTTP, with an OpenAPI
-document. Your application decides who can use it.
+## Packages
+
+All packages have the same version. Upgrade them together.
+
+| Package                                                     | Use it to                                                   |
+| ----------------------------------------------------------- | ----------------------------------------------------------- |
+| [`@monque/core`](/monque/getting-started/quick-start/)      | Add jobs, register workers and run the scheduler.           |
+| [`@monque/tsed`](/monque/integrations/tsed/)                | Register workers with decorators in a Ts.ED application.    |
+| [`@monque/effect`](/monque/integrations/effect/)            | Run the scheduler and its workers in an Effect application. |
+| [`@monque/dashboard-express`](/monque/dashboard/setup/)     | Serve the Dashboard from Express.                           |
+| [`@monque/dashboard-effect`](/monque/dashboard/setup/)      | Serve the Dashboard from an Effect HTTP server.             |
+| [`@monque/management-express`](/monque/management/surface/) | Serve the Management API from Express.                      |
+| [`@monque/management-effect`](/monque/management/surface/)  | Serve the Management API from an Effect HTTP server.        |
+| [`@monque/management`](/monque/management/surface/)         | Serve the Management API from another framework.            |
+| [`@monque/dashboard`](/monque/api-dashboard/readme/)        | Write your own adapter for the Dashboard.                   |
 
 ## Inspired by
 

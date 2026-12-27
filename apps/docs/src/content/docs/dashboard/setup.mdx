@@ -1,0 +1,100 @@
+---
+title: Set up the Dashboard
+description: Serve the Dashboard and the Management API from Express or Effect.
+---
+
+import { Image } from "astro:assets";
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+import jobs from "../../../../../../assets/dashboard/jobs-dark.png";
+
+The Dashboard shows jobs, counts, workers and the health of the scheduler. You can retry, cancel,
+reschedule, prioritize and delete jobs, and pause workers.
+
+<Image
+  src={jobs}
+  alt="The list of jobs in the Dashboard, with filters and actions"
+  widths={[640, 1280, 1920]}
+  sizes="(max-width: 800px) 100vw, 800px"
+/>
+
+## Add it to your application
+
+The Dashboard gets its data from the [Management API](/monque/management/surface/), so your application serves
+both. If your application uses another framework, serve the Dashboard with
+[Docker](/monque/dashboard/docker/).
+
+<Tabs syncKey="host">
+  <TabItem label="Express">
+
+```bash
+bun add @monque/dashboard-express @monque/management-express @monque/management @monque/core express@5 mongodb@7
+```
+
+```typescript
+import { createDashboardExpressRouter } from "@monque/dashboard-express";
+import { createManagementExpressRouter } from "@monque/management-express";
+
+app.use(
+  "/monque",
+  requireOperator,
+  createManagementExpressRouter({ monque }),
+  createDashboardExpressRouter({ pollingIntervalMs: 15_000 }),
+);
+```
+
+`monque` is your scheduler, see the [Quick start](/monque/getting-started/quick-start/). `requireOperator` is
+your own middleware. It must reject everybody who is not allowed to use the Dashboard.
+
+You need Express 5.2.1 or a later 5.x release.
+
+  </TabItem>
+  <TabItem label="Effect">
+
+```bash
+bun add @monque/dashboard-effect @monque/management-effect @monque/management @monque/effect @monque/core effect@~4.2.1 @effect/platform-node@~4.2.1 mongodb@7
+```
+
+```typescript
+import { NodeHttpServer } from "@effect/platform-node";
+import { createDashboardEffectLayer } from "@monque/dashboard-effect";
+import { createManagementEffectLayer } from "@monque/management-effect";
+import { HttpRouter } from "effect/http";
+import * as Layer from "effect/Layer";
+
+const Operations = Layer.mergeAll(
+  createManagementEffectLayer({ monque: scheduler, basePath: "/monque/api" }),
+  createDashboardEffectLayer({
+    basePath: "/monque/dashboard",
+    apiBaseUrl: "/monque/api",
+    pollingIntervalMs: 15_000,
+  }),
+).pipe(
+  Layer.provide(authentication.layer),
+  HttpRouter.provideRequest(NodeHttpServer.layerHttpServices),
+);
+```
+
+`scheduler` comes from [`@monque/effect`](/monque/integrations/effect/). `authentication` is your own
+middleware from `HttpRouter.middleware`. It must reject everybody who is not allowed to use the Dashboard.
+
+Serve the Layer with `HttpRouter.serve`. The two paths must not contain each other. On Bun, use
+`BunHttpServer` from `@effect/platform-bun`. The
+[Effect host example](https://github.com/ueberBrot/monque/tree/main/examples/effect-host) is a complete
+application.
+
+  </TabItem>
+</Tabs>
+
+The Dashboard has no login page, and the packages do not authenticate requests.
+
+Open `/monque` in your browser, or `/monque/dashboard` with Effect. With `pollingIntervalMs`, the pages
+[refresh](/monque/dashboard/configuration/#automatic-refresh) by themselves.
+
+## Limit what users can do
+
+If nobody can change jobs, set `readOnly: true` in the options of the Management API. To allow actions for some
+users only, use [`authorize`](/monque/management/surface/#authorization). The Dashboard turns off the buttons
+that a user cannot use.
+
+Payloads can contain private data. To remove it from the Dashboard, use a
+[payload serializer](/monque/management/surface/#hide-payloads).

@@ -1,54 +1,39 @@
 ---
-title: Several schedulers
-description: Run schedulers in several processes with one MongoDB collection.
+title: Several processes
+description: Share the jobs of one collection between several processes.
 ---
 
-You can run a scheduler in several processes and give them the same database and collection. Before a
-scheduler runs a job, it claims the job with an atomic update. If two schedulers try to claim the same
-job, only one of them gets it. If more than 10 slots are free and many jobs wait, the scheduler
-claims up to 100 jobs at once.
+Start the same application several times, or register different workers in each one. Processes that use the
+same database and collection share the jobs. You configure nothing else.
 
-```mermaid
-sequenceDiagram
-    participant W1 as Scheduler 1
-    participant DB as MongoDB
-    participant W2 as Scheduler 2
-    W1->>DB: Claim pending job
-    W2->>DB: Claim same pending job
-    DB-->>W1: Claimed job
-    DB-->>W2: No match
-    W1->>W1: Run handler
-    W1->>DB: Complete job and clear claim
+Before a process runs a job, it claims the job with an atomic update. If two processes try to claim the same
+job, only one of them gets it. A process claims only jobs for which it has a worker.
+
+[Concurrency limits](/monque/core-concepts/workers/#limit-concurrency) apply to each process. Two processes
+with a limit of 5 run up to 10 jobs at the same time.
+
+## Separate web servers and workers
+
+An application that only adds jobs does not call `start()`:
+
+```typescript title="web-server.ts"
+const monque = new Monque(db);
+await monque.enqueue(sendEmail, { to: "ada@example.com" });
 ```
 
-A job can still run more than once, for example after a crash. Write handlers that are
-[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
-
-## Set up the processes
-
-Run the same code in each process:
-
-```typescript
-const monque = new Monque(db, {
-  collectionName: "monque_jobs",
-  defaultWorkerConcurrency: 5,
-  instanceConcurrency: 20,
-});
-
-monque.register("send-email", emailHandler);
+```typescript title="worker.ts"
+const monque = new Monque(db, { instanceConcurrency: 20 });
+monque.register(sendEmail, handleEmail);
 await monque.start();
 ```
 
-Each scheduler claims only jobs for which it has a worker, so the processes can also register different
-workers. The jobs are not always spread evenly.
+You can then scale both parts separately, and jobs take no CPU time from your requests. Export the job
+definitions from a file that both import.
 
-[Concurrency limits](/monque/core-concepts/workers/#concurrency) apply to each scheduler. With two of
-these processes, up to 10 `send-email` jobs run at the same time.
+## Find the process of a job
 
-## Scheduler ID
-
-Each scheduler has an ID, by default a random UUID. A processing job stores it in `claimedBy`. You can set
-the ID to find the process of a job more easily:
+Each scheduler has an ID, by default a random UUID. A running job stores it in `claimedBy`. Set your own ID to
+find the process more easily:
 
 ```typescript
 import { randomUUID } from "node:crypto";
@@ -57,19 +42,7 @@ import { hostname } from "node:os";
 const monque = new Monque(db, { schedulerInstanceId: `${hostname()}-${randomUUID()}` });
 ```
 
-Two active schedulers must never use the same ID. If a new scheduler finds a running job of another
-scheduler with the same ID, its first call throws a `SchedulerStateError`. If that scheduler runs no job, Monque cannot
-detect the conflict.
+Two active schedulers must never use the same ID.
 
-## Results of an old claim
-
-Each claimed job gets a new `claimId`. A scheduler can store a result only while the job still has its claim. If
-a lease expired and another scheduler took the job, a late result of the first handler changes nothing.
-
-This protects the job document. It does not stop the first handler, and it does not undo what that
-handler did in other systems.
-
-## Dashboard
-
-The [Dashboard](/monque/dashboard/express/) shows the jobs of all processes. The state of the workers and
-the health belong only to the scheduler that you passed to the Management API.
+The [Dashboard](/monque/dashboard/setup/) shows the jobs of all processes. The workers and the health belong
+only to the process that serves the Management API.

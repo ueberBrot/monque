@@ -1,0 +1,68 @@
+---
+title: Testing
+description: Test your workers without a database, and control time in integration tests.
+---
+
+## Test a worker
+
+A worker is a function, so call it with a job. You need no scheduler and no database:
+
+```typescript title="welcome.ts"
+import { defineJob } from "@monque/core";
+import type { JobOf } from "@monque/core";
+
+export const welcome = defineJob<{ name: string }>("welcome");
+
+export async function createGreeting({ data }: Pick<JobOf<typeof welcome>, "data">) {
+  return `Hello ${data.name}`;
+}
+```
+
+```typescript title="welcome.test.ts"
+import { expect, test } from "vitest";
+import { createGreeting } from "./welcome.js";
+
+test("greets the user", async () => {
+  await expect(createGreeting({ data: { name: "Ada" } })).resolves.toBe("Hello Ada");
+});
+```
+
+## Control time
+
+If you test with a real database, pass a `clock` to decide when timers fire. Pass `random` to get the same
+retry delays on every run:
+
+```typescript
+import { Monque } from "@monque/core";
+import type { MonqueClock } from "@monque/core";
+
+let time = Date.UTC(2030, 0, 1);
+const timers = new Set<{ dueAt: number; callback: () => void }>();
+
+const clock: MonqueClock = {
+  now: () => time,
+  monotonicNow: () => time,
+  setTimer: (callback, ms) => {
+    const timer = { callback, dueAt: time + ms };
+    timers.add(timer);
+    return () => timers.delete(timer);
+  },
+};
+
+const monque = new Monque(db, { clock, random: () => 0.5 });
+
+function advance(ms: number) {
+  time += ms;
+
+  for (const timer of timers) {
+    if (timer.dueAt <= time) {
+      timers.delete(timer);
+      timer.callback();
+    }
+  }
+}
+```
+
+The clock controls the dates of jobs, polls and the shutdown. Leases use the time of the MongoDB server.
+
+In Effect applications, the scheduler uses the `Clock` of the Effect that makes it, so a `TestClock` works.

@@ -10,7 +10,7 @@ import { Tabs, TabItem } from "@astrojs/starlight/components";
 
 ## Installation
 
-<Tabs>
+<Tabs syncKey="package-manager">
   <TabItem label="bun">
 
     ```bash
@@ -111,7 +111,7 @@ example, Mongoose 9 needs `mongodb@7`. Run `npm ls mongodb` to see both versions
 ### Options
 
 The `monque` configuration also accepts all
-[scheduler options](/monque/api/interfaces/monqueoptions/). `enabled: false` turns the module off. See
+[scheduler options](/monque/core-concepts/options/). `enabled: false` turns the module off. See
 [`MonqueTsedConfig`](/monque/api-tsed/interfaces/monquetsedconfig/).
 
 ## Start and stop
@@ -136,7 +136,7 @@ job runs, because `$afterInit` is already over.
 
 When the application stops, the module calls `dispose()` in the `$onDestroy` hook. Ts.ED runs these hooks at the
 same time, so another module can close the connection while Monque still waits for running jobs. `@tsed/mongoose`
-does this. The result of such a job is lost, and the job runs again later. To prevent this, stop the scheduler
+does this. The result of such a job is lost, and the job runs again later. To prevent this, dispose the scheduler
 before the platform:
 
 ```typescript
@@ -145,7 +145,7 @@ import { injector } from "@tsed/di";
 
 process.once("SIGTERM", async () => {
   try {
-    await injector().get<MonqueService>(MonqueService)?.monque.stop();
+    await injector().get<MonqueService>(MonqueService)?.monque.dispose();
   } finally {
     await platform.stop();
   }
@@ -181,13 +181,13 @@ The argument of `@JobController` is optional. It becomes the first part of the j
 named `webhook.send`. Import the file in your application, because Ts.ED finds only controllers that are
 imported.
 
-`@Job` accepts the [worker options](/monque/core-concepts/workers/#register-a-worker). Options that you
-omit come from the `monque` configuration. The [`signal`](/monque/core-concepts/workers/#ending-a-handler-on-shutdown)
+`@Job` accepts the [worker options](/monque/api/interfaces/workeroptions/). Options that you
+omit come from the `monque` configuration. The [`signal`](/monque/core-concepts/workers/#stop-work-on-shutdown)
 aborts if the job runs longer than `shutdownTimeout` when the application stops.
 
 ### Check the payload
 
-Pass a [job definition](/monque/core-concepts/workers/#with-payload-validation) instead of a name. TypeScript
+Pass a [job definition](/monque/core-concepts/workers/#check-the-payload) instead of a name. TypeScript
 then checks the type of the method, and Monque checks the payload before it calls the method:
 
 ```typescript
@@ -211,15 +211,10 @@ export class EmailJobs {
 
 The name of a definition is the full name. The argument of `@JobController` does not change it.
 
-### Scope of a job
+A method that throws is [retried](/monque/core-concepts/retry/).
 
 Each job runs in its own `DIContext`. If the controller has the scope `ProviderScope.REQUEST`, every job
 gets a new instance.
-
-### Errors
-
-A method that throws is [retried](/monque/core-concepts/retry/). If a retry cannot help, throw a
-[`NonRetryableError`](/monque/core-concepts/retry/#errors-that-a-retry-cannot-fix) from `@monque/core`.
 
 ## Repeat a job
 
@@ -238,11 +233,11 @@ export class ReportJobs {
 ```
 
 If you change the cron expression or the options in the code, the next start of the application
-[changes the job](/monque/core-concepts/scheduling/#call-schedule-at-every-start).
+[changes the job](/monque/core-concepts/scheduling/#what-a-later-call-changes).
 
 `@Cron` accepts `timezone`, `priority`, `uniqueKey`, the worker options and `name`. The default of `name` is
-the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you rename
-the job, cancel the job with the old name.
+the name of the method. The default of `uniqueKey` is `cron:` and the full job name, here `cron:report.daily`. If you
+change the full name or the `uniqueKey`, cancel the old job.
 
 ## Add and read jobs
 
@@ -250,24 +245,21 @@ Inject `MonqueService` and use a job definition or the full job name:
 
 ```typescript
 import { MonqueService } from "@monque/tsed";
-import { Inject, Service } from "@tsed/di";
+import { inject, Service } from "@tsed/di";
 
 @Service()
-export class OrderService {
-  constructor(@Inject(MonqueService) private readonly monque: MonqueService) {}
+export class AccountService {
+  private readonly monque = inject(MonqueService);
 
-  async placeOrder(orderId: string) {
-    await this.monque.enqueue("webhook.send", {
-      url: "https://example.com/orders",
-      event: orderId,
-    });
+  async signUp(email: string) {
+    await this.monque.enqueue(sendEmail, { email });
   }
 }
 ```
 
 The service has the methods of [`Monque`](/monque/api/classes/monque/) that add, read, change and pause
 jobs. See [Jobs](/monque/core-concepts/jobs/) for batches and transactions, and
-[Job management](/monque/core-concepts/management/) for the others.
+[Read and change jobs](/monque/core-concepts/management/) for the others.
 
 ## Producer-only mode
 
@@ -290,4 +282,4 @@ This application registers no workers, adds no `@Cron` jobs and runs nothing. `M
 ## Dashboard and Management API
 
 `MonqueService` works as the `monque` option of the [Management API](/monque/management/surface/). If your
-application uses Express, you can also mount the [Dashboard](/monque/dashboard/express/).
+application uses Express, you can also mount the [Dashboard](/monque/dashboard/setup/).

@@ -1,90 +1,46 @@
 ---
-title: Scheduling
-description: Set the priority of jobs and repeat jobs with cron expressions.
+title: Recurring jobs
+description: Repeat jobs with cron expressions and timezones.
 ---
 
-import { Aside } from "@astrojs/starlight/components";
-
-The date of a job (`nextRunAt`) decides when it is due. Among due jobs with the same name, the priority
-decides which one runs first.
-
-## Job priority
+## Repeat a job
 
 ```typescript
-await monque.enqueue("send-email", { kind: "digest" }, { priority: -10 });
-await monque.enqueue("send-email", { kind: "password-reset" }, { priority: 10 });
-```
-
-Higher numbers run first. The default is `0`, and negative numbers are allowed. Use an integer, otherwise
-Monque throws an `InvalidJobPriorityError`. `schedule()` and each job of `enqueueMany()` accept `priority`
-too.
-
-- Jobs with the same priority run in the order of their dates.
-- A job never runs before its date, whatever its priority is.
-- Priorities of different job names do not affect each other.
-- A job keeps its priority when it is retried, rescheduled or repeated.
-
-To change the priority of a pending job, call
-[`setJobPriority()`](/monque/core-concepts/management/#change-priority).
-
-<Aside type="caution">
-  Jobs with a low priority can wait forever if jobs with a higher priority arrive all the time.
-</Aside>
-
-### Jobs without a priority
-
-Jobs created before `@monque/core` 1.18 can have no stored priority. Reads show them with priority `0`,
-but they run after every other due job. Start version 1.22 once before you upgrade to 2.0. It stores
-priority `0` in these jobs.
-
-Upgrade every scheduler that shares the collection. Schedulers older than 1.18 ignore the priority.
-
-## Recurring jobs
-
-[`schedule()`](/monque/api/classes/monque/#schedule) adds a job that repeats:
-
-```typescript
-const job = await monque.schedule(
-  "weekly-report",
+await monque.schedule(
+  weeklyReport,
   { report: "sales" },
   { cron: "0 9 * * 1", timezone: "Europe/Berlin", uniqueKey: "weekly-report" },
 );
-
-console.log(job.nextRunAt); // Next Monday at 9:00 in Berlin
 ```
 
-A recurring job is one document. After each successful run, Monque sets `nextRunAt` to the next cron date
-after the current time. Therefore runs of one job never overlap, and dates that passed in the meantime are
-skipped.
+Call `schedule()` at every start of your application. The first call adds the job. Later calls find it by its
+name and `uniqueKey` and change it to the new values. To change a schedule, change your code and deploy it.
 
-A failed run is [retried](/monque/core-concepts/retry/) before the next cron date counts. If the last
-attempt fails, the job stops repeating until you
-[retry it](/monque/core-concepts/management/#change-one-job).
+A [worker](/monque/core-concepts/workers/) runs the job like any other job. Each run finishes before the next
+one starts. If the application was not running at one or more cron dates, the job runs once at the next start.
 
-### Call `schedule()` at every start
+A failed run is [retried](/monque/core-concepts/retry/). If the last attempt fails, the job stops repeating
+until you [retry it](/monque/core-concepts/management/#change-one-job) or call `schedule()` again.
 
-Monque finds the recurring job by its name and `uniqueKey`. The first call adds the job. A later call
-changes its cron expression, timezone and payload to the new values. Therefore you change a schedule in
-your code and deploy it. If you omit `timezone`, the job loses its timezone. If you omit `priority`, the
-job keeps its priority.
+### What a later call changes
 
-A new cron expression or timezone changes the date of the next run. If the job is due, runs or waits for a
-retry, this run comes first. The run after it uses the new expression.
-
-If a job that runs once has the same name and `uniqueKey`, `schedule()` throws a `JobStateError`. If you
-cancelled the recurring job, `schedule()` adds a new one. To stop a recurring job for good, remove its
-`schedule()` call too.
+- The cron expression, the timezone and the payload get the new values. Without `timezone`, the job loses its
+  timezone.
+- The priority changes only if you pass one.
+- If the job is due, runs or waits for a retry, this run comes first. The run after it uses the new
+  expression.
+- If you cancelled the job, or its last attempt failed, the call adds a new one.
+- If a waiting or running job that is not recurring has the same name and `uniqueKey`, the call throws a
+  `JobStateError`.
 
 ## Cron expressions
-
-An expression has five fields:
 
 ```text
 ┌───────────── minute (0-59)
 │ ┌───────────── hour (0-23)
 │ │ ┌───────────── day of month (1-31)
 │ │ │ ┌───────────── month (1-12)
-│ │ │ │ ┌───────────── day of week (0-6, Sunday is 0)
+│ │ │ │ ┌───────────── day of week (0-7, Sunday is 0 or 7)
 │ │ │ │ │
 * * * * *
 ```
@@ -97,59 +53,41 @@ An expression has five fields:
 | `0 8 * * 1-5`  | At 8:00 from Monday to Friday             |
 | `0 0 1 * *`    | At midnight on the first day of the month |
 
-You can also use `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` and `@annually`. Seconds and `H` are not
-supported.
+You can also use `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly` and `@annually`. Monque does not support
+seconds or `H`.
 
-### Check an expression
-
-Monque throws an [`InvalidCronError`](/monque/api/classes/invalidcronerror/) for an invalid expression or
-timezone and adds no job. To check the input of a user before you save it, use the same functions as
-Monque:
+An invalid expression or timezone throws an [`InvalidCronError`](/monque/api/classes/invalidcronerror/).
+To check the input of a user, call `validateCronExpression()` or `getNextCronDate()`:
 
 ```typescript
-import { getNextCronDate, InvalidCronError, validateCronExpression } from "@monque/core";
+import { getNextCronDate } from "@monque/core";
 
-try {
-  validateCronExpression("0 9 * * 1");
-} catch (error) {
-  if (error instanceof InvalidCronError) {
-    console.error(error.expression, error.message);
-  }
-}
-
-// The next Monday at 9:00 in Berlin
 const nextRun = getNextCronDate("0 9 * * 1", new Date(), "Europe/Berlin");
 ```
 
-## Timezone considerations
+## Timezones
 
-Pass an IANA timezone, for example `Europe/Berlin` or `UTC`. Monque stores it with the job and uses it for
-every run. Without `timezone`, the timezone of the server that completes the job applies. In that case,
-use the same timezone on all servers.
+Pass an IANA timezone, for example `Europe/Berlin` or `UTC`. Without one, the timezone of the process that runs
+the job applies.
 
 Daylight saving time changes some dates. For `30 2 * * *` in Berlin, the time 2:30 does not exist on one
 day in spring, so the job runs at 3:30. In autumn 2:30 exists twice, and the job runs at the first one.
-Only a job that runs in all 24 hours, such as `*/30 * * * *`, also runs in the second of these hours.
 
-## List and stop recurring jobs
+## Stop a recurring job
+
+1. Remove the `schedule()` call from your code.
+2. Cancel or delete the job while it waits for its next run:
 
 ```typescript
-import { isRecurringJob, JobStatus } from "@monque/core";
-
 const { jobs } = await monque.listJobs({
-  filter: { status: [JobStatus.PENDING, JobStatus.PROCESSING] },
+  filter: { name: weeklyReport, status: "pending" },
   limit: 1000,
 });
+const job = jobs.find(({ uniqueKey }) => uniqueKey === "weekly-report");
 
-for (const job of jobs.filter(isRecurringJob)) {
-  console.log(job.name, job.repeatInterval, job.nextRunAt);
+if (job) {
+  await monque.cancelJob(job._id.toHexString());
 }
 ```
 
-To stop a recurring job, cancel it while it is pending. `retryJob()` starts it again. To remove it for
-good, delete it:
-
-```typescript
-await monque.cancelJob(jobId);
-await monque.deleteJob(jobId);
-```
+`retryJob()` starts a cancelled job again.

@@ -1,66 +1,36 @@
 ---
 title: Change Streams
-description: How the scheduler finds jobs, and what happens without Change Streams.
+description: How new jobs start at once, and what happens without Change Streams.
 ---
 
-A Change Stream is a MongoDB feature that reports changes of a collection. Monque uses one to start new
-jobs without waiting for the next poll.
+A Change Stream is a MongoDB feature that reports changes of a collection. With it, a new job starts a few
+milliseconds after you add it. Without it, the job starts at the next poll.
 
-Change Streams need a replica set or a sharded cluster. MongoDB Atlas always has one. To start a replica
-set on your computer, see
-[Installation](/monque/getting-started/installation/#start-mongodb-on-your-computer).
+| Change Stream | Time between two polls                      |
+| ------------- | ------------------------------------------- |
+| Open          | `safetyPollInterval`, 30 seconds by default |
+| Not available | `pollInterval`, 1 second by default         |
 
-## How the scheduler finds jobs
+Monque opens the stream when you call `start()`. It needs a replica set or a sharded cluster, which MongoDB
+Atlas always has. On your computer, start a replica set as in the
+[Quick start](/monque/getting-started/quick-start/#1-start-mongodb).
 
-The scheduler always polls too. The stream decides how often:
-
-| Change Stream | Time between two polls                      | A new job starts                    |
-| ------------- | ------------------------------------------- | ----------------------------------- |
-| Open          | `safetyPollInterval`, 30 seconds by default | a few milliseconds after its commit |
-| Not available | `pollInterval`, 1 second by default         | at the next poll                    |
-
-```typescript
-const monque = new Monque(db, {
-  pollInterval: 1000,
-  safetyPollInterval: 30_000,
-});
-```
-
-Both intervals must be between 1 and 2,147,483,647 milliseconds, which is about 24 days.
-
-A job starts later if its worker has no free slot. For jobs with a later date, the scheduler sets a timer.
-It remembers the next 1,024 dates. If more jobs wait, a poll finds the others.
-
-A scheduler starts the jobs that it adds itself at once, also without a Change Stream. Jobs that you add in
-a transaction wait for the Change Stream or the next poll. When a job ends, the scheduler fills the free
-slot at once.
-
-Polling reads only an index. If you create the collection yourself, do not give it a collation. With a
-collation, the scheduler must read the names of all due jobs whenever a job arrives.
+Without a Change Stream, a process still starts the jobs that it adds itself at once. Jobs from a transaction
+wait for the next poll.
 
 ## Watch the connection
 
-Add the listeners before you call `start()`:
-
 ```typescript
-monque.on("changestream:connected", () => {
-  console.log("Change Stream connected");
-});
 monque.on("changestream:error", ({ error }) => {
   console.error("Change Stream error:", error.message);
 });
 monque.on("changestream:fallback", ({ reason }) => {
   console.warn("Polling only:", reason);
 });
-monque.on("changestream:closed", () => {
-  console.log("Change Stream closed");
-});
 ```
 
-After an error, or if MongoDB ends the stream, the scheduler connects again up to three times, after 1, 2 and 4 seconds. If that fails, it
-emits `changestream:fallback` and only polls until the next `start()`.
-
-`isRunning()` returns `true` if the scheduler runs. It does not check the stream or the database.
+After an error, Monque connects again up to three times. If that fails, it emits `changestream:fallback` and
+only polls. To connect again, call `stop()` and then `start()`.
 
 ## Troubleshooting
 
@@ -69,3 +39,6 @@ emits `changestream:fallback` and only polls until the next `start()`.
 | `changestream:fallback` at the start  | Is MongoDB a replica set or a sharded cluster? Can the user run `changeStream` and `find` on the collection? |
 | Many `changestream:error` events      | Is the network stable? Do the members of the replica set restart?                                            |
 | Jobs wait although the stream is open | Is a worker registered and not paused? Does it have a free slot? Is `nextRunAt` in the past?                 |
+
+If you create the collection yourself, do not give it a collation. With a collation, the scheduler must read
+the names of all due jobs whenever a job arrives.

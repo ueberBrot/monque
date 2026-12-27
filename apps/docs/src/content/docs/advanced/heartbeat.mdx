@@ -1,93 +1,64 @@
 ---
-title: Leases and heartbeats
-description: How a scheduler keeps its running jobs, and how others recover them after a crash.
+title: Crashes and leases
+description: How another process runs the jobs of a process that crashed.
 ---
 
-A scheduler that claims a job holds a lease on it. While the handler runs, the scheduler renews the lease
-with a heartbeat. After a crash the heartbeats stop, the lease expires, and another scheduler runs the
+If a process crashes, another process runs its jobs again after about 5 minutes. You configure nothing for
+this.
+
+While a worker runs a job, its process holds a lease on the job. The process renews the lease every 30
+seconds with a heartbeat. After a crash the heartbeats stop, the lease expires, and another process takes the
 job.
 
 ```mermaid
 sequenceDiagram
-    participant W as Scheduler A
+    participant A as Process A
     participant DB as MongoDB
-    participant S as Scheduler B
-    W->>DB: Claim job for 5 minutes
+    participant B as Process B
+    A->>DB: Claim job for 5 minutes
     loop Every 30 seconds
-        W->>DB: Renew the lease
+        A->>DB: Renew the lease
     end
-    Note over W: Process crashes
+    Note over A: Process crashes
     Note over DB: Lease expires
-    S->>DB: Return expired jobs to pending
-    S->>DB: Claim job
+    B->>DB: Take over the job
 ```
 
-## Set the lease duration
+A job can run much longer than its lease, because the process renews it.
 
-`leaseDuration` is the time in milliseconds that a lease lasts without a heartbeat. The default is 5
-minutes. The value must be between 10 and 2,147,483,647, which is about 24 days:
+## Set the lease duration
 
 ```typescript
 const monque = new Monque(db, { leaseDuration: 10 * 60 * 1000 });
 ```
 
-A job can run much longer than its lease, because the scheduler renews the lease every tenth of this time,
-but at least every 30 seconds.
+- With a shorter lease, jobs run again sooner after a crash.
+- With a longer lease, a job survives longer interruptions of its process.
 
-- With a shorter lease, crashed jobs run again sooner.
-- With a longer lease, a job survives longer interruptions. A handler that blocks the event loop also
-  blocks the heartbeats, and so does a database that does not answer.
+Choose a lease that is longer than the longest time that your workers block the event loop. Heartbeats
+cannot run while the event loop is blocked. If several jobs run at once, their blocking times add up. The
+process renews the lease after a tenth of `leaseDuration`, but at least every 30 seconds.
 
-Choose a lease that is longer than the longest time that your handlers block the event loop. If several
-jobs run at once, their blocking times add up.
+## If two processes run the same job
 
-In 1.x, leases were optional. See [Upgrade to 2.0](/monque/getting-started/upgrade-to-2/#leases).
-
-## Recovery
-
-Every scheduler looks for expired leases when it initializes and after each heartbeat. It returns these
-jobs to pending. After a crash, this takes about one lease and one heartbeat interval.
-
-The clock of MongoDB decides when a lease expires. Until another scheduler recovers the job, the first one
-can still renew the lease and store the result. After that, its result changes nothing.
-
-The first handler continues to run after the recovery. Write handlers that are
-[safe to repeat](/monque/core-concepts/jobs/#idempotent-operations).
+A lease can also expire while the first process still works, for example after a long interruption. Then two
+workers run the same job for some time. Only the process that holds the lease can store a result, so a late
+result of the first one changes nothing. Monque cannot undo what the first worker did in other systems.
+Write workers that are [safe to repeat](/monque/core-concepts/jobs/#write-handlers-that-are-safe-to-repeat).
 
 ## Watch leases
 
-A processing job shows its scheduler and its lease:
-
-```typescript
-const job = await monque.getJob(jobId);
-
-if (job) {
-  console.log(job.claimedBy, job.lastHeartbeat, job.leaseExpiresAt);
-}
-```
-
-The scheduler emits an event when it recovers jobs or cannot renew a lease. Add the listeners before
-the first call that uses the database, because this call already recovers jobs:
-
 ```typescript
 monque.on("stale:recovered", ({ count }) => {
-  console.warn(`Recovered ${count} jobs`);
-});
-monque.on("scheduler:error", ({ error }) => {
-  console.error("Scheduler error:", error.message);
+  console.warn(`${count} jobs wait for a new worker`);
 });
 ```
 
-## Shutdown
+Add this listener before the first call that uses the database, because this call already looks for expired
+leases. A running job shows its lease in `claimedBy`, `lastHeartbeat` and `leaseExpiresAt`.
 
-Heartbeats continue until every handler ends, also after `shutdownTimeout`. They do not keep the process
-running. If the process ends before a handler does, another scheduler recovers the job after the lease. See
-[Graceful shutdown](/monque/getting-started/quick-start/#handle-graceful-shutdown).
-
-## Troubleshooting
-
-| Problem                                   | What to check                                                                 |
-| ----------------------------------------- | ----------------------------------------------------------------------------- |
-| Another scheduler recovers a running job  | Look for `scheduler:error` events and for handlers that block the event loop. |
-| A job stays in processing after a crash   | Does another scheduler run? Is `leaseExpiresAt` in the past?                  |
-| Each deployment is followed by recoveries | Does your application call `dispose()`? Is the process killed before it ends? |
+| Problem                                      | What to check                                                                 |
+| -------------------------------------------- | ----------------------------------------------------------------------------- |
+| Another process takes over a running job     | Look for `scheduler:error` events and for workers that block the event loop.  |
+| A job stays in `processing` after a crash    | Does another process run? Is `leaseExpiresAt` in the past?                    |
+| Processes take over jobs at every deployment | Does your application call `dispose()`? Is the process killed before it ends? |

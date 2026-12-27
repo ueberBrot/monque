@@ -3,21 +3,13 @@ title: Dashboard configuration
 description: Set the URLs and the refresh interval, and find out why data is missing.
 ---
 
-Pass the options to the adapter in your server code. This example uses Express. The
-[Effect adapter](/monque/dashboard/effect/) has the same options and `basePath`, and the
-[Docker image](/monque/dashboard/docker/) reads them from environment variables.
-
-```typescript
-app.use(
-  "/monque",
-  createManagementExpressRouter({ monque }),
-  createDashboardExpressRouter({ pollingIntervalMs: 15_000 }),
-);
-```
+Pass the options to `createDashboardExpressRouter()` or `createDashboardEffectLayer()`. The
+[Docker image](/monque/dashboard/docker/) has its own variables.
 
 | Option              | Meaning                                                                                                     |
 | ------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `apiBaseUrl`        | Path or URL of the Management API, without `/api/v1`. In Express, the default is the path of the Dashboard. |
+| `basePath`          | Only for Effect, and required there: the path of the Dashboard. The Management API needs another path.      |
 | `pollingIntervalMs` | Time between two refreshes in milliseconds. Without it, the pages do not refresh alone.                     |
 | `frameAncestors`    | Origins of other websites that may [show the Dashboard in a frame](#show-the-dashboard-in-a-frame).         |
 
@@ -27,9 +19,20 @@ the Dashboard can read the options. Do not put secrets in them.
 The Express adapter finds the path of the Dashboard from its mount. If a reverse proxy changes this path,
 links do not work. Use the same path outside and inside.
 
-## API URL for each request
+## Two paths in Express
 
-If the URL depends on the request, pass a function. It can be async:
+If the Management API has another path than the Dashboard, set `apiBaseUrl`. Protect both paths:
+
+```typescript
+app.use("/ops/api", requireOperator, createManagementExpressRouter({ monque }));
+app.use("/ops/jobs", requireOperator, createDashboardExpressRouter({ apiBaseUrl: "/ops/api" }));
+```
+
+If the API has another origin than the Dashboard, trust the
+[origin of the Dashboard](/monque/management/surface/#requests-from-other-websites).
+
+If the URL depends on the request, pass a function in Express or an Effect in Effect. The function can be
+async:
 
 ```typescript
 createDashboardExpressRouter({
@@ -75,7 +78,7 @@ The Dashboard adds up to 10% to each interval, so that many open tabs do not ask
 longer after errors, and it stops in hidden tabs. After a `401` or `403` it stops until a request succeeds.
 An action refreshes its data at once.
 
-The API returns [cached counts](/monque/core-concepts/management/#stats-caching) for up to 5 seconds. A
+The API returns [cached counts](/monque/core-concepts/management/#count-jobs) for up to 5 seconds. A
 shorter refresh interval than that shows the same counts again.
 
 These settings do not change how fast [the scheduler finds jobs](/monque/advanced/change-streams/).
