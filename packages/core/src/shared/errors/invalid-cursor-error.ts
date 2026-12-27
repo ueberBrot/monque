@@ -6,7 +6,7 @@ import { MonqueError } from "./monque-error.js";
  * @example
  * ```typescript
  * try {
- *   await monque.getJobsWithCursor({ cursor: 'invalid-cursor' });
+ *   await monque.listJobs({ cursor: 'invalid-cursor' });
  * } catch (error) {
  *   if (error instanceof InvalidCursorError) {
  *     console.error('Invalid cursor provided');

@@ -1,7 +1,7 @@
 import type { Collection, Document, Filter, ObjectId } from "mongodb";
 
-import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
+import type { Job } from "@/jobs";
 import {
   calculateBackoffDelay,
   getNextStoredCronDate,
@@ -89,7 +89,7 @@ const repeatOnce = async <T>(write: () => Promise<T>): Promise<T> => {
 };
 
 interface ClaimedJobs {
-  readonly jobs: PersistedJob[];
+  readonly jobs: Job[];
   /** Whether no other job was due. */
   readonly foundLast: boolean;
 }
@@ -159,11 +159,7 @@ export class JobOwnership {
    * Complete an owned job, or schedule the next run of a recurring one. After an error, call this
    * again with the same date and `repeated`, because the first write can have arrived.
    */
-  async completeOwned(
-    job: PersistedJob,
-    finishedAt: Date,
-    repeated = false,
-  ): Promise<PersistedJob | null> {
+  async completeOwned(job: Job, finishedAt: Date, repeated = false): Promise<Job | null> {
     return await this.ctx.observe("result.complete", async () => {
       // A stored job can also hold null here.
       const repeatInterval = job.repeatInterval ?? "";
@@ -189,10 +185,10 @@ export class JobOwnership {
   }
   /** Fail an owned job, either with a later retry or for good. */
   async failOwned(
-    job: PersistedJob,
+    job: Job,
     error: Error,
     { maxAttempts, baseRetryInterval, maxBackoffDelay }: WorkerRegistration["retryOptions"],
-  ): Promise<PersistedJob | null> {
+  ): Promise<Job | null> {
     return await this.ctx.observe("result.fail", async () => {
       const now = this.now();
       const failCount = job.failCount + 1;
@@ -305,10 +301,10 @@ export class JobOwnership {
   }
   /** Returns null if the job no longer has its claim. */
   private async storeResult(
-    job: PersistedJob,
+    job: Job,
     update: { readonly $set: Document; readonly $unset: Document },
     repeated = false,
-  ): Promise<PersistedJob | null> {
+  ): Promise<Job | null> {
     const { collection } = this.ctx;
     let canBeStored = repeated;
 
@@ -333,7 +329,7 @@ export class JobOwnership {
       );
     });
 
-    return result ? { ...documentToPersistedJob(result), data: job.data } : null;
+    return result ? { ...documentToJob(result), data: job.data } : null;
   }
   private async claimOne(name: string, claimId: string): Promise<ClaimedJobs> {
     const document = await this.ctx.collection.findOneAndUpdate(
@@ -342,7 +338,7 @@ export class JobOwnership {
       { sort: CLAIM_ORDER, returnDocument: "after" },
     );
 
-    return { jobs: document ? [documentToPersistedJob(document)] : [], foundLast: !document };
+    return { jobs: document ? [documentToJob(document)] : [], foundLast: !document };
   }
   /**
    * MongoDB can only change many documents in no particular order, so this selects the jobs first.
@@ -371,7 +367,7 @@ export class JobOwnership {
     });
 
     const parts = splitBySize(selected);
-    const jobs: PersistedJob[] = [];
+    const jobs: Job[] = [];
 
     for (let index = 0; index < parts.length && !signal.aborted; index += PARALLEL_PARTS) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Waiting here is what limits the updates.
@@ -397,7 +393,7 @@ export class JobOwnership {
   private async claimSelected(
     filter: Filter<Document>,
     selected: readonly Selection[],
-  ): Promise<PersistedJob[]> {
+  ): Promise<Job[]> {
     const ids = selected.map(({ _id }) => _id);
     const claimIds = selected.map(({ claimId }) => claimId);
     const position = { $indexOfArray: [{ $literal: ids }, "$_id"] };
@@ -415,7 +411,7 @@ export class JobOwnership {
       .find(this.claimFilter(claimIds), { ...PRIMARY_READ, sort: CLAIM_ORDER })
       .toArray();
 
-    return documents.map((document) => documentToPersistedJob(document));
+    return documents.map((document) => documentToJob(document));
   }
   private dueFilter(name: string): Filter<Document> {
     return { name, status: JobStatus.PENDING, nextRunAt: { $lte: this.now() } };
@@ -450,7 +446,7 @@ export class JobOwnership {
    * Recovery removes the claim ID, so a match proves that nobody else took the job,
    * even when the lease has expired.
    */
-  private ownedJobFilter(job: PersistedJob): Filter<Document> {
+  private ownedJobFilter(job: Job): Filter<Document> {
     return {
       _id: job._id,
       status: JobStatus.PROCESSING,

@@ -3,12 +3,12 @@ import type { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
 import { InvalidJobQueryError } from "@/index";
-import type { JobSelector, Monque } from "@/index";
+import type { CursorOptions, JobSelector, Monque } from "@/index";
 import { useSchedulers } from "@test-utils/test-utils";
 import { JobFactory } from "@tests/factories";
 import { forEachSequential } from "@tests/setup/sequential.js";
 
-const LISTINGS = ["getJobsWithCursor", "getJobSummariesWithCursor"] as const;
+const LISTINGS = ["listJobs", "listJobSummaries"] as const;
 const STATISTICS = ["getQueueStats", "getQueueViewSummaries"] as const;
 const CHANGES = ["cancelJobs", "retryJobs", "deleteJobs"] as const;
 
@@ -35,13 +35,14 @@ const UNSAFE_SELECTORS: readonly unknown[] = [
 ];
 
 /** Orders that a caller without types can pass. The first one would reveal the order of payloads. */
-const UNSAFE_ORDERS: readonly unknown[] = [
+const UNSAFE_OPTIONS: readonly unknown[] = [
   { sort: { by: "data.secret", direction: "asc" } },
   { sort: { by: ["createdAt"], direction: "asc" } },
   { sort: { by: "createdAt", direction: "up" } },
   { sort: { by: "createdAt" } },
   { sort: {} },
   { direction: "asc" },
+  { status: "failed" },
 ];
 
 describe("query validation", () => {
@@ -94,10 +95,10 @@ describe("query validation", () => {
     expect(accepted).toStrictEqual([]);
   });
 
-  it.each(LISTINGS)("%s rejects an unknown order", async (method) => {
+  it.each(LISTINGS)("%s rejects an unknown option", async (method) => {
     const accepted = await findAccepted(
-      UNSAFE_ORDERS,
-      async (monque, order) => await monque[method](fromAny(order)),
+      UNSAFE_OPTIONS,
+      async (monque, options) => await monque[method](fromAny<CursorOptions, unknown>(options)),
     );
 
     expect(accepted).toStrictEqual([]);
@@ -116,7 +117,7 @@ describe("query validation", () => {
     const { monque, collection, jobs } = await createJobs();
     const filter = { status: [] };
 
-    await expect(monque.getJobsWithCursor({ filter })).resolves.toMatchObject({ jobs: [] });
+    await expect(monque.listJobs({ filter })).resolves.toMatchObject({ jobs: [] });
     await forEachSequential(CHANGES, async (method) => {
       await expect(monque[method](filter)).resolves.toStrictEqual({ count: 0, errors: [] });
     });

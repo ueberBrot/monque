@@ -50,7 +50,7 @@ describe("request mapping", () => {
 
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: async (options) => {
+        listJobs: async (options) => {
           received = options;
 
           return await Promise.resolve(createPage());

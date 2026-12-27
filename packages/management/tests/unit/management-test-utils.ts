@@ -1,4 +1,4 @@
-import type { CursorPage, PersistedJob } from "@monque/core";
+import type { CursorPage, Job } from "@monque/core";
 import { ObjectId } from "mongodb";
 import { vi, expect } from "vite-plus/test";
 
@@ -8,7 +8,7 @@ interface CreateManagementMonqueOptions {
   mutations?: boolean;
 }
 
-export const createPage = (jobs: PersistedJob[] = []): CursorPage => ({
+export const createPage = (jobs: Job[] = []): CursorPage => ({
   jobs,
   cursor: null,
   hasNextPage: false,
@@ -43,12 +43,8 @@ export const createManagementMonque = function createManagementMonque(
   return {
     isRunning: () => true,
     getQueueViewSummaries: vi.fn<ManagementMonque["getQueueViewSummaries"]>().mockResolvedValue([]),
-    getJobsWithCursor: vi
-      .fn<ManagementMonque["getJobsWithCursor"]>()
-      .mockResolvedValue(createPage()),
-    getJobSummariesWithCursor: vi
-      .fn<ManagementMonque["getJobSummariesWithCursor"]>()
-      .mockResolvedValue(createPage()),
+    listJobs: vi.fn<ManagementMonque["listJobs"]>().mockResolvedValue(createPage()),
+    listJobSummaries: vi.fn<ManagementMonque["listJobSummaries"]>().mockResolvedValue(createPage()),
     getJob: vi.fn<ManagementMonque["getJob"]>().mockResolvedValue(null),
     getQueueStats: vi.fn<ManagementMonque["getQueueStats"]>().mockResolvedValue({
       pending: 0,
@@ -63,9 +59,7 @@ export const createManagementMonque = function createManagementMonque(
   };
 };
 
-export const createManagementJob = function createManagementJob(
-  overrides: Partial<PersistedJob> = {},
-): PersistedJob {
+export const createManagementJob = function createManagementJob(overrides: Partial<Job> = {}): Job {
   return {
     _id: new ObjectId(),
     name: "send-email",
@@ -73,6 +67,7 @@ export const createManagementJob = function createManagementJob(
     status: "pending",
     nextRunAt: new Date("2026-01-01T00:00:00.000Z"),
     failCount: 0,
+    priority: 0,
     createdAt: new Date("2025-12-31T23:00:00.000Z"),
     updatedAt: new Date("2026-01-01T00:01:00.000Z"),
     ...overrides,
@@ -80,7 +75,7 @@ export const createManagementJob = function createManagementJob(
 };
 
 export const getManagementJobById = function getManagementJobById(
-  job: PersistedJob,
+  job: Job,
 ): ManagementMonque["getJob"] {
   return async (id) => await Promise.resolve(job._id.equals(id) ? job : null);
 };

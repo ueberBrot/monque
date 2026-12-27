@@ -1,16 +1,12 @@
 import type { Document, WithId } from "mongodb";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { CursorDirection, JobCursorSortDirection, JobCursorSortField } from "@/jobs";
 import { CursorListing } from "@/scheduler/services/cursor-listing.js";
 import { InvalidCursorError, InvalidJobQueryError } from "@/shared";
 import { createMockContext, fakeCursor, JobFactory } from "@tests/factories";
 import { rejectionOf } from "@tests/setup/rejection.js";
 
-const BY_UPDATE = {
-  by: JobCursorSortField.UPDATED_AT,
-  direction: JobCursorSortDirection.DESC,
-};
+const BY_UPDATE = { by: "updatedAt", direction: "desc" } as const;
 
 const ID = "507f1f77bcf86cd799439011";
 
@@ -45,7 +41,7 @@ describe(CursorListing, () => {
   describe("cursors", () => {
     it.each(["", null])("treats the cursor %j as the first page", async (cursor) => {
       returnJobs([]);
-      const page = await listing.getJobsWithCursor({ cursor });
+      const page = await listing.listJobs({ cursor });
       expect(page).toStrictEqual({
         jobs: [],
         cursor: null,
@@ -75,7 +71,7 @@ describe(CursorListing, () => {
         cursor: cursorOf({ id: ID, ...BY_UPDATE, date: DATE, ...change }),
       })),
     ])("rejects a cursor with $problem before it reads jobs", async ({ cursor }) => {
-      const error = await rejectionOf(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE }));
+      const error = await rejectionOf(listing.listJobs({ cursor, sort: BY_UPDATE }));
       expect(error).toBeInstanceOf(InvalidCursorError);
       expect(error.message).toBe("Invalid cursor payload");
       expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
@@ -86,7 +82,7 @@ describe(CursorListing, () => {
       { by: "updatedAt", direction: "asc", date: DATE },
     ])("rejects a cursor for another sort: %j", async (sort) => {
       const cursor = cursorOf({ ...sort, id: ID });
-      await expect(listing.getJobsWithCursor({ cursor, sort: BY_UPDATE })).rejects.toThrow(
+      await expect(listing.listJobs({ cursor, sort: BY_UPDATE })).rejects.toThrow(
         new InvalidCursorError("Cursor does not match requested sort"),
       );
       expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();
@@ -97,9 +93,9 @@ describe(CursorListing, () => {
       const jobs = JobFactory.buildList(4);
       returnJobs(jobs);
 
-      const page = await listing.getJobsWithCursor({
+      const page = await listing.listJobs({
         limit: 3,
-        direction: CursorDirection.BACKWARD,
+        direction: "backward",
       });
 
       expect(page).toMatchObject({
@@ -117,8 +113,8 @@ describe(CursorListing, () => {
     it("omits payloads from summary reads and shares full listing cursors", async () => {
       const job = JobFactory.build({ data: { private: "payload" } });
       returnJobs([job]);
-      const full = await listing.getJobsWithCursor();
-      const summary = await listing.getJobSummariesWithCursor();
+      const full = await listing.listJobs();
+      const summary = await listing.listJobSummaries();
       expect(summary.cursor).toBe(full.cursor);
       expect(summary.jobs[0]).not.toHaveProperty("data");
       expect(ctx.mockCollection.aggregate).toHaveBeenLastCalledWith(expect.anything(), {
@@ -135,10 +131,8 @@ describe(CursorListing, () => {
     it.each([0, 1.5, 1001, Number.NaN])(
       "rejects invalid page size %s before reading",
       async (limit) => {
-        await expect(listing.getJobsWithCursor({ limit })).rejects.toBeInstanceOf(
-          InvalidJobQueryError,
-        );
-        await expect(listing.getJobSummariesWithCursor({ limit })).rejects.toBeInstanceOf(
+        await expect(listing.listJobs({ limit })).rejects.toBeInstanceOf(InvalidJobQueryError);
+        await expect(listing.listJobSummaries({ limit })).rejects.toBeInstanceOf(
           InvalidJobQueryError,
         );
         expect(ctx.mockCollection.aggregate).not.toHaveBeenCalled();

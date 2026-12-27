@@ -3,7 +3,6 @@ import { MongoBulkWriteError, MongoServerError, ObjectId } from "mongodb";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { JobStatus } from "@/jobs";
-import type { JobStatusType } from "@/jobs";
 import { JobManager } from "@/scheduler/services/job-manager.js";
 import { ConnectionError } from "@/shared";
 import { createMockContext, JobFactory, updateResult } from "@tests/factories";
@@ -141,7 +140,7 @@ describe(JobManager, () => {
     expect(clearStatsCache).toHaveBeenCalledOnce();
   });
 
-  it.each<{ operation: "cancelJobs" | "retryJobs"; status: JobStatusType }>([
+  it.each<{ operation: "cancelJobs" | "retryJobs"; status: JobStatus }>([
     { operation: "cancelJobs", status: JobStatus.PROCESSING },
     { operation: "retryJobs", status: JobStatus.COMPLETED },
   ])(

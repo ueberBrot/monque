@@ -1,8 +1,10 @@
 import type { Document, Filter } from "mongodb";
 
 import { isValidJobStatus } from "@/jobs";
-import type { JobCursorFilter, JobSelector, JobStatusType } from "@/jobs";
+import type { JobCursorFilter, JobSelector, JobStatus } from "@/jobs";
 import { InvalidJobQueryError, isNonEmptyName } from "@/shared";
+
+import { isDefinition } from "./define-job.js";
 
 const SELECTOR_KEYS = {
   name: true,
@@ -53,7 +55,7 @@ const parseFilter = (
     throw new InvalidJobQueryError(`Unknown job filter "${String(unknownKey)}"`);
   }
 
-  const { name } = filter;
+  const name = isDefinition(filter.name) ? filter.name.name : filter.name;
 
   if (name !== undefined && !isNonEmptyName(name)) {
     throw new InvalidJobQueryError("Job name filter must be a non-empty string");
@@ -65,7 +67,7 @@ const parseFilter = (
 export const parseNameFilter = (filter: Pick<JobSelector, "name">): string | undefined =>
   parseFilter(filter, { name: true });
 
-const statusCondition = (status: JobStatusType | JobStatusType[]) => {
+const statusCondition = (status: JobStatus | JobStatus[]) => {
   if (Array.isArray(status)) {
     const statuses = [...status];
 
@@ -131,9 +133,9 @@ export const EXACT_NAMES = { collation: { locale: "simple" } } as const;
  * A key without a value is an error, so `deleteJobs({ name: undefined })` cannot delete every job.
  */
 export const buildSelectorQuery = (selector: JobSelector): Filter<Document> => {
-  parseFilter(selector, SELECTOR_KEYS);
+  const name = parseFilter(selector, SELECTOR_KEYS);
 
-  const { name, status, createdBefore, createdAfter } = selector;
+  const { status, createdBefore, createdAfter } = selector;
 
   const emptyKey = Object.entries({ name, status, createdBefore, createdAfter }).find(
     ([key, value]) => key in selector && value === undefined,

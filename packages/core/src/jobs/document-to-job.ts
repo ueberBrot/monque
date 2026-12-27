@@ -1,6 +1,6 @@
 import type { Document, WithId } from "mongodb";
 
-import type { PersistedJob } from "./types.js";
+import type { Job } from "./types.js";
 
 const OPTIONAL_JOB_FIELDS = [
   "lockedAt",
@@ -13,26 +13,26 @@ const OPTIONAL_JOB_FIELDS = [
   "repeatInterval",
   "timezone",
   "uniqueKey",
-] as const satisfies readonly (keyof PersistedJob)[];
+] as const satisfies readonly (keyof Job)[];
 
 type OptionalJobField = (typeof OPTIONAL_JOB_FIELDS)[number];
 
 const copyOptionalField = <T, K extends OptionalJobField>(
-  target: PersistedJob<T>,
+  target: Job<T>,
   field: K,
-  value: PersistedJob<T>[K],
+  value: Job<T>[K],
 ): void => {
   target[field] = value;
 };
 
 /** Read a job. Optional fields that are not stored stay out of the result. */
-export const documentToPersistedJob = <T = unknown>(doc: WithId<Document>): PersistedJob<T> => {
+export const documentToJob = <T = unknown>(doc: WithId<Document>): Job<T> => {
   // SAFETY: Monque wrote the document, and the caller vouches for the type of the payload. Values
   // are not validated, so jobs of earlier versions stay readable.
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The driver does not know the type of a document.
-  const source = doc as PersistedJob<T>;
+  const source = doc as Job<T>;
 
-  const job: PersistedJob<T> = {
+  const job: Job<T> = {
     _id: source._id,
     name: source.name,
     data: source.data,

@@ -1,4 +1,4 @@
-import type { PersistedJob } from "@monque/core";
+import type { Job } from "@monque/core";
 import * as fc from "fast-check";
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
@@ -31,7 +31,7 @@ const toDateString = (date: Date) => {
 
 const counts = fc.nat();
 
-const persistedJobs: fc.Arbitrary<PersistedJob> = fc
+const persistedJobs: fc.Arbitrary<Job> = fc
   .record(
     {
       name: fc.string(),
@@ -56,20 +56,29 @@ const persistedJobs: fc.Arbitrary<PersistedJob> = fc
       uniqueKey: fc.string(),
     },
     {
-      requiredKeys: ["name", "data", "status", "nextRunAt", "createdAt", "updatedAt", "failCount"],
+      requiredKeys: [
+        "name",
+        "data",
+        "status",
+        "nextRunAt",
+        "createdAt",
+        "updatedAt",
+        "failCount",
+        "priority",
+      ],
       noNullPrototype: true,
     },
   )
   .map((job) => ({ ...job, _id: new ObjectId() }));
 
-const createSurface = (job: PersistedJob) => {
+const createSurface = (job: Job) => {
   const page = createPage([job]);
 
   return createManagementSurface({
     monque: createManagementMonque({
       getJob: async () => await Promise.resolve(job),
-      getJobsWithCursor: async () => await Promise.resolve(page),
-      getJobSummariesWithCursor: async () => await Promise.resolve(page),
+      listJobs: async () => await Promise.resolve(page),
+      listJobSummaries: async () => await Promise.resolve(page),
     }),
   });
 };

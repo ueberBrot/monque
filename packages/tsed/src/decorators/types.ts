@@ -1,7 +1,4 @@
-import type { JobDefinition, ScheduleOptions, WorkerOptions } from "@monque/core";
-
-/** Options of `@Job`. */
-export type JobDecoratorOptions = WorkerOptions;
+import type { JobDefinition, JobReference, ScheduleOptions, WorkerOptions } from "@monque/core";
 
 /** A method with `@Job`. */
 export interface JobMetadata {
@@ -14,16 +11,16 @@ export interface JobMetadata {
   /** Name of the method. */
   method: string | symbol;
 
-  opts: JobDecoratorOptions;
+  opts: WorkerOptions;
 }
 
 /** Options of `@Cron`: when the job runs, and how its worker runs it. */
 export interface CronDecoratorOptions extends ScheduleOptions, WorkerOptions {
   /**
-   * Job name without the namespace of the controller.
+   * Job name without the namespace of the controller, or a definition, which has the full name.
    * @default the name of the method
    */
-  name?: string;
+  name?: JobReference<null>;
 }
 
 /** A method with `@Cron`. */
@@ -33,6 +30,9 @@ export interface CronMetadata {
 
   /** Job name without the namespace of the controller. */
   name: string;
+
+  /** The definition of the job, if it has one. The namespace of the controller does not apply then. */
+  definition?: JobDefinition<null, unknown>;
 
   /** Name of the method. */
   method: string | symbol;

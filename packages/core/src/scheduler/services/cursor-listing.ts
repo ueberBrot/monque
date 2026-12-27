@@ -1,11 +1,6 @@
 import type { Collection, Document, WithId } from "mongodb";
 
-import {
-  documentToPersistedJob,
-  CursorDirection,
-  JobCursorSortDirection,
-  JobCursorSortField,
-} from "@/jobs";
+import { documentToJob } from "@/jobs";
 import type { CursorOptions, CursorPage, JobCursorSort, JobSummaryPage } from "@/jobs";
 import { InvalidJobQueryError, toConnectionError } from "@/shared";
 
@@ -16,21 +11,41 @@ type ListedDocument = WithId<Document> & { readonly cursorDate: string | null };
 
 const MAX_PAGE_SIZE = 1000;
 
-const DEFAULT_SORT: JobCursorSort = {
-  by: JobCursorSortField.IDENTIFIER,
-  direction: JobCursorSortDirection.ASC,
-};
+const DEFAULT_SORT: JobCursorSort = { by: "identifier", direction: "asc" };
 
-const SORT_FIELDS: ReadonlySet<unknown> = new Set(Object.values(JobCursorSortField));
+const SORT_FIELDS: ReadonlySet<unknown> = new Set<JobCursorSort["by"]>([
+  "identifier",
+  "createdAt",
+  "updatedAt",
+  "nextRunAt",
+]);
 
-const SORT_DIRECTIONS: ReadonlySet<unknown> = new Set(Object.values(JobCursorSortDirection));
+const SORT_DIRECTIONS: ReadonlySet<unknown> = new Set<JobCursorSort["direction"]>(["asc", "desc"]);
 
-const DIRECTIONS: ReadonlySet<unknown> = new Set(Object.values(CursorDirection));
+const DIRECTIONS: ReadonlySet<unknown> = new Set<CursorOptions["direction"]>([
+  "forward",
+  "backward",
+]);
+
+const OPTION_KEYS = {
+  cursor: true,
+  limit: true,
+  direction: true,
+  filter: true,
+  sort: true,
+} as const satisfies Record<keyof CursorOptions, true>;
 
 const prepareRead = (options: CursorOptions) => {
+  // `listJobs({ status })` of 1.x would otherwise read the jobs of every status.
+  const unknownKey = Object.keys(options).find((key) => !Object.hasOwn(OPTION_KEYS, key));
+
+  if (unknownKey !== undefined) {
+    throw new InvalidJobQueryError(`Unknown option "${unknownKey}"`);
+  }
+
   const { limit = 50, filter = {}, cursor = null } = options;
   const sort = options.sort ?? DEFAULT_SORT;
-  const direction = options.direction ?? CursorDirection.FORWARD;
+  const direction = options.direction ?? "forward";
 
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
     throw new InvalidJobQueryError(`limit must be an integer between 1 and ${MAX_PAGE_SIZE}`);
@@ -44,7 +59,7 @@ const prepareRead = (options: CursorOptions) => {
     throw new InvalidJobQueryError("direction must be forward or backward");
   }
 
-  const isForward = direction === CursorDirection.FORWARD;
+  const isForward = direction === "forward";
   const { after, mongoSort } = seek(cursor === "" ? null : cursor, sort, isForward);
 
   return {
@@ -63,11 +78,11 @@ export class CursorListing {
   constructor(collection: Collection) {
     this.collection = collection;
   }
-  async getJobsWithCursor<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
+  async listJobs<T = unknown>(options: CursorOptions = {}): Promise<CursorPage<T>> {
     return await this.readPage<T>(options);
   }
   /** Does not read the payloads. */
-  async getJobSummariesWithCursor(options: CursorOptions = {}): Promise<JobSummaryPage> {
+  async listJobSummaries(options: CursorOptions = {}): Promise<JobSummaryPage> {
     const page = await this.readPage(options, [{ $unset: "data" }]);
 
     return { ...page, jobs: page.jobs.map(({ data: _data, ...summary }) => summary) };
@@ -100,7 +115,7 @@ export class CursorListing {
     const hasMore = documents.length > limit;
     const page = documents.slice(0, limit);
     const last = page.at(-1);
-    const jobs = page.map((document) => documentToPersistedJob<T>(document));
+    const jobs = page.map((document) => documentToJob<T>(document));
 
     if (!isForward) {
       jobs.reverse();

@@ -54,11 +54,11 @@ describe("isolated package consumption", () => {
           assert.strictEqual(yield* scheduler.isRunning, true);
 
           const invalid = yield* scheduler
-            .getJobsWithCursor({ cursor: "bad" })
+            .listJobs({ cursor: "bad" })
             .pipe(Effect.catchTag("InvalidCursorError", () => Effect.succeed("invalid cursor")));
 
           assert.strictEqual(invalid, "invalid cursor");
-          const job = yield* scheduler.now("greet", {});
+          const job = yield* scheduler.enqueue("greet", {});
           assert.strictEqual((yield* scheduler.getJob(job._id))?.name, "greet");
           yield* Deferred.await(completed);
           yield* scheduler.stop;

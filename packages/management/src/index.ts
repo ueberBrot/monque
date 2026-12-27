@@ -2,6 +2,8 @@ export type {
   ManagementAction,
   ManagementAuthorizationInput,
   ManagementAuthorize,
+  ManagementCursorOptions,
+  ManagementJobSelector,
   ManagementMonque,
   ManagementOptions,
   ManagementPayloadSerializationInput,

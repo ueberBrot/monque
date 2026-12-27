@@ -1,8 +1,8 @@
 import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { documentToPersistedJob, JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import { documentToJob, JobStatus } from "@/jobs";
+import type { Job } from "@/jobs";
 
 const NOW = new Date("2025-01-01T10:30:00.000Z");
 
@@ -17,9 +17,9 @@ const required = {
   updatedAt: NOW,
 };
 
-describe(documentToPersistedJob, () => {
+describe(documentToJob, () => {
   it("reads every field of a job, and no other field of the document", () => {
-    const job: Required<PersistedJob> = {
+    const job: Required<Job> = {
       ...required,
       priority: 5,
       lockedAt: null,
@@ -34,10 +34,10 @@ describe(documentToPersistedJob, () => {
       uniqueKey: "dedup-key",
     };
 
-    expect(documentToPersistedJob({ ...job, internalOnly: "ignored" })).toStrictEqual(job);
+    expect(documentToJob({ ...job, internalOnly: "ignored" })).toStrictEqual(job);
   });
 
   it("reads a job without optional fields, and gives it priority 0", () => {
-    expect(documentToPersistedJob(required)).toStrictEqual({ ...required, priority: 0 });
+    expect(documentToJob(required)).toStrictEqual({ ...required, priority: 0 });
   });
 });

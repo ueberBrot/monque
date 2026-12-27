@@ -3,7 +3,6 @@ export { defineJob } from "./define-job.js";
 export { Monque } from "./monque.js";
 
 export type {
-  DefinedWorkerOptions,
   MonqueClock,
   MonqueInstrumentation,
   MonqueObservation,

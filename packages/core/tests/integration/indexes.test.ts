@@ -115,7 +115,7 @@ describe("indexes", () => {
       const reads = vi.spyOn(observed, "aggregate");
 
       const readPages = async (cursor: string | null): Promise<void> => {
-        const page = await monque.getJobsWithCursor({
+        const page = await monque.listJobs({
           cursor,
           limit: 100,
           sort: { by: "nextRunAt", direction },

@@ -17,7 +17,7 @@ const drain = async (client: MongoClient, MonqueClass: typeof Monque) => {
   try {
     await monque.initialize();
     await monque.enqueueMany(
-      Array.from({ length: jobs }, (_, index) => ({ name: jobName, data: { index } })),
+      Array.from({ length: jobs }, (_, index) => ({ job: jobName, data: { index } })),
     );
 
     const finished = Promise.withResolvers<undefined>();

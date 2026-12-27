@@ -1,19 +1,19 @@
 import { fromAny } from "@total-typescript/shoehorn";
-import { ObjectId } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { isPersistedJob, isRecurringJob, isValidJobStatus } from "@/jobs";
+import { isJobOf, isRecurringJob, isValidJobStatus } from "@/jobs";
 import type { Job } from "@/jobs";
+import { defineJob } from "@/scheduler";
 
-type StoredFields = Record<string, ObjectId | string | null>;
+type StoredFields = Record<string, string | null>;
 
 const jobWith = (fields: StoredFields) => fromAny<Job, unknown>(fields);
 
 describe("job guards", () => {
-  it("a job with an ID is persisted", () => {
-    expect(isPersistedJob(jobWith({ _id: new ObjectId() }))).toBe(true);
-    expect(isPersistedJob(jobWith({}))).toBe(false);
-    expect(isPersistedJob(jobWith({ _id: null }))).toBe(false);
+  it("a job belongs to the definition with its name", () => {
+    const job = jobWith({ name: "send-email" });
+    expect(isJobOf(job, defineJob("send-email"))).toBe(true);
+    expect(isJobOf(job, defineJob("send"))).toBe(false);
   });
 
   it("a job with a cron expression is recurring", () => {

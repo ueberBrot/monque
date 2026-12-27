@@ -81,7 +81,7 @@ describe("scheduler of @monque/effect", () => {
         deleteJob: { deleted: true },
       });
 
-      yield* host.scheduler.now("mail", {});
+      yield* host.scheduler.enqueue("mail", {});
 
       const controls = yield* Effect.promise(async () => ({
         deleteJobs: await client.deleteJobs(mail),

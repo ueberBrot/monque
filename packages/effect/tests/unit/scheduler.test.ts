@@ -106,7 +106,7 @@ describe("lifecycle", () => {
         return service;
       }).pipe(Effect.provide(MonqueScheduler.layer(fakeDb(), { skipIndexCreation: true })));
 
-      expect(yield* Effect.flip(scheduler.now("mail", {}))).toBeInstanceOf(SchedulerStateError);
+      expect(yield* Effect.flip(scheduler.enqueue("mail", {}))).toBeInstanceOf(SchedulerStateError);
     }),
   );
 
@@ -620,7 +620,7 @@ describe("operations", () => {
       });
 
       const session = fromPartial<ClientSession>({ inTransaction: () => true });
-      const failure = yield* Effect.flip(scheduler.now("mail", {}, { session }));
+      const failure = yield* Effect.flip(scheduler.enqueue("mail", {}, { session }));
       expect(failure).toBeInstanceOf(ConnectionError);
       expect(failure.cause).toBe(problem);
     }),
@@ -645,7 +645,7 @@ describe("operations", () => {
         { skipIndexCreation: true },
       );
 
-      const write = yield* scheduler.now("mail", {}).pipe(Effect.forkChild);
+      const write = yield* scheduler.enqueue("mail", {}).pipe(Effect.forkChild);
       yield* Effect.promise(async () => {
         await started.promise;
       });

@@ -22,8 +22,8 @@ describe("payload serialization", () => {
 
       const surface = createManagementSurface({
         monque: createManagementMonque({
-          getJobsWithCursor: async () => await Promise.resolve(page),
-          getJobSummariesWithCursor: async () => await Promise.resolve(page),
+          listJobs: async () => await Promise.resolve(page),
+          listJobSummaries: async () => await Promise.resolve(page),
           getJob: getManagementJobById(job),
         }),
         serializeText: async ({ field, text, context }) =>
@@ -47,7 +47,7 @@ describe("payload serialization", () => {
   it("serializes the payloads of a list", async () => {
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobsWithCursor: async () => await Promise.resolve(createPage([createManagementJob()])),
+        listJobs: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: serializeAs("global"),
     });

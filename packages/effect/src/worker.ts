@@ -1,4 +1,4 @@
-import type { JobHandler, PersistedJob } from "@monque/core";
+import type { JobHandler, Job } from "@monque/core";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -7,7 +7,7 @@ import * as Scheduler from "effect/Scheduler";
 import type * as Scope from "effect/Scope";
 import * as Tracer from "effect/Tracer";
 
-export type Worker<T, E, R> = (job: PersistedJob<T>) => Effect.Effect<void, E, R | Scope.Scope>;
+export type Worker<T, E, R> = (job: Job<T>) => Effect.Effect<unknown, E, R | Scope.Scope>;
 
 /** Each attempt runs in its own scope. An aborted signal interrupts it and waits for finalizers. */
 export const toJobHandler = <T, E, R>(

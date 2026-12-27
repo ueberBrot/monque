@@ -1,7 +1,7 @@
 // @effect-diagnostics unstableApiUsage:off
 import { describe, expect, it } from "@effect/vitest";
 import { ConnectionError, JobStateError } from "@monque/core";
-import type { PersistedJob } from "@monque/core";
+import type { Job } from "@monque/core";
 import { ORPCError } from "@orpc/client";
 import { fromAny, fromPartial } from "@total-typescript/shoehorn";
 import * as Deferred from "effect/Deferred";
@@ -15,13 +15,14 @@ import { createManagementEffectHandler } from "../../src/index.js";
 import type { ManagementEffectOptions, ManagementEffects } from "../../src/index.js";
 import { makeOfflineScheduler } from "../setup/scheduler.js";
 
-const job = fromPartial<PersistedJob>({
+const job = fromPartial<Job>({
   _id: new ObjectId(),
   name: "mail",
   data: { secret: "hidden" },
   status: "pending",
   nextRunAt: new Date(0),
   failCount: 0,
+  priority: 0,
   createdAt: new Date(0),
   updatedAt: new Date(0),
 });

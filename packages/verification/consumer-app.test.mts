@@ -311,7 +311,13 @@ describe("isolated package consumption", () => {
         monque: { dbFactory: () => client.db("tsed_consumer"), disableJobProcessing: true },
       })();
       const service = PlatformTest.get<InstanceType<typeof MonqueService>>(MonqueService);
-      const tsedJob = await service.now("tsed-priority", { from: "consumer" }, { priority: 12 });
+
+      const tsedJob = await service.enqueue(
+        "tsed-priority",
+        { from: "consumer" },
+        { priority: 12 },
+      );
+
       const initialTsedJob = await service.getJob(tsedJob._id);
       assert.ok(initialTsedJob !== null);
       assert.strictEqual(initialTsedJob.priority, 12);

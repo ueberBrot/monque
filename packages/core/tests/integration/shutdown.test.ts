@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
 import type { MonqueEventMap } from "@/events";
-import { JobStatus, ShutdownTimeoutError } from "@/index";
+import { defineJob, JobStatus, ShutdownTimeoutError } from "@/index";
 import type { Job, Monque } from "@/index";
 import { useSchedulers, waitForStatus } from "@test-utils/test-utils";
 import { createManualClock } from "@tests/setup/clock.js";
@@ -125,7 +125,7 @@ describe("shutdown", () => {
       },
       { concurrency: 20 },
     );
-    await monque.enqueueMany(Array.from({ length: 6 }, () => ({ name: "work", data: {} })));
+    await monque.enqueueMany(Array.from({ length: 6 }, () => ({ job: "work", data: {} })));
     monque.start();
     await disposal.promise;
 
@@ -143,15 +143,15 @@ describe("shutdown", () => {
       const validating: PromiseWithResolvers<void> = Promise.withResolvers();
       const validated: PromiseWithResolvers<void> = Promise.withResolvers();
       const handler = vi.fn<() => void>();
-      monque.register("work", handler, {
-        schema: z.object({}).refine(async () => {
-          validating.resolve();
-          await validated.promise;
 
-          return isValid;
-        }),
-        maxAttempts: 1,
+      const schema = z.object({}).refine(async () => {
+        validating.resolve();
+        await validated.promise;
+
+        return isValid;
       });
+
+      monque.register(defineJob("work", { schema }), handler, { maxAttempts: 1 });
       await monque.enqueue("work", {});
       monque.start();
       await validating.promise;

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { z } from "zod";
 
 import { JobStatus } from "@/jobs";
-import type { PersistedJob } from "@/jobs";
+import type { Job } from "@/jobs";
 import { Monque } from "@/scheduler/monque.js";
 import { ChangeStreamHandler } from "@/scheduler/services/change-stream-handler.js";
 import { JobOwnership } from "@/scheduler/services/job-ownership.js";
@@ -231,7 +231,7 @@ const jobFilter = z.object({
   _id: z.object({ $in: z.array(z.instanceof(ObjectId)) }).optional(),
 });
 
-const updateJobs = (jobs: readonly PersistedJob[], update: Document) => {
+const updateJobs = (jobs: readonly Job[], update: Document) => {
   const claimIds = readClaimIds(update);
 
   for (const [index, job] of jobs.entries()) {
@@ -250,7 +250,7 @@ interface SlowCommand {
 
 /** Jobs in memory, and claims whose commands wait for the test. */
 const createSlowCollection = (onClaimMany: () => void) => {
-  let jobs: PersistedJob[] = [];
+  let jobs: Job[] = [];
   const commands: SlowCommand[] = [];
 
   /** Run the command in one step of the test, and deliver its response in the next one. */
@@ -318,7 +318,7 @@ const createSlowCollection = (onClaimMany: () => void) => {
 
   return {
     collection,
-    add: (job: PersistedJob) => {
+    add: (job: Job) => {
       jobs.push(job);
     },
     waiting: () => find({ status: JobStatus.PENDING }).length,

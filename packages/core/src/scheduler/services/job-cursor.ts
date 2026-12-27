@@ -1,7 +1,6 @@
 import { Long, ObjectId } from "mongodb";
 import type { Document, Filter } from "mongodb";
 
-import { JobCursorSortDirection, JobCursorSortField } from "@/jobs";
 import type { JobCursorSort } from "@/jobs";
 import { InvalidCursorError } from "@/shared";
 
@@ -51,7 +50,7 @@ const parsePayload = (cursor: string) => {
  * are NaN in JavaScript. For a value of another type, it returns the name of the type.
  */
 export const cursorDate = (by: JobCursorSort["by"]) => {
-  if (by === JobCursorSortField.IDENTIFIER) {
+  if (by === "identifier") {
     return null;
   }
 
@@ -90,7 +89,7 @@ const selectAfter = (
 ): Filter<Document> => {
   const afterId = { _id: { [operator]: id } };
 
-  if (by === JobCursorSortField.IDENTIFIER) {
+  if (by === "identifier") {
     return afterId;
   }
 
@@ -116,11 +115,11 @@ const selectAfter = (
  */
 export const seek = (cursor: string | null, sort: JobCursorSort, isForward: boolean) => {
   const { by } = sort;
-  const ascending = (sort.direction === JobCursorSortDirection.ASC) === isForward;
+  const ascending = (sort.direction === "asc") === isForward;
   const [order, operator] = ascending ? ([1, "$gt"] as const) : ([-1, "$lt"] as const);
 
   const mongoSort = {
-    ...(by !== JobCursorSortField.IDENTIFIER && { [by]: order }),
+    ...(by !== "identifier" && { [by]: order }),
     _id: order,
   };
 

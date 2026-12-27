@@ -118,11 +118,11 @@ describe("Management RPC transport", () => {
     [{ "sec-fetch-site": "cross-site" }, {}, "FORBIDDEN"],
     [{}, { maxBodySize: 2 }, "PAYLOAD_TOO_LARGE"],
   ] as const)("protects RPC before scheduler access (%j)", async (headers, options, code) => {
-    const getJobsWithCursor = vi.fn<ManagementMonque["getJobsWithCursor"]>();
-    const monque = createManagementMonque({ getJobsWithCursor });
+    const listJobs = vi.fn<ManagementMonque["listJobs"]>();
+    const monque = createManagementMonque({ listJobs });
     const { client } = connect({ monque, ...options }, headers);
     await expect(client.jobs({})).rejects.toMatchObject({ code });
-    expect(getJobsWithCursor).not.toHaveBeenCalled();
+    expect(listJobs).not.toHaveBeenCalled();
   });
 
   it("allows configured trusted origins and validates RPC inputs", async () => {

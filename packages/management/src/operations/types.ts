@@ -1,14 +1,18 @@
 /* oxlint-disable sonarjs/no-redundant-optional -- With `exactOptionalPropertyTypes`, `?` alone rejects a value that is explicitly undefined. */
 import type {
+  BulkOperationResult,
   CursorOptions,
   CursorPage,
+  DeleteJobOptions,
+  Job,
+  JobCursorFilter,
   JobSelector,
   JobSummary,
   JobSummaryPage,
-  Monque,
-  PersistedJob,
   ProcessingState,
   QueueStats,
+  QueueViewSummary,
+  RetryJobOptions,
 } from "@monque/core";
 
 import type { CapabilityActionsDto } from "../schemas/index.js";
@@ -21,6 +25,16 @@ import type { CapabilityActionsDto } from "../schemas/index.js";
  */
 export type ManagementAction = keyof CapabilityActionsDto;
 
+/** The jobs that a bulk action selects. */
+export interface ManagementJobSelector extends JobSelector {
+  name?: string;
+}
+
+/** Options of a request for a page of jobs. */
+export interface ManagementCursorOptions extends CursorOptions {
+  filter?: JobCursorFilter & { name?: string };
+}
+
 /**
  * The scheduler methods that the Management API uses.
  *
@@ -30,26 +44,23 @@ export type ManagementAction = keyof CapabilityActionsDto;
  */
 /* oxlint-disable typescript/method-signature-style -- Public facade methods retain bivariance for existing custom adapters. */
 export interface ManagementMonque {
-  getProcessingState?:
-    | Monque["getProcessingState"]
-    | ((name?: string) => Promise<ProcessingState>)
-    | undefined;
-  pause?: Monque["pause"] | ((name?: string) => Promise<void>) | undefined;
-  resume?: Monque["resume"] | ((name?: string) => Promise<void>) | undefined;
+  getProcessingState?: ((name?: string) => ProcessingState | Promise<ProcessingState>) | undefined;
+  pause?: ((name?: string) => void | Promise<void>) | undefined;
+  resume?: ((name?: string) => void | Promise<void>) | undefined;
   isRunning(): boolean | Promise<boolean>;
-  getQueueViewSummaries: Monque["getQueueViewSummaries"];
-  getJobsWithCursor(options?: CursorOptions): Promise<CursorPage>;
-  getJobSummariesWithCursor(options?: CursorOptions): Promise<JobSummaryPage>;
-  getJob(id: string): Promise<PersistedJob | null>;
+  getQueueViewSummaries(filter?: { name?: string }): Promise<readonly QueueViewSummary[]>;
+  listJobs(options?: ManagementCursorOptions): Promise<CursorPage>;
+  listJobSummaries(options?: ManagementCursorOptions): Promise<JobSummaryPage>;
+  getJob(id: string): Promise<Job | null>;
   getQueueStats(filter?: { name?: string }): Promise<QueueStats>;
-  cancelJob?: Monque["cancelJob"] | undefined;
-  retryJob?: Monque["retryJob"] | undefined;
-  rescheduleJob?: Monque["rescheduleJob"] | undefined;
-  setJobPriority?: Monque["setJobPriority"] | undefined;
-  deleteJob?: Monque["deleteJob"] | undefined;
-  cancelJobs?: Monque["cancelJobs"] | undefined;
-  retryJobs?: Monque["retryJobs"] | undefined;
-  deleteJobs?: Monque["deleteJobs"] | undefined;
+  cancelJob?: ((id: string) => Promise<Job | null>) | undefined;
+  retryJob?: ((id: string, options?: RetryJobOptions) => Promise<Job | null>) | undefined;
+  rescheduleJob?: ((id: string, runAt: Date) => Promise<Job | null>) | undefined;
+  setJobPriority?: ((id: string, priority: number) => Promise<Job | null>) | undefined;
+  deleteJob?: ((id: string, options?: DeleteJobOptions) => Promise<boolean>) | undefined;
+  cancelJobs?: ((selector: ManagementJobSelector) => Promise<BulkOperationResult>) | undefined;
+  retryJobs?: ((selector: ManagementJobSelector) => Promise<BulkOperationResult>) | undefined;
+  deleteJobs?: ((selector: ManagementJobSelector) => Promise<BulkOperationResult>) | undefined;
 }
 /* oxlint-enable typescript/method-signature-style */
 
@@ -64,8 +75,8 @@ export interface ManagementMonque {
 export interface ManagementAuthorizationInput<TContext = unknown> {
   action: ManagementAction;
   context: TContext;
-  job?: PersistedJob | undefined;
-  selector?: JobSelector | undefined;
+  job?: Job | undefined;
+  selector?: ManagementJobSelector | undefined;
   ids?: readonly string[] | undefined;
   /** Worker that `pause` or `resume` targets. Without it, the action targets all workers. */
   name?: string | undefined;
@@ -89,7 +100,7 @@ export type ManagementAuthorize<TContext = unknown> = (
  * @template TContext - Type of `managementContext`.
  */
 export interface ManagementPayloadSerializationInput<TContext = unknown> {
-  job: PersistedJob;
+  job: Job;
   payload: unknown;
   context: TContext;
 }

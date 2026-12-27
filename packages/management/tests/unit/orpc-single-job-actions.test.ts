@@ -1,5 +1,5 @@
 import { JobStateError } from "@monque/core";
-import type { PersistedJob } from "@monque/core";
+import type { Job } from "@monque/core";
 import { ORPCError } from "@orpc/server";
 import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -42,8 +42,8 @@ const mutations = [
   },
 ] as const;
 
-const mutateTo = (result: PersistedJob | null) =>
-  vi.fn<(...args: readonly unknown[]) => Promise<PersistedJob | null>>(
+const mutateTo = (result: Job | null) =>
+  vi.fn<(...args: readonly unknown[]) => Promise<Job | null>>(
     async () => await Promise.resolve(result),
   );
 

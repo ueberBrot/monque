@@ -46,8 +46,8 @@ describe("read routes", () => {
 
       const surface = createManagementSurface({
         monque: createManagementMonque({
-          getJobsWithCursor: async () => await Promise.resolve(page),
-          getJobSummariesWithCursor: async () => await Promise.resolve(page),
+          listJobs: async () => await Promise.resolve(page),
+          listJobSummaries: async () => await Promise.resolve(page),
         }),
       });
 
@@ -65,8 +65,7 @@ describe("read routes", () => {
   it("does not run a payload serializer for a summary", async () => {
     const surface = createManagementSurface({
       monque: createManagementMonque({
-        getJobSummariesWithCursor: async () =>
-          await Promise.resolve(createPage([createManagementJob()])),
+        listJobSummaries: async () => await Promise.resolve(createPage([createManagementJob()])),
       }),
       serializePayload: () => {
         throw new Error("Summary reads must not serialize payloads");
@@ -101,7 +100,7 @@ describe("read routes", () => {
     const surface = createManagementSurface({
       monque: createManagementMonque({
         getJob: read,
-        getJobsWithCursor: read,
+        listJobs: read,
         getQueueStats: read,
       }),
     });
@@ -119,8 +118,8 @@ describe("read routes", () => {
 
       const surface = createManagementSurface({
         monque: createManagementMonque({
-          getJobsWithCursor: reject,
-          getJobSummariesWithCursor: reject,
+          listJobs: reject,
+          listJobSummaries: reject,
           getQueueStats: reject,
           getQueueViewSummaries: reject,
         }),

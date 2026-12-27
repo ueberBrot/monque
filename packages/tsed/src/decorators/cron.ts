@@ -1,6 +1,6 @@
 import type { CronDecoratorOptions } from "@/decorators/types.js";
 
-import { appendJobMetadata } from "./append-job-metadata.js";
+import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
 
 /**
  * Registers a method as a worker, and adds its recurring job when the application starts.
@@ -23,14 +23,14 @@ import { appendJobMetadata } from "./append-job-metadata.js";
  */
 export const Cron = function Cron(
   pattern: string,
-  options?: CronDecoratorOptions,
+  options: CronDecoratorOptions = {},
 ): MethodDecorator {
   return (target, method) => {
     appendJobMetadata(target, {
       pattern,
       method,
-      name: options?.name === undefined || options.name === "" ? String(method) : options.name,
-      opts: options ?? {},
+      ...nameOf(options.name === undefined || options.name === "" ? String(method) : options.name),
+      opts: options,
     });
   };
 };

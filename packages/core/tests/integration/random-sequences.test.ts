@@ -340,8 +340,8 @@ describe("random call sequences", () => {
     const monque = await createScheduler(collectionName, { skipIndexCreation: false });
     const received: string[] = [];
     const heldJob = holdJobs(monque, received);
-    const job = { name: "work", data: {}, uniqueKey: "shared" };
-    const enqueue = async () => await monque.enqueue(job.name, job.data, job);
+    const job = { job: "work", data: {}, uniqueKey: "shared" };
+    const enqueue = async () => await monque.enqueue(job.job, job.data, job);
 
     return {
       received,

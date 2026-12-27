@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { JobHandler } from "@/jobs";
-import type { MonqueInstrumentation, MonqueOperation, WorkerOptions } from "@/scheduler/types.js";
+import { defineJob } from "@/scheduler/define-job.js";
+import type { MonqueInstrumentation, MonqueOperation } from "@/scheduler/types.js";
 import { fakeCursor, JobFactoryHelpers, makeScheduler } from "@tests/factories";
 import { recordOperations } from "@tests/setup/telemetry.js";
 
@@ -11,7 +12,7 @@ const NAME = "email";
 const makeSchedulerWithJob = async (
   instrumentation: MonqueInstrumentation,
   handler: JobHandler,
-  workerOptions?: WorkerOptions,
+  definition = defineJob<unknown>(NAME),
 ) => {
   const { scheduler, mockCollection } = makeScheduler(instrumentation);
   const due = [{ worker: NAME, nextRunAt: new Date(0) }];
@@ -20,7 +21,7 @@ const makeSchedulerWithJob = async (
     .mockResolvedValueOnce(JobFactoryHelpers.processing({ name: NAME }))
     .mockResolvedValue(null);
   await scheduler.initialize();
-  scheduler.register(NAME, handler, { concurrency: 1, ...workerOptions });
+  scheduler.register(definition, handler, { concurrency: 1 });
 
   return scheduler;
 };
@@ -38,7 +39,9 @@ describe("instrumentation", () => {
         await Promise.resolve();
         handled.resolve(surrounding.getStore());
       },
-      { schema: { "~standard": { version: 1, vendor: "test", validate: (value) => ({ value }) } } },
+      defineJob(NAME, {
+        schema: { "~standard": { version: 1, vendor: "test", validate: (value) => ({ value }) } },
+      }),
     );
 
     await surrounding.run("request", async () => {

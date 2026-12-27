@@ -2,7 +2,7 @@ import * as fc from "fast-check";
 import { Long } from "mongodb";
 import { describe, expect, it } from "vite-plus/test";
 
-import { CursorDirection, JobCursorSortDirection, JobCursorSortField, JobStatus } from "@/jobs";
+import { JobStatus } from "@/jobs";
 import type { CursorOptions, CursorPage, JobCursorSort } from "@/jobs";
 import type { Monque } from "@/scheduler";
 import { InvalidCursorError } from "@/shared";
@@ -11,7 +11,7 @@ import { JobFactory } from "@tests/factories";
 import { requireValue } from "@tests/setup/require-value.js";
 
 const readPages = async (monque: Monque, options: CursorOptions): Promise<CursorPage<number>[]> => {
-  const page = await monque.getJobsWithCursor<number>(options);
+  const page = await monque.listJobs<number>(options);
   const more = options.direction ? page.hasPreviousPage : page.hasNextPage;
 
   return more && page.cursor !== null
@@ -46,12 +46,11 @@ interface ListedJob {
 }
 
 const compareBy = (sort: JobCursorSort | undefined) => {
-  const { by, direction } = sort ?? { by: JobCursorSortField.IDENTIFIER, direction: "asc" };
-  const sign = direction === JobCursorSortDirection.ASC ? 1 : -1;
+  const { by, direction } = sort ?? { by: "identifier", direction: "asc" };
+  const sign = direction === "asc" ? 1 : -1;
 
   return (left: ListedJob, right: ListedJob) => {
-    const difference =
-      by === JobCursorSortField.IDENTIFIER ? 0 : left.dates[by].place - right.dates[by].place;
+    const difference = by === "identifier" ? 0 : left.dates[by].place - right.dates[by].place;
 
     return sign * (difference || left.data - right.data);
   };
@@ -73,8 +72,8 @@ describe("cursor pagination", () => {
         fc.integer({ min: 1, max: 6 }),
         fc.option(
           fc.record({
-            by: fc.constantFrom(...Object.values(JobCursorSortField)),
-            direction: fc.constantFrom(...Object.values(JobCursorSortDirection)),
+            by: fc.constantFrom("identifier", "createdAt", "updatedAt", "nextRunAt"),
+            direction: fc.constantFrom("asc", "desc"),
           }),
           { nil: undefined },
         ),
@@ -112,7 +111,7 @@ describe("cursor pagination", () => {
           const back = await readPages(monque, {
             ...options,
             cursor: requireValue(pages.at(-1)?.cursor),
-            direction: CursorDirection.BACKWARD,
+            direction: "backward",
           });
 
           expect(back.map((page) => page.jobs.map(({ data }) => data).toReversed())).toStrictEqual(
@@ -129,10 +128,10 @@ describe("cursor pagination", () => {
     await collection.insertMany(JobFactory.buildList(2));
     await collection.updateMany({}, [{ $set: { nextRunAt: "1700000000000" } }]);
     const sort = { by: "nextRunAt", direction: "desc" } as const;
-    const { cursor, hasNextPage } = await monque.getJobsWithCursor({ limit: 1, sort });
+    const { cursor, hasNextPage } = await monque.listJobs({ limit: 1, sort });
 
     expect(hasNextPage).toBe(true);
-    await expect(monque.getJobsWithCursor({ limit: 1, sort, cursor })).rejects.toBeInstanceOf(
+    await expect(monque.listJobs({ limit: 1, sort, cursor })).rejects.toBeInstanceOf(
       InvalidCursorError,
     );
   });
@@ -155,9 +154,9 @@ describe("cursor pagination", () => {
   it("omits payloads from summaries, which share the cursors of full pages", async () => {
     const { monque, collection } = await suite.create();
     await collection.insertMany(JobFactory.buildList(5));
-    const full = await monque.getJobsWithCursor({ limit: 2 });
+    const full = await monque.listJobs({ limit: 2 });
 
-    await expect(monque.getJobSummariesWithCursor({ limit: 2 })).resolves.toStrictEqual({
+    await expect(monque.listJobSummaries({ limit: 2 })).resolves.toStrictEqual({
       ...full,
       jobs: full.jobs.map(({ data: _data, ...job }) => job),
     });

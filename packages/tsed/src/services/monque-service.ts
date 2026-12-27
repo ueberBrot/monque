@@ -2,18 +2,18 @@ import type {
   BulkOperationResult,
   CursorOptions,
   CursorPage,
+  DefinedCursorOptions,
   EnqueueBatch,
   EnqueueManyResult,
   EnqueueOptions,
-  JobDefinition,
   JobPayload,
+  JobReference,
   JobSelector,
   JobSummaryPage,
   DeleteJobOptions,
   JobWriteOptions,
   Monque,
-  NowOptions,
-  PersistedJob,
+  Job,
   RetryJobOptions,
   ProcessingState,
   QueueStats,
@@ -71,28 +71,19 @@ export class MonqueService {
    * unchanged.
    */
   async enqueue<T>(
-    job: string | JobDefinition<T, unknown>,
+    job: JobReference<T>,
     data: JobPayload<T>,
     options?: EnqueueOptions,
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     return await this.monque.enqueue<T>(job, data, options);
   }
 
   /** Add several jobs with one write. */
-  async enqueueMany<Definitions extends readonly unknown[]>(
-    jobs: EnqueueBatch<Definitions>,
+  async enqueueMany<References extends readonly unknown[]>(
+    jobs: EnqueueBatch<References>,
     options?: JobWriteOptions,
   ): Promise<EnqueueManyResult> {
     return await this.monque.enqueueMany(jobs, options);
-  }
-
-  /** Add a job that is due now. */
-  async now<T>(
-    job: string | JobDefinition<T, unknown>,
-    data: JobPayload<T>,
-    options?: NowOptions,
-  ): Promise<PersistedJob<T>> {
-    return await this.monque.now<T>(job, data, options);
   }
 
   /**
@@ -102,25 +93,25 @@ export class MonqueService {
    */
   async schedule<T>(
     cron: string,
-    job: string | JobDefinition<T, unknown>,
+    job: JobReference<T>,
     data: JobPayload<T>,
     options?: ScheduleOptions,
-  ): Promise<PersistedJob<T>> {
+  ): Promise<Job<T>> {
     return await this.monque.schedule<T>(cron, job, data, options);
   }
 
   /** Cancel a pending job. Returns `null` if the job does not exist. */
-  async cancelJob(jobId: string): Promise<PersistedJob | null> {
+  async cancelJob(jobId: ObjectId | string): Promise<Job | null> {
     return await this.monque.cancelJob(jobId);
   }
 
   /** Run a failed or cancelled job again. Returns `null` if the job does not exist. */
-  async retryJob(jobId: string, options?: RetryJobOptions): Promise<PersistedJob | null> {
+  async retryJob(jobId: ObjectId | string, options?: RetryJobOptions): Promise<Job | null> {
     return await this.monque.retryJob(jobId, options);
   }
 
   /** Change the date of a pending job. Returns `null` if the job does not exist. */
-  async rescheduleJob(jobId: string, runAt: Date): Promise<PersistedJob | null> {
+  async rescheduleJob(jobId: ObjectId | string, runAt: Date): Promise<Job | null> {
     return await this.monque.rescheduleJob(jobId, runAt);
   }
 
@@ -128,12 +119,12 @@ export class MonqueService {
    * Change the priority of a pending job, also for its later runs. Returns `null` if the job does not
    * exist.
    */
-  async setJobPriority(jobId: string, priority: number): Promise<PersistedJob | null> {
+  async setJobPriority(jobId: ObjectId | string, priority: number): Promise<Job | null> {
     return await this.monque.setJobPriority(jobId, priority);
   }
 
   /** Delete a job. Returns `false` if the job does not exist. */
-  async deleteJob(jobId: string, options?: DeleteJobOptions): Promise<boolean> {
+  async deleteJob(jobId: ObjectId | string, options?: DeleteJobOptions): Promise<boolean> {
     return await this.monque.deleteJob(jobId, options);
   }
 
@@ -156,18 +147,20 @@ export class MonqueService {
   }
 
   /** Read a job. Returns `null` if the job does not exist or the ID is not valid. */
-  async getJob<T>(jobId: string | ObjectId): Promise<PersistedJob<T> | null> {
+  async getJob<T = unknown>(jobId: ObjectId | string): Promise<Job<T> | null> {
     return await this.monque.getJob(jobId);
   }
 
   /** Read one page of jobs. Pass its `cursor` to read the next page. */
-  async getJobsWithCursor<T>(options?: CursorOptions): Promise<CursorPage<T>> {
-    return await this.monque.getJobsWithCursor(options);
+  async listJobs<T>(options: DefinedCursorOptions<T>): Promise<CursorPage<T>>;
+  async listJobs<T = unknown>(options?: CursorOptions): Promise<CursorPage<T>>;
+  async listJobs<T>(options?: CursorOptions): Promise<CursorPage<T>> {
+    return await this.monque.listJobs(options);
   }
 
   /** Read one page of jobs without their payloads. */
-  async getJobSummariesWithCursor(options?: CursorOptions): Promise<JobSummaryPage> {
-    return await this.monque.getJobSummariesWithCursor(options);
+  async listJobSummaries(options?: CursorOptions): Promise<JobSummaryPage> {
+    return await this.monque.listJobSummaries(options);
   }
 
   /** Count the jobs of each status, for all jobs or for one name. */
@@ -182,24 +175,24 @@ export class MonqueService {
     return await this.monque.getQueueViewSummaries(filter);
   }
 
-  /** Claim no more jobs, for one job name or for all. Running jobs continue. */
-  pause(name?: string): void {
-    this.monque.pause(name);
+  /** Claim no more jobs, for one job or for all. Running jobs continue. */
+  pause(job?: JobReference): void {
+    this.monque.pause(job);
   }
 
-  /** Claim jobs again, for one job name or for all. */
-  resume(name?: string): void {
-    this.monque.resume(name);
+  /** Claim jobs again, for one job or for all. */
+  resume(job?: JobReference): void {
+    this.monque.resume(job);
   }
 
-  /** Whether the scheduler, or the worker of this name, is paused. */
-  isPaused(name?: string): boolean {
-    return this.monque.isPaused(name);
+  /** Whether the scheduler, or the worker of this job, is paused. */
+  isPaused(job?: JobReference): boolean {
+    return this.monque.isPaused(job);
   }
 
-  /** The ID and the pause state of the scheduler, or of the worker of this name. */
-  getProcessingState(name?: string): ProcessingState {
-    return this.monque.getProcessingState(name);
+  /** The ID and the pause state of the scheduler, or of the worker of this job. */
+  getProcessingState(job?: JobReference): ProcessingState {
+    return this.monque.getProcessingState(job);
   }
 
   /** Whether the scheduler runs. Always `false` with `disableJobProcessing`. */

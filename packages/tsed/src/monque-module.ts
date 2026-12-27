@@ -1,5 +1,4 @@
 import { Monque, WorkerRegistrationError } from "@monque/core";
-import type { DefinedWorkerOptions } from "@monque/core";
 import { Configuration, Inject, InjectorService, LOGGER, Module, ProviderScope } from "@tsed/di";
 import type { OnDestroy, OnInit, Provider } from "@tsed/di";
 
@@ -131,24 +130,12 @@ export class MonqueModule implements OnInit, OnDestroy {
           controller,
         });
 
+        logger.debug(`Monque: Registering job "${fullName}"`);
+        monque.register(metadata.definition ?? fullName, handler, metadata.opts);
+
         if ("pattern" in metadata) {
-          const { pattern, opts } = metadata;
-          logger.debug(`Monque: Registering cron job "${fullName}" (${pattern})`);
-
-          monque.register(fullName, handler, opts);
           // oxlint-disable-next-line eslint/no-await-in-loop -- A rejected schedule must stop startup before later jobs are saved.
-          await monque.schedule(pattern, fullName, {}, opts);
-        } else {
-          const { definition, opts } = metadata;
-          logger.debug(`Monque: Registering job "${fullName}"`);
-
-          if (definition) {
-            // SAFETY: `@Job` allows no schema in the options of a definition.
-            // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The metadata does not have this rule in its type.
-            monque.register(definition, handler, opts as DefinedWorkerOptions);
-          } else {
-            monque.register(fullName, handler, opts);
-          }
+          await monque.schedule(metadata.pattern, fullName, null, metadata.opts);
         }
       }
     }

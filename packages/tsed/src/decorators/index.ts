@@ -4,10 +4,4 @@ export { Job } from "./job.js";
 
 export { JobController } from "./job-controller.js";
 
-export type {
-  CronDecoratorOptions,
-  CronMetadata,
-  JobDecoratorOptions,
-  JobMetadata,
-  JobStore,
-} from "./types.js";
+export type { CronDecoratorOptions, CronMetadata, JobMetadata, JobStore } from "./types.js";
