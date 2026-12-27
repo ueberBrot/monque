@@ -2,12 +2,6 @@ name: Deploy Docs to GitHub Pages
 
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        description: Branch with the documentation of the latest stable release.
-        type: choice
-        options: [release/1.x, main]
-        required: true
   workflow_call:
 
 permissions: {}
@@ -18,32 +12,60 @@ concurrency:
 
 jobs:
   build:
-    name: Build Docs
+    name: Build Docs (${{ matrix.line }})
     runs-on: ubuntu-26.04
     permissions:
       contents: read
     timeout-minutes: 10
+    strategy:
+      matrix:
+        # The latest stable release is at `/monque`. Before 2.0.0, that is 1.x.
+        include:
+          - line: 2.x
+            ref: ${{ github.sha }}
+            base: /monque
+            base-before-2: /monque/next
+          - line: 1.x
+            ref: release/1.x
+            base: /monque/v1
+            base-before-2: /monque
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.ref }}
+          ref: ${{ matrix.ref }}
           # Starlight reads each page's last commit; shallow history dates every page at HEAD.
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Select the base path
+        env:
+          BASE: ${{ matrix.base }}
+          BASE_BEFORE_2: ${{ matrix.base-before-2 }}
+        run: |
+          version=$(git show "$GITHUB_SHA:packages/core/package.json" | jq -r .version)
+          if [[ $version == 1.* || $version == 2.0.0-* ]]; then
+            BASE=$BASE_BEFORE_2
+          fi
+          echo "DOCS_BASE=$BASE" >> "$GITHUB_ENV"
+
       - name: Setup Vite+
         uses: ./.github/actions/setup-vite-plus
-        with:
-          task-cache: "true"
 
-      - name: Build packages
+      - name: Build docs
         run: vp run @monque/docs#build
 
+      - name: Move the docs to their path
+        run: |
+          mkdir -p "site$DOCS_BASE"
+          cp -R apps/docs/dist/. "site$DOCS_BASE"
+
       - name: Upload docs
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: apps/docs/dist
+          name: docs-${{ matrix.line }}
+          path: site
+          if-no-files-found: error
 
   deploy:
     needs: build
@@ -56,6 +78,18 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Download docs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: docs-*
+          merge-multiple: true
+          path: site
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site/monque
+
       - name: Deploy Docs to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

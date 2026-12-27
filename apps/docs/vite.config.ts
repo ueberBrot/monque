@@ -19,6 +19,7 @@ export default defineConfig({
         command: "astro build",
         dependsOn: [{ task: "build", from: ["dependencies", "devDependencies"] }],
         cache: {
+          env: ["DOCS_BASE"],
           input: [...astroInputs, "!dist", "!dist/**"],
           output: ["dist/**"],
         },

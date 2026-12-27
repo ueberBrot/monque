@@ -16,12 +16,13 @@ collection, and workers in one or more processes run them. A Dashboard and a Man
 and let you retry, cancel or change them.
 
 This branch contains Monque 2.0, which is not released yet. The public documentation and the `latest` packages
-belong to `@monque/core` 1.22. Their source is on [release/1.x](https://github.com/ueberBrot/monque/tree/release/1.x), and the guides for
-2.0 are in [apps/docs](./apps/docs/src/content/docs).
+belong to `@monque/core` 1.22. Their source is on
+[release/1.x](https://github.com/ueberBrot/monque/tree/release/1.x). The guides for 2.0 are at
+[/monque/next/](https://ueberBrot.github.io/monque/next/).
 
 [Documentation](https://ueberBrot.github.io/monque/) ·
 [Quick start](https://ueberBrot.github.io/monque/getting-started/quick-start/) ·
-[Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/)
+[Dashboard](https://ueberBrot.github.io/monque/dashboard/express/)
 
 ## Quick start
 
@@ -66,7 +67,7 @@ process.once("SIGTERM", shutdown);
 - Add a job in [your own MongoDB transaction](https://ueberBrot.github.io/monque/core-concepts/jobs/#add-jobs-in-a-transaction).
 - [Retry](https://ueberBrot.github.io/monque/core-concepts/retry/) failed jobs with a growing delay.
 - Run a job again if [its process crashes](https://ueberBrot.github.io/monque/advanced/heartbeat/).
-- See and change jobs in a [Dashboard](https://ueberBrot.github.io/monque/dashboard/setup/).
+- See and change jobs in a [Dashboard](https://ueberBrot.github.io/monque/dashboard/express/).
 
 A job can run more than once, for example after a crash. Write workers that are
 [safe to repeat](https://ueberBrot.github.io/monque/core-concepts/jobs/#write-handlers-that-are-safe-to-repeat).
@@ -138,12 +139,19 @@ choose updates in Taze and refresh `bun.lock`.
 
 The documentation site is in [apps/docs](./apps/docs). `vp run @monque/docs#dev` starts it on your computer.
 
-The public site describes the latest stable release. Each stable release from `main` publishes it. A prerelease
-does not. Until 2.0.0 is out, the documentation of the latest stable release is on `release/1.x`. To publish it
-again, run:
+The public site shows two versions:
+
+| Address         | Until `2.0.0` is out | After `2.0.0`      |
+| --------------- | -------------------- | ------------------ |
+| `/monque/`      | 1.x, `release/1.x`   | 2.x, `main`        |
+| `/monque/next/` | 2.0, `main`          | not used           |
+| `/monque/v1/`   | not used             | 1.x, `release/1.x` |
+
+Each release from `main` publishes both versions. After a 1.x release or a correction of the docs, publish them by
+hand:
 
 ```bash
-gh workflow run deploy-docs.yml --ref main -f ref=release/1.x
+gh workflow run deploy-docs.yml --ref main
 ```
 
 ## Inspired by

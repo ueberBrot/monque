@@ -1,9 +1,11 @@
 ---
-const version = __MONQUE_CORE_VERSION__;
+const version = import.meta.env.BASE_URL.startsWith("/monque/next")
+  ? "next"
+  : `v${__MONQUE_CORE_VERSION__}`;
 ---
 
 <span class="monque-version" aria-label={`Version ${version}`} translate="no">
-  v{version}
+  {version}
 </span>
 
 <style>
