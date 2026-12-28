@@ -1,5 +1,5 @@
 import type { MonqueOptions } from "@monque/core";
-import { Monque } from "@monque/core";
+import { Monque, MonqueError } from "@monque/core";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -54,10 +54,18 @@ const makeScoped = Effect.fnUntraced(function* acquireScheduler(
     instrumentation: telemetry.instrumentation,
   };
 
-  const { monque, shutdownTimeout } = yield* Effect.try(() => ({
-    monque: new Monque(db, withRuntime(options, runtime)),
-    shutdownTimeout: options.shutdownTimeout ?? 30_000,
-  })).pipe(classifyWith(failure.base));
+  const { monque, shutdownTimeout } = yield* Effect.try(() => {
+    if ("instrumentation" in options) {
+      throw new MonqueError(
+        "Remove the instrumentation option. The scheduler uses the tracer and the metrics of its Effect.",
+      );
+    }
+
+    return {
+      monque: new Monque(db, withRuntime(options, runtime)),
+      shutdownTimeout: options.shutdownTimeout ?? 30_000,
+    };
+  }).pipe(classifyWith(failure.base));
 
   const events = makeEvents(monque);
   const scheduler = makeScheduler(monque, events, telemetry);

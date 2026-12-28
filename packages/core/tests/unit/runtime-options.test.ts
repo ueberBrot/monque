@@ -37,7 +37,7 @@ describe("runtime options", () => {
     },
     { name: "maxConcurrency", step: "Replace maxConcurrency with instanceConcurrency." },
     { name: "maxRetries", step: "Replace maxRetries with maxAttempts." },
-    { name: "lockTimeout", step: "Replace lockTimeout with leaseDuration." },
+    { name: "lockTimeout", step: "Remove lockTimeout." },
     { name: "statsCacheTtlMs", step: "Replace statsCacheTtlMs with statsCacheTtl." },
     { name: "heartbeatInterval", step: "Remove heartbeatInterval." },
     { name: "recoverStaleJobs", step: "Remove recoverStaleJobs." },
@@ -50,7 +50,7 @@ describe("runtime options", () => {
     const inherited: unknown = Object.create({ lockTimeout: 600_000, maxRetries: 3 });
 
     expect(() => new Monque(db, fromAny<MonqueOptions, unknown>(inherited))).toThrow(
-      "Replace maxRetries with maxAttempts. Replace lockTimeout with leaseDuration.",
+      "Replace maxRetries with maxAttempts. Remove lockTimeout.",
     );
   });
 
@@ -60,7 +60,7 @@ describe("runtime options", () => {
 
     expect(() => {
       monque.register("email", async () => {}, options);
-    }).toThrow("Replace maxRetries with maxAttempts.");
+    }).toThrow(objectContainingMatcher({ name: "WorkerRegistrationError", jobName: "email" }));
   });
 
   it.each([

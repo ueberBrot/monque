@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { MonqueError } from "@/shared";
 
 import { MAX_TIMER_DELAY } from "./timers.js";
-import type { MonqueOptions, RetryOptions, WorkerOptions } from "./types.js";
+import type { MonqueOptions, RetryOptions } from "./types.js";
 
 type OptionWithoutDefault = "maxBackoffDelay" | "instanceConcurrency";
 
@@ -36,25 +36,23 @@ const MAX_PAYLOAD_SIZE = 16 * 1024 * 1024 - 64 * 1024;
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
 
-/** Options of 1.x with their new names, or `null` for an option without a replacement. */
+/** Options of 1.x, and what to do about each one. */
 const REMOVED_OPTIONS = {
-  workerConcurrency: "defaultWorkerConcurrency",
-  defaultConcurrency: "defaultWorkerConcurrency",
-  maxConcurrency: "instanceConcurrency",
-  maxRetries: "maxAttempts",
-  lockTimeout: "leaseDuration",
-  statsCacheTtlMs: "statsCacheTtl",
-  heartbeatInterval: null,
-  recoverStaleJobs: null,
-} satisfies Record<string, keyof MonqueOptions | null>;
+  workerConcurrency: "Replace workerConcurrency with defaultWorkerConcurrency.",
+  defaultConcurrency: "Replace defaultConcurrency with defaultWorkerConcurrency.",
+  maxConcurrency: "Replace maxConcurrency with instanceConcurrency.",
+  maxRetries: "Replace maxRetries with maxAttempts.",
+  lockTimeout: "Remove lockTimeout. A job can now run longer than its lease, see leaseDuration.",
+  statsCacheTtlMs: "Replace statsCacheTtlMs with statsCacheTtl.",
+  heartbeatInterval: "Remove heartbeatInterval.",
+  recoverStaleJobs: "Remove recoverStaleJobs.",
+};
 
 /** TypeScript accepts these names in a variable, and their values would be lost without a sign. */
-export const rejectRemovedOptions = (options: MonqueOptions | WorkerOptions): void => {
+const rejectRemovedOptions = (options: MonqueOptions): void => {
   const steps = Object.entries(REMOVED_OPTIONS)
     .filter(([name]) => name in options)
-    .map(([name, replacement]) =>
-      replacement === null ? `Remove ${name}.` : `Replace ${name} with ${replacement}.`,
-    );
+    .map(([, step]) => step);
 
   if (steps.length > 0) {
     throw new MonqueError(`Some options of 1.x are gone. ${steps.join(" ")}`);

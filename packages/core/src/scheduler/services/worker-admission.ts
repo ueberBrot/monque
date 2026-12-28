@@ -4,7 +4,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { JobHandler, QueueViewWorkerSummary } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";
 
-import { rejectRemovedOptions, validateIntegerOption, validateRetryOptions } from "../options.js";
+import { validateIntegerOption, validateRetryOptions } from "../options.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { ProcessingState, RetryOptions, WorkerOptions } from "../types.js";
 
@@ -63,12 +63,18 @@ export class WorkerAdmission {
     schema?: StandardSchemaV1<unknown, T>,
   ): void {
     validateJobName(name);
-    rejectRemovedOptions(options);
 
-    // Without this, a caller without types would lose the validation.
+    // TypeScript accepts these options of 1.x in a variable. Ignored, they would change how a job runs.
     if ("schema" in options) {
       throw new WorkerRegistrationError(
         `register() has no schema option. Use defineJob("${name}", { schema }) instead.`,
+        name,
+      );
+    }
+
+    if ("maxRetries" in options) {
+      throw new WorkerRegistrationError(
+        `The worker of "${name}" has the option maxRetries of 1.x. Use maxAttempts instead.`,
         name,
       );
     }

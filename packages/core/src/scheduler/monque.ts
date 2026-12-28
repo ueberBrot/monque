@@ -524,7 +524,8 @@ export class Monque extends EventEmitter {
    * scheduler options
    * @throws {SchedulerStateError} If the scheduler is disposed
    * @throws {InvalidJobIdentifierError} If the name is not valid
-   * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
+   * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`, or if the
+   * options contain `schema` or `maxRetries` of 1.x
    *
    * @example
    * ```typescript

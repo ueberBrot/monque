@@ -47,13 +47,17 @@ describe("scheduler options", () => {
     }),
   );
 
-  it.effect("cannot have a name of 1.x", () =>
+  it.effect.each([
+    { options: { lockTimeout: 600_000 }, step: "Remove lockTimeout." },
+    { options: { instrumentation: undefined }, step: "Remove the instrumentation option." },
+  ])("cannot have the names of 1.x in $options", ({ options, step }) =>
     Effect.gen(function* useOldName() {
-      const options = { skipIndexCreation: true, lockTimeout: 600_000 };
-      const error = yield* Effect.flip(MonqueScheduler.make(fakeDb(), options));
+      const error = yield* Effect.flip(
+        MonqueScheduler.make(fakeDb(), { skipIndexCreation: true, ...options }),
+      );
 
       expect(error).toBeInstanceOf(MonqueError);
-      expect(error.message).toContain("Replace lockTimeout with leaseDuration.");
+      expect(error.message).toContain(step);
     }),
   );
 
