@@ -159,6 +159,11 @@ export const createManagementHandler = function createManagementHandler<TContext
     request: Request,
     requestOptions: Partial<ManagementRequestOptions<TContext>> = {},
   ): Promise<Response | undefined> => {
+    // Ignored, it would answer below another path, where a rule of the host for the old path does not match.
+    if ("prefix" in requestOptions) {
+      throw new TypeError("The prefix option is gone. Use basePath instead");
+    }
+
     const prefix = toPrefix(requestOptions.basePath ?? options.basePath ?? "");
     const { pathname } = new URL(request.url);
 
