@@ -1,5 +1,14 @@
 # @monque/management-express
 
+## 2.0.0-next.1
+
+### Major Changes
+
+- [#813](https://github.com/ueberBrot/monque/pull/813) [`0aa5ff5`](https://github.com/ueberBrot/monque/commit/0aa5ff5f629e4082c2bd95ab8daf6bd5afb1a507) - The Management API throws a `TypeError` for removed options. `2.0.0-next.0` ignored them without a warning.
+
+  - `@monque/management` rejects `prefix` in the options of a request, and `@monque/management-effect` in its options. The ignored option put the API at the root, where a rule for the old path did not protect it.
+  - `@monque/management-effect` and `@monque/management-express` reject `context`.
+
 ## 2.0.0-next.0
 
 ### Major Changes

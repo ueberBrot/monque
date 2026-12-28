@@ -1,5 +1,11 @@
 # @monque/core
 
+## 2.0.0-next.1
+
+### Major Changes
+
+- [#813](https://github.com/ueberBrot/monque/pull/813) [`0aa5ff5`](https://github.com/ueberBrot/monque/commit/0aa5ff5f629e4082c2bd95ab8daf6bd5afb1a507) - The scheduler throws a `MonqueError` for an option of 1.x that no longer exists, for example `lockTimeout`, and `register()` and `@Job` throw a `WorkerRegistrationError` for `maxRetries`. The error says what to do. `@Cron` also rejects `session`. `MonqueScheduler.make()` of `@monque/effect` also fails for `instrumentation`. `2.0.0-next.0` ignored these options without a warning, so a job with `maxRetries: 1` ran up to ten times.
+
 ## 2.0.0-next.0
 
 ### Major Changes
