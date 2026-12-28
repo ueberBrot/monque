@@ -1,3 +1,4 @@
+import { WorkerRegistrationError } from "@monque/core";
 import type { JobReference } from "@monque/core";
 
 import { appendJobMetadata, nameOf } from "./append-job-metadata.js";
@@ -9,6 +10,7 @@ import type { CronDecoratorOptions, JobDecoratorTarget, MethodOf } from "./types
  *
  * @param pattern - Cron expression with five fields, or a name such as `@daily`
  * @param options - Job name, schedule options and worker options
+ * @throws {WorkerRegistrationError} If the options contain `session` of 1.x
  *
  * @example
  * ```typescript
@@ -27,6 +29,14 @@ export function Cron<Name extends JobReference<null> = string>(
 ): MethodOf<Name>;
 export function Cron(pattern: string, options: CronDecoratorOptions = {}) {
   return (target: JobDecoratorTarget, method: string | symbol): void => {
+    // Ignored, the recurring job would stay if the transaction rolls back.
+    if ("session" in options) {
+      throw new WorkerRegistrationError(
+        `The @Cron job of the method "${String(method)}" has the option session of 1.x. Use @Job, and pass the session to MonqueService.schedule().`,
+        String(method),
+      );
+    }
+
     appendJobMetadata(target, {
       pattern,
       method,
