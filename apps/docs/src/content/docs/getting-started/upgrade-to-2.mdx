@@ -17,6 +17,7 @@ use the new `@monque/effect` package. Each section below tells you when it appli
    1.x scheduler that has no `leaseDuration`: set `leaseDuration: 300_000` and remove `heartbeatInterval`.
    Then wait until the jobs that started before this change are finished. Otherwise 2.0
    can start them a second time. See [Leases](#leases) if your handlers block the event loop.
+3. If you use recurring jobs without a `uniqueKey`, [give them a key](#jobs-without-a-unique-key).
 
 ## Install 2.0
 
@@ -30,17 +31,6 @@ MongoDB driver 7.8 and later 7.x releases, and 6.22 and later 6.x releases. To s
 
 You can upgrade one process after the other, if all of them run at least core 1.18. With an older
 core, a job can run a second time or wait behind all other jobs.
-
-If you upgrade all processes at once, change the database in this order:
-
-1. Stop all 1.x processes.
-2. [Delete the recurring jobs without a `uniqueKey`](#recurring-jobs) that your code schedules again.
-   Otherwise the old and the new job run at the same time.
-3. Start 2.0.
-4. After 30 minutes, repeat step 2. It now also finds the jobs of 1.x processes that were killed.
-5. [Drop the indexes](#indexes) that 2.0 does not use.
-
-If you upgrade one process after the other, do steps 2, 4 and 5 when no 1.x process runs anymore.
 
 While both versions run, a page cursor of one version can fail in the other with
 `InvalidCursorError`. Load the first page again in that case.
@@ -225,25 +215,33 @@ call `schedule()` for it.
 While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
 worker plans the next run with the values from the start of the current run.
 
-Recurring jobs that 1.x stored without a `uniqueKey` continue to run next to the new job. When no 1.x
-process runs anymore, find them in `mongosh`. If you set `collectionName`, use that name instead of
-`monque_jobs`:
+### Jobs without a unique key
 
-```js
-const old = { repeatInterval: { $gt: "" }, uniqueKey: { $exists: false }, status: "pending" };
+A recurring job that 1.x stored without a `uniqueKey` continues to run next to the new job. To prevent this,
+give the old job its key before you start 2.0. `schedule()` then changes this job and adds no other one.
 
-db.monque_jobs.find(old, { name: 1, data: 1, repeatInterval: 1, timezone: 1, nextRunAt: 1 });
-```
+1. Find the old jobs in `mongosh`. If you set `collectionName`, use that name instead of `monque_jobs`:
 
-Then delete each job that your code now schedules with a `uniqueKey`. Select it by its ID, because other
-jobs with the same name can have another payload. If its `nextRunAt` is in the past, a run is due. Delete
-the job after this run, or the run is lost:
+   ```js
+   const old = { repeatInterval: { $gt: "" }, uniqueKey: { $exists: false } };
 
-```js
-db.monque_jobs.deleteMany({ ...old, _id: { $in: [ObjectId("...")] } });
-```
+   db.monque_jobs.find({ ...old, status: { $in: ["pending", "processing"] } });
+   ```
 
-A job that runs at that moment stays, so repeat both commands later.
+2. Set the key that your code now passes to `schedule()`:
+
+   ```js
+   db.monque_jobs.updateOne({ ...old, _id: ObjectId("...") }, { $set: { uniqueKey: "report" } });
+   ```
+
+3. Each call of `schedule()` in 1.x added another job, so several jobs can have the same name and payload.
+   Keep the one with the key, and delete the others:
+
+   ```js
+   db.monque_jobs.deleteMany({ ...old, status: "pending", _id: { $in: [ObjectId("...")] } });
+   ```
+
+4. If a 1.x process starts after this or still runs one of the other jobs, repeat these steps.
 
 ### Cron expressions
 
@@ -519,7 +517,7 @@ With `@monque/management-effect`:
 - `@Cron` throws a `WorkerRegistrationError` for the option `session`, which is gone. To add a recurring job
   in a transaction, use `@Job` instead of `@Cron`, and call `MonqueService.schedule()` with the session in the transaction.
 - The default `uniqueKey` of a `@Cron` job is `cron:` and its full name. If you did not set a `uniqueKey` in 1.x,
-  [delete the old jobs](#recurring-jobs).
+  [give the old jobs this key](#jobs-without-a-unique-key).
 - The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.
 - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`,
   `CollectedJobMetadata` and `InjectorFn` are gone. `MonqueModule` does their work.
