@@ -227,8 +227,9 @@ give the old job a key before you start 2.0. `schedule()` then changes this job 
    db.monque_jobs.find({ ...old, status: { $in: ["pending", "processing"] } });
    ```
 
-2. 1.x added another job at each call of `schedule()`. Choose one job for each combination of name, payload,
-   `repeatInterval` and `timezone`, and give it a key. Jobs with the same name need different keys:
+2. 1.x added another job at each call of `schedule()`. For each combination of name, payload,
+   `repeatInterval` and `timezone`, choose the job with the earliest `nextRunAt`, so that no due run is lost.
+   Give it a key. Jobs with the same name need different keys:
 
    ```js
    db.monque_jobs.updateOne({ ...old, _id: ObjectId("...") }, { $set: { uniqueKey: "report" } });
