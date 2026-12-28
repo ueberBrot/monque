@@ -81,7 +81,7 @@ process.once("SIGTERM", async () => {
 ```
 
 [`dispose()`](/monque/core-concepts/workers/#stop-work-on-shutdown) waits up to `shutdownTimeout` for running
-jobs. On Kubernetes, set a longer `terminationGracePeriodSeconds`:
+jobs. Then it aborts their `signal` and waits until they end. On Kubernetes, set a longer `terminationGracePeriodSeconds`:
 
 ```yaml
 spec:

@@ -208,9 +208,8 @@ If a pending or processing recurring job has the same name and `uniqueKey`, `sch
 cron expression, timezone and payload. If a pending or processing job with this name and `uniqueKey` runs
 only once, `schedule()` throws a `JobStateError`.
 
-Remove code that cancels the old job first, or that calls `schedule()` only if it finds no job. But
-`schedule()` adds a new job if the old one is cancelled or failed. If such a job must not run again, do not
-call `schedule()` for it.
+Remove code that cancels the old job first, or that calls `schedule()` only if it finds no job. Keep such a
+check only if a cancelled or failed job must not start again, because `schedule()` then adds a new one.
 
 While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
 worker plans the next run with the values from the start of the current run.
@@ -218,7 +217,7 @@ worker plans the next run with the values from the start of the current run.
 ### Jobs without a unique key
 
 A recurring job that 1.x stored without a `uniqueKey` continues to run next to the new job. To prevent this,
-give the old job its key before you start 2.0. `schedule()` then changes this job and adds no other one.
+give the old job a key before you start 2.0. `schedule()` then changes this job and adds no other one.
 
 1. Find the old jobs in `mongosh`. If you set `collectionName`, use that name instead of `monque_jobs`:
 
@@ -228,20 +227,20 @@ give the old job its key before you start 2.0. `schedule()` then changes this jo
    db.monque_jobs.find({ ...old, status: { $in: ["pending", "processing"] } });
    ```
 
-2. Set the key that your code now passes to `schedule()`:
+2. 1.x added another job at each call of `schedule()`. Choose one job for each combination of name, payload,
+   `repeatInterval` and `timezone`, and give it a key. Jobs with the same name need different keys:
 
    ```js
    db.monque_jobs.updateOne({ ...old, _id: ObjectId("...") }, { $set: { uniqueKey: "report" } });
    ```
 
-3. Each call of `schedule()` in 1.x added another job, so several jobs can have the same name and payload.
-   Keep the one with the key, and delete the others:
+3. Pass the same keys to `schedule()` or `@Cron` in your 1.x application, and start all its processes again.
+   They then add no more jobs without a key.
+4. Repeat step 1, and delete the jobs that you no longer need. If one of them still runs, delete it later:
 
    ```js
    db.monque_jobs.deleteMany({ ...old, status: "pending", _id: { $in: [ObjectId("...")] } });
    ```
-
-4. If a 1.x process starts after this or still runs one of the other jobs, repeat these steps.
 
 ### Cron expressions
 
