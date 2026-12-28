@@ -1,6 +1,6 @@
 {
   "name": "@monque/management",
-  "version": "0.13.0",
+  "version": "2.0.0-next.0",
   "description": "HTTP API to read and change the jobs of a Monque scheduler",
   "keywords": [
     "jobs",

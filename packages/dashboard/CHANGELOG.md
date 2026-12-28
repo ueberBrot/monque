@@ -1,5 +1,55 @@
 # @monque/dashboard
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#793](https://github.com/ueberBrot/monque/pull/793) [`567ac0d`](https://github.com/ueberBrot/monque/commit/567ac0d2f5191aa5300cb319cb5924c58dd4c8cc) - The Dashboard needs version 2.0 of the Management API. If you deploy them separately, for example with the Docker image, upgrade both together.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - `getDashboardAssetMetadata()` returns all data that an adapter needs, and the package contains the Vite manifest.
+
+  - `getDashboardManifestPath` is gone. Join `getDashboardAssetDirectory()` with the `manifestPath` of the metadata.
+  - `DASHBOARD_RUNTIME_CONFIG_GLOBAL` and `DASHBOARD_RUNTIME_CONFIG_SCRIPT_ID` are gone. Read these names from the metadata.
+  - `DashboardRuntimeConfigSchema` is gone. Validate a configuration with `parseDashboardRuntimeConfig()`.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Other websites can no longer show the Dashboard in a frame, where they could trick a user into clicking its buttons. The HTML has the header `Content-Security-Policy: frame-ancestors 'self'`.
+
+  - If one of your websites shows the Dashboard in a frame, add its origin to the new option `frameAncestors` of the adapter.
+  - The Docker image sends the header too. It has no such option, so replace the header in your reverse proxy.
+  - If you serve the Dashboard with your own adapter, send the result of `getDashboardContentSecurityPolicy()` as this header.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - All Monque packages now have the same version, so upgrade them together. The [upgrade guide](https://ueberBrot.github.io/monque/getting-started/upgrade-to-2/) describes each step.
+
+  - You need Node.js 22.24 or later. Older versions of Node.js 22 have known security problems.
+  - `import` and `require()` now load the same copy of each package in Node.js. Before, an application that used both had two copies. An `instanceof` check then failed for an error of the other copy, and a job that failed with its `NonRetryableError` ran again.
+  - The exports of a module that you load with `require()` are read-only, so a test cannot replace them.
+
+### Patch Changes
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Fix problems with keyboards and screen readers.
+
+  - `/` no longer opens the command menu on German and French keyboards. Use `?`, or `K` with Ctrl or Cmd.
+  - If you close the command menu, the focus returns to the element that you were on.
+  - Screen readers announce the selected date and time of a date field.
+  - Loading placeholders stand still if the user prefers reduced motion.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Fix the display of jobs, dates and counts.
+
+  - The page of a job shows and copies payloads that contain a `Date`, `BigInt`, `Map` or `Set`.
+  - If you do not change a time in the reschedule dialog or a date filter, it stays exact. Before, a job could move one hour earlier at the end of summer time.
+  - Pages open if the address has a parameter that the Dashboard does not know, such as `utm_source`. An invalid value falls back to its default.
+  - "Select all jobs on this page" checks every selected row, also after a refresh.
+  - The list of available actions on the Health page includes pause and resume.
+  - Texts are shorter and correct for one job. "Failure limit" is now "Attempt limit".
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Pages keep their data and buttons if a refresh fails, and show the error above them. Before, one failed refresh replaced a Queue Views page or the Health page with the error.
+
+  - If the host denies access, the Dashboard hides and forgets the loaded data. Before, the data appeared again if the next refresh failed for another reason.
+  - The page of a job keeps its actions if a refresh of the permissions fails. If the permissions never loaded, it shows the error with a Retry button.
+  - If the Dashboard cannot start, the browser console shows the cause.
+
+- [#785](https://github.com/ueberBrot/monque/pull/785) [`e157b12`](https://github.com/ueberBrot/monque/commit/e157b12cfa9f2d7102456be8689607b47ad4af8e) - "Go to definition" on a type now opens the TypeScript source in the package instead of the generated declaration file.
+
 ## 0.9.1
 
 ### Patch Changes
