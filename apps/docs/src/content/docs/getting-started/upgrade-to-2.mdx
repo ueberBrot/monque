@@ -17,7 +17,6 @@ use the new `@monque/effect` package. Each section below tells you when it appli
    1.x scheduler that has no `leaseDuration`: set `leaseDuration: 300_000` and remove `heartbeatInterval`.
    Then wait until the jobs that started before this change are finished. Otherwise 2.0
    can start them a second time. See [Leases](#leases) if your handlers block the event loop.
-3. Replace `getJobs()`. See [Read jobs](#read-jobs).
 
 ## Install 2.0
 
@@ -31,6 +30,16 @@ MongoDB driver 7.8 and later 7.x releases, and 6.22 and later 6.x releases. To s
 
 You can upgrade one process after the other, if all of them run at least core 1.18. With an older
 core, a job can run a second time or wait behind all other jobs.
+
+If you upgrade all processes at once, change the database in this order:
+
+1. Stop all 1.x processes.
+2. [Delete the recurring jobs without a `uniqueKey`](#recurring-jobs) that your code schedules again.
+   Otherwise the old and the new job run at the same time.
+3. Start 2.0.
+4. [Drop the indexes](#indexes) that 2.0 does not use.
+
+If you upgrade one process after the other, do steps 2 and 4 when no 1.x process runs anymore.
 
 While both versions run, a page cursor of one version can fail in the other with
 `InvalidCursorError`. Load the first page again in that case.
@@ -136,7 +145,8 @@ telemetry, each search records a `recovery` span. See
 ## Indexes
 
 2.0 needs three fewer indexes, so every write is cheaper. It does not remove them from an existing
-collection. When no 1.x scheduler runs anymore, drop them in `mongosh`:
+collection. When no 1.x scheduler runs anymore, drop them in `mongosh`. If you set `collectionName`, use that
+name instead of `monque_jobs`:
 
 ```js
 db.monque_jobs.dropIndex("name_1_status_1");
@@ -149,8 +159,10 @@ Keep an index that queries of your own use.
 ## Job handlers
 
 A handler receives a second argument with a `signal`. It aborts when `dispose()` reaches
-`shutdownTimeout` while the job still runs. If a handler already has an optional second parameter,
-remove it, because it now receives `{ signal }`. Other handlers work without a change.
+`shutdownTimeout` while the job still runs. `stop()` does not abort it, so call `dispose()`
+[when your application stops](/monque/advanced/production-checklist/#shut-down-in-order). If a handler
+already has an optional second parameter, remove it, because it now receives `{ signal }`. Other handlers
+work without a change.
 
 ```ts
 monque.register<{ url: string }>("import", async (job, { signal }) => {
@@ -200,14 +212,18 @@ await monque.schedule("report", {}, { cron: "0 9 * * *", uniqueKey: "report" });
 ```
 
 If a pending or processing recurring job has the same name and `uniqueKey`, `schedule()` now changes its
-cron expression, timezone and payload. Remove code that cancels the old job first. If such a job runs only
-once, `schedule()` throws a `JobStateError`.
+cron expression, timezone and payload. If a job with this name and `uniqueKey` runs only once, `schedule()`
+throws a `JobStateError`.
+
+Remove code that cancels the old job first, or that calls `schedule()` only if it finds no job. But if a
+cancelled job must stay cancelled, do not call `schedule()` for it, because the call adds a new job.
 
 While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
 worker plans the next run with the values from the start of the current run.
 
 Recurring jobs that 1.x stored without a `uniqueKey` continue to run next to the new job. When no 1.x
-process runs anymore, find them in `mongosh`:
+process runs anymore, find them in `mongosh`. If you set `collectionName`, use that name instead of
+`monque_jobs`:
 
 ```js
 const old = { repeatInterval: { $gt: "" }, uniqueKey: { $exists: false }, status: "pending" };
@@ -240,22 +256,22 @@ exception, so add one.
 
 ## Read jobs
 
-`getJobs()` and `GetJobsFilter` are gone. Use `listJobs()`, which returns one page of jobs:
+`getJobs()` and `GetJobsFilter` are gone. Use `listJobs()`, which returns one page of jobs.
+Import the type `CursorPage` for a loop over all pages:
 
 ```ts
 // 1.x
 const jobs = await monque.getJobs({ status: "failed", limit: 100, skip: 100 });
 
 // 2.0
-const first = await monque.listJobs({ filter: { status: "failed" }, limit: 100 });
+let cursor: string | null = null;
+let page: CursorPage;
 
-if (first.cursor) {
-  const second = await monque.listJobs({
-    filter: { status: "failed" },
-    limit: 100,
-    cursor: first.cursor,
-  });
-}
+do {
+  page = await monque.listJobs({ filter: { status: "failed" }, limit: 100, cursor });
+  cursor = page.cursor;
+  // Use page.jobs.
+} while (page.hasNextPage);
 ```
 
 `getJobs()` sorted by `nextRunAt` and returned 100 jobs by default. `listJobs()` sorts by
@@ -389,7 +405,7 @@ With `@monque/management-express`:
 - Remove the `context` option. The hooks receive `{ req, res }` as `context`, so read the user there, for
   example `context.res.locals["role"]`.
 - `openApi.serverUrl` is a string. It can no longer be a function. The default is the mount path of the
-  router.
+  router, for example `/monque`. If a client of the OpenAPI document needs the host too, pass the full URL.
 - `openApi.path` must start with a slash.
 - The types `ManagementExpressContextInput` and `ManagementExpressOpenApiOptions` are now
   `ManagementExpressContext` and `ManagementOpenApiOptions` of `@monque/management`.
