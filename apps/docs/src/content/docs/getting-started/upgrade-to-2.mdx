@@ -485,9 +485,8 @@ With `@monque/management-effect`:
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
 - The payload of a `@Cron` job is `null`. It was `{}`.
-- `@Cron` no longer has the option `session`, and throws a `WorkerRegistrationError` at the start if you
-  pass it. To add a recurring job in a transaction, use `@Job`
-  instead of `@Cron`, and call `MonqueService.schedule()` with the session in the transaction.
+- `@Cron` throws a `WorkerRegistrationError` for the option `session`, which is gone. To add a recurring job
+  in a transaction, use `@Job` instead of `@Cron`, and call `MonqueService.schedule()` with the session in the transaction.
 - The default `uniqueKey` of a `@Cron` job is `cron:` and its full name. If you did not set a `uniqueKey` in 1.x,
   [delete the old jobs](#recurring-jobs).
 - The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.

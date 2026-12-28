@@ -5,7 +5,7 @@ import type { Configuration, InjectorService, LOGGER } from "@tsed/di";
 import { ObjectId } from "mongodb";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { Cron, Job, JobController } from "@/decorators";
+import { Job, JobController } from "@/decorators";
 import { MonqueModule } from "@/monque-module";
 import { MonqueService } from "@/services";
 
@@ -15,39 +15,7 @@ class TestableMonqueModule extends MonqueModule {
   }
 }
 
-const createModule = (injector: InjectorService) =>
-  new TestableMonqueModule(
-    injector,
-    new MonqueService(),
-    fromPartial<LOGGER>({ info: () => {}, debug: () => {}, error: () => {} }),
-    fromPartial<Configuration>({ get: () => ({}) }),
-  );
-
 describe(MonqueModule, () => {
-  it("rejects a @Cron job with the session option of 1.x before it registers the job", async () => {
-    const options = { name: "daily", session: undefined };
-
-    @JobController("report")
-    class ReportJobs {
-      @Cron("0 9 * * *", options)
-      create(): void {}
-    }
-
-    const module = createModule(
-      fromPartial<InjectorService>({
-        get: () => new ReportJobs(),
-        providers: { getMany: () => [{ token: ReportJobs, useClass: ReportJobs }] },
-      }),
-    );
-
-    const register = vi.fn<Monque["register"]>();
-
-    await expect(module.registerWith(fromPartial<Monque>({ register }))).rejects.toThrow(
-      'The @Cron job "report.daily" has the option session of 1.x.',
-    );
-    expect(register).not.toHaveBeenCalled();
-  });
-
   it("does not call the method when the signal aborts while the controller resolves", async () => {
     const run = vi.fn<() => void>();
 
@@ -73,7 +41,13 @@ describe(MonqueModule, () => {
       },
     });
 
-    const module = createModule(injector);
+    const module = new TestableMonqueModule(
+      injector,
+      new MonqueService(),
+      fromPartial<LOGGER>({ info: () => {}, debug: () => {}, error: () => {} }),
+      fromPartial<Configuration>({ get: () => ({}) }),
+    );
+
     const register = vi.fn<Monque["register"]>();
     await module.registerWith(fromPartial<Monque>({ register }));
     const handler = register.mock.calls[0]?.[1];

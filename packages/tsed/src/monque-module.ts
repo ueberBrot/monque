@@ -119,14 +119,6 @@ export class MonqueModule implements OnInit, OnDestroy {
           );
         }
 
-        // Ignored, the recurring job would stay if the transaction rolls back.
-        if ("pattern" in metadata && "session" in metadata.opts) {
-          throw new WorkerRegistrationError(
-            `The @Cron job "${fullName}" has the option session of 1.x. Use @Job, and pass the session to MonqueService.schedule().`,
-            fullName,
-          );
-        }
-
         registeredJobs.add(fullName);
 
         const handler = createControllerHandler({

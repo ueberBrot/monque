@@ -58,6 +58,20 @@ describe("job decorators", () => {
     });
   });
 
+  it("reject a recurring job with the session option of 1.x", () => {
+    const options = { name: "daily", session: undefined };
+
+    expect(() => {
+      @JobController("report")
+      class ReportJobs {
+        @Cron("0 9 * * *", options)
+        create(): void {}
+      }
+
+      return ReportJobs;
+    }).toThrow('The @Cron job of the method "create" has the option session of 1.x.');
+  });
+
   it("take the full name, the schema and the payload type from a definition", () => {
     const schema = z.object({ width: z.string().transform(Number) });
     const resize = defineJob("image.resize", { schema });
