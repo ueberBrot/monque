@@ -40,9 +40,10 @@ describe("routes of the handler", () => {
     expect([own?.status, other?.status]).toStrictEqual([200, undefined]);
   });
 
-  it("reject a request with the prefix option of 1.x", async () => {
+  it("reject the prefix option of 1.x", async () => {
     const options = { prefix: "/monque", context: undefined };
 
+    expect(() => createHandler({ readOnly: true, ...options })).toThrow("Use basePath instead");
     await expect(createHandler()(request("/api/v1/health"), options)).rejects.toThrow(
       "Use basePath instead",
     );

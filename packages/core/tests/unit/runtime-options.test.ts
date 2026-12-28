@@ -36,7 +36,7 @@ describe("runtime options", () => {
       step: "Replace defaultConcurrency with defaultWorkerConcurrency.",
     },
     { name: "maxConcurrency", step: "Replace maxConcurrency with instanceConcurrency." },
-    { name: "maxRetries", step: "Replace maxRetries with maxAttempts." },
+    { name: "maxRetries", step: "Replace maxRetries with maxAttempts, and the value 0 with 1." },
     { name: "lockTimeout", step: "Remove lockTimeout." },
     { name: "statsCacheTtlMs", step: "Replace statsCacheTtlMs with statsCacheTtl." },
     { name: "heartbeatInterval", step: "Remove heartbeatInterval." },
@@ -50,7 +50,7 @@ describe("runtime options", () => {
     const inherited: unknown = Object.create({ lockTimeout: 600_000, maxRetries: 3 });
 
     expect(() => new Monque(db, fromAny<MonqueOptions, unknown>(inherited))).toThrow(
-      "Replace maxRetries with maxAttempts. Remove lockTimeout.",
+      "and the value 0 with 1. Remove lockTimeout.",
     );
   });
 

@@ -74,7 +74,7 @@ export class WorkerAdmission {
 
     if ("maxRetries" in options) {
       throw new WorkerRegistrationError(
-        `The worker of "${name}" has the option maxRetries of 1.x. Use maxAttempts instead.`,
+        `The worker of "${name}" has the option maxRetries of 1.x. Use maxAttempts instead, with 1 in place of 0.`,
         name,
       );
     }

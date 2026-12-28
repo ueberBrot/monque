@@ -41,7 +41,7 @@ const REMOVED_OPTIONS = {
   workerConcurrency: "Replace workerConcurrency with defaultWorkerConcurrency.",
   defaultConcurrency: "Replace defaultConcurrency with defaultWorkerConcurrency.",
   maxConcurrency: "Replace maxConcurrency with instanceConcurrency.",
-  maxRetries: "Replace maxRetries with maxAttempts.",
+  maxRetries: "Replace maxRetries with maxAttempts, and the value 0 with 1.",
   lockTimeout: "Remove lockTimeout. A job can now run longer than its lease, see leaseDuration.",
   statsCacheTtlMs: "Replace statsCacheTtlMs with statsCacheTtl.",
   heartbeatInterval: "Remove heartbeatInterval.",

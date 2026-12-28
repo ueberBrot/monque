@@ -62,6 +62,15 @@ const rejectNullOptions = <TContext>(options: ManagementOptions<TContext>): void
   }
 };
 
+/** Ignored, the API would answer below another path, where a rule of the host for the old path does not match. */
+const rejectPrefix = <TContext>(
+  options: ManagementHandlerOptions<TContext> | Partial<ManagementRequestOptions<TContext>>,
+): void => {
+  if ("prefix" in options) {
+    throw new TypeError("The prefix option is gone. Use basePath instead");
+  }
+};
+
 /** Returns an empty string for the root. */
 const toPrefix = (basePath: string): `/${string}` | "" => {
   const path = basePath.split("/").filter(Boolean).join("/");
@@ -102,6 +111,7 @@ export const createManagementHandler = function createManagementHandler<TContext
   options: ManagementHandlerOptions<TContext>,
 ): ManagementHandler<TContext> {
   rejectNullOptions(options);
+  rejectPrefix(options);
 
   const { maxBodySize = 64 * 1024 } = options;
 
@@ -159,11 +169,7 @@ export const createManagementHandler = function createManagementHandler<TContext
     request: Request,
     requestOptions: Partial<ManagementRequestOptions<TContext>> = {},
   ): Promise<Response | undefined> => {
-    // Ignored, it would answer below another path, where a rule of the host for the old path does not match.
-    if ("prefix" in requestOptions) {
-      throw new TypeError("The prefix option is gone. Use basePath instead");
-    }
-
+    rejectPrefix(requestOptions);
     const prefix = toPrefix(requestOptions.basePath ?? options.basePath ?? "");
     const { pathname } = new URL(request.url);
 
