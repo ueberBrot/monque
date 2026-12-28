@@ -14,8 +14,9 @@ use the new `@monque/effect` package. Each section below tells you when it appli
    packages to their last 0.x versions (`@0`). When no process runs a core version below 1.18 anymore,
    start your application once more. Core 1.22 then adds a priority to old jobs. 2.0 does not do this.
 2. If a job runs longer than 30 minutes, or if you set a longer `lockTimeout`, change every
-   1.x scheduler: set `leaseDuration: 300_000` and remove `heartbeatInterval`. Then wait
-   until the jobs that run now are finished. Otherwise 2.0 can start them a second time.
+   1.x scheduler that has no `leaseDuration`: set `leaseDuration: 300_000` and remove `heartbeatInterval`.
+   Then wait until the jobs that started before this change are finished. Otherwise 2.0
+   can start them a second time. See [Leases](#leases) if your handlers block the event loop.
 3. Replace `getJobs()`. See [Read jobs](#read-jobs).
 
 ## Install 2.0
@@ -198,9 +199,9 @@ await monque.schedule("0 9 * * *", "report", {}, { uniqueKey: "report" });
 await monque.schedule("report", {}, { cron: "0 9 * * *", uniqueKey: "report" });
 ```
 
-If the recurring job exists, `schedule()` now changes its cron expression, timezone and payload. Remove
-code that cancels the old job first. If a job that runs once has the same name and `uniqueKey`,
-`schedule()` throws a `JobStateError`.
+If a pending or processing recurring job has the same name and `uniqueKey`, `schedule()` now changes its
+cron expression, timezone and payload. Remove code that cancels the old job first. If such a job runs only
+once, `schedule()` throws a `JobStateError`.
 
 While 1.x and 2.0 run at the same time, do not change a cron expression or a timezone. A 1.x
 worker plans the next run with the values from the start of the current run.
@@ -313,7 +314,7 @@ MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sen
 ```
 
 - Replace `Monque.scoped(db, options)` with `MonqueScheduler.make(db, options)`. The type of the options
-  is now `MonqueSchedulerOptions` instead of `MonqueEffectOptions`.
+  is now `MonqueSchedulerOptions` instead of `MonqueOptions`.
 - Replace `monque.effects.enqueue(...)` with `scheduler.enqueue(...)`.
 - Add `yield*` to the methods that you called directly on `monque`, such as `pause()` and `enqueue()`.
   They return Effects now, so `scheduler.pause("mail")` does nothing without it. `start`, `stop`,
@@ -377,7 +378,8 @@ const response = await handleManagement(request, { context: { role: "operator" }
 
 The handler answers the HTTP API, the RPC API and the OpenAPI document, so remove your own routes for
 `rpcHandler` and `generateManagementOpenApiDocument()`. It returns `undefined` for a request that is not for
-the API.
+the API. The types `ManagementHandler` and `ManagementRequestOptions` replace `ManagementRouter`,
+`ManagementSurface` and `ManagementOpenApiContext`.
 
 In `authorize` and the serializers, throw a `ManagementError` instead of an `ORPCError`, for example
 `throw new ManagementError(401, "Sign in first")`. The client gets `500` for an `ORPCError` now.
@@ -401,7 +403,7 @@ If you pass your own scheduler object instead of a `Monque` instance:
   still have.
 - Return `priority` in each job.
 - Read `createdBefore` and `createdAfter` in the selector of the bulk methods.
-- Return `avgTimeToCompletionMs` in the counts.
+- If you return `avgProcessingDurationMs` in the counts, rename it to `avgTimeToCompletionMs`.
 - Return `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay` in each `worker` of
   the queue views. `maxAttempts` replaces `maxRetries` and is at least 1. If one of these fields is missing,
   the request for the queue views fails with status 500.
@@ -427,6 +429,7 @@ With `@monque/management-effect`:
   where a rule for the old path does not protect it.
 - Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
 - Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`.
+  `ManagementEffects` has no type parameter anymore.
   `ManagementEffectOptions` replaces `NativeManagementOptions` of `@monque/management`. The functions
   that start with `createNative` are gone.
 - Install `effect` in your application. It is a peer dependency now.
@@ -482,6 +485,8 @@ With `@monque/management-effect`:
 - If your `mongodb` package and the driver of Mongoose have different major versions, the application does not
   start. Install the major version that [Mongoose uses](/monque/integrations/tsed/#mongoose).
 - The payload of a `@Cron` job is `null`. It was `{}`.
+- `@Cron` no longer has the option `session`. To add a recurring job in a transaction, use `@Job`
+  instead of `@Cron`, and call `MonqueService.schedule()` with the session in the transaction.
 - The default `uniqueKey` of a `@Cron` job is `cron:` and its full name. If you did not set a `uniqueKey` in 1.x,
   [delete the old jobs](#recurring-jobs).
 - The type `JobDecoratorOptions` is gone. Use `WorkerOptions` of `@monque/core`.
