@@ -1,5 +1,104 @@
 # @monque/tsed
 
+## 2.0.0-next.0
+
+### Major Changes
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Define a job once with `defineJob()`. A definition connects the name of a job with the type or the schema of its payload. Every method that takes a job name also takes a definition, and TypeScript then checks the payload.
+
+  - A schema now belongs in `defineJob()`. If you still pass the option `schema` to `register()` or `@Job`, the registration throws a `WorkerRegistrationError`. `WorkerOptions` no longer has a type parameter.
+  - With `@monque/tsed`, the name in a definition is the full name, so include the namespace of the controller.
+  - In `enqueueMany()`, a job has the field `job` instead of `name`. Its value is a definition or a name.
+  - `EnqueueJob<Payload>` is now `EnqueueJob<string, Payload>`.
+  - The new function `isJobOf(job, definition)` of `@monque/core` tells TypeScript the payload of a job, for example in an event listener.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - A listener that throws no longer makes a scheduler method reject. The other listeners still run, and a `scheduler:error` event reports the error, also if the promise of an async listener rejects.
+
+  - The event `job:error` is now `scheduler:error`. It reports errors of the scheduler. Failed jobs still emit `job:fail`.
+  - Listen to `scheduler:error`. Without a listener for it, the error of another listener becomes an uncaught exception, and you do not see other errors of the scheduler.
+  - A disposed scheduler throws a `SchedulerStateError` instead of a `ConnectionError`. A scheduler with the `schedulerInstanceId` of another active scheduler does the same.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - `listJobs()` replaces `getJobs()` and `GetJobsFilter`. It returns pages with a cursor instead of `skip`. It sorts by ID unless you pass `sort`, and a page has 50 jobs by default. If the filter has a definition, TypeScript knows the payload of the jobs.
+
+  - A filter with an unknown key, or a filter that is not a plain object, now throws an `InvalidJobQueryError`. Before, the unknown key was ignored, so the filter could match every job. An unknown option, sort or `direction` throws the same error. Before, an application that passed on a sort from a request could reveal the order of payload values.
+  - Bulk methods also throw it for a key without a value, such as `{ name: undefined }`.
+  - `cancelJobs()`, `retryJobs()`, `deleteJobs()` and `listJobs()` with a `name` select only jobs with exactly this name, also in a collection that ignores case.
+  - 1.x and 2.0 can reject each other's cursors with an `InvalidCursorError`. In that case, load the first page again.
+  - You can pass on the `cursor` of any page. An empty page has the cursor `null`, and the next call then starts at the first page, or at the last page if it reads backward.
+  - Jobs without a valid date no longer stop a listing or disappear from it.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - `schedule()` takes the cron expression and the `uniqueKey` in its options, for example `schedule("report", {}, { cron: "0 9 * * *", uniqueKey: "report" })`. Both are required.
+
+  - If a pending or processing recurring job has the same name and `uniqueKey`, `schedule()` changes its cron expression, timezone and payload, and its priority if you pass one. Before, it returned the job without a change. Do not change a cron expression or a timezone while 1.x processes still run.
+  - Recurring jobs that 1.x stored without a `uniqueKey` continue to run next to the new ones. The upgrade guide shows how you delete them.
+  - If such a job runs only once, `schedule()` throws a `JobStateError`.
+  - A cron expression must have five fields or be a name such as `@daily`. In `schedule()`, `getNextCronDate()` and `validateCronExpression()`, all others throw an `InvalidCronError`, for example an expression with a missing field, `@secondly`, or an expression with `H`. Before, `9 * * 1` ran every minute for an hour. Stored jobs with such an expression continue to run.
+  - In autumn, a daily job runs only once on the day of the clock change. Only a job that runs in all 24 hours also runs in the repeated hour. In spring, a job around midnight no longer skips a day.
+  - `isRecurringJob()` returns false for a job with an empty `repeatInterval`, because the scheduler never repeats it.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Methods and fields have clearer names.
+
+  - `getJobsWithCursor()` is now `listJobs()`, and `getJobSummariesWithCursor()` is now `listJobSummaries()`.
+  - `isHealthy()` is now `isRunning()`. It tells whether the scheduler is started and does not ask MongoDB.
+  - `now()` and `NowOptions` are gone. `enqueue()` without `runAt` does the same.
+  - Bulk methods select jobs with `createdBefore` and `createdAfter` instead of `olderThan` and `newerThan`.
+  - `avgProcessingDurationMs` in the job counts is now `avgTimeToCompletionMs`, because it includes the time that a job waits.
+  - In `getQueueViewSummaries()`, `worker.maxRetries` is now `worker.maxAttempts`. Each worker always has `paused`, `hasSchema`, `maxAttempts`, `baseRetryInterval` and `maxBackoffDelay`.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - All Monque packages now have the same version, so upgrade them together. The [upgrade guide](https://ueberBrot.github.io/monque/getting-started/upgrade-to-2/) describes each step.
+
+  - You need Node.js 22.24 or later. Older versions of Node.js 22 have known security problems.
+  - `import` and `require()` now load the same copy of each package in Node.js. Before, an application that used both had two copies. An `instanceof` check then failed for an error of the other copy, and a job that failed with its `NonRetryableError` ran again.
+  - The exports of a module that you load with `require()` are read-only, so a test cannot replace them.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Some options have new names, and others are gone. 2.0 ignores the old names without a warning, so search your code for them.
+
+  - `workerConcurrency` and `defaultConcurrency` are now `defaultWorkerConcurrency`.
+  - `maxConcurrency` is now `instanceConcurrency`.
+  - `maxRetries` is now `maxAttempts`, because it always counted the first attempt too. Keep your value, but replace `0` with `1`.
+  - `leaseDuration` replaces `lockTimeout`. It accepts 10 to 2,147,483,647 milliseconds, and the default is 5 minutes. A job can run longer than this.
+  - `statsCacheTtlMs` is now `statsCacheTtl`.
+  - `heartbeatInterval` is gone. The heartbeat runs after every tenth of `leaseDuration`, but at least every 30 seconds.
+  - `recoverStaleJobs` is gone. Every instance recovers the jobs of a crashed instance.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - The API is smaller. These parts changed or are gone:
+
+  - `MonqueService.getJob()` returns `null` for an invalid ID. Before, it threw a `MonqueError`.
+  - Use `WorkerOptions` of `@monque/core` instead of `JobDecoratorOptions`.
+  - `JobStore` no longer has the field `type`, which was always `"controller"`.
+  - If a subclass of `MonqueModule` calls or overrides `registerJobs()`, use `registerJobs(monque)`.
+  - `buildJobName`, `collectJobMetadata`, `getJobToken`, `resolveDatabase`, `validateDatabaseConfig`, `CollectedJobMetadata`, `InjectorFn`, `ProviderType` and `ProviderTypes.CRON` are gone. `MonqueModule` does their work.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - `@Cron` jobs no longer multiply. The default `uniqueKey` is `cron:` and the full name of the job, for example `cron:report.daily`. Before, each start of the application added another recurring job if you did not set a `uniqueKey`. The upgrade guide shows how you delete the old jobs.
+
+  - The payload of a `@Cron` job is `null` instead of `{}`.
+  - `@Cron` accepts worker options such as `concurrency` and `maxAttempts`, and a definition as `name`.
+  - `@Cron` no longer has the option `session`. To add a recurring job in a transaction, use `@Job` instead of `@Cron`, and call `MonqueService.schedule()` with the session in the transaction.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Each job runs in its own `DIContext`, also when an HTTP request or another job adds it. Before, `context()` and `inject()` in a job could return the services of a request, even of another user.
+
+  - Job methods receive `{ signal }` as a second argument, so they can end long work when the application shuts down. If a job method already has an optional second parameter, remove it.
+  - `context().get("MONQUE_JOB")` returns `undefined`. The job is the first argument of the job method, so pass it on.
+  - An error in the `$onDestroy` hook of a request-scoped provider no longer changes the result of a job. `MonqueModule` logs it as `MONQUE_JOB_CLEANUP_ERROR`. Before, the job ran again.
+
+- [#812](https://github.com/ueberBrot/monque/pull/812) [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d) - Jobs start in the `$afterInit` hook, when the `$onInit` hooks of all providers are finished. If you call `injector().load()` yourself, without a Ts.ED platform, run `await $asyncEmit("$afterInit")` after it. Otherwise no job runs.
+
+  - The application does not start if its `mongodb` package and the driver of Mongoose have different major versions. Before, calls such as `getJob()` failed later. Install the major version that Mongoose uses.
+  - If `MonqueModule` cannot resolve the database, it throws a `MonqueError` instead of a `ConnectionError`. The message shows the name of a class token.
+  - `dbToken` can point to an open Mongoose connection. It accepts the classes `MongooseService` and `Connection` without a type assertion.
+  - A job controller with the scope `ProviderScope.REQUEST` can inject `DIContext`. Before, the application did not start.
+
+### Minor Changes
+
+- [#802](https://github.com/ueberBrot/monque/pull/802) [`329df09`](https://github.com/ueberBrot/monque/commit/329df09dec1ad36c1a00153d3d8f4cfab8eff1ac) - Change a job only if it still has the status that you expect. `deleteJob(id, { status })` and `retryJob(id, { status })` throw a `JobStateError` if the status is different.
+
+  `cancelJob()`, `retryJob()`, `rescheduleJob()`, `setJobPriority()` and `deleteJob()` also accept the `ObjectId` of a job, for example `job._id`.
+
+### Patch Changes
+
+- Updated dependencies [[`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`329df09`](https://github.com/ueberBrot/monque/commit/329df09dec1ad36c1a00153d3d8f4cfab8eff1ac), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d), [`52d1a45`](https://github.com/ueberBrot/monque/commit/52d1a453d8907430e038f6f76d515cd93e63706d)]:
+  - @monque/core@2.0.0-next.0
+
 ## 1.19.0
 
 ### Minor Changes
