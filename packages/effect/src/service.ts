@@ -35,6 +35,7 @@ const withRuntime = (options: MonqueOptions, runtime: Runtime): MonqueOptions =>
         key === "clock" || key === "random" || key === "instrumentation"
           ? runtime[key]
           : options[key],
+      has: (_target, key) => key in options,
     },
   );
 

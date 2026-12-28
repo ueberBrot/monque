@@ -44,8 +44,8 @@ The constructor rejects a database with the write concern `w: 0`, because worker
 This also applies to processes that only enqueue jobs. If your client uses `w: 0`, keep the name of your
 database and pass `client.db(name, { writeConcern: { w: "majority" } })`.
 
-2.0 ignores the removed options without a warning, and TypeScript does not always report them. Search
-your code for each name in the first column.
+TypeScript does not always report a removed option. The constructor and `register()` throw a `MonqueError`
+for each name in the first column, and the error says what to use instead.
 
 | 1.x                  | 2.0                                                                |
 | -------------------- | ------------------------------------------------------------------ |
@@ -425,8 +425,8 @@ that does not exist, the API now calls it without `job`.
 With `@monque/management-effect`:
 
 - Replace `createManagementEffectRoutes` with `createManagementEffectLayer`.
-- Rename the `prefix` option to `basePath`. An old `prefix` is ignored, and the API is then at the root,
-  where a rule for the old path does not protect it.
+- Rename the `prefix` option to `basePath`. With an old `prefix` or `context`, the handler throws a
+  `TypeError` at the start.
 - Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
 - Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`.
   `ManagementEffects` has no type parameter anymore.

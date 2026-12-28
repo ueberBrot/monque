@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { MonqueError } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -43,6 +44,16 @@ describe("scheduler options", () => {
         attempts: summary?.worker?.maxAttempts,
         concurrency: summary?.worker?.concurrency,
       }).toStrictEqual({ attempts: 3, concurrency: 4, instanceId: "" });
+    }),
+  );
+
+  it.effect("cannot have a name of 1.x", () =>
+    Effect.gen(function* useOldName() {
+      const options = { skipIndexCreation: true, lockTimeout: 600_000 };
+      const error = yield* Effect.flip(MonqueScheduler.make(fakeDb(), options));
+
+      expect(error).toBeInstanceOf(MonqueError);
+      expect(error.message).toContain("Replace lockTimeout with leaseDuration.");
     }),
   );
 

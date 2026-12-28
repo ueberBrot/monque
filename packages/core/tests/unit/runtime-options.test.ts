@@ -30,6 +30,40 @@ describe("runtime options", () => {
   );
 
   it.each([
+    { name: "workerConcurrency", step: "Replace workerConcurrency with defaultWorkerConcurrency." },
+    {
+      name: "defaultConcurrency",
+      step: "Replace defaultConcurrency with defaultWorkerConcurrency.",
+    },
+    { name: "maxConcurrency", step: "Replace maxConcurrency with instanceConcurrency." },
+    { name: "maxRetries", step: "Replace maxRetries with maxAttempts." },
+    { name: "lockTimeout", step: "Replace lockTimeout with leaseDuration." },
+    { name: "statsCacheTtlMs", step: "Replace statsCacheTtlMs with statsCacheTtl." },
+    { name: "heartbeatInterval", step: "Remove heartbeatInterval." },
+    { name: "recoverStaleJobs", step: "Remove recoverStaleJobs." },
+  ])("rejects $name of 1.x and says what to do", ({ name, step }) => {
+    const options = { maxAttempts: 3, [name]: undefined };
+    expect(() => new Monque(db, options)).toThrow(step);
+  });
+
+  it("names all removed options at once, also inherited ones", () => {
+    const inherited: unknown = Object.create({ lockTimeout: 600_000, maxRetries: 3 });
+
+    expect(() => new Monque(db, fromAny<MonqueOptions, unknown>(inherited))).toThrow(
+      "Replace maxRetries with maxAttempts. Replace lockTimeout with leaseDuration.",
+    );
+  });
+
+  it("rejects maxRetries of a worker, which would run a failed job up to ten times", () => {
+    const monque = new Monque(db);
+    const options = { concurrency: 1, maxRetries: 1 };
+
+    expect(() => {
+      monque.register("email", async () => {}, options);
+    }).toThrow("Replace maxRetries with maxAttempts.");
+  });
+
+  it.each([
     { name: "defaultWorkerConcurrency", valid: [0], invalid: NOT_A_COUNT },
     { name: "instanceConcurrency", valid: [0], invalid: NOT_A_COUNT },
     { name: "maxPayloadSize", valid: [0, 16_711_680], invalid: [...NOT_A_COUNT, 16_711_681] },

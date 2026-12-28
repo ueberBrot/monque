@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { MonqueError } from "@/shared";
 
 import { MAX_TIMER_DELAY } from "./timers.js";
-import type { MonqueOptions, RetryOptions } from "./types.js";
+import type { MonqueOptions, RetryOptions, WorkerOptions } from "./types.js";
 
 type OptionWithoutDefault = "maxBackoffDelay" | "instanceConcurrency";
 
@@ -35,6 +35,31 @@ const MAX_PAYLOAD_SIZE = 16 * 1024 * 1024 - 64 * 1024;
 
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
+
+/** Options of 1.x with their new names, or `null` for an option without a replacement. */
+const REMOVED_OPTIONS = {
+  workerConcurrency: "defaultWorkerConcurrency",
+  defaultConcurrency: "defaultWorkerConcurrency",
+  maxConcurrency: "instanceConcurrency",
+  maxRetries: "maxAttempts",
+  lockTimeout: "leaseDuration",
+  statsCacheTtlMs: "statsCacheTtl",
+  heartbeatInterval: null,
+  recoverStaleJobs: null,
+} satisfies Record<string, keyof MonqueOptions | null>;
+
+/** TypeScript accepts these names in a variable, and their values would be lost without a sign. */
+export const rejectRemovedOptions = (options: MonqueOptions | WorkerOptions): void => {
+  const steps = Object.entries(REMOVED_OPTIONS)
+    .filter(([name]) => name in options)
+    .map(([name, replacement]) =>
+      replacement === null ? `Remove ${name}.` : `Replace ${name} with ${replacement}.`,
+    );
+
+  if (steps.length > 0) {
+    throw new MonqueError(`Some options of 1.x are gone. ${steps.join(" ")}`);
+  }
+};
 
 export const validateIntegerOption = (name: string, value: number | undefined, min = 0): void => {
   if (value !== undefined && !(Number.isSafeInteger(value) && value >= min)) {
@@ -103,6 +128,8 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
 
 /** Apply the defaults, and reject values that the scheduler cannot use. */
 export const resolveOptions = (input: MonqueOptions): ResolvedMonqueOptions => {
+  rejectRemovedOptions(input);
+
   const options = applyDefaults(input);
   validateNumberOption("pollInterval", options.pollInterval, POSITIVE_DELAY);
   validateNumberOption("safetyPollInterval", options.safetyPollInterval, POSITIVE_DELAY);

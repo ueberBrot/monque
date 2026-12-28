@@ -4,7 +4,7 @@ import type { StandardSchemaV1 } from "@standard-schema/spec";
 import type { JobHandler, QueueViewWorkerSummary } from "@/jobs";
 import { DEFAULT_MAX_BACKOFF_DELAY, validateJobName, WorkerRegistrationError } from "@/shared";
 
-import { validateIntegerOption, validateRetryOptions } from "../options.js";
+import { rejectRemovedOptions, validateIntegerOption, validateRetryOptions } from "../options.js";
 import type { ResolvedMonqueOptions } from "../options.js";
 import type { ProcessingState, RetryOptions, WorkerOptions } from "../types.js";
 
@@ -63,6 +63,7 @@ export class WorkerAdmission {
     schema?: StandardSchemaV1<unknown, T>,
   ): void {
     validateJobName(name);
+    rejectRemovedOptions(options);
 
     // Without this, a caller without types would lose the validation.
     if ("schema" in options) {

@@ -98,7 +98,7 @@ export class Monque extends EventEmitter {
   readonly #pendingPromises = new Set<Promise<unknown>>();
   /**
    * @param db - Database of the jobs. Its writes must be acknowledged, so `w: 0` does not work
-   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range
+   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range or was removed in 2.0
    */
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
