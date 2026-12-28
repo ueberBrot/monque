@@ -69,7 +69,8 @@ export interface MonqueClock {
 }
 
 /**
- * Options of a scheduler. The constructor throws a `MonqueError` for a value that is out of range.
+ * Options of a scheduler. The constructor throws a `MonqueError` for a value that is out of range, and
+ * for an option of 1.x that no longer exists.
  *
  * @example
  * ```typescript

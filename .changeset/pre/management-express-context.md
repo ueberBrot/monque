@@ -2,7 +2,7 @@
 "@monque/management-express": major
 ---
 
-The hooks receive `{ req, res }` as `context`, so the `context` option is gone. Read the user in the hook, for example `authorize: ({ context: { res } }) => res.locals.role === "operator"`.
+The hooks receive `{ req, res }` as `context`, so the `context` option is gone and throws a `TypeError`. Read the user in the hook, for example `authorize: ({ context: { res } }) => res.locals.role === "operator"`.
 
 - `createManagementExpressRouter()` and `ManagementExpressRouterOptions` have no type parameter anymore.
 - `ManagementExpressContext` replaces the type `ManagementExpressContextInput`, and `ManagementOpenApiOptions` of `@monque/management` replaces `ManagementExpressOpenApiOptions`. `ManagementExpressContextFactory` and `ManagementExpressOpenApiServerUrl` are gone.

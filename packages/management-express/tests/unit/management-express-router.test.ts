@@ -88,6 +88,12 @@ describe("Express Management Adapter", () => {
     },
   );
 
+  it("rejects the context option of 0.x, because the hooks no longer receive its value", () => {
+    const options = { monque: createManagementMonque(), context: () => ({ role: "viewer" }) };
+
+    expect(() => createManagementExpressRouter(options)).toThrow("The hooks receive { req, res }");
+  });
+
   it("handles DELETE requests", async () => {
     const app = createManagementApp({ monque: createManagementMonque(), readOnly: true });
     const response = await request(app).delete("/monque/api/v1/jobs/000000000000000000000001");

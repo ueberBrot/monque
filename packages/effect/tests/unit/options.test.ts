@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
+import { MonqueError } from "@monque/core";
 import { fromPartial } from "@total-typescript/shoehorn";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -43,6 +44,20 @@ describe("scheduler options", () => {
         attempts: summary?.worker?.maxAttempts,
         concurrency: summary?.worker?.concurrency,
       }).toStrictEqual({ attempts: 3, concurrency: 4, instanceId: "" });
+    }),
+  );
+
+  it.effect.each([
+    { options: { lockTimeout: 600_000 }, step: "Remove lockTimeout." },
+    { options: { instrumentation: undefined }, step: "Remove the instrumentation option." },
+  ])("cannot have the names of 1.x in $options", ({ options, step }) =>
+    Effect.gen(function* useOldName() {
+      const error = yield* Effect.flip(
+        MonqueScheduler.make(fakeDb(), { skipIndexCreation: true, ...options }),
+      );
+
+      expect(error).toBeInstanceOf(MonqueError);
+      expect(error.message).toContain(step);
     }),
   );
 

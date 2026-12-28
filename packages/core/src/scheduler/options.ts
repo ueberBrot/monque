@@ -36,6 +36,29 @@ const MAX_PAYLOAD_SIZE = 16 * 1024 * 1024 - 64 * 1024;
 /** Bounds how long a crashed instance ID stays blocked, also with a long lease. */
 const MAX_HEARTBEAT_INTERVAL = 30_000;
 
+/** Options of 1.x, and what to do about each one. */
+const REMOVED_OPTIONS = {
+  workerConcurrency: "Replace workerConcurrency with defaultWorkerConcurrency.",
+  defaultConcurrency: "Replace defaultConcurrency with defaultWorkerConcurrency.",
+  maxConcurrency: "Replace maxConcurrency with instanceConcurrency.",
+  maxRetries: "Replace maxRetries with maxAttempts.",
+  lockTimeout: "Remove lockTimeout. A job can now run longer than its lease, see leaseDuration.",
+  statsCacheTtlMs: "Replace statsCacheTtlMs with statsCacheTtl.",
+  heartbeatInterval: "Remove heartbeatInterval.",
+  recoverStaleJobs: "Remove recoverStaleJobs.",
+};
+
+/** TypeScript accepts these names in a variable, and their values would be lost without a sign. */
+const rejectRemovedOptions = (options: MonqueOptions): void => {
+  const steps = Object.entries(REMOVED_OPTIONS)
+    .filter(([name]) => name in options)
+    .map(([, step]) => step);
+
+  if (steps.length > 0) {
+    throw new MonqueError(`Some options of 1.x are gone. ${steps.join(" ")}`);
+  }
+};
+
 export const validateIntegerOption = (name: string, value: number | undefined, min = 0): void => {
   if (value !== undefined && !(Number.isSafeInteger(value) && value >= min)) {
     throw new MonqueError(`${name} must be a safe integer of at least ${min}`);
@@ -103,6 +126,8 @@ const applyDefaults = (options: MonqueOptions): ResolvedMonqueOptions => {
 
 /** Apply the defaults, and reject values that the scheduler cannot use. */
 export const resolveOptions = (input: MonqueOptions): ResolvedMonqueOptions => {
+  rejectRemovedOptions(input);
+
   const options = applyDefaults(input);
   validateNumberOption("pollInterval", options.pollInterval, POSITIVE_DELAY);
   validateNumberOption("safetyPollInterval", options.safetyPollInterval, POSITIVE_DELAY);

@@ -44,8 +44,8 @@ The constructor rejects a database with the write concern `w: 0`, because worker
 This also applies to processes that only enqueue jobs. If your client uses `w: 0`, keep the name of your
 database and pass `client.db(name, { writeConcern: { w: "majority" } })`.
 
-2.0 ignores the removed options without a warning, and TypeScript does not always report them. Search
-your code for each name in the first column.
+TypeScript does not always report a removed option. The constructor throws a `MonqueError` for the names in
+the first column, and the error says what to do.
 
 | 1.x                  | 2.0                                                                |
 | -------------------- | ------------------------------------------------------------------ |
@@ -67,7 +67,7 @@ new Monque(db, { defaultWorkerConcurrency: 10, leaseDuration: 600_000 });
 ```
 
 `maxRetries` always counted the first attempt too, so keep your value. Rename it in the options of
-`register()` and `@Job` as well.
+`register()` and `@Job` as well, or the registration throws a `WorkerRegistrationError`.
 
 `leaseDuration` accepts 10 to 2,147,483,647 milliseconds, which is about 24 days. The constructor
 throws an error for other values. If you had a long `lockTimeout` only because of long jobs, use the
@@ -337,8 +337,8 @@ MonqueScheduler.layer(db, options, (scheduler) => scheduler.register("mail", sen
   the job can otherwise run twice at the same time.
 
 - Replace `monque.on(...)` with [`scheduler.events`](/monque/integrations/effect/#events).
-- Remove the `instrumentation` option. 2.0 ignores it, and TypeScript does not always report it. The
-  scheduler uses the tracer and the metrics of your Effect application. To export them, follow
+- Remove the `instrumentation` option. With it, `make()` fails with a `MonqueError`. The scheduler
+  uses the tracer and the metrics of your Effect application. To export them, follow
   [OpenTelemetry](/monque/integrations/opentelemetry/#effect-applications). `@effect/opentelemetry`
   needs OpenTelemetry SDK 3. It also sets the scope name, so update dashboards that select the old
   scope, `@monque/core` or `@monque/core/<scheduler ID>`.
@@ -378,7 +378,7 @@ const response = await handleManagement(request, { context: { role: "operator" }
 
 The handler answers the HTTP API, the RPC API and the OpenAPI document, so remove your own routes for
 `rpcHandler` and `generateManagementOpenApiDocument()`. It returns `undefined` for a request that is not for
-the API. The types `ManagementHandler` and `ManagementRequestOptions` replace `ManagementRouter`,
+the API, and throws a `TypeError` for the old `prefix`. The types `ManagementHandler` and `ManagementRequestOptions` replace `ManagementRouter`,
 `ManagementSurface` and `ManagementOpenApiContext`.
 
 In `authorize` and the serializers, throw a `ManagementError` instead of an `ORPCError`, for example
@@ -425,8 +425,8 @@ that does not exist, the API now calls it without `job`.
 With `@monque/management-effect`:
 
 - Replace `createManagementEffectRoutes` with `createManagementEffectLayer`.
-- Rename the `prefix` option to `basePath`. An old `prefix` is ignored, and the API is then at the root,
-  where a rule for the old path does not protect it.
+- Rename the `prefix` option to `basePath`. With an old `prefix` or `context`, the handler throws a
+  `TypeError` at the start.
 - Pass the scheduler of `@monque/effect` as `monque`. In 1.x, this was `scheduler.effects`.
 - Import `ManagementEffects` and `ManagementEffectOptions` from `@monque/management-effect`.
   `ManagementEffects` has no type parameter anymore.

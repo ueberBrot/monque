@@ -3,7 +3,7 @@
 "@monque/tsed": major
 ---
 
-Some options have new names, and others are gone. 2.0 ignores the old names without a warning, so search your code for them.
+Some options have new names, and others are gone. The constructor throws a `MonqueError` for the old names, and the error says what to do.
 
 - `workerConcurrency` and `defaultConcurrency` are now `defaultWorkerConcurrency`.
 - `maxConcurrency` is now `instanceConcurrency`.

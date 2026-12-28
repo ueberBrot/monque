@@ -329,6 +329,17 @@ it.effect.each([
   }),
 );
 
+it.effect.each([
+  { name: "prefix", value: "/monque", advice: "Use basePath instead" },
+  { name: "context", value: () => Effect.void, advice: "services of the request" },
+])("rejects the $name option of 0.x", ({ name, value, advice }) =>
+  Effect.gen(function* removedOption() {
+    const options = { ...(yield* makeOptions()), [name]: value };
+
+    expect(() => createManagementEffectHandler(options)).toThrow(advice);
+  }),
+);
+
 describe("parallel hooks", () => {
   it.live.each(["interrupted", "failed"] as const)(
     "finish before the request scope closes when the request is %s",

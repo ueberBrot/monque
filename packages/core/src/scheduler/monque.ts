@@ -98,7 +98,7 @@ export class Monque extends EventEmitter {
   readonly #pendingPromises = new Set<Promise<unknown>>();
   /**
    * @param db - Database of the jobs. Its writes must be acknowledged, so `w: 0` does not work
-   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range
+   * @throws {MonqueError} If the write concern is `w: 0`, or if an option is out of range or was removed in 2.0
    */
   constructor(db: Db, options: MonqueOptions = {}) {
     super();
@@ -524,7 +524,8 @@ export class Monque extends EventEmitter {
    * scheduler options
    * @throws {SchedulerStateError} If the scheduler is disposed
    * @throws {InvalidJobIdentifierError} If the name is not valid
-   * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`
+   * @throws {WorkerRegistrationError} If the name has a worker and `replace` is not `true`, or if the
+   * options contain `schema` or `maxRetries` of 1.x
    *
    * @example
    * ```typescript

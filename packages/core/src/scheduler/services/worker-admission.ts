@@ -64,10 +64,17 @@ export class WorkerAdmission {
   ): void {
     validateJobName(name);
 
-    // Without this, a caller without types would lose the validation.
+    // TypeScript accepts these options of 1.x in a variable. Ignored, they would change how a job runs.
     if ("schema" in options) {
       throw new WorkerRegistrationError(
         `register() has no schema option. Use defineJob("${name}", { schema }) instead.`,
+        name,
+      );
+    }
+
+    if ("maxRetries" in options) {
+      throw new WorkerRegistrationError(
+        `The worker of "${name}" has the option maxRetries of 1.x. Use maxAttempts instead.`,
         name,
       );
     }

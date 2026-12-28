@@ -25,6 +25,11 @@ import type { ManagementExpressContext, ManagementExpressRouterOptions } from ".
 export const createManagementExpressRouter = function createManagementExpressRouter(
   options: ManagementExpressRouterOptions,
 ): Router {
+  // Hooks that expect the old value would decide with the wrong object.
+  if ("context" in options) {
+    throw new TypeError("The context option is gone. The hooks receive { req, res } as context");
+  }
+
   const router = Router();
   const handle = createManagementHandler<ManagementExpressContext>(options);
 
