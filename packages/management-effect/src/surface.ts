@@ -166,6 +166,17 @@ const makeRequestRunner = <R>(context: Context.Context<R>) =>
 
 /** One Management handler for all requests. Its Effects run in the context of each request. */
 export const createEffectSurface = <R>(options: ManagementEffectOptions<R>): HandleRequest<R> => {
+  // Ignored, it would put the API at the root, where a rule of the host for the old path misses it.
+  if ("prefix" in options) {
+    throw new TypeError("The prefix option is gone. Use basePath instead");
+  }
+
+  if ("context" in options) {
+    throw new TypeError(
+      "The context option is gone. The hooks can use the services of the request",
+    );
+  }
+
   // `createManagementHandler()` checks the other options, but it does not see the value of these.
   for (const name of [
     "authorize",
