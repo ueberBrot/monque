@@ -128,7 +128,7 @@
       "version": "2.0.0-next.1",
       "dependencies": {
         "@standard-schema/spec": "^1.1.0",
-        "cron-parser": "^5.12.0",
+        "cron-parser": "^5.12.1",
       },
       "devDependencies": {
         "@opentelemetry/api": "catalog:",
@@ -1949,7 +1949,7 @@
 
     "cpu-features": ["cpu-features@0.0.10", "", { "dependencies": { "buildcheck": "~0.0.6", "nan": "^2.19.0" } }, "sha512-9IkYqtX3YHPCzoVg1Py+o9057a3i0fp7S530UWokCSaFVTc7CwXPRiOjRjBQQ18ZCNafx78YfnG+HALxtVmOGA=="],
 
-    "cron-parser": ["cron-parser@5.12.0", "", { "dependencies": { "luxon": "^3.7.2" } }, "sha512-yDoIDkBWB+pzzd556dl91UxHK+nTZN5HU7a6IONqIP9Ai3YiOuP/FshROunHxE1ty3T4lbFY4Twewr2wANi4xQ=="],
+    "cron-parser": ["cron-parser@5.12.1", "", { "dependencies": { "luxon": "^3.7.2" } }, "sha512-MH7hI3BrNqNzFvJy6czIYLVqQPkmFRDzXPf3Y0czmx8+KBaW3P0+TshOYsDixyL8eQbxmekH19cPDUCDXMeJ8w=="],
 
     "cross-spawn": ["cross-spawn@7.1.1", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA=="],
 
